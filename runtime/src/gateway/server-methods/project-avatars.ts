@@ -1,6 +1,7 @@
 import { resolveStateDir } from "../../config/paths.js";
 import { configureProjectAvatarStorage, searchProjectIcons, setProjectAvatar } from "../../projects/avatars.js";
 import type { ProjectAvatar } from "../../projects/types.js";
+import { isOwnerOperatorCaller } from "./agent-config-writer.js";
 import type { GatewayRequestHandlers } from "./types.js";
 
 /**
@@ -19,7 +20,14 @@ import type { GatewayRequestHandlers } from "./types.js";
 const ensureStorage = () => configureProjectAvatarStorage(resolveStateDir(process.env));
 
 export const projectAvatarHandlers: GatewayRequestHandlers = {
-  "project.avatar.set": async ({ params, respond }) => {
+  "project.avatar.set": async ({ params, respond, client }) => {
+    if (client && !isOwnerOperatorCaller(client)) {
+      respond(false, undefined, {
+        code: "owner_only",
+        message: "Only an owner connection may change project avatars.",
+      });
+      return;
+    }
     try {
       ensureStorage();
       const avatar = params?.avatar as ProjectAvatar | undefined;

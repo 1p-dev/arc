@@ -48,7 +48,7 @@ import { requireConnectAgainMemory, requireConnectedMemory, type ConnectedMemory
 import { emitMemoryConnectionUpdated } from "./connections-updated.js";
 import { heldNow } from "./held-now.js";
 import { removeIndexRecord, writeIndexRecord } from "./index-record-write.js";
-import { indexRecordIsTheMemorys } from "./index-record.js";
+import { indexRecordIsTheMemorys, ownIndexRecordOf } from "./index-record.js";
 import { applyMemoryKnowledgeSetting, knowledgeSettingOf } from "./memory-setting.js";
 import { listAccountServerSpaces } from "./open.js";
 import type { StoredMemoryAccount } from "./store.js";
@@ -236,7 +236,7 @@ async function connectChecks(input: ConnectMemoryInput, account: StoredMemoryAcc
   // named with the step that clears it, and nothing is taken over. The row's
   // own index record is that memory, not another way to it, while no project
   // links it as a source of its own.
-  const ownRecord = typed && indexRecordIsTheMemorys(typed, typed.indexSource) ? typed.indexSource : null;
+  const ownRecord = ownIndexRecordOf(typed);
   const other = sourcesReachingSpace(provider.id, space).find((twin) => twin.sourceId !== ownRecord);
   if (other) {
     throw connectRefusal(other);

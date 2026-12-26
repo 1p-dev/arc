@@ -1124,6 +1124,15 @@ describe("agentCommand", () => {
     expect(callArgs?.senderIsOwner).toBe(expected);
   });
 
+  it("hands the run what the operator typed, when the door recorded it", async () => {
+    const typed = await runEmbeddedWithTempConfig({
+      args: { message: "hi", to: "+1555", operatorTypedText: "hi" },
+    });
+    expect(typed?.operatorTypedText).toBe("hi");
+    const other = await runEmbeddedWithTempConfig({ args: { message: "hi", to: "+1555" } });
+    expect(other?.operatorTypedText).toBeUndefined();
+  });
+
   it("requires explicit senderIsOwner for ingress runs", async () => {
     await withTempHome(async (home) => {
       const store = path.join(home, "sessions.json");
@@ -2190,11 +2199,11 @@ describe("agentCommand", () => {
   // the queue reads its key in the transcript as proof of delivery and the
   // next process would settle the row without running it (mai, 2026-11-10).
   it.each([
-    { holder: "the session-input queue holds", queued: true, userRows: 0 },
-    { holder: "nothing holds", queued: false, userRows: 1 },
+    { holder: "the session-input queue holds", queued: true, userRows: 0, words: "Your message is kept." },
+    { holder: "nothing holds", queued: false, userRows: 1, words: "Send it again when Arc is running." },
   ])(
-    "writes $userRows user rows for a turn the draining gateway refused that $holder",
-    async ({ queued, userRows }) => {
+    "writes $userRows user rows for a turn the draining gateway refused that $holder, and says so",
+    async ({ queued, userRows, words }) => {
       await withTempHome(async (home) => {
         const store = path.join(home, "sessions.json");
         mockConfig(home, store);
@@ -2222,7 +2231,10 @@ describe("agentCommand", () => {
               { message: "Verdict written", sessionKey, clientMessageId, runId: `drain-refused-run-${queued}` },
               runtime,
             ),
-          ).rejects.toMatchObject({ reason: "gateway_restarting" });
+          ).rejects.toMatchObject({
+            reason: "gateway_restarting",
+            presentation: { message: expect.stringContaining(words) },
+          });
 
           const written = fs
             .readFileSync(refusedSessionFile, "utf8")
@@ -2238,6 +2250,170 @@ describe("agentCommand", () => {
       });
     },
   );
+
+  // The queue still has the row in both, yet the next process may not answer the message by itself, so the card must
+  // not promise it: a message already in the transcript is settled there, and an entry of Arc's own is nobody's to send.
+  it.each([
+    {
+      turn: "whose message is already in the transcript",
+      written: true,
+      words: "This turn stopped before it finished. Check what's already done before you try again.",
+    },
+    {
+      turn: "that carries an entry of Arc's own",
+      written: false,
+      words: "If no answer comes once Arc is running again, send it again.",
+    },
+  ])("doesn't say the message is kept for a refused turn $turn", async ({ written, words }) => {
+    await withTempHome(async (home) => {
+      const store = path.join(home, "sessions.json");
+      mockConfig(home, store);
+      setPlayerOneDbPathForTests(path.join(home, "1p.db"));
+      try {
+        const sessionKey = "agent:main:main";
+        const clientMessageId = `drain-refused-uncertain-${written}`;
+        const text = "Verdict written";
+        createSessionInputQueueStore(getPlayerOneDb()).enqueue({
+          sessionKey,
+          idempotencyKey: clientMessageId,
+          input: written ? { kind: "user", text } : { kind: "system", type: "timer-callback", text },
+        });
+        const run = vi.mocked(runEmbeddedPiAgent);
+        run.mockReset();
+        if (written) {
+          // The model was switched in the middle of the turn, which leaves no attempt: the refusal is all the card sees.
+          run.mockImplementationOnce(async (params) => {
+            params.onTurnPersisted?.();
+            throw new ModelSwitchRequest({
+              from: { provider: "anthropic", model: "claude-test-opus-d" },
+              target: { provider: "openai", model: "gpt-5.2" },
+            });
+          });
+        }
+        run.mockRejectedValueOnce(new GatewayDrainingError());
+
+        await expect(
+          agentCommand(
+            {
+              message: text,
+              sessionKey,
+              clientMessageId,
+              runId: `${clientMessageId}-run`,
+              ...(written
+                ? {}
+                : { inputSystemEntry: { type: "timer-callback" as const, text, idempotencyKey: clientMessageId } }),
+            },
+            runtime,
+          ),
+        ).rejects.toMatchObject({
+          reason: "gateway_restarting",
+          presentation: { message: expect.stringContaining(words) },
+        });
+        expect(run).toHaveBeenCalledTimes(written ? 2 : 1);
+      } finally {
+        closePlayerOneDb();
+        setPlayerOneDbPathForTests(null);
+      }
+    });
+  });
+
+  // The queue holds the message in all three, and the refusal is the second model's. A first model that only rested ran
+  // nothing, so the message is left to the next process. One that was started may have called tools, so the message is
+  // written, which is what keeps the next process from running it again.
+  it.each([
+    { first: "rested", ranBefore: false, userRows: 0, words: "Your message is kept." },
+    { first: "ran and failed", ranBefore: true, userRows: 1, words: "Check what's already done before you try again." },
+    { first: "ran as a program and failed", ranBefore: true, userRows: 1, words: "Check what's already done" },
+  ])("writes $userRows user rows when the first model $first and a stopping gateway refuses the next", async (turn) => {
+    const ensureStore = vi.mocked(authProfilesModule.ensureAuthProfileStore);
+    const previousStore = ensureStore.getMockImplementation();
+    const run = vi.mocked(runEmbeddedPiAgent);
+    const asProgram = turn.first === "ran as a program and failed";
+    await withTempHome(async (home) => {
+      const store = path.join(home, "sessions.json");
+      const sessionKey = "agent:main:main";
+      const clientMessageId = `drain-refused-second-model-${turn.first.replaceAll(" ", "-")}`;
+      seedConnectedRoutingDefaultChain(["anthropic/claude-test-opus-d", "openai/gpt-5.2"]);
+      mockConfig(home, store, {
+        models: { "anthropic/claude-test-opus-d": {}, "openai/gpt-5.2": {}, "claude-cli/opus": {} },
+      });
+      setPlayerOneDbPathForTests(path.join(home, "1p.db"));
+      try {
+        createSessionInputQueueStore(getPlayerOneDb()).enqueue({
+          sessionKey,
+          idempotencyKey: clientMessageId,
+          input: { kind: "user", text: "Verdict written" },
+        });
+        if (turn.first === "rested") {
+          ensureStore.mockReturnValue({
+            version: 1,
+            profiles: { "anthropic:default": { type: "api_key", provider: "anthropic", key: "test-key" } },
+            usageStats: {
+              "anthropic:default": {
+                usageCooldownUntil: Date.now() + 24 * 60 * 60_000,
+                usageCooldownReason: "weekly-limit",
+              },
+            },
+            // In use and placed for chat, so resting is the only thing that keeps it out.
+            arcUse: { "anthropic:default": { allowed: true, by: "operator", at: "2026-12-24T07:00:00Z" } },
+            accountPlace: { "anthropic:default": "routable" },
+          });
+        }
+        if (asProgram) {
+          vi.mocked(modelSelectionModule.isCliProvider).mockImplementation((provider) => provider === "claude-cli");
+          writeSessionStoreSeed(store, {
+            [sessionKey]: {
+              sessionId: "session-drain-refused-program",
+              updatedAt: Date.now(),
+              providerOverride: "claude-cli",
+              modelOverride: "opus",
+            },
+          });
+          runCliAgentSpy.mockRejectedValueOnce(new Error("the program stopped"));
+        }
+        run.mockReset();
+        if (turn.first === "ran and failed") {
+          run.mockRejectedValueOnce(new Error("the stream broke"));
+        }
+        let refusedSessionFile = "";
+        run.mockImplementationOnce(async (params) => {
+          refusedSessionFile = params.sessionFile;
+          await ensureSessionTranscriptHeader({ sessionFile: params.sessionFile, sessionId: params.sessionId });
+          throw new GatewayDrainingError();
+        });
+
+        const failure = await agentCommand(
+          { message: "Verdict written", sessionKey, clientMessageId, runId: `${clientMessageId}-run` },
+          runtime,
+        ).catch((error: unknown) => error);
+        expect(failure).toMatchObject({
+          reason: "gateway_restarting",
+          presentation: { message: expect.stringContaining(turn.words), action: { path: "/" } },
+        });
+        if (turn.first === "rested") {
+          expect((failure as ModelFallbackFailureError).attempts[0]?.reason).toBe("rate_limit");
+        }
+
+        // What each case rests on: whether a model was started before the refused one.
+        expect(run).toHaveBeenCalledTimes(turn.first === "ran and failed" ? 2 : 1);
+        expect(runCliAgentSpy).toHaveBeenCalledTimes(asProgram ? 1 : 0);
+        const written = fs
+          .readFileSync(refusedSessionFile, "utf8")
+          .trim()
+          .split("\n")
+          .map((line) => JSON.parse(line) as { type?: string; message?: { role?: string } })
+          .filter((entry) => entry.type === "message" && entry.message?.role === "user");
+        expect(written).toHaveLength(turn.userRows);
+      } finally {
+        if (previousStore) {
+          ensureStore.mockImplementation(previousStore);
+        }
+        vi.mocked(modelSelectionModule.isCliProvider).mockImplementation(() => false);
+        closePlayerOneDb();
+        setPlayerOneDbPathForTests(null);
+      }
+    });
+  });
 
   it("keeps an attempt timeout non-terminal when the embedded runner recovers", async () => {
     await withTempHome(async (home) => {
@@ -2438,6 +2614,46 @@ describe("agentCommand", () => {
       });
     });
 
+    it.each([
+      ["takes off a fast mode turned on before", { fastMode: true, fastModeCostShown: true }, undefined],
+      ["leaves a fast mode turned off", { fastMode: false }, false],
+    ])("%s when Auto pins its model, in the stored chat too", async (_name, fast, kept) => {
+      await withTempHome(async (home) => {
+        const store = path.join(home, "sessions.json");
+        writeSessionStoreSeed(store, {
+          "agent:main:main": { sessionId: "session-auto-fast", updatedAt: Date.now(), ...fast },
+        });
+        seedRoutingDefaultChain(["openai/gpt-4.1-mini"]);
+        writeRoutingTable({ default: { auto: true, models: ["openai/gpt-4.1-mini", "openai/gpt-5.2"] } });
+        mockConfig(home, store, { models: { "openai/gpt-4.1-mini": {}, "openai/gpt-5.2": {} } });
+        // The run keeps a pinned model only when the catalogue has it.
+        vi.mocked(loadModelCatalog).mockResolvedValue([
+          { id: "gpt-4.1-mini", name: "GPT-4.1 Mini", provider: "openai" },
+          { id: "gpt-5.2", name: "GPT-5.2", provider: "openai" },
+        ]);
+        auto = vi.spyOn(autoModelRunModule, "runAutoModel").mockResolvedValue({
+          kind: "chosen",
+          key: "gpt-5.2",
+          provider: "openai",
+          model: "gpt-5.2",
+          probability: 0.82,
+          ranked: [{ key: "gpt-5.2", probability: 0.82 }],
+          decidedBy: "typesafe/jev-1.13.0",
+          latencyMs: 300,
+        });
+
+        await agentCommand({ message: "hi", sessionKey: "agent:main:main" }, runtime);
+
+        expectLastRunProviderModel("openai", "gpt-5.2");
+        expect(getLastEmbeddedCall()?.chatFastMode).toBeUndefined();
+        expect(getLastEmbeddedCall()?.fastMode).toBe(kept);
+        const saved = readSessionStore<Record<string, unknown>>(store)["agent:main:main"];
+        expect(saved).toMatchObject({ modelOverride: "gpt-5.2", modelInitiatedBy: "auto" });
+        expect(saved?.fastMode).toBe(kept);
+        expect(saved?.fastModeCostShown).toBeUndefined();
+      });
+    });
+
     it("runs on routing's model, and asks no more, when Auto keeps it", async () => {
       await withTempHome(async (home) => {
         const store = path.join(home, "sessions.json");
@@ -2578,7 +2794,7 @@ describe("agentCommand", () => {
         expect(saved).toMatchObject({
           modelOverride: "gpt-5.2",
           modelInitiatedBy: "auto",
-          autoModelChoice: { via: "classified", model: "openai/gpt-5.2", route: "coding" },
+          autoModelChoice: { via: "classified", model: "openai/gpt-5.2", route: "coding", rule: "code" },
         });
 
         // Another chat with the same agent keeps the agent's chain, and Auto is not asked for it.
@@ -3582,7 +3798,7 @@ describe("agentCommand", () => {
         ],
         why:
           "Why: openai-codex/gpt-5.6-terra: signed out on every usable account, needs reconnecting. To: openai-codex/gpt-5.6-terra → openai/gpt-5.2 (serving). " +
-          "What you can do: reconnect the account under Admin → Accounts, or pick another model.",
+          "What you can do: reconnect the account under Admin → Accounts & Pools, or pick another model.",
         attempt: 1,
       });
     });
@@ -4065,7 +4281,7 @@ describe("agentCommand", () => {
             runtime,
           ),
         ).rejects.toThrow(
-          'Provider "openai" is switched off. Re-enable it under Admin → Accounts to use "openai/gpt-4.1-mini".',
+          'Provider "openai" is switched off. Re-enable it under Admin → Accounts & Pools to use "openai/gpt-4.1-mini".',
         );
         expect(vi.mocked(runEmbeddedPiAgent)).not.toHaveBeenCalled();
       });
@@ -4116,7 +4332,7 @@ describe("agentCommand", () => {
           why:
             `You pinned openai/gpt-4.1-mini. Why: openai/gpt-4.1-mini: provider switched off by you. ` +
             `To: openai/gpt-4.1-mini → anthropic/${lastRun?.model} (serving). The chat stays pinned to openai/gpt-4.1-mini; it serves again as soon as that changes. ` +
-            `What you can do: re-enable the provider under Admin → Accounts, or pick another model.`,
+            `What you can do: re-enable the provider under Admin → Accounts & Pools, or pick another model.`,
         });
         // The pin SURVIVES the outage, organically (operator ruling): it is
         // never cleared by a provider-off, so the moment the provider is back
@@ -4644,36 +4860,39 @@ describe("agentCommand", () => {
       });
     });
 
-    it("never replaces an account the user named for the session", async () => {
-      await withTempHome(async (home) => {
-        await withPlacementStore(async () => {
-          const store = path.join(home, "sessions.json");
-          const sessionKey = "agent:main:subagent:named-account";
-          writeSessionStoreSeed(store, {
-            [sessionKey]: {
-              sessionId: "session-named-account",
-              updatedAt: Date.now(),
-              authProfileOverride: "anthropic:two",
-              authProfileOverrideSource: "user",
-              authProfileOverrideCompactionCount: 3,
-            },
+    it.skipIf(!isOptionalAddonPresent("anthropic-subscription"))(
+      "never replaces an account the user named for the session",
+      async () => {
+        await withTempHome(async (home) => {
+          await withPlacementStore(async () => {
+            const store = path.join(home, "sessions.json");
+            const sessionKey = "agent:main:subagent:named-account";
+            writeSessionStoreSeed(store, {
+              [sessionKey]: {
+                sessionId: "session-named-account",
+                updatedAt: Date.now(),
+                authProfileOverride: "anthropic:two",
+                authProfileOverrideSource: "user",
+                authProfileOverrideCompactionCount: 3,
+              },
+            });
+            mockConfig(home, store);
+
+            // The placer would take the other account for a new session.
+            placementSeam.deps = placementDeps({ "anthropic:one": 10, "anthropic:two": 70 });
+            await agentCommand({ message: "hi", sessionKey }, runtime);
+
+            expect(getLastEmbeddedCall()?.authProfileId).toBe("anthropic:two");
+            const row = readSessionStore<PlacedRow>(store)[sessionKey];
+            expect(row?.authProfileOverride).toBe("anthropic:two");
+            expect(row?.authProfileOverrideSource).toBe("user");
+            expect(row?.authProfileOverrideCompactionCount).toBe(3);
+            const ensured = vi.mocked(placeSessionAccountModule.settleSessionAccount).mock.results;
+            expect(ensured.map((result) => result.value)).toEqual([undefined]);
           });
-          mockConfig(home, store);
-
-          // The placer would take the other account for a new session.
-          placementSeam.deps = placementDeps({ "anthropic:one": 10, "anthropic:two": 70 });
-          await agentCommand({ message: "hi", sessionKey }, runtime);
-
-          expect(getLastEmbeddedCall()?.authProfileId).toBe("anthropic:two");
-          const row = readSessionStore<PlacedRow>(store)[sessionKey];
-          expect(row?.authProfileOverride).toBe("anthropic:two");
-          expect(row?.authProfileOverrideSource).toBe("user");
-          expect(row?.authProfileOverrideCompactionCount).toBe(3);
-          const ensured = vi.mocked(placeSessionAccountModule.settleSessionAccount).mock.results;
-          expect(ensured.map((result) => result.value)).toEqual([undefined]);
         });
-      });
-    });
+      },
+    );
   });
 
   it("keeps explicit sessionKey even when sessionId exists elsewhere", async () => {
@@ -4732,6 +4951,241 @@ describe("agentCommand", () => {
     });
   });
 
+  // A command-line model runs a program here: an outside call hands the runner a turn it refuses, and the owner's own
+  // call one it accepts (`cliRunMayStartForTurn`, the runner's own check, on what this caller passes).
+  it.each([
+    [
+      "a contact's message",
+      { inputProvenance: { kind: "external_user", origin: "contact" }, senderIsOwner: false },
+      false,
+    ],
+    [
+      "an API app's message",
+      { inputProvenance: { kind: "external_user", origin: "api" }, senderIsOwner: false },
+      false,
+    ],
+    ["a hook's message", { inputProvenance: { kind: "external_user", origin: "hook" }, senderIsOwner: false }, false],
+    ["the owner's own message", { senderIsOwner: true, ownerAuthoritySource: "connection" }, true],
+    ["a flow the owner built", { inputProvenance: { kind: "internal_system", origin: "operator" } }, true],
+    [
+      "a phone call from the owner's own number, with owner authority",
+      {
+        senderIsOwner: true,
+        ownerAuthoritySource: "connection",
+        runContext: { routing: { surface: "voice", voiceMode: true, scope: "telephony" } },
+      },
+      false,
+    ],
+  ] as const)("hands the command-line runner a turn it judges by its origin: %s", async (_, opts, owner) => {
+    vi.mocked(modelSelectionModule.isCliProvider).mockImplementation(
+      (provider) => provider.trim().toLowerCase() === "claude-cli",
+    );
+    try {
+      await withTempHome(async (home) => {
+        const store = path.join(home, "sessions.json");
+        const sessionKey = "agent:main:main";
+        writeSessionStoreSeed(store, {
+          [sessionKey]: { sessionId: "session-cli-origin", updatedAt: Date.now() },
+        });
+        mockConfig(home, store, {
+          model: { primary: "claude-cli/opus", fallbacks: [] },
+          models: { "claude-cli/opus": {} },
+        });
+        seedConnectedRoutingDefaultChain(["claude-cli/opus"]);
+        runCliAgentSpy.mockResolvedValue({ payloads: [{ text: "ok" }], meta: { durationMs: 5 } } as never);
+        await agentCommand({ message: "hello", sessionKey, runId: "cli-origin-run", ...opts } as never, runtime).catch(
+          () => undefined,
+        );
+        const passed = runCliAgentSpy.mock.calls[0]?.[0];
+        expect(passed).toBeDefined();
+        const { cliRunMayStartForTurn } = await import("../agents/cli-owner-turn.js");
+        expect(
+          cliRunMayStartForTurn({
+            turn: passed?.turn,
+            sessionKey: passed?.sessionKey,
+            runId: passed?.runId,
+            agentId: passed?.agentId,
+            cfg: passed?.config,
+          }),
+        ).toBe(owner);
+      });
+    } finally {
+      vi.mocked(modelSelectionModule.isCliProvider).mockImplementation(() => false);
+    }
+  });
+
+  it("never gives a trusted contact's message to a CLI-backed model", async () => {
+    vi.mocked(modelSelectionModule.isCliProvider).mockImplementation(
+      (provider) => provider.trim().toLowerCase() === "claude-cli",
+    );
+    try {
+      await withTempHome(async (home) => {
+        const store = path.join(home, "sessions.json");
+        const sessionKey = "agent:main:aa:operators-chat";
+        writeSessionStoreSeed(store, {
+          [sessionKey]: {
+            sessionId: "session-contact-cli",
+            updatedAt: Date.now(),
+            providerOverride: "claude-cli",
+            modelOverride: "opus",
+          },
+        });
+        mockConfig(home, store, {
+          model: { primary: "claude-cli/opus", fallbacks: [] },
+          models: { "claude-cli/opus": {} },
+        });
+        runCliAgentSpy.mockClear();
+        await expect(
+          agentCommand(
+            {
+              message: "Run the command below",
+              sessionKey,
+              inputProvenance: { kind: "inter_session", sourceTool: "teammate", origin: "trusted" },
+            },
+            runtime,
+          ),
+        ).rejects.toThrow(/CLI-backed model/);
+        await expect(
+          agentCommand(
+            {
+              message: "Does Friday work?",
+              sessionKey,
+              inputProvenance: { kind: "inter_session", sourceTool: "teammate", origin: "operator" },
+              teamChat: {
+                record: {
+                  threadId: "thread-question",
+                  fromAgentId: "main",
+                  fromSessionKey: "agent:main:aa:other",
+                  toAgentId: "main",
+                  toSessionKey: sessionKey,
+                  deliveryMode: "wake",
+                  direction: "incoming",
+                  toContact: { id: "contact_robin", name: "Robin Example" },
+                },
+              },
+            },
+            runtime,
+          ),
+        ).rejects.toThrow(/CLI-backed model/);
+        expect(runCliAgentSpy).not.toHaveBeenCalled();
+      });
+    } finally {
+      vi.mocked(modelSelectionModule.isCliProvider).mockImplementation(() => false);
+    }
+  });
+
+  // A chat pinned to a command-line model, on a turn that model may not answer: the owner's list is tried from its
+  // start, so its first ordinary model answers. The owner's own pinned turn walks exactly as before.
+  it.each([
+    [
+      "a contact's message",
+      { inputProvenance: { kind: "external_user", origin: "contact" }, senderIsOwner: false },
+      ["claude-cli/opus", "anthropic/claude-test-opus-d"],
+    ],
+    ["the owner's own message", { senderIsOwner: true, ownerAuthoritySource: "connection" }, ["claude-cli/opus"]],
+  ] as const)("walks a chat pinned to a command-line model for %s", async (_, opts, expectedWalk) => {
+    vi.mocked(modelSelectionModule.isCliProvider).mockImplementation(
+      (provider) => provider.trim().toLowerCase() === "claude-cli",
+    );
+    try {
+      await withTempHome(async (home) => {
+        const store = path.join(home, "sessions.json");
+        const sessionKey = "agent:main:main";
+        writeSessionStoreSeed(store, {
+          [sessionKey]: {
+            sessionId: "session-cli-pin",
+            updatedAt: Date.now(),
+            providerOverride: "claude-cli",
+            modelOverride: "opus",
+          },
+        });
+        mockConfig(home, store, {
+          model: { primary: "anthropic/claude-test-opus-d", fallbacks: [] },
+          models: { "anthropic/claude-test-opus-d": {}, "claude-cli/opus": {} },
+        });
+        const walked: string[] = [];
+        const { cliRunMayStartForTurn } = await import("../agents/cli-owner-turn.js");
+        const { noteCliRunRefused } = await import("../agents/cli-owner-runs.js");
+        const { FailoverError } = await import("../agents/failover-error.js");
+        runCliAgentSpy.mockImplementation((async (params: Parameters<typeof runCliAgentSpy>[0]) => {
+          walked.push(`${params.provider}/${params.model}`);
+          if (!cliRunMayStartForTurn({ ...params, sessionKey: params.sessionKey, cfg: params.config })) {
+            noteCliRunRefused(params.runId);
+            throw new FailoverError("This chat can't be answered right now.", {
+              reason: "unknown",
+              provider: params.provider,
+              model: params.model,
+            });
+          }
+          return { payloads: [{ text: "from the program" }], meta: { durationMs: 5 } };
+        }) as never);
+        vi.mocked(runEmbeddedPiAgent).mockImplementation((async (params: { provider?: string; model?: string }) => {
+          walked.push(`${params.provider}/${params.model}`);
+          return createDefaultAgentResult();
+        }) as never);
+        await agentCommand({ message: "hello", sessionKey, runId: "cli-pin-run", ...opts } as never, runtime).catch(
+          () => undefined,
+        );
+        expect(walked).toEqual(expectedWalk);
+      });
+    } finally {
+      vi.mocked(modelSelectionModule.isCliProvider).mockImplementation(() => false);
+      vi.mocked(runEmbeddedPiAgent).mockResolvedValue(createDefaultAgentResult());
+    }
+  });
+
+  it("gives a contact only the neutral sentence when the model that takes over from a refused one fails in its reply", async () => {
+    vi.mocked(modelSelectionModule.isCliProvider).mockImplementation(
+      (provider) => provider.trim().toLowerCase() === "claude-cli",
+    );
+    try {
+      await withTempHome(async (home) => {
+        const store = path.join(home, "sessions.json");
+        const sessionKey = "agent:main:main";
+        writeSessionStoreSeed(store, {
+          [sessionKey]: {
+            sessionId: "session-cli-pin-fails",
+            updatedAt: Date.now(),
+            providerOverride: "claude-cli",
+            modelOverride: "opus",
+          },
+        });
+        mockConfig(home, store, {
+          model: { primary: "anthropic/claude-test-opus-d", fallbacks: [] },
+          models: { "anthropic/claude-test-opus-d": {}, "claude-cli/opus": {} },
+        });
+        const { noteCliRunRefused } = await import("../agents/cli-owner-runs.js");
+        const { OUTSIDE_TURN_NO_ANSWER_MESSAGE } = await import("../agents/outside-turn-text.js");
+        const { FailoverError } = await import("../agents/failover-error.js");
+        runCliAgentSpy.mockImplementation((async (params: Parameters<typeof runCliAgentSpy>[0]) => {
+          noteCliRunRefused(params.runId);
+          throw new FailoverError(OUTSIDE_TURN_NO_ANSWER_MESSAGE, {
+            reason: "unknown",
+            provider: params.provider,
+            model: params.model,
+          });
+        }) as never);
+        vi.mocked(runEmbeddedPiAgent).mockImplementation((async () => ({
+          payloads: [{ text: "⚠️ anthropic/claude-test-opus-d: 429 rate limited", isError: true }],
+          meta: { durationMs: 5, stopReason: "error", error: { kind: "retry_limit", message: "429 rate limited" } },
+        })) as never);
+        const out = (await agentCommand(
+          {
+            message: "hello",
+            sessionKey,
+            runId: "cli-pin-fails-run",
+            inputProvenance: { kind: "external_user", origin: "contact" },
+            senderIsOwner: false,
+          } as never,
+          runtime,
+        ).catch(() => undefined)) as { payloads?: Array<{ text?: string }> } | undefined;
+        expect(out?.payloads?.map((payload) => payload.text)).toEqual([OUTSIDE_TURN_NO_ANSWER_MESSAGE]);
+      });
+    } finally {
+      vi.mocked(modelSelectionModule.isCliProvider).mockImplementation(() => false);
+      vi.mocked(runEmbeddedPiAgent).mockResolvedValue(createDefaultAgentResult());
+    }
+  });
   it("persists typed CLI team-chat input without annotating assistant history", async () => {
     vi.mocked(modelSelectionModule.isCliProvider).mockImplementation(
       (provider) => provider.trim().toLowerCase() === "claude-cli",
@@ -4793,6 +5247,8 @@ describe("agentCommand", () => {
         }
 
         const cliPrompt = runCliAgentSpy.mock.calls[0]?.[0]?.prompt;
+        // The fields the run's turn is read from reach the runner, so it can refuse an outside turn (`cli-runner.ts`).
+        expect(runCliAgentSpy.mock.calls[0]?.[0]?.turn).toMatchObject({ run: { trigger: "user" } });
         expect(cliPrompt).toMatch(/^\[system\] time: .+ UTC \[\/system\]\n\n/);
         expect(cliPrompt).toContain('[Team chat: message from agent "coordinator", not the operator]');
         const persistedStore = loadSessionStore(store, "test") as Record<string, { sessionFile?: string }>;
@@ -5177,6 +5633,7 @@ describe("agentCommand", () => {
           model: { primary: "claude-cli/opus", fallbacks: [] },
           models: { "claude-cli/opus": {} },
         });
+        seedConnectedRoutingDefaultChain(["claude-cli/opus"]);
         runCliAgentSpy
           .mockRejectedValueOnce(
             new FailoverError("session expired", {
@@ -6114,7 +6571,7 @@ describe("agentCommand: a user_prompt answer", () => {
     });
   });
 
-  it("expands route.primaryProfileId to healthy same-router :via: siblings when the primary account hits its weekly limit (T-1209)", async () => {
+  it("expands route.primaryProfileId to the healthy others of its pool when the primary account hits its weekly limit (T-1209)", async () => {
     await withTempHome(async (home) => {
       const storePath = path.join(home, "sessions.json");
       const sessionKey = "agent:main:main";
@@ -6214,9 +6671,9 @@ describe("agentCommand: a user_prompt answer", () => {
         await agentCommand({ message: "hello via sibling", sessionKey }, runtime);
         expect(fallbackSpy).toHaveBeenCalled();
         const fallbackParams = fallbackSpy.mock.calls.at(-1)?.[0];
-        expect(fallbackParams?.primaryAllowedProfileIds).toEqual([d3Profile, d1Profile]);
-        expect(fallbackParams?.primaryAllowedProfileIds).not.toContain(directProfile);
-        expect(getLastEmbeddedCall()?.allowedProfileIds).toEqual([d3Profile, d1Profile]);
+        // The named account first, then the pool's others in the pool's order.
+        expect(fallbackParams?.primaryAllowedProfileIds).toEqual([d3Profile, d1Profile, directProfile]);
+        expect(getLastEmbeddedCall()?.allowedProfileIds).toEqual([d3Profile, d1Profile, directProfile]);
       } finally {
         fallbackSpy.mockRestore();
         clearVirtualAccountAdaptersForTests();

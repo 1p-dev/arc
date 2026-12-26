@@ -241,4 +241,71 @@ describe("sweepStaleJournalWaits", () => {
       expect(item.input.text).toContain("T-still-waiting");
     }
   });
+
+  it("marks stale-wait notices as without owner authority when any delivered wait belongs to a harness", async () => {
+    const boundAgent = "agent:custom:subagent:bound-harness";
+    const harnessAcpMeta = {
+      backend: "acpx",
+      agent: "codex",
+      runtimeSessionName: "bound-harness",
+      mode: "persistent" as const,
+      state: "idle" as const,
+      lastActivityAt: NOW,
+    };
+    const sessions: Record<string, StaleWaitSessionMeta> = {
+      ...LIVE_SESSIONS,
+      [boundAgent]: {
+        canonicalKey: boundAgent,
+        row: { label: "bound", role: "worker", spawnedBy: OPS_LEAD, rootSessionKey: ROOT, acp: harnessAcpMeta },
+        trashed: false,
+      },
+    };
+
+    // Mixed batch: ROOT receives waits from both a harness (WORKER) and an ordinary lead (ARC_LEAD);
+    // ARC_LEAD receives WORKER + ARC_LEAD; OPS_LEAD receives only its own wait when boundAgent is not included.
+    const mixed = makeDeps({
+      waits: [
+        makeWait({ entryId: 601, taskId: "task-harness", sessionKey: WORKER }),
+        makeWait({ entryId: 602, taskId: "task-ordinary", sessionKey: OPS_LEAD, managerKey: ROOT }),
+      ],
+      sessions,
+    });
+    await sweepStaleJournalWaits(mixed.deps);
+    const toRoot = mixed.delivered.find((item) => item.sessionKey === ROOT);
+    const toArc = mixed.delivered.find((item) => item.sessionKey === ARC_LEAD);
+    const toOps = mixed.delivered.find((item) => item.sessionKey === OPS_LEAD);
+    expect(toRoot).toBeDefined();
+    expect(toArc).toBeDefined();
+    expect(toOps).toBeDefined();
+    expect(toRoot?.input.kind === "system" ? toRoot.input.data?.ownerAuthorityWithheld : undefined).toBe(true);
+    expect(toArc?.input.kind === "system" ? toArc.input.data?.ownerAuthorityWithheld : undefined).toBe(true);
+    expect(toOps?.input.kind === "system" ? toOps.input.data?.ownerAuthorityWithheld : undefined).toBeUndefined();
+
+    // Non-ACP key carrying row.acp is also marked.
+    const byRowAcp = makeDeps({
+      waits: [makeWait({ entryId: 603, taskId: "task-bound", sessionKey: boundAgent, managerKey: OPS_LEAD })],
+      sessions,
+    });
+    await sweepStaleJournalWaits(byRowAcp.deps);
+    expect(byRowAcp.delivered).toHaveLength(2);
+    for (const item of byRowAcp.delivered) {
+      expect(item.input.kind === "system" ? item.input.data?.ownerAuthorityWithheld : undefined).toBe(true);
+    }
+
+    // If a harness wait in the batch is superseded before delivery, the surviving ordinary-only batch is unmarked.
+    const supersededHarness = makeDeps({
+      waits: [
+        makeWait({ entryId: 604, taskId: "task-harness-closed", sessionKey: WORKER }),
+        makeWait({ entryId: 605, taskId: "task-ordinary-open", sessionKey: OPS_LEAD, managerKey: ROOT }),
+      ],
+      sessions,
+    });
+    supersededHarness.deps.filterStillOpen = (entryIds) => entryIds.filter((id) => id !== 604);
+    await sweepStaleJournalWaits(supersededHarness.deps);
+    const rootAfterDrop = supersededHarness.delivered.find((item) => item.sessionKey === ROOT);
+    expect(rootAfterDrop).toBeDefined();
+    expect(
+      rootAfterDrop?.input.kind === "system" ? rootAfterDrop.input.data?.ownerAuthorityWithheld : undefined,
+    ).toBeUndefined();
+  });
 });

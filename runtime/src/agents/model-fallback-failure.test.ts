@@ -3,7 +3,9 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ROUTING_STORE_UNAVAILABLE_POOL_REFUSAL } from "../canon/account-pools-unreadable.js";
 import { REASON_POLICY, type FailoverReason } from "../canon/reason-policy.js";
+import { EXTENSION_STATE_UNREADABLE_ERROR_CODE } from "./auth-profiles/extension-ready.js";
 import { describeFailoverError } from "./failover-error.js";
 import {
   UNCLASSIFIED_FAILURE_HEADLINE,
@@ -15,6 +17,7 @@ import {
   serializeTerminalModelFailure,
   presentTerminalModelFailure,
 } from "./model-fallback-failure.js";
+import { REMOVED_ROUTE_ACCOUNT_ERROR_CODE } from "./routing/removed-account-refusal.js";
 
 describe("presentTerminalModelFailure", () => {
   it("turns an auth-only failure into provider reconnect guidance", () => {
@@ -37,6 +40,29 @@ describe("presentTerminalModelFailure", () => {
     });
     expect(result.message).toContain("Reconnect this Claude account");
     expect(result.message).not.toContain("401");
+  });
+
+  it("says how to repair account pools that can't be read, and never to reconnect a provider", () => {
+    const refused = {
+      message: "All models failed",
+      attempts: [
+        {
+          provider: "anthropic",
+          model: "claude-test",
+          error: ROUTING_STORE_UNAVAILABLE_POOL_REFUSAL,
+          reason: "auth" as const,
+        },
+      ],
+    };
+    const failure = createModelFallbackFailureError(refused);
+    const outsiders = createModelFallbackFailureError({ ...refused, poolHint: { outside: true } });
+    expect(formatTerminalModelFailureForUser(outsiders)).not.toContain("Account pools and save");
+
+    const text = formatTerminalModelFailureForUser(failure);
+    expect(text).toContain("The account pools can't be read");
+    expect(text).toContain("choose its pools again under Account pools and save");
+    const { title, message, action, why, remedy, errors } = failure.presentation;
+    expect(JSON.stringify({ title, message, action, why, remedy, errors })).not.toMatch(/reconnect/i);
   });
 
   it.each([
@@ -77,6 +103,117 @@ describe("presentTerminalModelFailure", () => {
   // fix a model chain that was never broken. They added an account and
   // refreshed auth chasing it. A malformed conversation is not a configuration
   // fault and no chain edit or rotation can fix it.
+  it("names the account the turn named when its sign-in no longer works", () => {
+    const attempt = {
+      provider: "openai-codex",
+      model: "gpt-test",
+      error: "OAuth session for openai-codex can no longer be refreshed. Reconnect this provider account.",
+      reason: "auth_permanent" as const,
+    };
+    const named = presentTerminalModelFailure({
+      attempts: [{ ...attempt, namedAccount: "ChatGPT subscription (Work)" }],
+    });
+    expect(named.title).toBe("ChatGPT sign-in expired");
+    expect(named.message).toContain("Reconnect ChatGPT subscription (Work) under Admin → Accounts & Pools.");
+    expect(presentTerminalModelFailure({ attempts: [attempt] }).message).toContain("Reconnect this ChatGPT account");
+  });
+
+  describe("when the account picked for the turn is out for good", () => {
+    const limited = {
+      provider: "openai",
+      model: "gpt-test",
+      // A genuine ceiling (carries "exceeded"): a bare "rate limited" presents as overloaded.
+      error: "429 rate limit exceeded",
+      reason: "rate_limit" as const,
+      dispatched: true as const,
+    };
+    const picked = {
+      provider: "google-antigravity",
+      model: "gemini-test",
+      error: "Provider google-antigravity has suspended issue (skipping all models)",
+      reason: "suspended" as const,
+      namedAccount: "Google Antigravity (Work)",
+    };
+    const present = (attempts: Parameters<typeof presentTerminalModelFailure>[0]["attempts"], modelPicked = true) =>
+      presentTerminalModelFailure({
+        attempts,
+        modelPicked,
+        requestedRef: "google-antigravity/gemini-test",
+        availableProviderIds: ["openrouter"],
+      });
+
+    it("says a suspended pick first, what else failed, and how to go on without it", () => {
+      const card = present([picked, limited]);
+      expect(card.title).toBe("The picked account is suspended");
+      expect(card.message).toContain("Google Antigravity suspended the picked account, Google Antigravity (Work)");
+      expect(card.message).toContain("can appeal with Google Antigravity");
+      expect(card.message).toContain("No other model answered: openai/gpt-test: rate-limited");
+      expect(card.message).toContain(
+        "To go on without this account, pick another model for this chat, or choose Your routing in the model picker.",
+      );
+      expect(card.action).toEqual({ label: "Review accounts", path: "/admin/accounts" });
+      for (const text of [card.message, card.why, card.remedy]) {
+        expect(text).not.toMatch(/model chain|OpenRouter|per use|other accounts/);
+      }
+      expect(card.availableProviders).toEqual([]);
+      // What the transport and the walk act on is as before.
+      const unnamed = present([{ ...picked, namedAccount: undefined }, limited]);
+      expect(card.reason).toBe(unnamed.reason);
+      expect(card.attempts).toHaveLength(2);
+    });
+
+    it("doesn't send a chat with only its account picked to Your routing, which it follows already", () => {
+      const card = present([picked, limited], false);
+      expect(card.message).toContain("To go on without this account, pick another model for this chat.");
+      expect(`${card.message} ${card.remedy}`).not.toContain("Your routing");
+    });
+
+    it("keeps the card of a removed account in the routing, which is what ended the turn", () => {
+      const removed = {
+        provider: "openai",
+        model: "gpt-test",
+        error: "Your routing chose OpenAI (Old) for this turn, and it was removed on 2026-12-20.",
+        reason: "no_usable_account" as const,
+        code: REMOVED_ROUTE_ACCOUNT_ERROR_CODE,
+      };
+      for (const reason of ["suspended", "auth_permanent"] as const) {
+        const card = present([{ ...picked, reason }, removed]);
+        expect(card.title).toBe("The account in your routing was removed");
+        expect(card.message).toBe(removed.error);
+      }
+    });
+
+    it("gives the provider's own appeal page when it sent one", () => {
+      const error =
+        '403: {"error":{"details":[{"reason":"TOS_VIOLATION","metadata":{"appeal_url":"https://antigravity.google.com/appeal"}}]}}';
+      expect(present([{ ...picked, error }]).message).toContain("can appeal at https://antigravity.google.com/appeal.");
+    });
+
+    it("points a scheduled job at its own setting, and keeps a router's refused key in view", () => {
+      const card = presentTerminalModelFailure({
+        attempts: [picked, { ...limited, keyRejectedBy: ["CLIProxyAPI"] }],
+        requestedRef: "google-antigravity/gemini-test",
+        unattended: true,
+      });
+      expect(card.title).toBe("The picked account is suspended");
+      expect(card.message).toContain("CLIProxyAPI rejected Arc's key");
+      expect(card.message).toContain("change the model or account set for this chat or job");
+      expect(card.message).not.toContain("Your routing");
+    });
+
+    it("says a pick refused for good needs reconnecting, when other models failed for other reasons", () => {
+      const card = present([{ ...picked, reason: "auth_permanent" }, limited]);
+      expect(card.title).toBe("The picked account needs reconnecting");
+      expect(card.message).toContain("Reconnect Google Antigravity (Work) under Admin → Accounts & Pools.");
+      expect(card.message).not.toMatch(/model chain|OpenRouter/);
+    });
+
+    it("leaves the card as it was for a fallback's account, and for one nobody picked", () => {
+      expect(present([limited, picked]).title).not.toContain("picked account");
+      expect(present([{ ...picked, namedAccount: undefined }, limited]).title).not.toContain("picked account");
+    });
+  });
+
   it("names a rejected conversation instead of blaming the model chain", () => {
     const result = presentTerminalModelFailure({
       attempts: [
@@ -170,48 +307,109 @@ describe("presentTerminalModelFailure", () => {
 
     expect(result.reason).toBe("gateway_restarting");
     // No cause recorded: neither promise nor deny a return.
-    expect(result.title).toBe("The gateway is not accepting new work");
-    expect(result.message).toContain("running again");
+    expect(result.title).toBe("Arc can't take new messages right now");
     expect(result.message).not.toContain("groq");
     expect(result.message).not.toContain("fallback chain");
     expect(result.message).not.toContain("No working model");
     expect(result.provider).toBeUndefined();
   });
 
-  // #546: a restart is coming back and a stop may not, so the card says the
-  // true thing for each rather than hedging one string across both. A stop can
-  // reach this card at all only because #509 made SIGTERM drain.
+  // The title names the cause (#546). The last sentence follows one fact only, for every cause alike: a held message
+  // sent again would be done twice, and one nobody holds is never answered.
+  const drainTitles = [
+    { drainCause: "restart" as const, title: "Arc is restarting", lead: "It can't take new messages right now. " },
+    { drainCause: "stop" as const, title: "Arc is stopping", lead: "It can't take new messages right now. " },
+    { drainCause: undefined, title: "Arc can't take new messages right now", lead: "" },
+  ];
+  const whatToDo = [
+    { messageHeld: true, closing: "Your message is kept. Arc will answer it when it is running again." },
+    { messageHeld: false, closing: "Send it again when Arc is running." },
+    { messageHeld: undefined, closing: "If no answer comes once Arc is running again, send it again." },
+  ];
+  it.each(drainTitles.flatMap((cause) => whatToDo.map((held) => ({ ...cause, ...held }))))(
+    "says what to do with the message: cause $drainCause, held $messageHeld",
+    ({ drainCause, title, lead, messageHeld, closing }) => {
+      const result = presentTerminalModelFailure({
+        attempts: [
+          {
+            provider: "anthropic",
+            model: "claude-opus-5",
+            error: "Gateway is draining for restart; new tasks are not accepted",
+            reason: "gateway_restarting",
+            ...(drainCause ? { drainCause } : {}),
+            ...(messageHeld !== undefined ? { messageHeld } : {}),
+          },
+        ],
+        availableProviderIds: ["groq"],
+      });
+
+      expect(result.title).toBe(title);
+      expect(result.message).toBe(`${lead}Nothing is wrong with the model or the account. ${closing}`);
+    },
+  );
+
+  // A refused walk whose earlier models were skipped or failed: the refusal is what ended the turn, whatever they said.
+  const refused = {
+    provider: "openai",
+    model: "gpt-test",
+    error: "Gateway is draining for restart; new tasks are not accepted",
+    reason: "gateway_restarting" as const,
+    drainCause: "restart" as const,
+  };
+  const resting = {
+    provider: "anthropic",
+    model: "claude-opus-5",
+    error: "Provider anthropic is in cooldown",
+    reason: "rate_limit" as const,
+  };
   it.each([
+    { before: "a resting account", first: resting },
+    { before: "a router that rejected Arc's key", first: { ...resting, keyRejectedBy: ["CLIProxyAPI"] } },
     {
-      drainCause: "restart" as const,
-      title: "The gateway is restarting",
-      closing: "Send the message again in a moment.",
-      forbidden: "running again",
+      before: "a picked account that is suspended",
+      first: { ...resting, reason: "suspended" as const, namedAccount: "Anthropic (Work)" },
     },
     {
-      drainCause: "stop" as const,
-      title: "The gateway is shutting down",
-      closing: "It will answer when the instance is running again.",
-      forbidden: "again in a moment",
+      before: "a picked account that needs reconnecting",
+      first: { ...resting, reason: "auth_permanent" as const, namedAccount: "Anthropic (Work)" },
     },
-  ])("says the true thing for a $drainCause", ({ drainCause, title, closing, forbidden }) => {
-    const result = presentTerminalModelFailure({
-      attempts: [
-        {
-          provider: "anthropic",
-          model: "claude-opus-5",
-          error: "Gateway is draining for restart; new tasks are not accepted",
-          reason: "gateway_restarting",
-          drainCause,
-        },
-      ],
-      availableProviderIds: ["groq"],
+    {
+      before: "extensions that can't be read",
+      first: { ...resting, reason: "unknown" as const, code: EXTENSION_STATE_UNREADABLE_ERROR_CODE },
+    },
+  ])("names the restart, and nothing about the provider, after $before", ({ first }) => {
+    const { presentation, reason } = createModelFallbackFailureError({
+      message: "All models failed (2)",
+      attempts: [first, { ...refused, nothingRan: true, messageHeld: true }],
+      requestedRef: "anthropic/claude-opus-5",
+      ruleId: "work-chats",
+      modelPicked: true,
     });
 
-    expect(result.title).toBe(title);
-    expect(result.message).toContain(closing);
-    expect(result.message).not.toContain(forbidden);
-    expect(result.message).not.toContain("groq");
+    expect(reason).toBe("gateway_restarting");
+    expect(presentation).toMatchObject({
+      title: "Arc is restarting",
+      message:
+        // Not "Nothing is wrong with the model or the account": the first one may need attention.
+        "It can't take new messages right now. Your message is kept. Arc will answer it when it is running again.",
+      action: { path: "/" },
+    });
+  });
+
+  it("neither promises an answer nor asks for the message again once a model had started", () => {
+    // Even if a caller called the message held: with work begun, that is not true.
+    const result = presentTerminalModelFailure({
+      attempts: [
+        { ...resting, dispatched: true },
+        { ...refused, nothingRan: false, messageHeld: true },
+      ],
+    });
+
+    expect(result.title).toBe("Arc is restarting");
+    expect(result.message).toBe(
+      "It can't take new messages right now. " +
+        "This turn stopped before it finished. Check what's already done before you try again.",
+    );
   });
 
   it("reports exhausted context capacity instead of a missing model configuration", () => {
@@ -336,7 +534,7 @@ describe("the terminal card carries the explainer (operator, 2026-08-20)", () =>
       { ref: "openai-codex/gpt-5.5", outcome: "skipped", reason: "auth" },
     ]);
     expect(result.why).toBe(
-      "No model could serve this turn. Why: openai-codex/gpt-5.6-terra: signed out on every usable account, needs reconnecting; openai-codex/gpt-5.5: signed out on every usable account, needs reconnecting. To: openai-codex/gpt-5.6-terra → openai-codex/gpt-5.5 (none served). No fallback is configured under Routes, so the chat stopped there. What you can do: add a fallback under Routes so the chat can continue on another model, or reconnect the account under Admin → Accounts, or pick another model.",
+      "No model could serve this turn. Why: openai-codex/gpt-5.6-terra: signed out on every usable account, needs reconnecting; openai-codex/gpt-5.5: signed out on every usable account, needs reconnecting. To: openai-codex/gpt-5.6-terra → openai-codex/gpt-5.5 (none served). No fallback is configured under Routes, so the chat stopped there. What you can do: add a fallback under Routes so the chat can continue on another model, or reconnect the account under Admin → Accounts & Pools, or pick another model.",
     );
     // The existing guidance is untouched beside it.
     expect(result.reason).toBe("auth");
@@ -558,15 +756,6 @@ describe("unclassified provider failures read as a consumer sentence", () => {
     expect(card).toContain("Admin → Routing & Models");
   });
 
-  it("omits the /model clause when a connectable key carries no model ref", () => {
-    const presented = presentTerminalModelFailure({
-      attempts: [{ provider: "openai-codex", model: "gpt-6.2-sol", error: "rate limit", reason: "rate_limit" }],
-      keysThatCouldServe: [{ provider: "openai", profileId: "openai:default", subject: "OpenAI", ref: "   " }],
-    });
-    expect(presented.message).not.toContain("pick it with /model");
-    expect(presented.message).toContain("To let Arc use it automatically");
-  });
-
   it("does NOT tell the customer their models are misconfigured", () => {
     // The inversion: the old copy blamed configuration for a provider fault.
     const error = createModelFallbackFailureError({
@@ -656,58 +845,6 @@ describe("noConnectedProviderFailure", () => {
       reason: "auth",
     });
     expect(presentation.reason).toBe("timeout");
-  });
-
-  it("scopes availability hints to the turn's pool and says when no other account in the pool can serve", () => {
-    const attempt = {
-      provider: "t-route",
-      model: "probe",
-      error: "401 unauthorized",
-      reason: "auth" as const,
-      dispatched: true as const,
-    };
-
-    const emptyPool = presentTerminalModelFailure({
-      attempts: [attempt],
-      availableProviderIds: [],
-      poolHint: { fenced: true, name: "Route test" },
-    });
-    expect(emptyPool.message).toContain("No other account in Route test can serve this; add one to the pool.");
-    expect(emptyPool.message).not.toContain("is connected");
-
-    const unnamedPool = presentTerminalModelFailure({
-      attempts: [attempt],
-      availableProviderIds: [],
-      poolHint: { fenced: true },
-    });
-    expect(unnamedPool.message).toContain(
-      "No other account in this chat's account pool can serve this; add one to the pool.",
-    );
-
-    const oneInPool = presentTerminalModelFailure({
-      attempts: [attempt],
-      availableProviderIds: ["openai"],
-      poolHint: { fenced: true, name: "Route test" },
-    });
-    expect(oneInPool.message).toContain(
-      "OpenAI is connected in Route test but is not in this agent's model chain. Switch to it or add it under Admin → Routing & Models.",
-    );
-
-    const twoInPool = presentTerminalModelFailure({
-      attempts: [attempt],
-      availableProviderIds: ["openai", "groq"],
-      poolHint: { fenced: true, name: "Route test" },
-    });
-    expect(twoInPool.message).toContain("1 other connected provider in Route test is also available.");
-
-    const outsider = presentTerminalModelFailure({
-      attempts: [attempt],
-      availableProviderIds: ["openai"],
-      poolHint: { fenced: true, name: "Route test", outside: true },
-    });
-    expect(outsider.message).not.toContain("Route test");
-    expect(outsider.message).not.toContain("OpenAI");
-    expect(outsider.message).not.toContain("add one to the pool");
   });
 });
 

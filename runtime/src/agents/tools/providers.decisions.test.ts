@@ -57,7 +57,6 @@ describe("providers tool: a decisions endpoint", () => {
         id: "acme-decide",
         type: "openai_decisions",
         baseUrl: "https://decide.acme.example/v1",
-        enabled: true,
         discovery: false,
         meta: { decisionModels: ["decider-1", "decider-2"], judgementApi: "openai-decisions" },
       },

@@ -326,6 +326,10 @@ describe("BrowserProfilesService", () => {
 
     expect(result.deleted).toBe(true);
     expect(movePathToTrash).toHaveBeenCalledWith(path.dirname(userDataDir));
+    // Asked for after the write, the profile is no longer found and its browser is not stopped.
+    expect(vi.mocked(ctx.forProfile).mock.invocationCallOrder[0]).toBeLessThan(
+      vi.mocked(writeConfigFile).mock.invocationCallOrder[0],
+    );
   });
 
   it("deletes existing-session profiles without touching local browser data", async () => {

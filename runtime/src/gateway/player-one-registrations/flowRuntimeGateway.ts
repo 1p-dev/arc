@@ -1,8 +1,11 @@
 import { randomUUID } from "crypto";
+import { markCliOwnerRun } from "../../agents/cli-owner-runs.js";
+import { isModelFallbackFailureError } from "../../agents/model-fallback-failure.js";
 import { createJobListTool } from "../../agents/tools/jobs/job-list.js";
 import { createJobStatusTool } from "../../agents/tools/jobs/job-status.js";
 import { createWorkerListTool } from "../../agents/tools/jobs/workers.js";
-import { type AppMarkedClient, appTurnIsOutside } from "../../apps/permissions/index.js";
+import { appTurnIsOutside } from "../../apps/permissions/index.js";
+import { CONTACT_FAILURE_TEXT } from "../../canon/contact-failure.js";
 import {
   claimConversationForRun,
   clearAllConversationLocks,
@@ -31,6 +34,12 @@ import {
   recordFlowChannelOutbound,
 } from "../../flowdown/ingress/channel-trigger-guards.js";
 import { type FlowRun } from "../../flowdown/lib/types.js";
+import {
+  maskCommandTextForResponse,
+  maskFlowBuildForResponse,
+  maskFlowEventForResponse,
+  maskFlowRunForResponse,
+} from "../../flowdown/runtime/artifact-response-mask.js";
 import {
   configureFlowConnectionRuntime,
   getFlowVaultInvocationBinding,
@@ -63,6 +72,7 @@ import {
   createPluginSubagentBackend,
   shouldFallbackToLoopbackSubagent,
 } from "../../gateway/loopback/subagent-backend.js";
+import { ownRunFailureReason } from "../../gateway/run-failure-reason.js";
 import {
   ACCEPTED_NOTIFICATION_LEVELS,
   normalizeNotificationLevel,
@@ -72,6 +82,8 @@ import type { PlayerOnePluginApi } from "../../plugins/types.js";
 import { flowProjectEntityId, listProjectsForEntity, projectMembershipSet } from "../../projects/store.js";
 import { DEFAULT_PROJECT_ID } from "../../projects/types.js";
 import { isMailApiUrl, wrapExternalContent } from "../../security/external-content.js";
+import { hasModelWalkErrorText } from "../../sessions/owner-failure-redaction.js";
+import { leadOwnerFailure, shortenOwnerFailureText } from "../../sessions/owner-failure-text.js";
 /**
  * The half of the Flowdown runtime gateway that needs the plugin api:
  * `registerFlowRuntimeGateway` and the handler map it installs,
@@ -85,7 +97,8 @@ import { isMailApiUrl, wrapExternalContent } from "../../security/external-conte
 import { textFromUnknown } from "../../shared/unknown-text.js";
 import { checkOperatorTextWorkspaceLinksAccess } from "../../workspaces/card-workspace-links.js";
 import { isPlatformCallerClient } from "../platform-caller.js";
-import { isOperatorCaller } from "../server-methods/agent-config-writer.js";
+import { isOwnerOperatorCaller } from "../server-methods/agent-config-writer.js";
+import { flowCallCliDoor } from "./flow-cli-door.js";
 import {
   type FlowGatewayClient,
   flowRunStarterOrigin,
@@ -117,7 +130,7 @@ type GatewayHandler = (args: {
   params?: Record<string, unknown>;
   respond: (ok: boolean, payload?: unknown) => void;
   /** The calling connection, which says whether an app started the run (`gatewayRuntimeParams`). */
-  client?: AppMarkedClient | null;
+  client?: FlowGatewayClient | null;
 }) => Promise<void> | void;
 type JsonSchema = Record<string, unknown>;
 type ValidationResult = { valid: true; errors: [] } | { valid: false; errors: string[] };
@@ -358,7 +371,7 @@ export function createFlowRuntimeHandlers(api: PlayerOnePluginApi): Map<string, 
     if (!build) {
       throw new Error(`flow build not found: ${textFromUnknown(params.buildId)}`);
     }
-    return { build };
+    return { build: maskFlowBuildForResponse(build) };
   });
 
   handlers.set("flow.builds.list", async (params) => ({
@@ -375,7 +388,7 @@ export function createFlowRuntimeHandlers(api: PlayerOnePluginApi): Map<string, 
       limit: params.limit == null ? undefined : numberParam(params.limit, "limit"),
       offset: params.offset == null ? undefined : numberParam(params.offset, "offset"),
     }).map((build) => ({
-      ...build,
+      ...maskFlowBuildForResponse(build),
       sourceDeclaresEntryPoint: sourceDeclaresEntryPoint(build.flowPath),
     })),
   }));
@@ -500,33 +513,38 @@ export function createFlowRuntimeHandlers(api: PlayerOnePluginApi): Map<string, 
         });
     const resolvedFlowPath = isOwner && typeof params.flowPath === "string" ? params.flowPath : build?.flowPath;
 
-    const run = await startArtifactRun({
-      workspaceId,
-      flowName,
-      projectId: resolvedProjectId,
-      artifact: (params.artifact ?? build?.artifact) as any,
-      shape: build?.shape,
-      input,
-      invocationReason: invocation.reason,
-      agentId: resolvedAgentId,
-      flowPath: resolvedFlowPath,
-      parentRunId,
-      callerStep: typeof params.callerStep === "string" ? params.callerStep : null,
-      gatewayUrl: typeof params.gatewayUrl === "string" ? params.gatewayUrl : undefined,
-      triggeredBy: isPlainObject(params.triggeredBy)
-        ? (params.triggeredBy as any)
-        : build
-          ? { kind: "manual", ref: `flow.build:${build.id}` }
-          : undefined,
-      buildId: build?.id,
-      sourceHash: build?.sourceHash,
-      // An outside app or non-owner key start is capped to "api" whatever build it names;
-      // a child run keeps its parent's cap; an owner explicit-artifact run carries "operator".
-      starterOrigin: ownerExplicitArtifact ? "operator" : starterCap,
-      ...(ownerExplicitArtifact && !parentRunId ? { runtimeGrant: { enforceAskAgentGrant: false } } : {}),
-      onRuntimeError: (failure) => requestFlowRunHealing(failure),
-    });
-    return { run, build: build ?? null };
+    let run: FlowRun;
+    try {
+      run = await startArtifactRun({
+        workspaceId,
+        flowName,
+        projectId: resolvedProjectId,
+        artifact: (params.artifact ?? build?.artifact) as any,
+        shape: build?.shape,
+        input,
+        invocationReason: invocation.reason,
+        agentId: resolvedAgentId,
+        flowPath: resolvedFlowPath,
+        parentRunId,
+        callerStep: typeof params.callerStep === "string" ? params.callerStep : null,
+        gatewayUrl: typeof params.gatewayUrl === "string" ? params.gatewayUrl : undefined,
+        triggeredBy: isPlainObject(params.triggeredBy)
+          ? (params.triggeredBy as any)
+          : build
+            ? { kind: "manual", ref: `flow.build:${build.id}` }
+            : undefined,
+        buildId: build?.id,
+        sourceHash: build?.sourceHash,
+        // An outside app or non-owner key start is capped to "api" whatever build it names;
+        // a child run keeps its parent's cap; an owner explicit-artifact run carries "operator".
+        starterOrigin: ownerExplicitArtifact ? "operator" : starterCap,
+        ...(ownerExplicitArtifact && !parentRunId ? { runtimeGrant: { enforceAskAgentGrant: false } } : {}),
+        onRuntimeError: (failure) => requestFlowRunHealing(failure),
+      });
+    } catch (err) {
+      throw new Error(maskCommandTextForResponse(err instanceof Error ? err.message : String(err)), { cause: err });
+    }
+    return { run: maskFlowRunForResponse(run), build: build ? maskFlowBuildForResponse(build) : null };
   });
 
   handlers.set("flow.runs.stop", async (params) => {
@@ -534,12 +552,12 @@ export function createFlowRuntimeHandlers(api: PlayerOnePluginApi): Map<string, 
       requiredString(params.runId, "runId"),
       stringParam(params.reason, "stopped_by_request"),
     );
-    return { run };
+    return { run: maskFlowRunForResponse(run) };
   });
 
   handlers.set("flow.runs.get", async (params) => {
     const run = requireRun(params);
-    return { run };
+    return { run: maskFlowRunForResponse(run) };
   });
 
   handlers.set("flow.runs.list", async (params) => {
@@ -557,7 +575,7 @@ export function createFlowRuntimeHandlers(api: PlayerOnePluginApi): Map<string, 
         limit: params.limit == null ? undefined : numberParam(params.limit, "limit"),
         offset: params.offset == null ? undefined : numberParam(params.offset, "offset"),
         order: params.order === "active-order" ? "active-order" : undefined,
-      }),
+      }).map(maskFlowRunForResponse),
       total: countRuns(filter),
     };
   });
@@ -567,7 +585,7 @@ export function createFlowRuntimeHandlers(api: PlayerOnePluginApi): Map<string, 
       runId: requiredString(params.runId, "runId"),
       since: params.since == null ? undefined : numberParam(params.since, "since"),
       limit: params.limit == null ? undefined : numberParam(params.limit, "limit"),
-    }),
+    }).map(maskFlowEventForResponse),
   }));
 
   // Clear terminal run history (#81). Deletes flow_runs + their flow_events /
@@ -1089,7 +1107,8 @@ export function createFlowRuntimeHandlers(api: PlayerOnePluginApi): Map<string, 
         events: [],
       };
     });
-    return { run: getRun(run.id) };
+    const saved = getRun(run.id);
+    return { run: saved ? maskFlowRunForResponse(saved) : null };
   });
 
   handlers.set("flow.runtime.heartbeat", async (params) => {
@@ -1338,9 +1357,9 @@ function parseUrgency(value: unknown): Urgency {
 }
 
 /**
- * Whether a gateway client may start a run from its own artifact: the owner only. That is the operator's own
- * connection (`isOperatorCaller`: not an agent's tool, a platform caller, or an app that is not the operator) that is
- * not a non-owner API key, the same owner test `gatewayRuntimeParams` applies for the run's starter origin.
+ * Whether a gateway client may start a run from its own artifact: the owner only. That is an owner operator
+ * connection (`isOwnerOperatorCaller`: requires `operator.admin` or an owner-minted app of this installation, and
+ * rejects agents, loopback backend clients, software callers, non-owner apps, and non-owner API keys).
  */
 function callerMayStartOwnArtifact(client?: FlowGatewayClient | null): boolean {
   return (
@@ -1348,7 +1367,7 @@ function callerMayStartOwnArtifact(client?: FlowGatewayClient | null): boolean {
     !appTurnIsOutside(client) &&
     !isNonOwnerApiKeyClient(client) &&
     !isPlatformCallerClient(client) &&
-    isOperatorCaller(client as Parameters<typeof isOperatorCaller>[0])
+    isOwnerOperatorCaller(client as Parameters<typeof isOwnerOperatorCaller>[0])
   );
 }
 
@@ -1410,10 +1429,40 @@ function resolveNonOwnerFlowAgentId(params: {
   }
   return requestedAgentId;
 }
+const FLOW_RUNTIME_PUBLIC_READ_METHODS = new Set([
+  "flow.runtime.doctor",
+  "flow.runtime.tools.list",
+  "flow.runtime.tools.describe",
+]);
+const FLOW_LIFECYCLE_OWNER_METHODS = new Set([
+  "flow.builds.cleanup",
+  "flow.runs.stop",
+  "flow.runs.clear",
+  "flow.conversation-locks.clear",
+]);
+
 function register(api: PlayerOnePluginApi, method: string, handler: FlowRuntimeMethodHandler): void {
   api.registerGatewayMethod(method, (async ({ params, respond, client }) => {
     try {
+      if (
+        FLOW_LIFECYCLE_OWNER_METHODS.has(method) &&
+        client &&
+        (!isOwnerOperatorCaller(client as Parameters<typeof isOwnerOperatorCaller>[0]) ||
+          Boolean(client.internal?.apiKeyCaller))
+      ) {
+        throw new Error(`${method} requires an owner connection`);
+      }
       const runtimeParams = gatewayRuntimeParams(params, client ?? undefined);
+      const requiresGrant =
+        method.startsWith("flow.runtime.") &&
+        !FLOW_RUNTIME_PUBLIC_READ_METHODS.has(method) &&
+        !(method === "flow.runtime.tools.probe" && runtimeParams.live !== true);
+      if (requiresGrant && !validateRuntimeGrantIfPresent(method, runtimeParams)) {
+        throw new Error(`${method} requires a valid runtime capabilityGrant`);
+      }
+      if (requiresGrant) {
+        runtimeParams.__grantValidated = true;
+      }
       if (method === "flow.runs.start" && callerMayStartOwnArtifact(client)) {
         runtimeParams.__artifactAllowed = true;
       }
@@ -1448,9 +1497,16 @@ function validateRuntimeGrantIfPresent(method: string, params: Record<string, un
 export async function callAgent(
   api: PlayerOnePluginApi,
   params: Record<string, unknown>,
-  opts: { provedRun?: boolean; skipFlowFence?: boolean } = {},
+  opts: {
+    provedRun?: boolean;
+    skipFlowFence?: boolean;
+    /** The call is a flow's `rt.ask_agent` (`runtime/asks.ts`). */
+    ownerFlowAsk?: boolean;
+  } = {},
 ) {
   const run = requireRun(params);
+  // What this call means for a model that runs as a program here (`flow-cli-door.ts`), marked on each agent run.
+  const cliDoor = flowCallCliDoor(run, { ownerFlowAsk: opts.ownerFlowAsk === true });
   const inputProvenance = flowRunInputProvenance(run, opts.provedRun === true);
   const callId = `call_${newId()}`;
   const agentId =
@@ -1591,6 +1647,8 @@ export async function callAgent(
 
     let agentRunId = "";
     let backend = createPluginSubagentBackend(api);
+    const idempotencyKey = `${callId}:${attempt}:${randomUUID()}`;
+    const releaseCliDoor = cliDoor ? markCliOwnerRun(idempotencyKey, cliDoor) : undefined;
     try {
       const runRequest = {
         sessionKey,
@@ -1598,7 +1656,7 @@ export async function callAgent(
         deliver: false,
         agentId,
         inputProvenance,
-        idempotencyKey: `${callId}:${attempt}:${randomUUID()}`,
+        idempotencyKey,
       };
       let started;
       try {
@@ -1634,12 +1692,17 @@ export async function callAgent(
         };
       }
       if (waited.status === "error") {
-        const error = waited.error || "agent run failed";
+        const rawError = waited.error || "agent run failed";
+        const keptError = ownRunFailureReason(agentRunId, rawError) ?? rawError;
+        const isModelFailure = hasModelWalkErrorText(rawError) || hasModelWalkErrorText(keptError);
+        const trailError = isModelFailure ? leadOwnerFailure(keptError) : keptError;
+        const flowError = hasModelWalkErrorText(rawError) ? CONTACT_FAILURE_TEXT : shortenOwnerFailureText(rawError);
         appendRuntimeEvent(run.id, "agent_call_failed", {
           callId,
           agentId,
           status: "failed",
-          error,
+          // The run's trail is the owner's to read. The flow's own program is given the neutral error on model failures.
+          error: trailError,
           attempts: attempt,
         });
         return {
@@ -1648,19 +1711,22 @@ export async function callAgent(
           text: null,
           data: null,
           timedOut: false,
-          error,
+          error: flowError,
         };
       }
 
       const messages = await backend.getSessionMessages({ sessionKey, limit: 30 });
       lastText = extractLastAssistantText(messages.messages);
     } catch (err) {
-      const error = err instanceof Error ? err.message : String(err);
+      const rawError = err instanceof Error ? err.message : String(err);
+      const isModelFailure = isModelFallbackFailureError(err) || hasModelWalkErrorText(rawError);
+      const trailError = isModelFailure ? leadOwnerFailure(rawError) : rawError;
+      const flowError = isModelFailure ? CONTACT_FAILURE_TEXT : shortenOwnerFailureText(rawError);
       appendRuntimeEvent(run.id, "agent_call_failed", {
         callId,
         agentId,
         status: "failed",
-        error,
+        error: trailError,
         agentRunId,
         attempts: attempt,
       });
@@ -1670,9 +1736,10 @@ export async function callAgent(
         text: null,
         data: null,
         timedOut: false,
-        error,
+        error: flowError,
       };
     } finally {
+      releaseCliDoor?.();
       await backend.close().catch(() => undefined);
     }
 

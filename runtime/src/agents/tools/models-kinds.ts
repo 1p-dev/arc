@@ -106,22 +106,22 @@ const VOICE_KINDS: ReadonlySet<OtherKind> = new Set(["speech", "narration", "rea
 
 /** Where the instance's choice for each kind lives in the config, as the admin pages write it. */
 export const KIND_SETTING: Readonly<Record<OtherKind, string>> = {
-  "image-generation": "the Image Models, Generation lists (routing store)",
-  "image-description": "the Image Models, Vision, Images lists (routing store)",
-  "video-description": "the Image Models, Vision, Video lists (routing store)",
-  "pdf-reading": "the Image Models, Vision, PDFs lists (routing store)",
-  "web-search": "the Web Search lists (routing store)",
-  "audio-description": "the Voice Models, Transcription lists (routing store)",
-  transcription: "the Voice Models, Transcription lists (routing store)",
+  "image-generation": "the Routing & Models page, Other Uses, Images lists (routing store)",
+  "image-description": "the Routing & Models page, Other Uses, Vision & PDFs, Images lists (routing store)",
+  "video-description": "the Routing & Models page, Other Uses, Vision & PDFs, Video lists (routing store)",
+  "pdf-reading": "the Routing & Models page, Other Uses, Vision & PDFs, PDFs lists (routing store)",
+  "web-search": "the Routing & Models page, Other Uses, Web Search lists (routing store)",
+  "audio-description": "the Voice page, Services, Voice notes lists (routing store)",
+  transcription: "the Voice page, Services, Voice notes lists (routing store)",
   "realtime-transcription": "agents.defaults.voiceModels.realtimeTranscription.<provider>",
   speech: "agents.defaults.voiceModels.speech.<provider>",
   narration: "agents.defaults.voiceModels.narration.<provider>",
   "realtime-voice": "agents.defaults.voiceModels.realtimeVoice.<provider>",
-  "live-voice": "the Voice Models, Calls lists (routing store)",
-  realtime: "the Voice Models, Calls, Realtime lists (routing store)",
-  "call-listening": "the Voice Models, Transcription, Listening on calls lists (routing store)",
-  embedding: "the Embedding Models lists (routing store)",
-  judgement: "the Decision Models lists (routing store)",
+  "live-voice": "the Voice page, Services, Services allowed on calls lists (routing store)",
+  realtime: "the Voice page, Services, Fast calls lists (routing store)",
+  "call-listening": "the Voice page, Services, Dictation and calls lists (routing store)",
+  embedding: "the Routing & Models page, Other Uses, Memory search lists (routing store)",
+  judgement: "the Routing & Models page, Other Uses, Decisions lists (routing store)",
 };
 
 const UNUSABLE_TEXT: Readonly<Record<PurposeUnusableReason, string>> = {
@@ -156,7 +156,18 @@ export type KindListParams = {
   gradeBounds: GradeBounds;
   /** Sorting is the chat list's; a kind list refuses it. */
   sortBy?: unknown;
+  /** The chat asking: its account pool decides what the list says can serve. */
+  caller?: PurposesCaller;
 };
+
+/** The chat and run a tool reads `models.purposes` for; from its runner's context, never the model's arguments. */
+export type PurposesCaller = { callerSessionKey?: string; callerRunId?: string };
+
+/** The caller's facts as the request carries them: the loopback is a connection of its own, so the run's turn is named. */
+export function purposesCaller(sessionKey: string | undefined, runId: string | undefined): PurposesCaller {
+  const [session, run] = [sessionKey?.trim(), runId?.trim()];
+  return session ? { callerSessionKey: session, ...(run ? { callerRunId: run } : {}) } : {};
+}
 
 function ok(data: Record<string, unknown>) {
   return { status: "ok", ...data };
@@ -496,7 +507,9 @@ export async function executeListKind(params: KindListParams) {
     return err("invalid_filter", "sortBy orders the chat list; a kind list is ordered by provider.");
   }
 
-  const payload = await withLoopbackGateway((client) => client.request<ModelPurposesPayload>("models.purposes", {}));
+  const payload = await withLoopbackGateway((client) =>
+    client.request<ModelPurposesPayload>("models.purposes", { ...params.caller }),
+  );
   if (kind === "live-voice") {
     return listLiveVoice(payload);
   }
@@ -575,12 +588,12 @@ export async function executeListKind(params: KindListParams) {
   }
   if (kind === "speech") {
     notes.push(
-      "The models here are each provider's pick. The order providers speak in, for spoken replies, narration and audio_say, is the routable list below (the Voice Models Spoken replies lists, routing store): a provider's id is a row, and the free Microsoft voice is one. A chained call for an agent with no voice of its own speaks on its first row that can serve a call (never the free Microsoft voice). An agent whose own voice names a speech provider does not follow it (voice(action=explain, agent=<id>) says who). The main agent reorders it with voice(action=order, list=speech, order=[...]).",
+      "The models here are each provider's pick. The order providers speak in, for spoken replies, narration and audio_say, is the routable list below (the Voice page, Services, What speaks lists, routing store): a provider's id is a row, and the free Microsoft voice is one. A chained call for an agent with no voice of its own speaks on its first row that can serve a call (never the free Microsoft voice). An agent whose own voice names a speech provider does not follow it (voice(action=explain, agent=<id>) says who). The main agent reorders it with voice(action=order, list=speech, order=[...]).",
     );
   }
   if (kind === "embedding") {
     notes.push(
-      "The first routable row is the model a new vector index is built on. An index that exists stays on its model and never moves by itself, whatever the order says, even when that model is turned off.",
+      "The first routable row is the model a new vector index is built on. An index that exists stays on its model and never moves by itself, whatever the order says. While that model is turned off for this use, or ignored, the index is paused: nothing is embedded or searched by meaning on it.",
     );
   }
   if (answer.lists && answer.lists.off.length > 0) {

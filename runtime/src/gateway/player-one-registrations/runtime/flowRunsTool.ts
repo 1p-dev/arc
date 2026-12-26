@@ -27,6 +27,11 @@ import { checkEntryPointInput } from "../../../flowdown/entry-point-schema.mjs";
 import { parseFlow } from "../../../flowdown/lib/parser.js";
 import type { FlowRunStatus, FlowEventKind } from "../../../flowdown/lib/types.js";
 import {
+  maskCommandTextForResponse,
+  maskFlowEventForResponse,
+  maskFlowRunTreeForResponse,
+} from "../../../flowdown/runtime/artifact-response-mask.js";
+import {
   instantiateAgentFlowArtifact,
   startArtifactRun,
   vendorRuntimeIntoWorkspaceFlow,
@@ -306,7 +311,7 @@ export function createFlowRunsStartTool(driverSessionKey?: string, callerRunId?:
           ...(build ? { buildId: build.id, sourceHash: build.sourceHash } : {}),
         });
       } catch (e) {
-        return err("start_failed", (e as Error).message);
+        return err("start_failed", maskCommandTextForResponse(e instanceof Error ? e.message : String(e)));
       }
     },
   };
@@ -934,7 +939,7 @@ export function createFlowRunsEventsTool() {
           kinds: Array.isArray(params.kinds) ? (params.kinds as FlowEventKind[]) : undefined,
           limit: limit.value,
         });
-        return ok({ runId, count: events.length, events });
+        return ok({ runId, count: events.length, events: events.map(maskFlowEventForResponse) });
       } catch (e) {
         return err("events_failed", e instanceof Error ? e.message : String(e));
       }
@@ -967,7 +972,7 @@ export function createFlowRunsTreeTool() {
         if (!runId) {
           return err("missing_field", "runId is required");
         }
-        const tree = getRunTree(runId);
+        const tree = maskFlowRunTreeForResponse(getRunTree(runId));
         return ok({ runId, runCount: tree.runs.length, eventCount: tree.events.length, ...tree });
       } catch (e) {
         return err("tree_failed", e instanceof Error ? e.message : String(e));

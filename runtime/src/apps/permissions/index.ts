@@ -59,7 +59,9 @@
  * - `gateway/server-methods/operator.ts`: `appAnswerer`, so an answer an app gives an operator request is recorded as
  *   the operator's from that app (`via: "arc-app"`, its key and title), never as the channel the params name.
  * - `gateway/server-methods/exec-approval.ts` and `gateway/server-methods/permission-requests.ts`: `appResolverName`,
- *   so an approval an app resolves is recorded as `<title> (Arc app)`.
+ *   so an approval an app resolves is recorded as `<title> (Arc app)`, and `appCannotApproveLimitReset` so an app
+ *   cannot approve a limit reset or `operatorOnly` card directly or by typing `/approve`, nor approve operator-only
+ *   permission-request cards.
  * - `gateway/server-methods/chat.ts`: also `appCascadeFilter`, so the subagent stop after an app's `chat.abort` stays
  *   in the call's project.
  * - `gateway/server-methods/onboard-device-sign-in.ts`: `appCallerKey`, so an app's device sign-in is its
@@ -82,7 +84,8 @@
  * other app.
  *
  * - `gateway/server-methods/agent-config-writer.ts`: `isAgentConfigWriter` (and so `isOperatorCaller`: config,
- *   exec approvals, signed requests, `apps.session.*`, `memory_accounts.copy_start`).
+ *   exec approvals, signed requests, `apps.session.*`, `memory_accounts.copy_start`), and `isDirectOwnerOperatorCaller`
+ *   (owner operator excluding every app, e.g. `providers.useLimitReset` and `operatorOnly` approval cards).
  * - `gateway/person-driven-connection.ts`: `personDrivenConnection` (sharing, joining, peer pairing, signing).
  * - `gateway/operator-chat-connection.ts`: `isOperatorChatConnection` (a card's answer, its saved values, a Vault
  *   ticket, and the operator's own answer to an operator request, whose turn carries the operator's origin).
@@ -110,6 +113,7 @@ export {
   APP_ACT_METHODS,
   APP_CREDENTIAL_SCOPES,
   appActsAsOwner,
+  appCannotApproveLimitReset,
   appIsTheOperator,
   appIsThisInstallations,
   appScopesAtMint,
@@ -117,6 +121,7 @@ export {
 export { appHearsEvent } from "./event-fence.js";
 export { appCallerKey, appConnectionOf, isAppClient, type AppMarkedClient } from "./identity.js";
 export {
+  APP_ANSWER_FAILED_METHOD,
   APP_ANSWER_METHODS,
   APP_OPERATOR_PROJECT_METHODS,
   APP_PAGE_WRITE_METHODS,

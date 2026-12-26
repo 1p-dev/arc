@@ -4,10 +4,10 @@
  * postinstall hook, so the patches apply wherever the package is installed
  * (dev checkouts and production npm installs alike).
  *
- * Five patches, all product behaviour: the emptied builtin catalogue, the
+ * Six patches, all product behaviour: the emptied builtin catalogue, the
  * Anthropic cache diagnostics, inline Anthropic tool arguments, the Anthropic
- * safety-stop messages and the Codex session header. Each is explained where it
- * is applied.
+ * safety-stop messages, the Codex session header and tool arguments that may be
+ * null. Each is explained where it is applied.
  *
  * Nothing here carries OAuth refresh evidence any more (#14). Whether a failed
  * refresh is terminal used to be decided from tagged errors this script
@@ -333,6 +333,39 @@ applyPatch({
         "    }",
         "    return headers;",
       ),
+    ],
+  ],
+});
+
+// pi-ai checks a tool call's arguments with typebox's compiled validator. In the
+// pinned typebox 1.1.38 that validator tests a field's items, required keys or
+// lengths without first asking whether the value is of that type, whenever the
+// field's `type` is a list. So null for `type: ["array", "null"]` with `items`
+// threw "Cannot read properties of null (reading 'every')" and the call was
+// refused, though its schema allows null: an agent could not clear a list.
+// Typebox's own uncompiled check asks first, so it decides when the compiled one
+// throws, and only then: it accepts some values the compiled one rightly refuses
+// (`not` beside `unevaluatedProperties`), so an answer the compiled check gives
+// always stands. Typebox 1.4.12 compiles these correctly; drop this once pi-ai
+// pins a version that does.
+applyPatch({
+  label: "tool arguments that may be null",
+  targets: piAiTargets("dist/utils/validation.js"),
+  sentinel: "/* patched: tool arguments that may be null */",
+  replacements: [
+    [
+      "    const validator = Compile(schema);\n",
+      "    const validator = Compile(schema);\n" +
+        "    // Player One: the compiled check throws on null for a field typed as a list of types; the uncompiled one decides then.\n" +
+        "    const compiledCheck = validator.Check.bind(validator);\n" +
+        "    validator.Check = (value) => {\n" +
+        "        try {\n" +
+        "            return compiledCheck(value);\n" +
+        "        }\n" +
+        "        catch {\n" +
+        "            return Value.Check(schema, value);\n" +
+        "        }\n" +
+        "    };\n",
     ],
   ],
 });

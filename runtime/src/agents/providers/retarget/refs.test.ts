@@ -100,6 +100,13 @@ describe("retarget refs", () => {
     expect(retargetHarnessPool(NO_ACCOUNT, { accounts: [], out: ["1p-provider:default"] })).toBeUndefined();
   });
 
+  it("keeps an entry of the taken-out list that is no account id, so the damage still shows", () => {
+    expect(retargetHarnessPool(IDS, { accounts: [], out: ["1p-provider:default", 7] })).toEqual({
+      accounts: [],
+      out: ["player-one-provider:default", 7],
+    });
+  });
+
   it("moves a kind's seed marker with the config pick it records", () => {
     expect(retargetKindSeed(IDS, "1p-provider/m|anthropic/x")).toBe("player-one-provider/m|anthropic/x");
     expect(retargetKindSeed(IDS, "1p-provider")).toBe("player-one-provider");

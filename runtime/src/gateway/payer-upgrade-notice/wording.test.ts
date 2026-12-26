@@ -48,12 +48,16 @@ describe("otherProjectHelpersText", () => {
     projectAllowsBefore: false,
   };
   const context = (over: Partial<OtherProjectHelperChange>) =>
-    otherProjectHelpersText([{ ...change, ...over }], [], say)?.context ?? "";
+    otherProjectHelpersText([{ ...change, ...over }], "28 Dec 2026", [], say)?.context ?? "";
 
   it("keeps the project's default pool allowed when it has no list yet", () => {
     expect(context({})).toContain("set the agent's account pool, in its **Settings**, to **Personal**");
     expect(context({})).toContain("Under Allowed pools tick **Personal** and **Client A**");
     expect(context({})).toContain("elsewhere they use the project's pool");
+  });
+
+  it("gives the day of the update", () => {
+    expect(context({})).toContain("since the update on 28 Dec 2026, they pay from Nova's own pool, **Client A**.");
   });
 
   it("gives coding-harness helpers their agent's step, and no step for one chat", () => {

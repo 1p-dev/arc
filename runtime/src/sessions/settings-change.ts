@@ -1,6 +1,7 @@
 import type { ElevatedLevel, ReasoningLevel } from "../auto-reply/thinking.js";
 import type { CompactionSettings } from "../config/compaction-settings.js";
 import type { SessionEntry } from "../config/sessions.js";
+import { countedChatFastMode } from "../config/sessions/chat-fast-mode.js";
 import { enqueueSystemEvent } from "../infra/system-events.js";
 
 /**
@@ -75,8 +76,10 @@ export function diffSessionSettings(
   if (before?.thinkingLevel !== after.thinkingLevel) {
     delta.thinkingLevel = { from: before?.thinkingLevel, to: after.thinkingLevel };
   }
-  if (before?.fastMode !== after.fastMode) {
-    delta.fastMode = { from: before?.fastMode, to: after.fastMode };
+  const beforeFast = countedChatFastMode(before);
+  const afterFast = countedChatFastMode(after);
+  if (beforeFast !== afterFast) {
+    delta.fastMode = { from: beforeFast, to: afterFast };
   }
   if (before?.reasoningLevel !== after.reasoningLevel) {
     delta.reasoningLevel = { from: before?.reasoningLevel, to: after.reasoningLevel };

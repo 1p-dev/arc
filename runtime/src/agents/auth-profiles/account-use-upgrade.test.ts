@@ -149,7 +149,7 @@ describe("the notice", () => {
       rulesNamingThem: 11,
     });
     expect(message).toBe(
-      "Vendor Off accounts are now off in Arc by default: Vendor Off limits accounts used through apps other than its own. Arc no longer uses D1 (Vendor Off), and 11 routing rules that named it skip it. Using Vendor Off's own app on your computers isn't affected. Turn an account back on in Admin → Accounts, in its account window.",
+      "Vendor Off accounts are now off in Arc by default: Vendor Off limits accounts used through apps other than its own. Arc no longer uses D1 (Vendor Off), and 11 routing rules that named it skip it. Using Vendor Off's own app on your computers isn't affected. Turn an account back on in Admin → Accounts & Pools, in its account window.",
     );
     expect(message).not.toContain("cliproxy:a2");
     expect(accountUseUpgradeNotice({ turnedOff: [], rulesNamingThem: 0 })).toBeUndefined();

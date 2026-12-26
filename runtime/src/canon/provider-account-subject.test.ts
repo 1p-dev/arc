@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { PROVIDER_LABELS, usageProviders } from "../infra/provider-usage.shared.js";
 import {
+  accountNamingKind,
   accountLabelFromProfileId,
   describeProviderAccount,
   formatToolAccountName,
@@ -124,6 +125,22 @@ describe("describeProviderAccount", () => {
       describeProviderAccount({ provider: "anthropic", profileId: "anthropic:user@example.com", accountKind: "oauth" })
         .subject,
     ).toBe("Claude (sign-in)");
+  });
+
+  it("names a key that is on a plan as a key, and a router's account by the kind the router gives it", () => {
+    expect(accountNamingKind("subscription", { type: "api_key" })).toBe("api_key");
+    expect(accountNamingKind("subscription", { type: "oauth" })).toBe("subscription");
+    // A sign-in held on a paired computer stays a sign-in, with or without a kind.
+    expect(accountNamingKind("subscription", { type: "machine" })).toBe("subscription");
+    expect(accountNamingKind(undefined, { type: "machine" })).toBe("machine");
+    expect(accountNamingKind("subscription", { type: "api_key", via: { adapter: "cliproxy" } })).toBe("subscription");
+    expect(accountNamingKind("included", { type: "api_key" })).toBe("included");
+    expect(accountNamingKind(undefined, { type: "token" })).toBe("token");
+    expect(accountNamingKind(undefined, undefined)).toBeUndefined();
+    const accountKind = accountNamingKind("subscription", { type: "api_key" });
+    expect(describeProviderAccount({ provider: "cliproxy", profileId: "cliproxy:default", accountKind }).subject).toBe(
+      "CLIProxyAPI (API key)",
+    );
   });
 
   it("never renders the account alone, and never stutters the provider", () => {

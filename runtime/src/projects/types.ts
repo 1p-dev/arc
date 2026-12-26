@@ -90,9 +90,11 @@ export type Project = {
   defaultWorkspaceId: string | null;
   /** The one parent project; null for a top-level project. */
   parentId: string | null;
-  /** Optional account pool IDs this project's agents may use freely; absent inherits Default Pool. */
+  /** Optional account pool IDs this project's agents may use freely; absent allows only `defaultPoolId`, or Default Pool without one. */
   allowedPools?: string[];
-  /** Optional default account pool ID for this project; absent inherits Default Pool. */
+  /** The stored allowed pools cannot be read: the project's chats stop until its pools are chosen again. */
+  allowedPoolsUnreadable?: true;
+  /** Optional default account pool ID for this project; absent uses the first of `allowedPools`, or Default Pool with no list. */
   defaultPoolId?: string;
   createdAt: string;
   updatedAt: string;
@@ -222,6 +224,8 @@ export type ProjectGraphProject = {
   parentSourceId: string | null;
   /** Optional account pool IDs allowed for this project. */
   allowedPools?: string[];
+  /** The stored allowed pools could not be read, which a restore keeps (`Project.allowedPoolsUnreadable`). */
+  allowedPoolsUnreadable?: true;
   /** Optional default account pool ID for this project. */
   defaultPoolId?: string;
 };
@@ -271,6 +275,8 @@ export type ProjectGraphApplyProject = {
   parentTargetId?: string | null;
   /** Undefined leaves account pool bindings as-is; null clears. */
   allowedPools?: string[] | null;
+  /** The source's allowed pools could not be read: the project, created or already here, gets the same, never no list. */
+  allowedPoolsUnreadable?: true;
   /** Undefined leaves default pool as-is; null clears. */
   defaultPoolId?: string | null;
 };
@@ -355,6 +361,8 @@ export type ProjectsBackupState = {
     allowedPools?: string[] | null;
     /** Optional for compatibility with snapshots created before project account pool bindings. */
     defaultPoolId?: string | null;
+    /** The stored allowed pools could not be read, which a restore keeps (`Project.allowedPoolsUnreadable`). */
+    allowedPoolsUnreadable?: true;
     createdAt: string;
     updatedAt: string;
   }>;

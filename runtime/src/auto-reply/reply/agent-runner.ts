@@ -1,14 +1,22 @@
 import fs from "node:fs";
-import { makeAbortReason } from "../../agents/abort-reason.js";
 import { resolveRecommendationNotOffered } from "../../agents/agent-scope.js";
+import { pinnedAccountExtensionNotConfirmedInstalled } from "../../agents/auth-profiles/extension-ready.js";
+import { captureSessionSelectionSnapshot, promoteSessionFallbackModel } from "../../agents/command/session-store.js";
 import { resolveContextTokensForModel } from "../../agents/context.js";
 import { DEFAULT_CONTEXT_TOKENS } from "../../agents/defaults.js";
 import { resolveModelAuthMode } from "../../agents/model-auth.js";
 import { isCliProvider } from "../../agents/model-selection.js";
+import { stopTurnForOperatorMessage } from "../../agents/operator-stops-turn.js";
+import { OUTSIDE_TURN_NO_ANSWER_MESSAGE } from "../../agents/outside-turn-text.js";
 import { didAgentRunAnswerSuccessfully } from "../../agents/pi-embedded-helpers.js";
-import { queuePendingChatAbortPersistence } from "../../agents/pi-embedded-runner/chat-abort-persistence.js";
-import { abortEmbeddedPiRunFor, operatorMayInterruptEmbeddedRun } from "../../agents/pi-embedded-runner/runs.js";
 import { operatorTimeZoneForTurn } from "../../agents/prompt/operator-section.js";
+import {
+  namedUserAccountPinOf,
+  pendingRouterDropSessionPin,
+  pickedAccountBesideModelOf,
+  removedDirectSessionPin,
+} from "../../agents/routing/removed-account-refusal.js";
+import { hasPickedSessionModelPin } from "../../agents/session-model-authority.js";
 import {
   cancelArmedMidTurnSteer,
   isSessionTurnLaneBusy,
@@ -39,6 +47,7 @@ import { generateSecureUuid } from "../../infra/secure-random.js";
 import { enqueueSystemEvent } from "../../infra/system-events.js";
 import { diagnosticLogger as diag } from "../../logging/diagnostic.js";
 import { defaultRuntime } from "../../runtime.js";
+import { moveAutoModelPin, stillOnAutoPin } from "../../sessions/auto-model-pin.js";
 import {
   applyModelOverrideToSessionEntry,
   dropThinkingLevelDisplacedByPromotion,
@@ -100,6 +109,7 @@ import {
   persistRunSessionUsage,
 } from "./session-run-accounting.js";
 import { stampSteerProvenance } from "./steer-origin.js";
+import { steerPreamble } from "./steer-preamble.js";
 import { createTypingSignaler } from "./typing-mode.js";
 import type { TypingController } from "./typing.js";
 
@@ -204,6 +214,9 @@ export async function runReplyAgent(params: {
   let activeSessionEntry = sessionEntry;
   const activeSessionStore = sessionStore;
   let activeIsNewSession = isNewSession;
+  let runStartSelection = captureSessionSelectionSnapshot(
+    activeSessionEntry ?? (sessionKey ? activeSessionStore?.[sessionKey] : undefined),
+  );
 
   const isSentry = opts?.isSentry === true;
   const typingSignals = createTypingSignaler({
@@ -418,19 +431,14 @@ export async function runReplyAgent(params: {
     let armed = false;
     const steered = steerIntoActiveRun(
       followupRun.run.sessionId,
-      // The steered copy is hidden, so fold the system-provided request context
-      // and the message's own typed entries back in here. The whole steer entry
-      // is display:false.
-      [
-        followupRun.inboundSystemContext,
-        ...(followupRun.inboundSystemEntries ?? []).map((entry) => entry.text),
-        followupRun.prompt,
-      ]
-        .filter(Boolean)
-        .join("\n\n"),
+      followupRun.prompt,
       pureSteer
         ? {
             source: "user",
+            // The steered copy is hidden, so the system-provided request context
+            // and the message's own typed entries go in with it. The whole steer
+            // entry is display:false.
+            preamble: steerPreamble(followupRun),
             steerId: opts?.runId,
             clientMessageId: followupRun.run.clientMessageId,
             uiResponse: followupRun.run.uiResponse,
@@ -497,6 +505,8 @@ export async function runReplyAgent(params: {
           }
         : {
             source: "user",
+            preamble: steerPreamble(followupRun),
+            uiResponse: followupRun.run.uiResponse,
             replyToMessage: followupRun.run.replyToMessage,
             displayText: followupRun.summaryLine,
             origin: steerOrigin,
@@ -514,28 +524,11 @@ export async function runReplyAgent(params: {
     // authority (a contact-held turn, A-1126-08; a scheduled task's run), it stops that turn and takes its own at
     // once below, never entering it. Held behind an earlier message of his own still waiting as a run
     // (`operator_waiting`), it stops the running turn so that run starts, and joins it.
-    const interrupts =
+    const stopped =
       steerHooks !== undefined &&
       followupRun.run.senderIsOwner === true &&
       ((!steered && firstRefusal === "origin_mismatch") || (steered && armed && firstRefusal === "operator_waiting")) &&
-      operatorMayInterruptEmbeddedRun(followupRun.run.sessionId, steerHooks.sessionKey ?? sessionKey);
-    // Stopped as Stop stops a run, for the reason that it was replaced by a newer message: the runner reads the reason,
-    // so the turn ends as interrupted ("Response interrupted: replaced by a newer message"), not as a failed request
-    // (mai, 27 Nov 00:26:40: "LLM request failed" with model switches). Its notice is queued just as Stop's is.
-    const stopped = interrupts
-      ? abortEmbeddedPiRunFor(followupRun.run.sessionId, makeAbortReason("superseded"), (stopping) => {
-          const stoppingKey = stopping.sessionKey ?? steerHooks?.sessionKey ?? sessionKey;
-          if (stopping.runId && stoppingKey) {
-            queuePendingChatAbortPersistence({
-              runId: stopping.runId,
-              sessionId: followupRun.run.sessionId,
-              sessionKey: stoppingKey,
-              abortOrigin: "rpc",
-              abortReason: "superseded",
-            });
-          }
-        })
-      : undefined;
+      stopTurnForOperatorMessage(followupRun.run.sessionId, steerHooks.sessionKey ?? sessionKey);
     if (stopped) {
       diag.debug(
         `operator message interrupted the running turn: sessionId=${followupRun.run.sessionId} sessionKey=${steerHooks?.sessionKey ?? sessionKey ?? ""} refusal=${firstRefusal}`,
@@ -713,6 +706,7 @@ export async function runReplyAgent(params: {
       nextSessionFile,
     });
     activeSessionEntry = nextEntry;
+    runStartSelection = captureSessionSelectionSnapshot(nextEntry);
     activeIsNewSession = true;
     defaultRuntime.error(buildLogMessage(nextSessionId));
     if (cleanupTranscripts && prevSessionId) {
@@ -773,7 +767,7 @@ export async function runReplyAgent(params: {
       return finalizeWithFollowup(runOutcome.payload, queueKey, runFollowupTurn);
     }
 
-    const { runId, runResult, fallbackProvider, fallbackModel, directlySentBlockKeys } = runOutcome;
+    const { runId, runResult, fallbackProvider, fallbackModel, directlySentBlockKeys, contact } = runOutcome;
     let { didLogSentryStrip, autoCompactionCount } = runOutcome;
 
     if (
@@ -829,20 +823,26 @@ export async function runReplyAgent(params: {
     const verboseEnabled = resolvedVerboseLevel !== "off";
     // The model asked for: the recommended one when the turn started on its provider's next model because the
     // connection doesn't offer it. The chat says so once, as it does for a refusal during the turn.
+    const configuredName = followupRun.run.configuredModel?.named;
     const notOffered =
       !followupRun.run.pickedModel && providerUsed === followupRun.run.provider && modelUsed === followupRun.run.model
-        ? resolveRecommendationNotOffered({
-            cfg: followupRun.run.config,
-            agentId: followupRun.run.agentId,
-            sessionKey: followupRun.run.sessionKey,
-            provider: providerUsed,
-            model: modelUsed,
-            ...(followupRun.run.resolvedPool
-              ? { resolvedPool: followupRun.run.resolvedPool }
-              : followupRun.run.poolId
-                ? { poolId: followupRun.run.poolId }
-                : {}),
-          })
+        ? followupRun.run.configuredModel
+          ? configuredName && configuredName.model !== modelUsed
+            ? configuredName
+            : undefined
+          : resolveRecommendationNotOffered({
+              cfg: followupRun.run.config,
+              agentId: followupRun.run.agentId,
+              sessionKey: followupRun.run.sessionKey,
+              provider: providerUsed,
+              model: modelUsed,
+              ...(followupRun.run.routedAs ? { routedAs: followupRun.run.routedAs } : {}),
+              ...(followupRun.run.resolvedPool
+                ? { resolvedPool: followupRun.run.resolvedPool }
+                : followupRun.run.poolId
+                  ? { poolId: followupRun.run.poolId }
+                  : {}),
+            })
         : undefined;
     const selectedProvider = notOffered?.provider ?? followupRun.run.provider;
     const selectedModel = notOffered?.model ?? followupRun.run.model;
@@ -858,7 +858,10 @@ export async function runReplyAgent(params: {
       state: fallbackStateEntry,
       priorTrace,
     });
-    if (runAnsweredSuccessfully && fallbackTransition.stateChanged) {
+    // A heartbeat says nothing about the chat's model: it neither moves Auto's pin nor writes or clears what the chat was
+    // told.
+    const speaksForChat = runAnsweredSuccessfully && !isSentry;
+    if (speaksForChat && fallbackTransition.stateChanged) {
       const soonestUntil = fallbackAttempts
         .map((attempt) => attempt.until)
         .filter((until): until is number => typeof until === "number" && Number.isFinite(until));
@@ -903,80 +906,136 @@ export async function runReplyAgent(params: {
         await updateSessionStoreEntry({
           storePath,
           sessionKey,
-          update: async () => ({
-            fallbackNoticeSelectedModel: fallbackTransition.nextState.selectedModel,
-            fallbackNoticeActiveModel: fallbackTransition.nextState.activeModel,
-            fallbackNoticeReason: fallbackTransition.nextState.reason,
-            temporaryFallback: nextTemporaryFallback,
-            ...(channelNotice ? { repinNotice: channelNotice } : {}),
-          }),
+          update: async (current) =>
+            // Someone picked another model while the turn ran on Auto's: what Auto's did is no news for the chat now.
+            followupRun.run.pickedByAuto &&
+            !stillOnAutoPin(current, { provider: selectedProvider, model: selectedModel }, followupRun.run.pickedByAuto)
+              ? null
+              : {
+                  fallbackNoticeSelectedModel: fallbackTransition.nextState.selectedModel,
+                  fallbackNoticeActiveModel: fallbackTransition.nextState.activeModel,
+                  fallbackNoticeReason: fallbackTransition.nextState.reason,
+                  temporaryFallback: nextTemporaryFallback,
+                  ...(channelNotice ? { repinNotice: channelNotice } : {}),
+                },
+        });
+      }
+    }
+    // Auto's pin follows the model its provider answered with, so the next turn doesn't ask for the refused one again.
+    if (
+      speaksForChat &&
+      followupRun.run.pickedByAuto &&
+      fallbackStateEntry &&
+      fallbackAttempts.some((attempt) => attempt.recommendationMoved)
+    ) {
+      const movePin = (entry: SessionEntry) =>
+        moveAutoModelPin(
+          entry,
+          { provider: selectedProvider, model: selectedModel },
+          { provider: providerUsed, model: modelUsed },
+        );
+      if (movePin(fallbackStateEntry)) {
+        activeSessionEntry = fallbackStateEntry;
+        if (sessionKey && activeSessionStore) {
+          activeSessionStore[sessionKey] = fallbackStateEntry;
+        }
+      }
+      if (sessionKey && storePath) {
+        await updateSessionStoreEntry({
+          storePath,
+          sessionKey,
+          // Read from the row: a model the person picked while the turn ran stays.
+          update: async (current) => {
+            const next = { ...current };
+            return movePin(next)
+              ? {
+                  modelOverride: next.modelOverride,
+                  autoModelChoice: next.autoModelChoice,
+                  fallbackNoticeSelectedModel: undefined,
+                  fallbackNoticeActiveModel: undefined,
+                  fallbackNoticeReason: undefined,
+                }
+              : null;
+          },
         });
       }
     }
     // ── Sticky fallback promotion ─────────────────────────────────────────
-    // When the selected model's provider was durably unavailable (rate limit /
-    // overloaded / billing / auth) and a fallback model actually answered,
-    // promote that model to the session's selection — the same write the picker
-    // makes for a manual /model switch. Without this, every tool-load
-    // continuation re-resolves the still-capped primary and re-runs the entire
-    // fallback chain, stacking rate-limit errors and spinning indefinitely while
-    // the picker keeps showing the dead primary. Promotion makes the next turn
-    // start on the model that works and the picker reflect it; it sticks until
-    // the operator changes the model manually. The one-time fallback notice for
-    // this turn is still emitted below (it reads the pre-promotion transition).
+    // When an unpinned chat's route primary (or an already-promoted fallback)
+    // fails durably (billing / auth / suspended / model_not_found) and a
+    // fallback model answers, promote that model to the session's selection so
+    // subsequent turns start on the model that works. A deliberate pick (on
+    // the row, written mid-turn, or inherited from a parent chat) is never
+    // overwritten by a fallback.
     let fallbackPromoted = false;
+    const inheritedModelPin = Boolean(followupRun.run.inheritedPickedModel && !runStartSelection.modelOverride?.trim());
     if (
+      !isSentry &&
       runAnsweredSuccessfully &&
       fallbackTransition.fallbackActive &&
       fallbackStateEntry &&
       shouldPromoteFallback(fallbackAttempts)
     ) {
-      const promoted = applyModelOverrideToSessionEntry({
-        entry: fallbackStateEntry,
-        selection: { provider: providerUsed, model: modelUsed },
-        profileOverrideSource: "auto",
-      });
-      if (promoted.updated) {
-        // `attemptThinking.explicit` is the level typed on THIS turn -- the
-        // `/think` directive or the leading shorthand -- as opposed to the
-        // chat's stored level in `session`; the rule itself lives with the
-        // override write (sessions/model-overrides.ts).
-        dropThinkingLevelDisplacedByPromotion(fallbackStateEntry, followupRun.run.attemptThinking?.explicit);
-        // The chip says a fallback chose this model, not the operator (agents/routing/chosen-by.ts).
-        if (selectedProvider && selectedModel) {
-          fallbackStateEntry.modelPromotedFrom = `${selectedProvider}/${selectedModel}`;
+      if (sessionKey && storePath) {
+        const result = await promoteSessionFallbackModel({
+          sessionKey,
+          storePath,
+          ...(activeSessionStore ? { sessionStore: activeSessionStore } : {}),
+          agentDir: followupRun.run.agentDir,
+          expectedSelection: runStartSelection,
+          provider: providerUsed,
+          model: modelUsed,
+          ...(selectedProvider && selectedModel ? { failedModel: `${selectedProvider}/${selectedModel}` } : {}),
+          ...(inheritedModelPin ? { inheritedModelPin: true } : {}),
+          ...(followupRun.run.attemptThinking?.explicit
+            ? { turnThinkingLevel: followupRun.run.attemptThinking.explicit }
+            : {}),
+        });
+        fallbackPromoted = result.promoted;
+        if (result.entry) {
+          activeSessionEntry = result.entry;
         }
-        fallbackPromoted = true;
-        activeSessionEntry = fallbackStateEntry;
-        if (sessionKey && activeSessionStore) {
-          activeSessionStore[sessionKey] = fallbackStateEntry;
+      } else {
+        const hasPickedPin =
+          hasPickedSessionModelPin(fallbackStateEntry) || pickedAccountBesideModelOf(fallbackStateEntry) !== undefined;
+        let fallbackRowHasRemovedDirectPin = false;
+        const fallbackPinnedAccountId = namedUserAccountPinOf(fallbackStateEntry);
+        if (!hasPickedPin && !inheritedModelPin && fallbackPinnedAccountId) {
+          try {
+            const { ensureAuthProfileStore, getAuthStoreLoadError } =
+              await import("../../agents/auth-profiles.runtime.js");
+            const pinStore = ensureAuthProfileStore(followupRun.run.agentDir, {
+              allowKeychainPrompt: false,
+            });
+            fallbackRowHasRemovedDirectPin = Boolean(
+              removedDirectSessionPin(fallbackStateEntry, (id) => Boolean(pinStore.profiles[id])) ||
+              pendingRouterDropSessionPin(fallbackStateEntry, (id) => Boolean(pinStore.profiles[id])) ||
+              pinnedAccountExtensionNotConfirmedInstalled(fallbackStateEntry, pinStore) ||
+              (!pinStore.profiles[fallbackPinnedAccountId] &&
+                Boolean(getAuthStoreLoadError(followupRun.run.agentDir) || getAuthStoreLoadError(undefined))),
+            );
+          } catch {
+            // Fail closed when the auth store cannot be read: never overwrite the session pin with a fallback.
+            fallbackRowHasRemovedDirectPin = true;
+          }
         }
-        if (sessionKey && storePath) {
-          await updateSessionStoreEntry({
-            storePath,
-            sessionKey,
-            update: async () => ({
-              providerOverride: fallbackStateEntry.providerOverride,
-              modelOverride: fallbackStateEntry.modelOverride,
-              modelPromotedFrom: fallbackStateEntry.modelPromotedFrom,
-              // The older pin's records, cleared above, cleared on the row as well
-              // (present even when undefined), so the chip reads the promotion.
-              modelOnPlan: fallbackStateEntry.modelOnPlan,
-              modelInitiatedBy: fallbackStateEntry.modelInitiatedBy,
-              autoModelChoice: fallbackStateEntry.autoModelChoice,
-              // Present in the patch even when undefined, so the drop above
-              // reaches the row rather than leaving the old level on disk.
-              thinkingLevel: fallbackStateEntry.thinkingLevel,
-              model: fallbackStateEntry.model,
-              modelProvider: fallbackStateEntry.modelProvider,
-              contextTokens: fallbackStateEntry.contextTokens,
-              authProfileOverride: fallbackStateEntry.authProfileOverride,
-              authProfileOverrideSource: fallbackStateEntry.authProfileOverrideSource,
-              fallbackNoticeSelectedModel: fallbackStateEntry.fallbackNoticeSelectedModel,
-              fallbackNoticeActiveModel: fallbackStateEntry.fallbackNoticeActiveModel,
-              fallbackNoticeReason: fallbackStateEntry.fallbackNoticeReason,
-            }),
+        if (!hasPickedPin && !inheritedModelPin && !fallbackRowHasRemovedDirectPin) {
+          const promoted = applyModelOverrideToSessionEntry({
+            entry: fallbackStateEntry,
+            selection: { provider: providerUsed, model: modelUsed },
+            profileOverrideSource: "auto",
           });
+          if (promoted.updated) {
+            dropThinkingLevelDisplacedByPromotion(fallbackStateEntry, followupRun.run.attemptThinking?.explicit);
+            if (selectedProvider && selectedModel) {
+              fallbackStateEntry.modelPromotedFrom = `${selectedProvider}/${selectedModel}`;
+            }
+            fallbackPromoted = true;
+            activeSessionEntry = fallbackStateEntry;
+            if (sessionKey && activeSessionStore) {
+              activeSessionStore[sessionKey] = fallbackStateEntry;
+            }
+          }
         }
       }
     }
@@ -1016,6 +1075,7 @@ export async function runReplyAgent(params: {
       contextTokensUsed,
       systemPromptReport: runResult.meta?.systemPromptReport,
       cliSessionId,
+      cliSessionStarted: runResult.meta?.agentMeta?.cliSessionStarted === true,
       incrementMemoryReminderReply: trackMemoryReminderReply,
     });
     activeSessionEntry =
@@ -1152,11 +1212,11 @@ export async function runReplyAgent(params: {
     let finalPayloads = guardedReplyPayloads;
     const verboseNotices: ReplyPayload[] = [];
 
-    if (verboseEnabled && activeIsNewSession) {
+    if (verboseEnabled && !contact && activeIsNewSession) {
       verboseNotices.push({ text: `🧭 New session: ${followupRun.run.sessionId}` });
     }
 
-    if (runAnsweredSuccessfully && fallbackTransition.fallbackTransitioned) {
+    if (speaksForChat && fallbackTransition.fallbackTransitioned) {
       emitAgentEvent({
         runId,
         sessionKey,
@@ -1176,7 +1236,12 @@ export async function runReplyAgent(params: {
           attempts: fallbackAttempts,
         },
       });
-      if (verboseEnabled) {
+      // A walk past a model refused for this turn (`agents/cli-owner-turn.ts`) is not named in the chat, where the
+      // turn's sender reads it.
+      const walkedPastRefusal = fallbackAttempts.some((attempt) =>
+        attempt.error?.includes(OUTSIDE_TURN_NO_ANSWER_MESSAGE),
+      );
+      if (verboseEnabled && !contact && !walkedPastRefusal) {
         const fallbackNotice = buildFallbackNotice({
           selectedProvider,
           selectedModel,
@@ -1190,7 +1255,7 @@ export async function runReplyAgent(params: {
         }
       }
     }
-    if (runAnsweredSuccessfully && fallbackTransition.fallbackCleared) {
+    if (speaksForChat && fallbackTransition.fallbackCleared) {
       emitAgentEvent({
         runId,
         sessionKey,
@@ -1204,7 +1269,7 @@ export async function runReplyAgent(params: {
           previousActiveModel: fallbackTransition.previousState.activeModel,
         },
       });
-      if (verboseEnabled) {
+      if (verboseEnabled && !contact) {
         verboseNotices.push({
           text: buildFallbackClearedNotice({
             selectedProvider,
@@ -1256,7 +1321,7 @@ export async function runReplyAgent(params: {
           });
       }
 
-      if (verboseEnabled) {
+      if (verboseEnabled && !contact) {
         const suffix = typeof count === "number" ? ` (count ${count})` : "";
         verboseNotices.push({ text: `🧹 Auto-compaction complete${suffix}.` });
       }
@@ -1265,8 +1330,9 @@ export async function runReplyAgent(params: {
       finalPayloads = [...verboseNotices, ...finalPayloads];
     }
     // A repinned chat says so once, in the channel it is read in, whatever its verbose level. The web UI
-    // shows the same notice itself (chat.activity), so a web turn carries no line.
-    if (finalPayloads.length > 0 && !isInternalMessageChannel(sessionCtx.Surface ?? sessionCtx.Provider)) {
+    // shows the same notice itself (chat.activity), so a web turn carries no line. A contact's reply carries none
+    // either: the line waits for the owner's next one.
+    if (finalPayloads.length > 0 && !contact && !isInternalMessageChannel(sessionCtx.Surface ?? sessionCtx.Provider)) {
       const repinPayload = buildRepinNoticePayload({ entry: activeSessionEntry, storePath, sessionKey });
       if (repinPayload) {
         finalPayloads = [repinPayload, ...finalPayloads];

@@ -7,6 +7,9 @@ import {
   readHistoryPage,
   readHistoryPageAsync,
 } from "../chat-history-index.js";
+import { findDamagedChatTranscript } from "../damaged-chat-history.js";
+import { damagedChatOf } from "../damaged-chat-refusal.js";
+import { filterMessagesForClient } from "../owner-failure-visibility.js";
 import {
   ErrorCodes,
   type ErrorShape,
@@ -101,7 +104,12 @@ function hasInvalidLocatorWindow(params: unknown): boolean {
 }
 
 function resolveHistorySource(sessionKey: string): HistorySourceResolution {
-  const { storePath, entry, canonicalKey } = loadSessionEntry(sessionKey);
+  const loaded = loadSessionEntry(sessionKey);
+  if (damagedChatOf(loaded)) {
+    const source = findDamagedChatTranscript(loaded.storePath, loaded.canonicalKey);
+    return source ? { source } : { error: "session_not_found", message: `No session for ${loaded.canonicalKey}` };
+  }
+  const { storePath, entry, canonicalKey } = loaded;
   // A legacy chat read here is upgraded to the current Player One session version
   // first, so this very page is read, and its index rebuilt, at that version
   // (sessions/legacy-session-version.ts).
@@ -273,7 +281,10 @@ function finalizeFailedChatHistoryPageRead(
     if (lastResolutionError.error === "transcript_not_found" && lastResolutionError.sessionId) {
       return {
         ok: true,
-        payload: emptyHistoryPage(sessionKey, { ...lastResolutionError, sessionId: lastResolutionError.sessionId }),
+        payload: emptyHistoryPage(sessionKey, {
+          ...lastResolutionError,
+          sessionId: lastResolutionError.sessionId,
+        }),
       };
     }
     return { ok: false, error: sourceErrorShape(lastResolutionError) };
@@ -395,7 +406,7 @@ export async function readChatHistoryPageAsync(params: ChatHistoryPageParams): P
 }
 
 export const chatHistoryPageHandlers: GatewayRequestHandlers = {
-  "chat.history.page": async ({ params, respond }) => {
+  "chat.history.page": async ({ params, respond, client }) => {
     const schemaValid = validateChatHistoryPageParams(params);
     if (!schemaValid || hasInvalidLocatorWindow(params)) {
       respond(
@@ -416,6 +427,7 @@ export const chatHistoryPageHandlers: GatewayRequestHandlers = {
       respond(false, undefined, result.error);
       return;
     }
-    respond(true, result.payload);
+    const messages = filterMessagesForClient(result.payload.messages, client);
+    respond(true, messages === result.payload.messages ? result.payload : { ...result.payload, messages });
   },
 };

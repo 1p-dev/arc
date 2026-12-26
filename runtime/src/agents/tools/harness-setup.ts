@@ -15,6 +15,7 @@ import { getAcpRuntimeBackend } from "../../acp/runtime/registry.js";
 import { HARNESS_IDS, harnessDefinitionOf, harnessRunsOnOwnSignIn } from "../../canon/harnesses/index.js";
 import { isMachineSignInStatus, MACHINE_SIGN_IN_STATUSES } from "../../canon/machine-sign-in.js";
 import { probeSignInHome } from "../../gateway/harness-pool/machine-sign-in-probe.js";
+import { DEFAULT_HARNESS_COMPUTER_CHECK_DEPS } from "../harnesses/setup-computer-check.js";
 import { DEFAULT_OWN_SIGN_IN_SETUP_DEPS, type OwnSignInSetupDeps } from "../harnesses/setup-own-sign-in.js";
 import { DEFAULT_HARNESS_CLI_INSTALLER, DEFAULT_HARNESS_READINESS_DEPS } from "../harnesses/setup-readiness-deps.js";
 import { type HarnessSetupReport, type HarnessSetupReportDeps, reportHarnessSetup } from "../harnesses/setup-report.js";
@@ -144,6 +145,7 @@ export function createHarnessSetupTool(context: HarnessSetupToolContext = {}) {
           cli: DEFAULT_HARNESS_CLI_INSTALLER,
           readiness: DEFAULT_HARNESS_READINESS_DEPS,
           ownSignIn: HARNESS_SETUP_OWN_SIGN_IN_DEPS,
+          computer: DEFAULT_HARNESS_COMPUTER_CHECK_DEPS,
         },
       });
       const { nextStep, nextStepBy } = report;

@@ -54,6 +54,7 @@ import {
   skillSizes,
   updateLoadedSkillPinTriggers,
 } from "./pins-loaded.js";
+import { onePinChangeAtATime } from "./pins-queue.js";
 import { readPinTargetEntry } from "./pins-store.js";
 
 const log = createSubsystemLogger("agents/pins");
@@ -304,7 +305,11 @@ export type PinAdded = {
 } & PinsState;
 
 /** Add one pin: a file, a text, a skill or a tool. */
-export async function addPin(ctx: PinContext, input: PinInput): Promise<PinAdded | PinsRefusal> {
+export function addPin(ctx: PinContext, input: PinInput): Promise<PinAdded | PinsRefusal> {
+  return onePinChangeAtATime(ctx.sessionKey, () => addPinNow(ctx, input));
+}
+
+async function addPinNow(ctx: PinContext, input: PinInput): Promise<PinAdded | PinsRefusal> {
   const { kind } = input;
   const parsedTriggers = readPinTriggers(input.triggers, kind);
   if (!parsedTriggers.ok) {
@@ -359,11 +364,21 @@ export async function addPin(ctx: PinContext, input: PinInput): Promise<PinAdded
 }
 
 /** Update the triggers on an existing file, text or skill pin by id. */
-export async function updatePinTriggers(
+export function updatePinTriggers(
   ctx: PinContext,
   id: string,
   rawTriggers: unknown,
-): Promise<({ ok: true; pin: PinRow; note: string } & PinsState) | PinsRefusal> {
+): Promise<PinTriggersUpdated | PinsRefusal> {
+  return onePinChangeAtATime(ctx.sessionKey, () => updatePinTriggersNow(ctx, id, rawTriggers));
+}
+
+type PinTriggersUpdated = { ok: true; pin: PinRow; note: string } & PinsState;
+
+async function updatePinTriggersNow(
+  ctx: PinContext,
+  id: string,
+  rawTriggers: unknown,
+): Promise<PinTriggersUpdated | PinsRefusal> {
   const notFound: PinsRefusal = {
     ok: false,
     message: `No pin on this session has the id ${JSON.stringify(id)}. List them with pins(action=list).`,
@@ -556,10 +571,13 @@ function removedNote(ctx: PinContext, kind: string, by: PinnedBy | undefined): s
 }
 
 /** Remove the pin `id` names, whoever pinned it, and give the pins as they stand after. */
-export async function removePin(
-  ctx: PinContext,
-  id: string,
-): Promise<({ ok: true; removed: Pick<SessionPin, "id" | "kind" | "value">; note: string } & PinsState) | PinsRefusal> {
+export function removePin(ctx: PinContext, id: string): Promise<PinRemoved | PinsRefusal> {
+  return onePinChangeAtATime(ctx.sessionKey, () => removePinNow(ctx, id));
+}
+
+type PinRemoved = { ok: true; removed: Pick<SessionPin, "id" | "kind" | "value">; note: string } & PinsState;
+
+async function removePinNow(ctx: PinContext, id: string): Promise<PinRemoved | PinsRefusal> {
   const notFound: PinsRefusal = {
     ok: false,
     message: `No pin on this session has the id ${JSON.stringify(id)}. List them with pins(action=list).`,

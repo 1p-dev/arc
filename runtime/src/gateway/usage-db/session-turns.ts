@@ -5,6 +5,7 @@ import {
   readInternalServedModel,
 } from "../../agents/providers/served-model-capture.js";
 import { resolveTurnPoolIdOfSession } from "../../agents/routing/session-pool-scope.js";
+import { readHeldTurnUseContextOfSession } from "../../agents/turn-origin.js";
 import { currentTurnUseScope } from "../../agents/turn-use-scope.js";
 import { normalizeUsage, type UsageLike } from "../../agents/usage.js";
 import { engramSleepSlugFromSessionKey, resolveEngramSleepRoutingProject } from "../../engram/sleep-routing-project.js";
@@ -89,9 +90,13 @@ function resolveSleepRoutingProjectId(sessionKey: string): string | undefined {
 }
 
 function poolOfTurn(input: SessionTurnInput, sessionKey: string): { poolId?: string } {
-  const explicitOrScoped = input.poolId?.trim() || currentTurnUseScope()?.poolId;
-  if (explicitOrScoped) {
-    return { poolId: explicitOrScoped };
+  // The session's own run before the ambient scope: a run launched from inside another session's turn (an Engram sleep
+  // the coordinator starts on that turn's event) runs in a scope that keeps the launching turn's pool. A backfill of an
+  // older day is not the turn that is running now.
+  const heldPoolId = input.now === undefined ? readHeldTurnUseContextOfSession(sessionKey)?.poolId : undefined;
+  const knownPoolId = input.poolId?.trim() || heldPoolId || currentTurnUseScope()?.poolId;
+  if (knownPoolId) {
+    return { poolId: knownPoolId };
   }
   if (input.now !== undefined) {
     return {};
@@ -110,7 +115,7 @@ export type SessionTurnInput = {
   messageId: string;
   message: unknown;
   channel?: string;
-  /** The pool the turn was paid from, when the caller knows it; else the turn's scope, else the session's own now. */
+  /** The pool the turn was paid from, when the caller knows it; else its run's, the scope's, the session's own now. */
   poolId?: string;
   /** Overrides the message's own timestamp, for backfill from a known day. */
   now?: number;
@@ -187,8 +192,8 @@ export function recordSessionTurn(input: SessionTurnInput): boolean {
       : undefined,
     // The router the trace's auth index belongs to: an auth index is only unique within one router.
     ...(typeof typed.provider === "string" && typed.provider.trim() ? { routerProvider: typed.provider } : {}),
-    // Which pool paid: given, else the turn's scope, else (a live turn only: a backfill of an older day would label it
-    // with today's pool) the one the session's chat resolves now.
+    // Which pool paid: given, else the one the session's running turn holds, else the turn's scope, else (a live turn
+    // only: a backfill of an older day would label it with today's pool) the one the session's chat resolves now.
     ...poolOfTurn(input, sessionKey),
     // Which Arc account served it: kept in process memory beside the message, never on it, and stored hashed. A
     // backfill from disk, a harness turn and a turn on no Arc account have none.

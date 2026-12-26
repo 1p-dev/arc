@@ -46,7 +46,7 @@ describe("formatSkillBody", () => {
       "## Skill notes from project",
     ].map((heading) => body.indexOf(heading));
     expect(order.every((index) => index > 0)).toBe(true);
-    expect(order).toEqual([...order].sort((a, b) => a - b));
+    expect(order).toEqual(order.toSorted((a, b) => a - b));
     expect(body).toContain("shared lesson");
     expect(body).toContain('save_memory({ skill: "demo", scope: "shared", notes: "<full text to keep>" })');
   });

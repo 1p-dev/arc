@@ -1,4 +1,5 @@
 import { getAcpRuntimeBackend } from "../../acp/runtime/registry.js";
+import { resolveSessionStorePathForAcp } from "../../acp/runtime/session-meta.js";
 import {
   HARNESSES,
   harnessDefinitionOf,
@@ -8,6 +9,7 @@ import {
   harnessOwnModelValue,
 } from "../../canon/harnesses/index.js";
 import { loadConfig, type PlayerOneConfig } from "../../config/config.js";
+import type { HarnessPoolScope } from "../../gateway/harness-pool/effective-pool.js";
 import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
 import { readArcTeamEntryFromStore, writeArcTeam } from "../../sessions/arc-team-store.js";
 import { decideArcStartTeam, parseArcStart, readArcTeamPlace } from "../../sessions/arc-team.js";
@@ -23,19 +25,25 @@ import {
   teamChatHopLimitReached,
 } from "../../sessions/team-chat.js";
 import { spawnAcpDirect } from "../acp-spawn.js";
+import { keepStartAuto, type StartAutoAnswer, withoutAutoPick } from "../agent-harness/auto-before-start.js";
 import { claimGatewayUnfencedWarning } from "../agent-harness/gateway-unfenced-warning.js";
 import {
   hasOrdinaryHarnessComputerConsent,
   logOrdinaryHarnessComputerStart,
   ordinaryHarnessNeedsComputerReach,
 } from "../agent-harness/ordinary-computer-consent.js";
-import { resolveSessionStartTarget } from "../agent-harness/session-target-decision.js";
-import { parseRequestedRunOn } from "../agent-harness/session-target-decision.js";
+import {
+  asksForAutoRunOn,
+  isAgentsOwnRoute,
+  parseRequestedRunOn,
+  resolveSessionStartTarget,
+} from "../agent-harness/session-target-decision.js";
 import { resolveHarnessAgentTarget } from "../agent-harness/start-target.js";
 import type { AuthProfileStore } from "../auth-profiles/types.js";
 import { harnessChatEffortRefusal } from "../harness-chat-model/chat-efforts.js";
 import { type HarnessChatModels, harnessChatModels } from "../harness-chat-model/chat-models.js";
 import { isHarnessModelRef } from "../harness-chat-model/model-ref.js";
+import { harnessStartModelRef } from "../harness-chat-model/own-chat-models.js";
 import type { HarnessPinGate } from "../harness-chat-model/pin-gate.js";
 import { chooseHarnessChatSettings } from "../harness-chat-model/write.js";
 import {
@@ -47,7 +55,10 @@ import {
   sessionMayStartHarness,
 } from "../harness-permissions/index.js";
 import { askForAccess } from "../tools/permission-request-tool.js";
+import { isOutsideTurnForGate } from "../tools/policy/outside-turn-gate.js";
 import { startOutsideRouting } from "../tools/teammate-outside-routing.js";
+import { arcStartPoolScope } from "./arc-start-pool-scope.js";
+import { harnessStartNamedPoolRefusal } from "./harness-start-named-pool.js";
 import { HARNESS_START_KEEPS_NO_HEADLINE } from "./headline-warnings.js";
 import { type ResolvePairWithDeps, resolvePairWithTarget } from "./pair-with.js";
 import { resolveSenderTurnOrigin } from "./sender-turn-origin.js";
@@ -57,6 +68,7 @@ import {
   type HarnessKeyStartRecord,
   type HarnessStartKeys,
 } from "./start-harness-keys.js";
+import { teammateStartPoolScope } from "./start-pool-scope.js";
 import {
   DEFAULT_START_PROJECT_DEPS,
   readStartProject,
@@ -192,10 +204,15 @@ type HarnessStartSubject = {
 
 function readSubject(
   args: Record<string, unknown>,
+  redactLocations?: boolean,
 ): { ok: true; subject: HarnessStartSubject } | { ok: false; ordinaryAgentId?: string; answer: Answer } {
   const agentId = readText(args.agentId);
   const folder = readText(args.folder);
-  const target = resolveHarnessAgentTarget({ agentId, folder: folder || undefined });
+  const target = resolveHarnessAgentTarget({
+    agentId,
+    folder: folder || undefined,
+    ...(redactLocations ? { redactLocations: true } : {}),
+  });
   if (target.kind === "none") {
     return {
       ok: false,
@@ -240,7 +257,10 @@ export async function startHarnessTeammate(
   args: Record<string, unknown>,
   options: AgentChatRuntimeOptions,
   deps: StartHarnessDeps = defaultStartHarnessDeps(),
+  /** Auto's answer for an ordinary agent, asked by the tool before the place was settled (`auto-before-start.ts`). */
+  autoAnswer?: StartAutoAnswer,
 ): Promise<Answer> {
+  let auto = autoAnswer;
   const starterKey = readText(options.agentSessionKey);
   const cfg = options.loadConfig?.() ?? options.config ?? loadConfig();
   const parsedRunOn = parseRequestedRunOn(args.runOn);
@@ -248,7 +268,16 @@ export async function startHarnessTeammate(
     return refuse(parsedRunOn.error);
   }
   const requestedHarness = parsedRunOn.value;
-  const read = readSubject(args);
+  const askedAuto = asksForAutoRunOn(args.runOn);
+  const senderOrigin = resolveSenderTurnOrigin(options);
+  const hasTurnContext = Boolean(
+    (options.operatorDeviceTurn?.runId ?? options.runId)?.trim() || options.operatorDeviceTurn?.origin,
+  );
+  const redactSignInLocations =
+    options.sandboxed === true ||
+    options.senderIsOwner === false ||
+    ((hasTurnContext || senderOrigin.origin !== undefined) && isOutsideTurnForGate({ turnOrigin: senderOrigin }));
+  const read = readSubject(args, redactSignInLocations);
   let subject: HarnessStartSubject;
   let preResolvedOrdinaryTarget:
     | Extract<Awaited<ReturnType<typeof resolveSessionStartTarget>>, { kind: "target" }>["target"]
@@ -276,28 +305,50 @@ export async function startHarnessTeammate(
         }
       })();
     const folder = readText(args.folder);
+    const requestedModel = readText(args.model) || auto?.model;
     const ordinaryDecision = await resolveSessionStartTarget({
       agentId: read.ordinaryAgentId,
       cfg,
       ...(folder ? { folder } : {}),
       ...(requestedHarness ? { requestedHarness } : {}),
-      poolScope: {
+      askedAuto,
+      ...(requestedModel ? { requestedModel } : {}),
+      ...(auto?.model ? { modelByAuto: true } : {}),
+      arcPoolScope: await arcStartPoolScope({ agentId: read.ordinaryAgentId, starterKey, cfg, args, options }),
+      spawnPoolScope: teammateStartPoolScope({
         agentId: read.ordinaryAgentId,
-        ...(effectiveProjectId ? { projectId: effectiveProjectId } : {}),
-      },
+        starterKey,
+        ...(effectiveProjectId ? { project: effectiveProjectId } : {}),
+        harnessNamed: true,
+        poolId: args.poolId,
+      }),
+      poolScope: teammateStartPoolScope({
+        agentId: read.ordinaryAgentId,
+        starterKey,
+        ...(effectiveProjectId ? { project: effectiveProjectId } : {}),
+        harnessNamed: requestedHarness !== undefined,
+        poolId: args.poolId,
+      }),
       forAgent: true,
+      ...(redactSignInLocations ? { redactSignInLocations: true } : {}),
       ...(deps.store ? { store: deps.store } : {}),
     });
     if (ordinaryDecision.kind === "none" || ordinaryDecision.kind === "native") {
       return read.answer;
     }
     if (ordinaryDecision.kind === "refused") {
-      return refuse(
-        ordinaryDecision.error,
-        ordinaryDecision.code === "acp_disabled" || ordinaryDecision.code === "acp_harness_not_allowed"
-          ? "forbidden"
-          : "error",
-      );
+      return {
+        ...refuse(
+          ordinaryDecision.error,
+          ordinaryDecision.code === "acp_disabled" || ordinaryDecision.code === "acp_harness_not_allowed"
+            ? "forbidden"
+            : "error",
+        ),
+        ...(ordinaryDecision.diagnostics?.length ? { diagnostics: ordinaryDecision.diagnostics } : {}),
+      };
+    }
+    if (ordinaryDecision.autoPickPassedOver) {
+      auto = withoutAutoPick(auto);
     }
     preResolvedOrdinaryTarget = ordinaryDecision.target;
     preResolvedFiling = filing;
@@ -320,7 +371,7 @@ export async function startHarnessTeammate(
   }
   let harness: HarnessId = subject.harness;
   for (const [field, why] of Object.entries(NOT_FOR_A_HARNESS)) {
-    if (args[field] !== undefined) {
+    if (args[field] !== undefined && !(field === "auto" && auto)) {
       return refuse(`${field} does not go with a harness agent: ${why}. Nothing was started.`);
     }
   }
@@ -340,6 +391,7 @@ export async function startHarnessTeammate(
       runId,
       cfg,
       ...(subject.isOrdinaryAgent ? {} : { agentId: subject.agentId }),
+      ...(redactSignInLocations ? { redactLocations: true } : {}),
       resolveProject: getFiling,
     },
     deps,
@@ -431,16 +483,28 @@ export async function startHarnessTeammate(
         return undefined;
       }
     })();
+  const startScope = teammateStartPoolScope({
+    agentId: subject.agentId,
+    starterKey,
+    ...(effectiveProjectId ? { project: effectiveProjectId } : {}),
+    harnessNamed: requestedHarness !== undefined,
+    poolId: args.poolId,
+  });
   const decidedTarget = preResolvedOrdinaryTarget
     ? preResolvedOrdinaryTarget
     : await (async () => {
+        const requestedModel = readText(args.model);
         const targetDecision = await resolveSessionStartTarget({
           agentId: subject.agentId,
+          arcPoolScope: await arcStartPoolScope({ agentId: subject.agentId, starterKey, cfg, args, options }),
           cfg,
           ...(subject.folder ? { folder: subject.folder } : {}),
           ...(requestedHarness ? { requestedHarness } : {}),
-          poolScope: { agentId: subject.agentId, ...(effectiveProjectId ? { projectId: effectiveProjectId } : {}) },
+          askedAuto,
+          ...(requestedModel ? { requestedModel } : {}),
+          poolScope: startScope,
           forAgent: true,
+          ...(redactSignInLocations ? { redactSignInLocations: true } : {}),
           ...(deps.store ? { store: deps.store } : {}),
         });
         if (targetDecision.kind === "refused") {
@@ -456,12 +520,32 @@ export async function startHarnessTeammate(
         return targetDecision.kind === "target" ? targetDecision.target : undefined;
       })();
   if (decidedTarget && "kind" in decidedTarget && decidedTarget.kind === "refused") {
-    return refuse(
-      decidedTarget.error,
-      decidedTarget.code === "acp_disabled" || decidedTarget.code === "acp_harness_not_allowed" ? "forbidden" : "error",
-    );
+    return {
+      ...refuse(
+        decidedTarget.error,
+        decidedTarget.code === "acp_disabled" || decidedTarget.code === "acp_harness_not_allowed"
+          ? "forbidden"
+          : "error",
+      ),
+      ...("diagnostics" in decidedTarget && decidedTarget.diagnostics?.length
+        ? { diagnostics: decidedTarget.diagnostics }
+        : {}),
+    };
   }
   const resolvedDecidedTarget = decidedTarget && !("kind" in decidedTarget) ? decidedTarget : undefined;
+  const namedPoolRefusal = harnessStartNamedPoolRefusal({
+    poolId: args.poolId,
+    agentId: subject.agentId,
+    harness: resolvedDecidedTarget?.harness ?? subject.harness,
+    ordinaryAgent: subject.isOrdinaryAgent === true,
+    starterKey,
+    ...(effectiveProjectId ? { projectId: effectiveProjectId } : {}),
+    cfg,
+    ...(deps.store ? { store: deps.store } : {}),
+  });
+  if (namedPoolRefusal) {
+    return refuse(namedPoolRefusal);
+  }
   if (resolvedDecidedTarget && (resolvedDecidedTarget.harness !== subject.harness || subject.isOrdinaryAgent)) {
     harness = resolvedDecidedTarget.harness;
     subject = { ...subject, harness };
@@ -474,6 +558,7 @@ export async function startHarnessTeammate(
         ...(resolvedDecidedTarget.machine ? { machine: resolvedDecidedTarget.machine.name } : {}),
         ...(resolvedDecidedTarget.signInHome ? { signInHome: resolvedDecidedTarget.signInHome } : {}),
         ...(effectiveProjectId ? { projectId: effectiveProjectId } : {}),
+        ...(redactSignInLocations ? { redactLocations: true } : {}),
         origin: { passedOn: true },
       },
       ...(agentUseDeps ? [agentUseDeps] : []),
@@ -508,9 +593,13 @@ export async function startHarnessTeammate(
           turnAct: true,
         },
       });
+      // The card above is the operator's and names the computer; this answer goes to whoever asked for the start.
+      const computerName = redactSignInLocations ? "this computer" : computer.name;
       if (!asked.ok) {
+        // The card's own reason is for callers who get computer names.
+        const why = redactSignInLocations ? "The operator could not be asked." : asked.message;
         return refuse(
-          `${harnessName} has no folder sandbox on ${computer.name}, so ${subject.agentId} would run there without a sandbox and can change anything on ${computer.name}. Nothing was started. ${asked.denial ? "Only the operator can approve this once in their own chat." : asked.message}`,
+          `${harnessName} has no folder sandbox on ${computerName}, so ${subject.agentId} would run there without a sandbox and can change anything on ${computerName}. Nothing was started. ${asked.denial ? "Only the operator can approve this once in their own chat." : why}`,
           asked.denial ? "forbidden" : "error",
         );
       }
@@ -518,7 +607,7 @@ export async function startHarnessTeammate(
         status: "error",
         code: "operator_approval_required",
         permissionRequestId: asked.requestId,
-        error: `${harnessName} has no folder sandbox on ${computer.name}, so ${subject.agentId} would run there without a sandbox and can change anything on ${computer.name}. Nothing was started. ${asked.alreadyAsked ? "An approval card is already waiting in this chat" : "An approval card has been posted in this chat"} for the operator to approve once; retry after approval.`,
+        error: `${harnessName} has no folder sandbox on ${computerName}, so ${subject.agentId} would run there without a sandbox and can change anything on ${computerName}. Nothing was started. ${asked.alreadyAsked ? "An approval card is already waiting in this chat" : "An approval card has been posted in this chat"} for the operator to approve once; retry after approval.`,
       };
     }
     logOrdinaryHarnessComputerStart({
@@ -555,7 +644,7 @@ export async function startHarnessTeammate(
   }
   const harnessKeys = keys.ok ? keys.keys : [];
 
-  const namedModel = readText(args.model);
+  const namedModel = harnessStartModelRef(harness, readText(args.model));
   const namedEffort = readText(args.effort);
   const label = readText(args.label);
   const routedModel =
@@ -563,17 +652,41 @@ export async function startHarnessTeammate(
       ? resolvedDecidedTarget.entryModel
       : "";
   const routedEffort =
-    !namedEffort && resolvedDecidedTarget?.switched && resolvedDecidedTarget.entryThinking
+    !namedEffort && !auto?.thinking && resolvedDecidedTarget?.switched && resolvedDecidedTarget.entryThinking
       ? resolvedDecidedTarget.entryThinking
       : "";
   // The harness's first task goes in as a plain `agent` call (`acp-spawn.ts`), not as a team-chat message, so there is
   // no record to hold a headline: a start that gave one is told it was not kept, and not refused.
   const headlineGiven = readText(args.headline) !== "";
+  const routed = !requestedHarness && (resolvedDecidedTarget?.switched || resolvedDecidedTarget?.entryModel);
+  // An ordinary agent's own route, and Auto's pick on any rule, were judged on the pool the spawn settles, so the model
+  // list is read on that one too.
+  const { entryRule } = resolvedDecidedTarget ?? {};
+  const onOwnRoute = entryRule !== undefined && isAgentsOwnRoute(entryRule, subject.agentId);
+  const onSpawnPool = subject.isOrdinaryAgent && (onOwnRoute || autoAnswer?.model !== undefined);
+  const listScope = requestedHarness
+    ? startScope
+    : onSpawnPool
+      ? teammateStartPoolScope({
+          agentId: subject.agentId,
+          starterKey,
+          ...(effectiveProjectId ? { project: effectiveProjectId } : {}),
+          harnessNamed: true,
+          poolId: args.poolId,
+        })
+      : undefined;
   const start = async (): Promise<Answer> => {
     // Every start, a plain one included: the model it will run is checked whether it names one or runs the agent's
     // default (security review of lane I, M-1).
     const settings = await chooseStartSettings(
-      { subject, cfg, model: namedModel || routedModel, effort: namedEffort || routedEffort },
+      {
+        subject,
+        cfg,
+        model: namedModel || routedModel,
+        effort: namedEffort || routedEffort,
+        ...(!namedEffort && auto?.thinking ? { autoEffort: auto.thinking } : {}),
+        ...(listScope ? { poolScope: listScope } : {}),
+      },
       deps,
     );
     if (!settings.ok) {
@@ -583,14 +696,29 @@ export async function startHarnessTeammate(
       {
         task: readText(args.message),
         agentId: subject.agentId,
-        ...(resolvedDecidedTarget?.switched || requestedHarness ? { harness } : {}),
+        // Always named: the account and model checks above are this harness's, so the spawn starts it or nothing.
+        harness,
+        ...(routed ? { harnessFromRouting: true as const } : {}),
+        ...(resolvedDecidedTarget?.harnessChosenBy ? { harnessChosenBy: resolvedDecidedTarget.harnessChosenBy } : {}),
+        ...(askedAuto ? { askedAuto: true as const } : {}),
         ...(subject.folder ? { cwd: subject.folder } : {}),
         ...(label ? { label } : {}),
         ...(readText(args.title) ? { title: readText(args.title) } : {}),
         ...(readText(args.description) ? { description: readText(args.description) } : {}),
         ...(settings.model ? { model: settings.model } : {}),
+        ...(settings.model && routedModel
+          ? auto?.model
+            ? { modelInitiatedBy: "auto" as const }
+            : {
+                modelInitiatedBy: "rule" as const,
+                ...(resolvedDecidedTarget?.entryRule ? { modelRule: resolvedDecidedTarget.entryRule } : {}),
+              }
+          : {}),
         ...(settings.effort ? { effort: settings.effort } : {}),
         ...(settings.effortFromAgentDefault ? { effortFromAgentDefault: true as const } : {}),
+        ...(resolvedDecidedTarget?.ignoredRuleModel
+          ? { ignoredRuleModel: resolvedDecidedTarget.ignoredRuleModel }
+          : {}),
         ...(filing.projectId ? { projectId: filing.projectId } : {}),
       },
       {
@@ -602,6 +730,10 @@ export async function startHarnessTeammate(
           ? { senderIsOwner: options.senderIsOwner, ownerAuthoritySource: options.ownerAuthoritySource }
           : {}),
         afterCreate: async (sessionKey) => {
+          if (auto) {
+            const { storePath } = resolveSessionStorePathForAcp({ cfg, sessionKey });
+            await keepStartAuto({ storePath, sessionKey, answer: auto, onHarness: true });
+          }
           if ((placed.team || placed.role) && !(await deps.arcTeams.write({ sessionKey, ...placed }))) {
             throw new Error("The harness's team could not be recorded: the session store has no row for it.");
           }
@@ -654,9 +786,11 @@ export async function startHarnessTeammate(
             return claim.warnedNow ? claim.warning : undefined;
           })()
         : undefined);
-    const warnings = [gatewayWarning, headlineGiven ? HARNESS_START_KEEPS_NO_HEADLINE : undefined].filter(
-      (part): part is string => Boolean(part),
-    );
+    const warnings = [
+      resolvedDecidedTarget?.passedOverHarnessNote,
+      gatewayWarning,
+      headlineGiven ? HARNESS_START_KEEPS_NO_HEADLINE : undefined,
+    ].filter((part): part is string => Boolean(part));
     return {
       status: "accepted",
       sessionKey: spawned.childSessionKey,
@@ -730,7 +864,8 @@ function deferredOwnSignInStartChoice(params: {
   if (!raw || !isHarnessModelRef(raw)) {
     return undefined;
   }
-  if (params.models.source === "agent" && !params.allowedModels.includes(raw)) {
+  const allowed = params.allowedModels.map((model) => harnessStartModelRef(params.harness, model));
+  if (params.models.source === "agent" && !allowed.includes(raw)) {
     return undefined;
   }
   const value = harnessOwnModelValue(definition, raw);
@@ -774,7 +909,15 @@ function deferredOwnSignInStartChoice(params: {
  * spent here, before the start, so two starts at once cannot share it.
  */
 async function chooseStartSettings(
-  params: { subject: HarnessStartSubject; cfg: PlayerOneConfig; model: string; effort: string },
+  params: {
+    subject: HarnessStartSubject;
+    cfg: PlayerOneConfig;
+    model: string;
+    effort: string;
+    /** The level Auto chose: taken where the model takes it on this harness, else its default stands. */
+    autoEffort?: string;
+    poolScope?: HarnessPoolScope;
+  },
   deps: StartHarnessDeps,
 ): Promise<
   { ok: true; model?: string; effort?: string; effortFromAgentDefault?: true } | { ok: false; error: string }
@@ -784,6 +927,7 @@ async function chooseStartSettings(
     cfg: params.cfg,
     sessionKey,
     harness: params.subject.harness,
+    ...(params.poolScope ? { poolScope: params.poolScope } : {}),
   });
   if (!models) {
     return {
@@ -791,10 +935,14 @@ async function chooseStartSettings(
       error: `${params.subject.agentId} runs on no coding harness this installation knows. Nothing was started.`,
     };
   }
+  const autoEffort =
+    params.autoEffort && !harnessChatEffortRefusal(models, params.autoEffort, params.model || undefined)
+      ? params.autoEffort
+      : "";
   const choice = chooseHarnessChatSettings({
     models,
     ...(params.model ? { model: params.model } : {}),
-    effort: params.effort || null,
+    effort: params.effort || autoEffort || null,
     initiatedBy: "agent",
     // The model it will run meets the operator's rules either way (review M-1): a named one always, the agent's default
     // unless the operator chose it himself, which stands as his yes for its starts (the ruling of 22 Nov 2026).

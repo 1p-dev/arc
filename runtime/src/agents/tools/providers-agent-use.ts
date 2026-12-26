@@ -18,6 +18,7 @@ import { readRunTurnOrigin } from "../turn-origin.js";
 import { askOperatorToTurnOn } from "./account-use-card.js";
 import type { OperatorDeviceTurn } from "./policy/operator-devices.js";
 import type { TakeOnCardPendingDeps } from "./policy/take-on-card.js";
+import { sandboxedAccountRef } from "./sandboxed-profile-ids.js";
 
 const log = createSubsystemLogger("agents/providers-agent-use");
 
@@ -30,7 +31,14 @@ function err(code: string, message: string) {
 
 export async function executeAgentUse(
   params: Record<string, unknown>,
-  ctx: { sessionKey: string; runId: string; agentId: string; operatorDeviceTurn?: OperatorDeviceTurn },
+  ctx: {
+    sessionKey: string;
+    runId: string;
+    agentId: string;
+    operatorDeviceTurn?: OperatorDeviceTurn;
+    /** The caller's exec runs in a sandbox: what it reads later names the account by its stand-in. */
+    sandboxed?: boolean;
+  },
   deps: {
     read: typeof loadAuthProfileStore;
     write: typeof setAccountAgentUse;
@@ -49,6 +57,8 @@ export async function executeAgentUse(
     );
   }
   const allowed = params.allowed;
+  // How the agent's later reading (the note after the card, the confirm's record) names the account.
+  const agentRef = ctx.sandboxed === true ? sandboxedAccountRef(profileId) : undefined;
   const store = deps.read();
   const entry = store.profiles[profileId];
   if (!entry) {
@@ -66,6 +76,7 @@ export async function executeAgentUse(
       {
         label: "Let my agents use it",
         accountName: accountNoticeName(store, profileId).name,
+        ...(agentRef ? { agentAccountName: agentRef } : {}),
         sessionKey: ctx.sessionKey,
         agentId: ctx.agentId,
         ...(ctx.runId ? { runId: ctx.runId } : {}),
@@ -87,7 +98,8 @@ export async function executeAgentUse(
     sessionKey: ctx.sessionKey,
     runId: ctx.runId,
     profileId,
-    account: profileId,
+    account: agentRef ?? profileId,
+    ...(agentRef ? { recordedProfileId: agentRef } : {}),
     allowed,
   });
   if (!verdict.ok) {

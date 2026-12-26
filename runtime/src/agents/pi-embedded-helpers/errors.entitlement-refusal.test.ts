@@ -16,7 +16,7 @@ import { isBillingErrorMessage } from "./failover-matches.js";
  *                 Add credits at https://grok.com/?_s=usage or upgrade at
  *                 https://grok.com/supergrok."
  *   error=Authentication failed for xai; its sign-in refreshes automatically.
- *         If this repeats, check Admin → Accounts.
+ *         If this repeats, check Admin → Accounts & Pools.
  *
  * Two things were wrong and both are pinned here. The CLASSIFIER collapsed the
  * refusal into `auth`, whose reason-policy carries `oauthRefreshRescue: true` --
@@ -96,7 +96,7 @@ describe("a 4xx that states its own entitlement problem is billing, not auth", (
     expect(classifyFailoverReasonFromHttpStatus(401, bare401)).toBe("auth");
     expect(classifyFailoverReason(bare401)).toBe("auth");
     expect(formatAssistantErrorText(assistantError(bare401), { provider: "xai" })).toBe(
-      "Authentication failed for xai; its sign-in refreshes automatically. If this repeats, check Admin → Accounts.",
+      "Authentication failed for xai; its sign-in refreshes automatically. If this repeats, check Admin → Accounts & Pools.",
     );
   });
 

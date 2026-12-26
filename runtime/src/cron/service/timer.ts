@@ -1,6 +1,8 @@
-import { resolveFailoverReasonFromError } from "../../agents/failover-error.js";
+import { isFailoverError, resolveFailoverReasonFromError } from "../../agents/failover-error.js";
 import { readOnlyCronJobCheckAsync } from "../../agents/harness-permissions/index.js";
+import { isModelFallbackFailureError } from "../../agents/model-fallback-failure.js";
 import { TIMER_CALLBACK_LATE_AFTER_MS } from "../../agents/session-input/timer-callback-lateness.js";
+import type { FailoverReason } from "../../canon/reason-policy.js";
 import type { CronConfig, CronRetryOn } from "../../config/types.cron.js";
 import { registerMaintenanceJob } from "../../gateway/maintenance-scheduler.js";
 import { runPeriodicTask } from "../../infra/periodic-tasks.js";
@@ -10,7 +12,9 @@ import { resolveSystemEventOriginClass } from "../../infra/system-event-origin.j
 import { withTimeout } from "../../infra/timeout.js";
 import { DEFAULT_AGENT_ID, normalizeAgentId } from "../../routing/session-key.js";
 import type { MessageOrigin } from "../../sessions/message-origin.js";
+import { sanitizeCronFailureAlertError } from "../../sessions/owner-failure-redaction.js";
 import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
+import { refusedByArcCheck } from "../arc-refusal.js";
 import { effectiveCronJobOrigin } from "../creator-owner.js";
 import { resolveCronDeliveryPlan } from "../delivery.js";
 import { type CronOwnerIncident, type CronOwnerNoticeDecision, stepCronOwnerIncident } from "../owner-notice.js";
@@ -46,6 +50,7 @@ import {
 } from "./jobs.js";
 import { locked } from "./locked.js";
 import { unlinkScheduledTaskFromProjects } from "./project-membership.js";
+import { isSettingsRefusal, nextTryAfterSettingsRefusal, settingsRefusalCount } from "./settings-retry.js";
 import type { CronEvent, CronServiceState } from "./state.js";
 import { ensureLoaded, persist } from "./store.js";
 import { resolveCronJobTimeoutMs, timeoutErrorMessage } from "./timeout-policy.js";
@@ -112,7 +117,11 @@ export async function executeJobCoreWithTimeout(state: CronServiceState, job: Cr
   try {
     result = await runJobCoreWithTimeout(state, job);
   } catch (err) {
-    postRunToChat(state, job, { status: "error", error: String(err) });
+    postRunToChat(state, job, {
+      status: "error",
+      error: String(err),
+      ...(isModelFallbackFailureError(err) || isFailoverError(err) ? { ownerFailure: true } : {}),
+    });
     throw err;
   }
   if (result.interrupted) {
@@ -335,17 +344,18 @@ function emitFailureAlert(
   },
 ) {
   const safeJobName = params.job.name || params.job.id;
-  const truncatedError = (params.error?.trim() || "unknown error").slice(0, 200);
-  const text = [
-    `Cron job "${safeJobName}" failed ${params.consecutiveErrors} times`,
-    `Last error: ${truncatedError}`,
-  ].join("\n");
+  const alertText = (error: string) =>
+    [`Cron job "${safeJobName}" failed ${params.consecutiveErrors} times`, `Last error: ${error.slice(0, 200)}`].join(
+      "\n",
+    );
+  const text = alertText(sanitizeCronFailureAlertError(params.error));
 
   if (state.deps.sendCronFailureAlert) {
     void state.deps
       .sendCronFailureAlert({
         job: params.job,
         text,
+        ownerText: alertText(params.error?.trim() || "unknown error"),
         channel: params.channel,
         to: params.to,
         mode: params.mode,
@@ -472,6 +482,43 @@ async function markOwnerNoticeDelivered(state: CronServiceState, jobId: string, 
 }
 
 /**
+ * Whether the job's runs are turns of the main chat it names, not of a session of its own (`executeJobCore`). The rule
+ * reads the config: when it cannot be read this says no, so a run's result is always applied.
+ */
+function runsInMainChat(state: CronServiceState, job: CronJob): boolean {
+  try {
+    return job.sessionTarget === "main" && state.deps.mainJobRunsIsolated?.(job) !== true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Mark the stored job as having acted (`state.actedAtMs`), under the store lock and on disk, while its run is still
+ * marked running. The result is applied after a fresh read under the same lock, so the mark taken during the run is
+ * there when the retry is decided, and a restart reads it too.
+ */
+async function markJobActed(state: CronServiceState, jobId: string): Promise<void> {
+  // Read before anything is awaited: the run may end, and leave the live set, while the mark waits for the lock.
+  const live = state.activeRuns.has(jobId);
+  try {
+    await locked(state, async () => {
+      await ensureLoaded(state, { forceReload: true, skipRecompute: true });
+      const stored = state.store?.jobs.find((entry) => entry.id === jobId);
+      // Running by its marker, or by its live run: a read of a switched-off job clears the marker mid-run.
+      const running = live || typeof stored?.state.runningAtMs === "number";
+      if (!stored || !running || typeof stored.state.actedAtMs === "number") {
+        return;
+      }
+      stored.state.actedAtMs = state.deps.nowMs();
+      await persist(state);
+    });
+  } catch (err) {
+    state.deps.log.warn({ jobId, err: String(err) }, "cron: could not record that the job acted");
+  }
+}
+
+/**
  * Apply the result of a job execution to the job's state.
  * Handles consecutive error tracking, exponential backoff, one-shot disable,
  * and nextRunAtMs computation. Returns `true` if the job should be deleted.
@@ -483,6 +530,7 @@ export function applyJobResult(
     status: CronRunStatus;
     error?: string;
     errorKind?: CronRunErrorKind;
+    errorReason?: FailoverReason;
     timeoutMs?: number;
     delivered?: boolean;
     deliveryAttempted?: boolean;
@@ -510,6 +558,13 @@ export function applyJobResult(
 ): boolean {
   const prevLastRunAtMs = job.state.lastRunAtMs;
   const priorOwnerIncident = readOwnerIncident(job);
+  // Read before anything else changes: a one-time run that may already have done part of its work is not run again.
+  const acted = typeof job.state.actedAtMs === "number";
+  job.state.actedAtMs = undefined;
+  job.state.stoppedAfterActing = undefined;
+  let stoppedAfterActing = false;
+  // Refused before anything of it started, only because its agent's settings could not be read: tried again below.
+  const waitsForSettings = isSettingsRefusal(result) && !acted;
   // A transient error on a one-shot schedules another attempt below. Until that
   // attempt has been made the task has not failed, it is retrying, and the
   // brief is "notify on failure, not on every retry" -- so the incident is not
@@ -538,8 +593,9 @@ export function applyJobResult(
   job.state.lastDurationMs = Math.max(0, result.endedAt - result.startedAt);
   job.state.lastError = result.error;
   job.state.lastErrorReason =
-    result.status === "error" && typeof result.error === "string"
-      ? (resolveFailoverReasonFromError(result.error) ?? undefined)
+    result.status === "error" && !waitsForSettings
+      ? (result.errorReason ??
+        (typeof result.error === "string" ? (resolveFailoverReasonFromError(result.error) ?? undefined) : undefined))
       : undefined;
   job.state.lastDelivered = result.delivered;
   const deliveryStatus = resolveDeliveryStatus({ job, delivered: result.delivered });
@@ -549,10 +605,16 @@ export function applyJobResult(
   job.updatedAtMs = result.endedAt;
 
   // Track consecutive errors for backoff / auto-disable.
+  job.state.settingsUnreadableCount = waitsForSettings ? settingsRefusalCount(job) + 1 : undefined;
+  job.state.settingsUnreadableSinceMs = waitsForSettings
+    ? (job.state.settingsUnreadableSinceMs ?? result.startedAt)
+    : undefined;
   if (result.status === "error") {
-    job.state.consecutiveErrors = (job.state.consecutiveErrors ?? 0) + 1;
-    const alertConfig = resolveFailureAlert(state, job);
-    if (alertConfig && job.state.consecutiveErrors >= alertConfig.after) {
+    job.state.consecutiveErrors = (job.state.consecutiveErrors ?? 0) + (waitsForSettings ? 0 : 1);
+    const failuresInARow = job.state.consecutiveErrors + settingsRefusalCount(job);
+    // Refusals in a row are one failure here too: only the first of them can raise the alert.
+    const alertConfig = settingsRefusalCount(job) > 1 ? null : resolveFailureAlert(state, job);
+    if (alertConfig && failuresInARow >= alertConfig.after) {
       const isBestEffort =
         job.delivery?.bestEffort === true ||
         (job.payload.kind === "agentTurn" && job.payload.bestEffortDeliver === true);
@@ -564,7 +626,7 @@ export function applyJobResult(
           emitFailureAlert(state, {
             job,
             error: result.error,
-            consecutiveErrors: job.state.consecutiveErrors,
+            consecutiveErrors: failuresInARow,
             channel: alertConfig.channel,
             to: alertConfig.to,
             mode: alertConfig.mode,
@@ -588,7 +650,16 @@ export function applyJobResult(
     reachedSessionInputLimit || (job.schedule.kind === "at" && job.deleteAfterRun === true && result.status === "ok");
 
   if (!shouldDelete) {
-    if (job.schedule.kind === "at") {
+    if (waitsForSettings) {
+      job.state.nextRunAtMs = nextTryAfterSettingsRefusal(job, {
+        endedAt: result.endedAt,
+        keepPlannedRun: opts?.preserveSchedule === true,
+      });
+      state.deps.log.warn(
+        { jobId: job.id, refusals: settingsRefusalCount(job), nextRunAtMs: job.state.nextRunAtMs },
+        "cron: job not run because its agent's settings could not be read",
+      );
+    } else if (job.schedule.kind === "at") {
       if (result.status === "ok" || result.status === "skipped") {
         // One-shot done or skipped: disable to prevent tight-loop (#11452).
         job.enabled = false;
@@ -598,7 +669,17 @@ export function applyJobResult(
         const transient = isTransientCronError(result.error, retryConfig.retryOn);
         // consecutiveErrors is always set to ≥1 by the increment block above.
         const consecutive = job.state.consecutiveErrors;
-        if (transient && consecutive <= retryConfig.maxAttempts) {
+        if (acted) {
+          // It may already have sent or changed something: stop, and its owner is told below.
+          stoppedAfterActing = true;
+          job.enabled = false;
+          job.state.nextRunAtMs = undefined;
+          job.state.stoppedAfterActing = true;
+          state.deps.log.warn(
+            { jobId: job.id, jobName: job.name, transient },
+            "cron: stopping one-shot job that failed after acting",
+          );
+        } else if (transient && consecutive <= retryConfig.maxAttempts && job.enabled) {
           // Schedule retry with backoff (#24355).
           retryPending = true;
           const backoff = errorBackoffMs(consecutive, retryConfig.backoffMs);
@@ -720,9 +801,12 @@ export function applyJobResult(
       deliveryOutcome: result.deliveryOutcome,
       missingDeliveryChannel: result.missingDeliveryChannel,
       readOnlyAgent: result.readOnlyAgent,
+      ...(waitsForSettings ? { settingsUnreadable: { inARow: settingsRefusalCount(job) } } : {}),
       timeoutMs: result.timeoutMs,
-      runAtMs: result.startedAt,
+      // One stretch of refusals is one notice, named by its first run: written twice, the chat keeps one.
+      runAtMs: job.state.settingsUnreadableSinceMs ?? result.startedAt,
       incident: priorOwnerIncident,
+      ...(stoppedAfterActing ? { stoppedAfterActing: true, mainChat: runsInMainChat(state, job) } : {}),
     });
   }
 
@@ -748,6 +832,7 @@ function applyOutcomeToStoredJob(state: CronServiceState, result: TimedCronRunOu
     status: result.status,
     error: result.error,
     errorKind: result.errorKind,
+    errorReason: result.errorReason,
     timeoutMs: result.timeoutMs,
     delivered: result.delivered,
     deliveryAttempted: result.deliveryAttempted,
@@ -1180,6 +1265,10 @@ function isRunnableJob(params: {
   if (typeof job.state.runningAtMs === "number") {
     return false;
   }
+  if (job.schedule.kind === "at" && typeof job.state.actedAtMs === "number") {
+    // Its run has acted and has no result yet, though its running marker was cleared as stuck.
+    return false;
+  }
   if (params.skipAtIfAlreadyRan && job.schedule.kind === "at" && job.state.lastStatus) {
     // One-shot with terminal status: skip unless it's a transient-error retry.
     // Retries have nextRunAtMs > lastRunAtMs (scheduled after the failed run) (#24355).
@@ -1234,6 +1323,10 @@ function isRunnableJob(params: {
 function isErrorBackoffPending(job: CronJob, nowMs: number): boolean {
   if (job.schedule.kind === "at" || job.state.lastStatus !== "error") {
     return false;
+  }
+  if (settingsRefusalCount(job) > 0) {
+    // Its next run is the retry itself: a restart does not bring it forward.
+    return true;
   }
   const lastRunAtMs = job.state.lastRunAtMs;
   if (typeof lastRunAtMs !== "number" || !Number.isFinite(lastRunAtMs)) {
@@ -1362,6 +1455,7 @@ async function runStartupCatchupCandidate(
       status: result.status,
       error: result.error,
       errorKind: result.errorKind,
+      errorReason: result.errorReason,
       timeoutMs: result.timeoutMs,
       summary: result.summary,
       deliveryAttempted: result.deliveryAttempted,
@@ -1376,6 +1470,7 @@ async function runStartupCatchupCandidate(
       model: result.model,
       provider: result.provider,
       usage: result.usage,
+      modelNotice: result.modelNotice,
       startedAt,
       endedAt: state.deps.nowMs(),
     };
@@ -1520,16 +1615,7 @@ export async function executeJobCore(
     return resolveAbortError();
   }
   if (!arcCheck.allowed) {
-    return {
-      status: "error",
-      error: arcCheck.error,
-      ...(arcCheck.code === "harness_read_only_unsupported"
-        ? {
-            errorKind: "read-only-agent",
-            readOnlyAgent: { agentId: arcCheck.agentId, codingApp: arcCheck.codingApp },
-          }
-        : {}),
-    };
+    return refusedByArcCheck(arcCheck);
   }
   if (job.payload.kind === "sessionInput") {
     const deliver = state.deps.deliverSessionInput;
@@ -1587,6 +1673,7 @@ export async function executeJobCore(
         repeatCount: job.payload.maxRuns,
         scheduledAtMs,
         firedAtMs,
+        ...(job.payload.ownerAuthorityWithheld ? { ownerAuthorityWithheld: true } : {}),
         ...(deferredReason ? { deferredByLoadGovernor: deferredReason } : {}),
       },
     });
@@ -1646,6 +1733,10 @@ export async function executeJobCore(
           // Without this override, heartbeat target defaults to "none" (since
           // e2362d35) and cron main-session responses are silently swallowed.
           sentry: { target: "last" },
+          // Marked as the turn acts, so a restart mid-turn does not wake the chat again for this job.
+          onActed: () => {
+            void markJobActed(state, job.id);
+          },
         });
         if (heartbeatResult.status !== "skipped" || heartbeatResult.reason !== "requests-in-flight") {
           break;
@@ -1672,6 +1763,10 @@ export async function executeJobCore(
       } else if (heartbeatResult.status === "skipped") {
         return { status: "skipped", error: heartbeatResult.reason, summary: text };
       } else {
+        if (heartbeatResult.acted === true) {
+          // The chat's turn may already have done part of the work: the job is not run again (`applyJobResult`).
+          await markJobActed(state, job.id);
+        }
         return { status: "error", error: heartbeatResult.reason, summary: text };
       }
     } else {
@@ -1705,6 +1800,9 @@ export async function executeJobCore(
     job,
     message: isolatedMessage,
     abortSignal,
+    onActed: () => {
+      void markJobActed(state, job.id);
+    },
   });
 
   if (res.ownerAssumed) {
@@ -1735,6 +1833,8 @@ export async function executeJobCore(
     status: res.status,
     error: res.error,
     errorKind: res.errorKind,
+    errorReason: res.errorReason,
+    ...(res.ownerFailure ? { ownerFailure: true } : {}),
     summary: res.summary,
     outputText: res.outputText,
     delivered: res.delivered,
@@ -1748,6 +1848,7 @@ export async function executeJobCore(
     model: res.model,
     provider: res.provider,
     usage: res.usage,
+    modelNotice: res.modelNotice,
   };
 }
 
@@ -1774,7 +1875,11 @@ export async function executeJob(state: CronServiceState, job: CronJob, _nowMs: 
   try {
     coreResult = await executeJobCore(state, job);
   } catch (err) {
-    coreResult = { status: "error", error: String(err) };
+    coreResult = {
+      status: "error",
+      error: String(err),
+      ...(isModelFallbackFailureError(err) || isFailoverError(err) ? { ownerFailure: true } : {}),
+    };
   }
   coreResult = postRunToChat(state, job, coreResult);
 
@@ -1783,6 +1888,7 @@ export async function executeJob(state: CronServiceState, job: CronJob, _nowMs: 
     status: coreResult.status,
     error: coreResult.error,
     errorKind: coreResult.errorKind,
+    errorReason: coreResult.errorReason,
     timeoutMs: coreResult.timeoutMs,
     delivered: coreResult.delivered,
     deliveryAttempted: coreResult.deliveryAttempted,
@@ -1830,6 +1936,7 @@ function emitJobFinished(
     model: result.model,
     provider: result.provider,
     usage: result.usage,
+    modelNotice: result.modelNotice,
   });
 }
 

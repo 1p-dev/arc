@@ -1,7 +1,9 @@
+import { fastModeOnAnswer } from "../../agents/fast-mode-cost.js";
 import { resolveFastModeState } from "../../agents/fast-mode.js";
 import { formatThreadBindingDurationLabel } from "../../channels/thread-bindings-messages.js";
 import { parseDurationMs } from "../../cli/parse-duration.js";
 import { isRestartEnabled } from "../../config/commands.js";
+import { setChatFastMode } from "../../config/sessions/fast-mode-account.js";
 import { summariseCostUsageRollups, usageDay } from "../../gateway/usage-db/store.js";
 import { logVerbose } from "../../globals.js";
 import { getSessionBindingService } from "../../infra/outbound/session-binding-service.js";
@@ -248,6 +250,10 @@ export const handleUsageCommand: CommandHandler = async (params, allowTextComman
   const rawArgs = normalized === "/usage" ? "" : normalized.slice("/usage".length).trim();
   const requested = rawArgs ? normalizeUsageDisplay(rawArgs) : undefined;
   if (rawArgs.toLowerCase().startsWith("cost")) {
+    const channelOwnerRefusal = requireChannelOwnerCommand(params, "/usage cost");
+    if (channelOwnerRefusal) {
+      return channelOwnerRefusal;
+    }
     const sessionSummary = await loadSessionCostSummary({
       sessionId: params.sessionEntry?.sessionId,
       sessionEntry: params.sessionEntry,
@@ -361,14 +367,21 @@ export const handleFastCommand: CommandHandler = async (params, allowTextCommand
     };
   }
 
-  if (params.sessionEntry && params.sessionStore && params.sessionKey) {
-    params.sessionEntry.fastMode = nextMode;
+  const turnedOn = nextMode ? fastModeOnAnswer(params) : undefined;
+  if (nextMode && turnedOn?.hasEffect !== false) {
+    const channelOwnerRefusal = requireChannelOwnerCommand(params, "/fast on");
+    if (channelOwnerRefusal) {
+      return channelOwnerRefusal;
+    }
+  }
+  if (turnedOn?.hasEffect !== false && params.sessionEntry && params.sessionStore && params.sessionKey) {
+    setChatFastMode(params.sessionEntry, nextMode);
     await persistSessionEntry(params);
   }
 
   return {
     shouldContinue: false,
-    reply: { text: `⚙️ Fast mode ${nextMode ? "enabled" : "disabled"}.` },
+    reply: { text: turnedOn ? `⚙️ ${turnedOn.text}` : "⚙️ Fast mode disabled." },
   };
 };
 
@@ -383,6 +396,10 @@ export const handleSessionCommand: CommandHandler = async (params, allowTextComm
   if (!params.command.isAuthorizedSender) {
     logVerbose(`Ignoring /session from unauthorized sender: ${params.command.senderId || "<unknown>"}`);
     return { shouldContinue: false };
+  }
+  const channelOwnerRefusal = requireChannelOwnerCommand(params, "/session");
+  if (channelOwnerRefusal) {
+    return channelOwnerRefusal;
   }
 
   const rest = normalized.slice(SESSION_COMMAND_PREFIX.length).trim();

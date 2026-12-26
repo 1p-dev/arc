@@ -174,9 +174,12 @@ export function hasOrdinaryHarnessComputerConsent(params: {
   nodeId: string;
   filePath?: string;
 }): boolean {
+  if (!isValidAgentId(params.agentId)) {
+    return false;
+  }
   const agentId = normalizeAgentId(params.agentId);
   const nodeId = normalizeNodeId(params.nodeId);
-  if (!agentId || !isValidAgentId(agentId) || !nodeId) {
+  if (!agentId || !nodeId) {
     return false;
   }
   return readConsentMap(params.filePath).has(consentKey(agentId, nodeId));
@@ -205,7 +208,11 @@ export function listOrdinaryHarnessComputerConsents(
   filter?: { agentId?: string; nodeId?: string },
   filePath?: string,
 ): OrdinaryHarnessComputerConsentEntry[] {
-  const wantAgent = filter?.agentId?.trim() ? normalizeAgentId(filter.agentId) : undefined;
+  const rawAgent = filter?.agentId?.trim();
+  if (rawAgent && !isValidAgentId(rawAgent)) {
+    return [];
+  }
+  const wantAgent = rawAgent ? normalizeAgentId(rawAgent) : undefined;
   const wantNode = filter?.nodeId?.trim() ? normalizeNodeId(filter.nodeId) : undefined;
   return [...readConsentMap(filePath).values()]
     .filter((entry) => (!wantAgent || entry.agentId === wantAgent) && (!wantNode || entry.nodeId === wantNode))
@@ -267,9 +274,12 @@ export function revokeOrdinaryHarnessComputerConsent(params: {
   reason?: string;
   filePath?: string;
 }): number {
+  if (!isValidAgentId(params.agentId)) {
+    return 0;
+  }
   const agentId = normalizeAgentId(params.agentId);
   const nodeId = params.nodeId?.trim() ? normalizeNodeId(params.nodeId) : undefined;
-  if (!agentId || !isValidAgentId(agentId)) {
+  if (!agentId) {
     return 0;
   }
   const map = readConsentMap(params.filePath);
@@ -295,9 +305,10 @@ export function revokeOrdinaryHarnessComputerConsent(params: {
   return removed;
 }
 
-/** Revoke all stored consents targeting a paired computer (called when the computer is removed or unpaired). */
+/** Revoke all stored consents targeting a paired computer (called on computer removal, unpairing, or operator revocation). */
 export function revokeOrdinaryHarnessComputerConsentForComputer(params: {
   nodeId: string;
+  reason?: string;
   stateDir?: string;
   filePath?: string;
 }): number {
@@ -317,7 +328,9 @@ export function revokeOrdinaryHarnessComputerConsentForComputer(params: {
   }
   if (removed > 0) {
     writeConsentMap(map, filePath);
-    log.info(`evt=ordinary_harness_computer_consent_revoked_computer node=${nodeId} removed=${removed}`);
+    log.info(
+      `evt=ordinary_harness_computer_consent_revoked_computer node=${nodeId} removed=${removed}${params.reason ? ` reason=${params.reason}` : ""}`,
+    );
   }
   return removed;
 }

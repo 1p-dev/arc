@@ -92,6 +92,7 @@ export type ResolvedToolPolicy = {
 export type StoredToolPolicy = {
   alsoAllow?: string[];
   deny?: string[];
+  operatorDeny?: string[];
 };
 
 /**
@@ -270,13 +271,14 @@ export function removeToolNameFromResolvedPolicy(
 export function removeToolNameFromStoredPolicy(
   stored: StoredToolPolicy,
   name: string,
-): { stored: { alsoAllow: string[]; deny: string[] }; removedFrom: StoredPolicyList[] } {
+): { stored: { alsoAllow: string[]; deny: string[]; operatorDeny?: string[] }; removedFrom: StoredPolicyList[] } {
   const removedFrom = findToolNameInStoredPolicy(stored, name);
   const wanted = normaliseStaleToolName(name);
   return {
     stored: {
       alsoAllow: withoutName(stored.alsoAllow ?? [], wanted),
       deny: withoutName(stored.deny ?? [], wanted),
+      ...(stored.operatorDeny !== undefined ? { operatorDeny: withoutName(stored.operatorDeny, wanted) } : {}),
     },
     removedFrom,
   };

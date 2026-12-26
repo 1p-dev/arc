@@ -92,6 +92,7 @@ export function resolveHarnessAgentTarget(params: {
   folder?: string;
   getHarness?: (agentId: string) => AgentHarnessRow | UnavailableAgentHarness | undefined;
   readMachine?: (name: string) => MachineRecord | undefined;
+  redactLocations?: boolean;
 }): HarnessAgentTargetResolution {
   const row = (params.getHarness ?? getAgentHarnessOrUnavailable)(params.agentId);
   if (!row) {
@@ -104,7 +105,11 @@ export function resolveHarnessAgentTarget(params: {
       unavailable: true,
     };
   }
-  const place = placeFor({ row, readMachine: params.readMachine ?? readMachine });
+  const place = placeFor({
+    row,
+    readMachine: params.readMachine ?? readMachine,
+    ...(params.redactLocations ? { redactLocations: true } : {}),
+  });
   if (!place.ok) {
     return { kind: "refused", error: place.error };
   }
@@ -120,9 +125,12 @@ export function resolveHarnessAgentTarget(params: {
     };
   }
   if (machine !== null && params.folder?.trim()) {
+    const placeWords = params.redactLocations
+      ? "a computer paired through Sidekick"
+      : `${machine.name}, a computer paired through Sidekick`;
     return {
       kind: "refused",
-      error: `${params.agentId} runs on ${machine.name}, a computer paired through Sidekick, and a session there starts in its home on that computer: leave the folder out. Nothing was started.`,
+      error: `${params.agentId} runs on ${placeWords}, and a session there starts in its home on that computer: leave the folder out. Nothing was started.`,
     };
   }
   const home = harnessAgentHome(params.agentId);

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   stripSandboxedAccountProfile,
   stripSandboxedAccountRow,
+  stripSandboxedIssue,
   stripSandboxedRouterAccount,
   withoutAccountEmails,
 } from "./providers-sandbox-emails.js";
@@ -96,6 +97,21 @@ describe("sandboxed provider account strip helpers", () => {
     expect(original.ref).toBe("deadbeef");
   });
 
+  it("keeps a router account's prefix only when Arc gave it", () => {
+    expect(stripSandboxedRouterAccount({ prefix: "pat-home", type: "claude" })).toEqual({ type: "claude" });
+    expect(
+      stripSandboxedAccountRow({
+        id: "anthropic:via:cliproxy:pat-home",
+        routerAccount: { prefix: "pat-home", type: "claude" },
+        via: { adapter: "cliproxy", prefix: "pat-home", label: "CLIProxyAPI" },
+      }),
+    ).toEqual({
+      id: "anthropic:via:cliproxy:pat-home",
+      routerAccount: { type: "claude" },
+      via: { adapter: "cliproxy", label: "CLIProxyAPI" },
+    });
+  });
+
   it("strips top-level email, routerAccount, via.ref, account, and machineSignIn from an onboard row", () => {
     const row = {
       id: "anthropic:via:cliproxy:a1",
@@ -126,7 +142,10 @@ describe("sandboxed provider account strip helpers", () => {
         statusAt: 1,
         email: "machine@example.test", // pii-ok: fake address
         emailUnchecked: true,
+        computerName: "Pats-MacBook",
+        customName: "Pat's sign-in",
       },
+      customName: "Pat's account",
     };
     expect(stripSandboxedAccountRow(row)).toEqual({
       id: "anthropic:via:cliproxy:a1",
@@ -146,11 +165,25 @@ describe("sandboxed provider account strip helpers", () => {
         details: { hasClaudeMax: true },
       },
       machineSignIn: {
-        nodeId: "node-1",
         status: "signed-in",
         statusAt: 1,
       },
     });
     expect(withoutAccountEmails).toBe(stripSandboxedAccountRow);
+  });
+});
+
+describe("stripSandboxedIssue", () => {
+  it("drops the account's display name and keeps the rest of the issue", () => {
+    expect(
+      stripSandboxedIssue({
+        profileId: "anthropic:default",
+        provider: "anthropic",
+        label: "Pat Work",
+        accountSubject: "Pat Work (Claude)",
+        message: "Cooling.",
+      }),
+    ).toEqual({ profileId: "anthropic:default", provider: "anthropic", message: "Cooling." });
+    expect(stripSandboxedIssue("text")).toBe("text");
   });
 });

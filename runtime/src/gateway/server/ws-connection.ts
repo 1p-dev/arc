@@ -305,8 +305,13 @@ export function attachGatewayWsConnectionHandler(params: AttachGatewayWsConnecti
         );
       }
       if (client?.presenceKey) {
-        upsertPresence(client.presenceKey, { reason: "disconnect" });
-        broadcastPresenceSnapshot({ broadcast, incrementPresenceVersion, getHealthVersion });
+        const stillPresent = [...clients].some(
+          (other) => other !== client && other.presenceKey === client?.presenceKey,
+        );
+        if (!stillPresent) {
+          upsertPresence(client.presenceKey, { reason: "disconnect" });
+          broadcastPresenceSnapshot({ broadcast, incrementPresenceVersion, getHealthVersion });
+        }
       }
       // When this computer's connection ended, as the gateway watched it happen,
       // so an offline Devices row can say how long it has been rather than only
@@ -397,9 +402,13 @@ export function attachGatewayWsConnectionHandler(params: AttachGatewayWsConnecti
       send,
       close,
       isClosed: () => closed,
+      hasLivePresenceKey: (key) => [...clients].some((other) => other.presenceKey === key),
       clearHandshakeTimer: () => clearTimeout(handshakeTimer),
       getClient: () => client,
       setClient: (next) => {
+        if (closed) {
+          return;
+        }
         client = next;
         clients.add(next);
         logWsControl.info(formatWsClientConnectedLine(clientLogFields(next)));

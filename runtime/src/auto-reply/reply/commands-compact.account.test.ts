@@ -2,10 +2,13 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { createProjectPoolFixture } from "../../../test/helpers/project-pools.js";
 import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { SessionStore } from "../../config/sessions.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
+import { getPlayerOneDb } from "../../player-one-db/database.js";
+import { setSessionProjectId } from "../../projects/store.js";
 import { buildCommandTestParams } from "./commands.test-harness.js";
 
 /**
@@ -364,6 +367,28 @@ describe("handleCompactCommand account selection", () => {
       );
     } finally {
       fs.rmSync(tempRoot, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("handleCompactCommand while the chat's account pools can't be read", () => {
+  it("compacts with nobody's account and says how to fix it", async () => {
+    const pools = createProjectPoolFixture();
+    pools.setUp();
+    try {
+      setSessionProjectId(SESSION_KEY, pools.pooledProjectId);
+      getPlayerOneDb()
+        .prepare("UPDATE projects SET allowed_pools_json = ? WHERE id = ?")
+        .run("{}", pools.pooledProjectId);
+
+      const result = await handleCompactCommand(makeParams({ entry: { lastTurn } }), true);
+
+      expect(compactEmbeddedPiSession).not.toHaveBeenCalled();
+      expect(runEmbeddedPiAgent).not.toHaveBeenCalled();
+      expect(result?.reply?.text).toContain("Could not read the account pools");
+      expect(result?.reply?.text).toContain("choose its pools again under Account pools");
+    } finally {
+      pools.tearDown();
     }
   });
 });

@@ -45,6 +45,17 @@ describe("a last turn bound to its session's place", () => {
     });
   });
 
+  it("does not repeat fast mode the turn was handed as on, and keeps off and the chat's own switch", () => {
+    const fastOf = (fast: Partial<SessionLastTurn>) => {
+      const bound = bindLastTurnToPlace(turn(fast), PLACE);
+      return bound.ok ? { fastMode: bound.turn.fastMode, chatFastMode: bound.turn.chatFastMode } : bound;
+    };
+
+    expect(fastOf({ fastMode: true })).toEqual({ fastMode: undefined, chatFastMode: undefined });
+    expect(fastOf({ fastMode: false })).toEqual({ fastMode: false, chatFastMode: undefined });
+    expect(fastOf({ chatFastMode: true })).toEqual({ fastMode: undefined, chatFastMode: true });
+  });
+
   it("refuses a transcript file that is not the session's own", () => {
     for (const sessionFile of [
       "/state/agents/main/sessions/other.jsonl",

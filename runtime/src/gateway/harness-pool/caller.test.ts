@@ -137,6 +137,7 @@ describe("resolving a request's harness from its key", () => {
     );
     expect(caller?.accounts).toEqual({ anthropic: "anthropic:d4" });
     expect(caller?.accountConversations).toBeUndefined();
+    expect(caller?.lastServedProvider).toBe("anthropic");
     const withConversation = resolveHarnessCaller(
       "ak_seat1",
       deps([seat()], {
@@ -150,6 +151,78 @@ describe("resolving a request's harness from its key", () => {
     expect(resolveHarnessCaller("ak_seat1", deps([seat()], { "agent:main:acp:claude-7": {} }))?.accounts).toBe(
       undefined,
     );
+  });
+
+  describe("the account a person named for the chat", () => {
+    const read = (row: Partial<SessionEntry>, harness = "claude") =>
+      resolveHarnessCaller(
+        "ak_seat1",
+        deps([seat({ resource: `harness:${harness}` })], { "agent:main:acp:claude-7": row }),
+      );
+    const chat = (model: string, over: Partial<SessionEntry> = {}, agent = "claude"): Partial<SessionEntry> => ({
+      acp: { agent, runtimeOptions: { model } } as never,
+      providerOverride: "anthropic",
+      modelOverride: "claude-opus-5-5",
+      authProfileOverride: "anthropic:work",
+      authProfileOverrideSource: "user",
+      ...over,
+    });
+
+    it("carries it with its provider, and the chat's model as its own", () => {
+      const caller = read(chat("anthropic/claude-opus-5-5"));
+      expect(caller?.picked).toEqual({ profileId: "anthropic:work", provider: "anthropic" });
+      expect(caller?.named).toEqual({ provider: "anthropic", id: "claude-opus-5-5" });
+    });
+
+    it("carries none that the runtime chose", () => {
+      const caller = read(chat("anthropic/claude-opus-5-5", { authProfileOverrideSource: "auto" }));
+      expect(caller?.picked).toBeUndefined();
+      expect(caller?.named).toBeUndefined();
+    });
+
+    it("ends when the chat's model is set to another provider's", () => {
+      expect(read(chat("openai-codex/gpt-6.2-sol"))?.picked).toBeUndefined();
+    });
+
+    it("stands with a model named without its provider, which is read on the account's", () => {
+      const caller = read(chat("claude-sonnet-5"));
+      expect(caller?.picked).toEqual({ profileId: "anthropic:work", provider: "anthropic" });
+      expect(caller?.named).toEqual({ provider: "anthropic", id: "claude-sonnet-5" });
+    });
+
+    it("stands when the session is set to no model", () => {
+      const caller = read(chat("", { acp: { agent: "claude" } as never }));
+      expect(caller?.picked).toEqual({ profileId: "anthropic:work", provider: "anthropic" });
+      expect(caller?.named).toBeUndefined();
+    });
+
+    it("carries none on a harness whose chats take no account", () => {
+      expect(read(chat("anthropic/claude-opus-5-5", {}, "codex"), "codex")?.picked).toBeUndefined();
+    });
+
+    it("carries the model an agent's own list names with an account, and no pick", () => {
+      const caller = read(
+        { acp: { agent: "codex", runtimeOptions: { model: "openai/gpt-6@openai:work" } } as never },
+        "codex",
+      );
+      expect(caller?.named).toEqual({ provider: "openai", id: "gpt-6" });
+      expect(caller?.picked).toBeUndefined();
+    });
+  });
+
+  it("carries the model the session is set to, without its account, and none while it runs on its profile's", () => {
+    const setTo = (model?: string) =>
+      resolveHarnessCaller(
+        "ak_seat1",
+        deps([seat()], {
+          "agent:main:acp:claude-7": {
+            acp: { agent: "claude", ...(model ? { runtimeOptions: { model } } : {}) } as never,
+          },
+        }),
+      )?.setModel;
+    expect(setTo("openai/gpt-6@openai:work")).toBe("openai/gpt-6");
+    expect(setTo("claude-sonnet-5")).toBe("claude-sonnet-5");
+    expect(setTo()).toBeUndefined();
   });
 
   it("resolves nothing for a key that is not a seat key, for a seat that ended, or for no key", () => {

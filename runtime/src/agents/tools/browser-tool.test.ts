@@ -1104,6 +1104,20 @@ describe("browser tool snapshot maxChars", () => {
     expect(Object.hasOwn(sent.params, "chat")).toBe(false);
   });
 
+  it("sends a node the tab named beside an act's request", async () => {
+    mockSingleBrowserProxyNode();
+    await createBrowserTool().execute?.("call-1", {
+      action: "act",
+      node: "Browser Node",
+      targetId: "tab-2",
+      request: { kind: "click", ref: "e1" },
+    });
+    expect(sentBrowserProxy().params).toMatchObject({
+      path: "/act",
+      body: { kind: "click", ref: "e1", targetId: "tab-2" },
+    });
+  });
+
   it("gives node.invoke extra slack beyond the default proxy timeout", async () => {
     mockSingleBrowserProxyNode();
     gatewayMocks.callGatewayTool.mockResolvedValueOnce({
@@ -1322,6 +1336,56 @@ describe("browser tool act compatibility", () => {
       },
       expect.objectContaining({ profile: "player-one" }),
     );
+  });
+});
+
+describe("browser tool act with its tab beside the request", () => {
+  registerBrowserToolAfterEachReset();
+
+  it.each([{ kind: "evaluate", fn: "() => location.href" }, { kind: "close" }])(
+    "runs $kind in the tab the call names",
+    async (request) => {
+      await createBrowserTool().execute?.("call-1", {
+        action: "act",
+        profile: "player-one",
+        targetId: "tab-2",
+        request,
+      });
+
+      expect(browserActionsMocks.browserAct).toHaveBeenCalledWith(
+        undefined,
+        { ...request, targetId: "tab-2" },
+        expect.objectContaining({ profile: "player-one" }),
+      );
+    },
+  );
+
+  it("refuses two different tabs before anything runs", async () => {
+    await expect(
+      createBrowserTool().execute?.("call-1", {
+        action: "act",
+        profile: "player-one",
+        targetId: "tab-1",
+        request: { kind: "evaluate", fn: "() => 1", targetId: "tab-2" },
+      }),
+    ).rejects.toThrow("name different tabs");
+    expect(browserActionsMocks.browserAct).not.toHaveBeenCalled();
+  });
+
+  it("says which fields beside the request had no effect", async () => {
+    const result = await createBrowserTool().execute?.("call-1", {
+      action: "act",
+      profile: "player-one",
+      submit: true,
+      request: { kind: "type", ref: "e1", text: "ada" },
+    });
+
+    expect(browserActionsMocks.browserAct).toHaveBeenCalledWith(
+      undefined,
+      { kind: "type", ref: "e1", text: "ada" },
+      expect.objectContaining({ profile: "player-one" }),
+    );
+    expect(result?.content.at(-1)).toMatchObject({ text: expect.stringContaining("submit outside it had no effect") });
   });
 });
 
@@ -2173,6 +2237,23 @@ describe("browser tool upload reads which file input to set", () => {
 
     await send("Headless Host");
     expect(calls.some((call) => JSON.stringify(call).includes('"frame":"#iframeResult"'))).toBe(true);
+  });
+
+  it("says a path on the person's computer names no file here, and sends nothing to their browser", async () => {
+    nodesUtilsMocks.listNodes.mockResolvedValue([EXTENSION_NODE, HEADLESS_NODE]);
+    const calls = gatewayMocks.callGatewayTool.mock.calls as unknown as unknown[][];
+    for (const file of ["D:\\keys\\sample.p8", "/home/sam/sample.p8"]) {
+      await expect(
+        createBrowserTool().execute?.("call-1", {
+          action: "upload",
+          node: "Brave on Windows",
+          paths: [file],
+          selector: "#myfile",
+        }),
+        file,
+      ).rejects.toThrow("upload: paths name files on this installation, not on the computer the browser runs on");
+    }
+    expect(calls.some((call) => JSON.stringify(call).includes("/hooks/file-chooser"))).toBe(false);
   });
 
   it("passes the route's armed answer through to the agent", async () => {

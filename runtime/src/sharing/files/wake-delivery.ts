@@ -4,16 +4,22 @@
  *
  * - Wake now: the operator's press, a typed `share-wake` system turn, only in
  *   an idle chat; it counts against no budget.
- * - The join wake: one `share-wake` turn when the first join send settles.
+ * - The join wake: one `share-wake` turn when the first files of a share the
+ *   operator joined settle (`join-wake.ts`).
  * - An Always wake: a member this chat always wakes for, as a `remote_peer`
  *   input through core's share door, attributed to that member, so a member
  *   never decides when an owner-authority turn runs. The budget has already
  *   granted it; a trashed chat's door refuses it.
  *
- * Each names every sender as a foreign agent (`wake-text.ts`).
+ * In a chat on a coding harness none of them starts a turn: what arrives waits on
+ * the card for the operator's next message.
+ *
+ * Wake now and Always name every sender as a foreign agent; the join wake names
+ * nobody (`wake-text.ts`).
  */
 
 import { createSubsystemLogger } from "../../logging/subsystem.js";
+import type { MessageOrigin } from "../../sessions/message-origin.js";
 import { shareMemberProvenance } from "../labels.js";
 import { getShareRosterMember } from "../store-roster.js";
 import type { ShareRecord, ShareRosterMember } from "../store-rows.js";
@@ -65,8 +71,10 @@ export async function deliverShareSystemWake(params: {
   sessionKey: string;
   reason: Extract<ShareWakeReason, "wake_now" | "joined">;
   idempotencyKey: string;
+  /** Wake now's: who pressed it (`wakeShareChatNow`). The join wake's: the operator (`fireShareJoinWake`). */
+  origin?: MessageOrigin;
 }): Promise<boolean> {
-  if (shareFilesDeps().isChatPaused(params.sessionKey)) {
+  if (shareFilesDeps().isChatPaused(params.sessionKey) || shareFilesDeps().isHarnessChat(params.sessionKey)) {
     return false;
   }
   const state = readShareChatWakeState(params.sessionKey);
@@ -81,9 +89,17 @@ export async function deliverShareSystemWake(params: {
       input: {
         kind: "system",
         type: "share-wake",
-        text: composeShareWakeText({ reason: params.reason, cards }),
-        data: { reason: params.reason, senders: sendersData(cards) },
+        // Wake now's turn is its presser's, and the join wake's is the joiner's.
+        ...(params.origin ? { origin: params.origin } : {}),
+        text: composeShareWakeText({ reason: params.reason, cards, origin: params.origin }),
+        // The join wake carries no member's name (`composeShareWakeText`), in its data either.
+        data:
+          params.reason === "joined"
+            ? { reason: params.reason }
+            : { reason: params.reason, senders: sendersData(cards) },
       },
+      // Never joined to a turn that has just started: it gets one of its own.
+      steerMode: "defer",
     });
     log.info(`evt=share-wake-delivered reason=${params.reason} senders=${cards.length}`);
     return true;
@@ -102,7 +118,7 @@ export async function deliverShareRemoteWake(params: {
 }): Promise<boolean> {
   const share: ShareRecord | null = getShareByLocalId(params.shareLocalId);
   const sender = share ? getShareRosterMember(share.localId, params.senderParticipantId) : null;
-  if (!share || !sender || sender.isSelf) {
+  if (!share || !sender || sender.isSelf || shareFilesDeps().isHarnessChat(params.sessionKey)) {
     return false;
   }
   const state = readShareChatWakeState(params.sessionKey, params.now);

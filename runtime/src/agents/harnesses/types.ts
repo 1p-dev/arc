@@ -134,6 +134,15 @@ export type OwnSignInUsageEntry = Omit<ProviderUsageSnapshot, "provider" | "prof
     status?: MachineSignInStatus;
     email?: string;
     emailTold?: true;
+    /** An older account whose first probe took another email than it was told: "check this account", never refused. */
+    identityCheck?: true;
+    /**
+     * A probe saw another account signed in than the expected one (`since`, epoch ms): its starts and resumes are
+     * refused until the operator confirms (`harnesses.signIns.confirmIdentity`). Carries two emails: operator only.
+     */
+    identityDrift?: { expected: string; seen: string; since: number };
+    /** Restored from a backup and not yet read by a probe on this installation (the next start reads it). */
+    identityRecheckDue?: true;
     /** Status of the on-machine quota read (`"ok"` or `"not_reported"`; absent before first attempt). */
     quotaStatus?: "ok" | "not_reported";
     /** Reason when `quotaStatus === "not_reported"` (e.g. `"unsupported_version"` for agy < 1.5.30). */
@@ -149,6 +158,8 @@ export type HarnessSignInWatch = {
   openFailed: (error: unknown) => void;
   /** A turn failed: a failure of the sign-in, or the provider's limit, is the account's. */
   turnFailed: (error: unknown) => void;
+  /** Whether a turn's failure is the provider's limit, and when it lifts, where the failure says so. */
+  limitOf?: (error: unknown) => { resetsAt?: number } | undefined;
   /** A turn ended well: the sign-in works. */
   turnSucceeded: () => void;
   /** What the session's status adds about the sign-in (its rest); nothing when there is nothing to say. */
@@ -183,6 +194,8 @@ export type HarnessSignIn = {
     computer: HarnessSignInComputer;
     now: number;
     refused: "start" | "turn";
+    /** When true, the words name neither the computer nor the sign-in's home. */
+    redactLocations?: boolean;
   }) => string | undefined;
   /** One session's view of its sign-in. */
   watch: (params: {

@@ -179,9 +179,27 @@ export function isHarnessSession(cfg: PlayerOneConfig, sessionKey: string): bool
 export function harnessDriverStamp(
   senderSessionKey: string | undefined,
   targetSessionKey: string | undefined,
+  cfg?: PlayerOneConfig,
 ): HarnessTurnDriver {
   const driverSessionKey = senderSessionKey?.trim();
-  return driverSessionKey && isAcpSessionKey(targetSessionKey ?? "") ? { driverSessionKey } : {};
+  const target = targetSessionKey?.trim();
+  if (!driverSessionKey || !target) {
+    return {};
+  }
+  if (isAcpSessionKey(target)) {
+    return { driverSessionKey };
+  }
+  if (!cfg) {
+    return {};
+  }
+  try {
+    const canonical = canonicalizeAcpSessionKey({ cfg, sessionKey: target });
+    return canonical && isHarnessSessionRow(canonical, readAcpSessionEntry({ cfg, sessionKey: canonical }))
+      ? { driverSessionKey }
+      : {};
+  } catch {
+    return { driverSessionKey };
+  }
 }
 
 /** Why this sender may not message this harness session, or undefined when it may (or the target is no harness). */

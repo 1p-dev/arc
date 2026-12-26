@@ -170,6 +170,20 @@ export function setupSessionsSpawnGatewayMock(setupOpts: SessionsSpawnGatewayMoc
 vi.mock("../gateway/call.js", () => ({
   callGateway: (opts: unknown) => hoisted.callGatewayMock(opts),
 }));
+vi.mock("../gateway/operator-session-patch.js", () => ({
+  applyOperatorSessionPatch: async (params: { key: string; patch: Record<string, unknown> }) => {
+    const payload = (await hoisted.callGatewayMock({
+      method: "sessions.patch",
+      params: { key: params.key, ...params.patch },
+      timeoutMs: 10_000,
+    })) as { modelRefused?: { message?: string; candidate?: string } } | undefined;
+    return {
+      ok: true as const,
+      entry: {},
+      ...(payload?.modelRefused ? { modelRefused: payload.modelRefused } : {}),
+    };
+  },
+}));
 // Some tools import callGateway via "../../gateway/call.js" (from nested folders). Mock that too.
 vi.mock("../../gateway/call.js", () => ({
   callGateway: (opts: unknown) => hoisted.callGatewayMock(opts),

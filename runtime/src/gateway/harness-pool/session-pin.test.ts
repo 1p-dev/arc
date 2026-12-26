@@ -80,6 +80,69 @@ describe("the harness pool's account on the session row", () => {
     expect(store.entry?.harnessAccounts).toEqual({ anthropic: { profileId: "d1", at: 9, conversation: "c-b" } });
   });
 
+  it("renews the same account's time once when another provider's is newer, also after the clock was set back", async () => {
+    store.entry = {
+      ...store.entry,
+      harnessAccounts: { anthropic: { profileId: "a", at: 10 }, "openai-codex": { profileId: "c", at: 20 } },
+    } as SessionEntry;
+    const serve = (now: number) =>
+      recordSessionAccount({ sessionKey: "k", provider: "anthropic", profileId: "a", now });
+    await serve(15);
+    expect(store.entry?.harnessAccounts?.anthropic).toEqual({ profileId: "a", at: 21 });
+    await serve(30);
+    expect(store.entry?.harnessAccounts).toEqual({
+      anthropic: { profileId: "a", at: 21 },
+      "openai-codex": { profileId: "c", at: 20 },
+    });
+  });
+
+  it("remembers the accounts a session fell over from, and forgets them once it is back", async () => {
+    const serve = (profileId: string, fellFrom?: string) =>
+      recordSessionAccount({
+        sessionKey: "k",
+        provider: "anthropic",
+        profileId,
+        ...(fellFrom ? { fellFrom } : {}),
+        now: 5,
+      });
+    await serve("plan");
+    await serve("key", "plan");
+    await serve("other-key", "key");
+    expect(store.entry?.harnessAccounts?.anthropic).toMatchObject({ profileId: "other-key", left: ["key", "plan"] });
+    await serve("plan");
+    expect(store.entry?.harnessAccounts?.anthropic).toEqual({ profileId: "plan", at: 5 });
+  });
+
+  it("counts how often a session left a plan, across its stays there, and when the plan resets", async () => {
+    const serve = (profileId: string, more: Partial<Parameters<typeof recordSessionAccount>[0]> = {}) =>
+      recordSessionAccount({ sessionKey: "k", provider: "anthropic", profileId, now: 5, ...more });
+    const pin = () => store.entry?.harnessAccounts?.anthropic;
+    await serve("key", { fellFrom: "plan", facts: { leftPlan: { plan: "plan", resetsAt: 50 } } });
+    const plans = { plan: { left: 1, at: 5, resetsAt: 50 } };
+    expect(pin()).toEqual({ profileId: "key", at: 5, left: ["plan"], plans });
+    await serve("plan");
+    expect(pin()).toEqual({ profileId: "plan", at: 5, plans });
+    await serve("key", { fellFrom: "plan", facts: { leftPlan: { plan: "plan" } } });
+    expect(pin()?.plans).toEqual({ plan: { left: 2, at: 5 } });
+  });
+
+  it("keeps the plans a new session started in place of, also when another of its requests was recorded first", async () => {
+    const serve = (leftBefore?: string[]) =>
+      recordSessionAccount({
+        sessionKey: "k",
+        provider: "anthropic",
+        profileId: "key",
+        ...(leftBefore ? { leftBefore } : {}),
+        now: 5,
+      });
+    await serve();
+    expect(store.entry?.harnessAccounts?.anthropic).toEqual({ profileId: "key", at: 5 });
+    await serve(["plan"]);
+    expect(store.entry?.harnessAccounts?.anthropic).toMatchObject({ profileId: "key", left: ["plan"] });
+    await serve();
+    expect(store.entry?.harnessAccounts?.anthropic).toMatchObject({ profileId: "key", left: ["plan"] });
+  });
+
   it("clears only the account it was asked to clear", async () => {
     store.entry = {
       ...store.entry,

@@ -1,7 +1,7 @@
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createOcVaultManageTool } from "../../agents/tools/oc-vault-manage-tool.js";
 import {
   askOperator,
@@ -29,7 +29,7 @@ function makeClient(overrides: Partial<GatewayClient> = {}): GatewayClient {
   return {
     connect: {
       role: "operator",
-      scopes: ["operator.write"],
+      scopes: ["operator.admin", "operator.write"],
       client: {
         id: GATEWAY_CLIENT_IDS.CONTROL_UI,
         mode: "webchat",
@@ -122,6 +122,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   closeVaultRuntimeForTests();
   stopOperatorDeadlineTimer();
   closeOrchestrationDb();
@@ -134,8 +135,10 @@ describe("operator.cancelRequest Vault decision reasons", () => {
   it.each([
     VAULT_DECISION_CANCEL_REASONS.accessApprove,
     VAULT_DECISION_CANCEL_REASONS.accessDeny,
+    VAULT_DECISION_CANCEL_REASONS.accessExpired,
     VAULT_DECISION_CANCEL_REASONS.capabilityApprove,
     VAULT_DECISION_CANCEL_REASONS.capabilityDeny,
+    VAULT_DECISION_CANCEL_REASONS.capabilityExpired,
     "  ACCESS_REQUEST_APPROVE  ",
     "Capability_Request_Deny\t",
   ])("refuses %j and leaves the entry pending", async (reason) => {
@@ -273,4 +276,71 @@ describe("operator.cancelRequest Vault decision reasons", () => {
       });
     }
   });
+
+  it.each(["approve", "deny"] as const)(
+    "closes entries as expired when %s comes after the requests ran out",
+    async (decision) => {
+      // Before the Vault opens, so its clock is this one.
+      vi.useFakeTimers({ toFake: ["Date"] });
+      const service = await getVaultService();
+      const manageTool = createOcVaultManageTool(
+        {
+          agentId: "main",
+          sessionKey: "agent:main:main",
+          senderIsOwner: true,
+          operatorUi: true,
+          config: CONFIG as never,
+        },
+        { resolveProjectId: (value) => (value === PROJECT_ID ? PROJECT_ID : undefined) },
+      );
+      const item = await service.createItem(OPERATOR_VAULT_CONTEXT, {
+        metadata: { kind: "api-key", title: "Late key", tags: [], aliases: [] },
+        material: Buffer.from("late-material"),
+      });
+      const access = await service.requestAccess(WORKER_VAULT_CONTEXT, {
+        itemId: item.id,
+        actions: ["discover", "use"],
+        reason: "Need key",
+      });
+      const capability = await service.requestCapabilityAccess(WORKER_VAULT_CONTEXT, {
+        capabilityId: "capability:process-inspection",
+        reason: "Inspect process",
+      });
+      if (access.status !== "pending" || capability.status !== "pending" || !capability.request) {
+        throw new Error("expected pending requests");
+      }
+      const source = { kind: "agent" as const, agentId: "worker-a", sessionKey: "agent:worker-a:main" };
+      const accessEntry = await askOperator({
+        question: "Access",
+        source,
+        dedupeKey: `vault-access:${access.request.id}`,
+      });
+      const capabilityEntry = await askOperator({
+        question: "Capability",
+        source,
+        dedupeKey: `vault-capability:${capability.request.id}`,
+      });
+
+      vi.setSystemTime(Date.now() + 30 * 24 * 60 * 60 * 1000);
+      await manageTool!.execute("late-access", {
+        action: "access_request_decide",
+        requestId: access.request.id,
+        decision,
+      });
+      await manageTool!.execute("late-capability", {
+        action: "capability_request_decide",
+        requestId: capability.request.id,
+        decision,
+      });
+
+      expect(getOperatorRequest(accessEntry.requestId)).toMatchObject({
+        status: "cancelled",
+        cancelReason: "access_request_expired",
+      });
+      expect(getOperatorRequest(capabilityEntry.requestId)).toMatchObject({
+        status: "cancelled",
+        cancelReason: "capability_request_expired",
+      });
+    },
+  );
 });

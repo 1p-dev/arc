@@ -685,32 +685,39 @@ export function createOcVaultTool(
           }
           const service = await getVaultService();
           if (raw.action === "share") {
-            const grant = await service.grantItem(authorization, {
-              itemId: ref.id,
-              principalType,
-              principalId,
-              projectId,
-              effect: access.effect,
-              actions: access.actions,
-            });
-            return jsonResult({
-              ok: true,
-              status: "shared",
-              // A harness's file, said in words ahead of the grant's actions, as a request for one says it. The item
-              // is named by its id: looking up its title would write an access check to the audit for the words alone.
-              ...(principalType === "harness"
-                ? {
-                    shares: harnessFileShareText({
-                      harnessId: principalId,
-                      projectId: grant.projectId,
-                      itemId: ref.id,
-                      actions: grant.actions,
-                    }),
-                  }
-                : {}),
-              grant,
-              help: VAULT_USE_HELP,
-            });
+            try {
+              const grant = await service.grantItem(authorization, {
+                itemId: ref.id,
+                principalType,
+                principalId,
+                projectId,
+                effect: access.effect,
+                actions: access.actions,
+              });
+              return jsonResult({
+                ok: true,
+                status: "shared",
+                // A harness's file, said in words ahead of the grant's actions, as a request for one says it. The item
+                // is named by its id: looking up its title would write an access check to the audit for the words alone.
+                ...(principalType === "harness"
+                  ? {
+                      shares: harnessFileShareText({
+                        harnessId: principalId,
+                        projectId: grant.projectId,
+                        itemId: ref.id,
+                        actions: grant.actions,
+                      }),
+                    }
+                  : {}),
+                grant,
+                help: VAULT_USE_HELP,
+              });
+            } catch (error) {
+              const described = describeThrownVaultError(error);
+              if (!described.denied || described.reason !== "oauth_operator_approval_required") {
+                throw error;
+              }
+            }
           }
           // The asker's own access for the action it asks: a read request checks read, every other request use.
           const askedAction = raw.access === "read" ? "read" : "use";
@@ -903,7 +910,12 @@ export function createOcVaultTool(
                   next: "Ask Main to search all Vault metadata if the item is outside this project, then submit access_request with its ref. Operator-controlled or cross-project changes are reviewed in the Vault UI.",
                   help: VAULT_USE_HELP,
                 }
-              : {}),
+              : raw.action === "grant_revoke" && described.reason === "operator_controlled"
+                ? {
+                    next: "You can revoke your own allow grant directly; revoking another recipient's grant requires the operator in the Vault UI.",
+                    help: VAULT_USE_HELP,
+                  }
+                : {}),
           });
         }
         return errorResult(

@@ -5,8 +5,10 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { EXEC_APPROVAL_APP_CANNOT_APPROVE_MESSAGE } from "../../infra/exec-approval-reply.js";
 import {
   configurePermissionRequests,
+  getPermissionRequest,
   PermissionRequestStaleError,
   raisePermissionRequest,
   resetPermissionRequestsForTests,
@@ -16,7 +18,24 @@ import { createPermissionRequestHandlers } from "./permission-requests.js";
 
 const apply = vi.fn(async () => {});
 
-async function call(method: string, params: Record<string, unknown>) {
+const OPERATOR_CLIENT = { connect: { role: "operator", client: { displayName: "Operator" } } };
+const APP_CLIENT = {
+  connect: { role: "operator", client: { id: "some-app", displayName: "Some App" } },
+  internal: {
+    app: {
+      source: "arc",
+      name: "some-app",
+      title: "Some App",
+      mintedByOwner: true,
+    },
+  },
+};
+
+async function call(
+  method: string,
+  params: Record<string, unknown>,
+  client: Record<string, unknown> = OPERATOR_CLIENT,
+) {
   const handlers = createPermissionRequestHandlers();
   const responses: Array<{
     ok: boolean;
@@ -30,7 +49,7 @@ async function call(method: string, params: Record<string, unknown>) {
       payload?: unknown,
       error?: { message?: string; details?: { reason?: string; what?: string } },
     ) => responses.push({ ok, payload, error }),
-    client: { connect: { client: { displayName: "Operator" } } },
+    client,
     context: {},
   } as never);
   return responses[0];
@@ -116,5 +135,208 @@ describe("permission.request.*", () => {
   it("is the operator's alone", () => {
     expect(isAdminOnlyMethod("permission.request.resolve")).toBe(true);
     expect(isAdminOnlyMethod("permission.request.list")).toBe(true);
+  });
+
+  it.each([
+    [
+      "account-place",
+      {
+        kind: "account-place",
+        routingKind: "judgement",
+        profileId: "openai:default",
+        provider: "openai",
+        label: "OpenAI",
+      },
+    ],
+    [
+      "account-place (is it on a plan, and does Chat end the trial)",
+      {
+        kind: "account-place",
+        routingKind: "chat",
+        routingKinds: ["chat"],
+        profileId: "cloud-ollama:default",
+        provider: "cloud-ollama",
+        label: "Ollama Cloud",
+        phrase: "in_your_plan",
+        endsTrial: true,
+        planQuestion: { on: "in_your_plan", off: "pay_per_use", onKinds: ["chat"], offKinds: ["chat"] },
+      },
+    ],
+    [
+      "model-default (a harness's account order)",
+      {
+        kind: "model-default",
+        setting: "harness-order",
+        provider: "anthropic",
+        model: "anthropic",
+        label: "Work key",
+        harness: "claude",
+        harnessLabel: "Claude Code",
+        accounts: [
+          { profileId: "anthropic:key", label: "Work key", phrase: "pay_per_use" },
+          { profileId: "anthropic:max", label: "Max", phrase: "in_your_plan" },
+        ],
+        before: ["anthropic:max", "anthropic:key"],
+      },
+    ],
+    [
+      "account-billing",
+      {
+        kind: "account-billing",
+        profileId: "cliproxy:router",
+        provider: "cliproxy",
+        label: "Router",
+        mode: "flat_rate",
+        before: "pay_per_use",
+        digest: "a".repeat(64),
+      },
+    ],
+    [
+      "model-allow",
+      {
+        kind: "model-allow",
+        routingKind: "judgement",
+        provider: "openai",
+        rowKey: "openai/gpt-5",
+        label: "GPT-5",
+      },
+    ],
+    [
+      "model-default",
+      {
+        kind: "model-default",
+        setting: "image-generation",
+        provider: "openai",
+        model: "gpt-image-1",
+        label: "GPT Image 1",
+      },
+    ],
+    [
+      "model-pin",
+      {
+        kind: "model-pin",
+        provider: "openai",
+        model: "gpt-5",
+        label: "GPT-5",
+      },
+    ],
+    [
+      "harness-pool",
+      {
+        kind: "harness-pool",
+        harness: "claude",
+        harnessLabel: "Claude Code",
+        profileId: "anthropic:default",
+        provider: "anthropic",
+        label: "Anthropic",
+        phrase: "pay_per_use",
+      },
+    ],
+    [
+      "harness-binding",
+      {
+        kind: "harness-binding",
+        harness: "claude",
+        harnessLabel: "Claude Code",
+        poolId: "team-pool",
+        poolName: "Team Pool",
+      },
+    ],
+    [
+      "pool-assign",
+      {
+        kind: "pool-assign",
+        poolId: "team-pool",
+        poolName: "Team Pool",
+        payerSummary: "Team account",
+        targetKind: "agent",
+        targetId: "main",
+        coversChildren: false,
+      },
+    ],
+    [
+      "memory (place)",
+      {
+        kind: "memory",
+        action: "place",
+        account: "fold:1",
+        label: "Fold Cloud",
+        phrase: "pay_per_use",
+        uses: "Searched in connected projects.",
+        sends: "Queries and saved notes.",
+      },
+    ],
+    [
+      "memory (member)",
+      {
+        kind: "memory",
+        action: "member",
+        account: "fold:1",
+        space: "space-1",
+        spaceLabel: "Team Notes",
+        target: { team: "engineering" },
+        who: "the team engineering",
+        level: "edit",
+        pays: "Your organisation owns the space, so it pays for what they do in it.",
+      },
+    ],
+    [
+      "memory (copy)",
+      {
+        kind: "memory",
+        action: "copy",
+        account: "fold:1",
+        space: "team-notes",
+        spaceLabel: "Team Notes",
+        to: "Fold",
+        files: 12,
+        bytes: 4096,
+        sends: "The files leave this instance for Fold.",
+        projects: ["project-1"],
+        everyProject: false,
+      },
+    ],
+  ] as const)(
+    "refuses app approval on %s cards while accepting app deny and direct operator approval",
+    async (_name, change) => {
+      const raised = await raisePermissionRequest({ requesterId: "main", change, reason: "r" });
+      if (!raised.ok) {
+        throw new Error(raised.reason);
+      }
+
+      const appApprove = await call(
+        "permission.request.resolve",
+        { id: raised.record.id, decision: "approve" },
+        APP_CLIENT,
+      );
+      expect(appApprove?.ok).toBe(false);
+      expect(appApprove?.error?.message).toBe(EXEC_APPROVAL_APP_CANNOT_APPROVE_MESSAGE);
+      expect(apply).not.toHaveBeenCalled();
+      expect(getPermissionRequest(raised.record.id)?.status).toBe("pending");
+
+      const operatorApprove = await call(
+        "permission.request.resolve",
+        { id: raised.record.id, decision: "approve" },
+        OPERATOR_CLIENT,
+      );
+      expect(operatorApprove?.ok).toBe(true);
+      expect(apply).toHaveBeenCalledTimes(1);
+      expect(getPermissionRequest(raised.record.id)?.status).toBe("approved");
+
+      const second = await raisePermissionRequest({ requesterId: "main", change, reason: "r2" });
+      if (!second.ok) {
+        throw new Error(second.reason);
+      }
+      const appDeny = await call("permission.request.resolve", { id: second.record.id, decision: "deny" }, APP_CLIENT);
+      expect(appDeny?.ok).toBe(true);
+      expect(getPermissionRequest(second.record.id)?.status).toBe("denied");
+    },
+  );
+
+  it("allows an app to approve ordinary permission requests", async () => {
+    const record = await raise();
+    const resolved = await call("permission.request.resolve", { id: record.id, decision: "approve" }, APP_CLIENT);
+    expect(resolved?.ok).toBe(true);
+    expect(apply).toHaveBeenCalledTimes(1);
   });
 });

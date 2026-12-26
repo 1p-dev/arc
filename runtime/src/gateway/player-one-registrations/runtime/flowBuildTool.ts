@@ -44,6 +44,7 @@ import {
   verifyFlowdownCompileContext,
 } from "../../../flowdown/compile-dispatch-registry.js";
 import { parseFlow } from "../../../flowdown/lib/parser.js";
+import { maskFlowBuildForResponse } from "../../../flowdown/runtime/artifact-response-mask.js";
 import { getJob, getJobIdForSession, listJobs } from "../../../jobs/store/jobs.js";
 import { listRuns } from "../../../jobs/store/runs.js";
 import { listTasks } from "../../../jobs/store/tasks.js";
@@ -627,7 +628,7 @@ export function createFlowBuildTool(
         );
         ensureProjectEntityLinked("flow", flowProjectEntityId(ws, flowName), projectIds);
         return ok({
-          build: result.build,
+          build: maskFlowBuildForResponse(result.build),
           acceptance: result.acceptance,
           triggers: result.triggers,
           credentials: result.credentials,

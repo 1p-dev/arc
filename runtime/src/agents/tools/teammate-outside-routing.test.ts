@@ -44,6 +44,10 @@ vi.mock("../model-catalog.js", async (importOriginal) => ({
   loadModelCatalog: async () => [{ provider: "openai", id: "gpt-6-sol", name: "GPT-6 Sol" }],
 }));
 
+// Whether the accounts behind the model can bill; undefined, no account tells.
+const billing = vi.hoisted(() => ({ canBill: undefined as boolean | undefined }));
+vi.mock("../availability/known-can-bill.js", () => ({ knownCanBill: () => billing.canBill }));
+
 // The start below the tool, reduced to the pin writer's two arms for an agent's pin
 // (gateway/sessions-patch.ts): refused unless a grant lets it through, and the grant spent.
 const starts = vi.hoisted(() => ({ fail: false, calls: 0 }));
@@ -93,6 +97,7 @@ beforeEach(() => {
   setRoutingDbPathForTests(path.join(root, "routing.db"));
   arc.approved = true;
   arc.pins = [briefFrom({ sessionKey: LEAD })];
+  billing.canBill = undefined;
   starts.fail = false;
   starts.calls = 0;
 });
@@ -115,6 +120,15 @@ describe("a teammate start on a model outside routing, inside an arc the operato
       // The one grant was spent by the pin, and nothing is left open for another agent.
       expect(hasModelPinGrant(SOL)).toBe(false);
     }
+  });
+
+  it("warns of a bill unless no account behind the model can add to one", async () => {
+    setAgentsMayAskOutsideRouting(true);
+    expect((await startWorker()).warning).toContain("it may bill per use");
+    billing.canBill = false;
+    const { warning } = await startWorker();
+    expect(warning).toContain(`${SOL} is used only when picked`);
+    expect(warning).not.toMatch(/bill/);
   });
 
   it("asks when the arc is not approved, the brief does not name the model, or the manager pinned it itself", async () => {

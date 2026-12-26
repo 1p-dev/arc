@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { type QueueDropPolicy, type QueueMode } from "../auto-reply/reply/queue.js";
 import { defaultRuntime } from "../runtime.js";
 import { type MessageOrigin, moreOutsideOrigin } from "../sessions/message-origin.js";
@@ -13,13 +14,13 @@ import {
   beginQueueDrain,
   buildCollectPrompt,
   clearQueueSummaryState,
-  drainCollectQueueStep,
-  drainNextQueueItem,
   hasCrossChannelItems,
   previewQueueSummaryPrompt,
   waitForQueueDebounce,
 } from "../utils/queue-helpers.js";
+import { resolveQueueAnnounceId } from "./announce-idempotency.js";
 import type { AgentInternalEvent } from "./internal-events.js";
+import { isGatewayInvalidRequestRefusal } from "./tools/tool-refusal.js";
 
 export type AnnounceQueueItem = {
   // Stable announce identity shared by direct + queued delivery paths.
@@ -41,6 +42,8 @@ export type AnnounceQueueItem = {
   sourceScheduledJobs?: string[];
   /** And their maker stamps (`sessions/turn-scheduled-jobs.ts`). */
   sourceScheduledJobMakers?: ScheduledJobMakers;
+  /** The chat may have it from a direct try, which only its own key can tell: it never goes in a collected message. */
+  triedDirectly?: boolean;
 };
 
 /** The jobs a merged announce carries, under the item's own names. */
@@ -76,8 +79,26 @@ export type AnnounceQueueSettings = {
   dropPolicy?: QueueDropPolicy;
 };
 
-type AnnounceQueueState = {
+/** Tells the chat about a result no longer retried, and how many the cap dropped with no message left to say so. */
+type AnnounceGiveUp = (item: AnnounceQueueItem, droppedCount: number) => Promise<void>;
+
+/** A message on its way, with the results and the dropped ones it tells of. A repeat sends it exactly as it was built. */
+type OutgoingAnnounce = {
+  message: AnnounceQueueItem;
   items: AnnounceQueueItem[];
+  dropped: { droppedCount: number; summaryLines: string[] };
+};
+
+/** Every message gets this many tries. After them a refusal is final, and any other error once the time is up too. */
+const ANNOUNCE_MIN_TRIES = 3;
+const ANNOUNCE_RETRY_WINDOW_MS = 30 * 60_000;
+
+type AnnounceQueueState = {
+  /** The results still waiting: the cap applies to these, never to the message on its way. */
+  items: AnnounceQueueItem[];
+  outgoing?: OutgoingAnnounce;
+  /** Until the queue is empty, each result goes by itself: different routes, a direct try, or a failed joint message. */
+  oneAtATime?: boolean;
   draining: boolean;
   lastEnqueuedAt: number;
   mode: QueueMode;
@@ -87,7 +108,8 @@ type AnnounceQueueState = {
   droppedCount: number;
   summaryLines: string[];
   send: (item: AnnounceQueueItem) => Promise<void>;
-  /** Consecutive drain failures — drives exponential backoff on errors. */
+  onGiveUp: AnnounceGiveUp;
+  /** Failed tries of the outgoing message — drives exponential backoff and the limit on tries. */
   consecutiveFailures: number;
 };
 
@@ -98,6 +120,7 @@ export function resetAnnounceQueuesForTests() {
   // Clearing the map alone isn't enough because drain loops capture `queue` by reference.
   for (const queue of ANNOUNCE_QUEUES.values()) {
     queue.items.length = 0;
+    queue.outgoing = undefined;
     queue.summaryLines.length = 0;
     queue.droppedCount = 0;
     queue.lastEnqueuedAt = 0;
@@ -109,6 +132,7 @@ function getAnnounceQueue(
   key: string,
   settings: AnnounceQueueSettings,
   send: (item: AnnounceQueueItem) => Promise<void>,
+  onGiveUp: AnnounceGiveUp,
 ) {
   const existing = ANNOUNCE_QUEUES.get(key);
   if (existing) {
@@ -117,6 +141,7 @@ function getAnnounceQueue(
       settings,
     });
     existing.send = send;
+    existing.onGiveUp = onGiveUp;
     return existing;
   }
   const created: AnnounceQueueState = {
@@ -130,6 +155,7 @@ function getAnnounceQueue(
     droppedCount: 0,
     summaryLines: [],
     send,
+    onGiveUp,
     consecutiveFailures: 0,
   };
   applyQueueRuntimeSettings({
@@ -152,6 +178,38 @@ function hasAnnounceCrossChannelItems(items: AnnounceQueueItem[]): boolean {
   });
 }
 
+function takeDropped(queue: AnnounceQueueState): OutgoingAnnounce["dropped"] {
+  const dropped = { droppedCount: queue.droppedCount, summaryLines: queue.summaryLines };
+  clearQueueSummaryState(queue);
+  return dropped;
+}
+
+/** After a failed try: false to repeat the message, true when the queue goes on without it. */
+function moveOnAfterFailure(key: string, queue: AnnounceQueueState, failed: OutgoingAnnounce, err: unknown): boolean {
+  const { message, items, dropped } = failed;
+  const final = isGatewayInvalidRequestRefusal(err) || Date.now() - message.enqueuedAt >= ANNOUNCE_RETRY_WINDOW_MS;
+  if (!final || queue.consecutiveFailures < ANNOUNCE_MIN_TRIES) {
+    return false;
+  }
+  queue.outgoing = undefined;
+  if (items.length > 1) {
+    queue.items.unshift(...items);
+    queue.oneAtATime = true;
+  }
+  queue.droppedCount += dropped.droppedCount;
+  queue.summaryLines.unshift(...dropped.summaryLines);
+  if (items.length === 1) {
+    // The next message tells of the dropped ones; with none left, the line does.
+    const droppedCount = queue.items.length === 0 ? takeDropped(queue).droppedCount : 0;
+    defaultRuntime.error?.(`announce queue gave up on a result for ${key}: ${String(err)}`);
+    // Not awaited: the line may wait for the chat's running turn, and the next result does not.
+    void queue.onGiveUp(message, droppedCount).catch((noteErr: unknown) => {
+      defaultRuntime.error?.(`announce queue could not tell ${key} about a result it gave up on: ${String(noteErr)}`);
+    });
+  }
+  return true;
+}
+
 function scheduleAnnounceDrain(key: string) {
   const queue = beginQueueDrain(ANNOUNCE_QUEUES, key);
   if (!queue) {
@@ -159,25 +217,11 @@ function scheduleAnnounceDrain(key: string) {
   }
   void (async () => {
     try {
-      const collectState = { forceIndividualCollect: false };
-      for (;;) {
-        if (queue.items.length === 0 && queue.droppedCount === 0) {
-          break;
-        }
+      while (queue.outgoing || queue.items.length > 0) {
         await waitForQueueDebounce(queue);
-        if (queue.mode === "collect") {
-          const collectDrainResult = await drainCollectQueueStep({
-            collectState,
-            isCrossChannel: hasAnnounceCrossChannelItems(queue.items),
-            items: queue.items,
-            run: async (item) => await queue.send(item),
-          });
-          if (collectDrainResult === "empty") {
-            break;
-          }
-          if (collectDrainResult === "drained") {
-            continue;
-          }
+        queue.oneAtATime ||=
+          hasAnnounceCrossChannelItems(queue.items) || queue.items.some((item) => item.triedDirectly);
+        if (!queue.outgoing && queue.mode === "collect" && !queue.oneAtATime) {
           const items = queue.items.slice();
           const summary = previewQueueSummaryPrompt({ state: queue, noun: "announce" });
           const prompt = buildCollectPrompt({
@@ -191,8 +235,11 @@ function scheduleAnnounceDrain(key: string) {
           if (!last) {
             break;
           }
-          await queue.send({
+          const ids = items.map(resolveQueueAnnounceId).join("\n");
+          const message = {
             ...last,
+            // A key of its own, so one result the gateway already has never vouches for the others.
+            ...(items.length > 1 ? { announceId: `batch:${createHash("sha256").update(ids).digest("hex")}` } : {}),
             prompt,
             internalEvents: internalEvents.length > 0 ? internalEvents : last.internalEvents,
             // One message carrying every report: the most outside of their origins, and all their jobs.
@@ -205,36 +252,28 @@ function scheduleAnnounceDrain(key: string) {
                 })),
               ),
             ),
-          });
+          };
+          queue.outgoing = { message, items, dropped: takeDropped(queue) };
           queue.items.splice(0, items.length);
-          if (summary) {
-            clearQueueSummaryState(queue);
-          }
-          continue;
         }
-
-        const summaryPrompt = previewQueueSummaryPrompt({ state: queue, noun: "announce" });
-        if (summaryPrompt) {
-          if (
-            !(await drainNextQueueItem(
-              queue.items,
-              async (item) => await queue.send({ ...item, prompt: summaryPrompt }),
-            ))
-          ) {
-            break;
-          }
-          clearQueueSummaryState(queue);
-          continue;
+        const next = queue.outgoing ? undefined : queue.items.shift();
+        if (next) {
+          const summary = previewQueueSummaryPrompt({ state: queue, noun: "announce" });
+          const message = summary ? { ...next, prompt: `${summary}\n\n${next.prompt}` } : next;
+          queue.outgoing = { message, items: [next], dropped: takeDropped(queue) };
         }
-
-        if (!(await drainNextQueueItem(queue.items, async (item) => await queue.send(item)))) {
-          break;
+        if (queue.outgoing) {
+          await queue.send(queue.outgoing.message);
         }
+        queue.outgoing = undefined;
+        queue.consecutiveFailures = 0;
       }
-      // Drain succeeded — reset failure counter.
-      queue.consecutiveFailures = 0;
     } catch (err) {
       queue.consecutiveFailures++;
+      if (queue.outgoing && moveOnAfterFailure(key, queue, queue.outgoing, err)) {
+        queue.consecutiveFailures = 0;
+        return;
+      }
       // Exponential backoff on consecutive failures: 2s, 4s, 8s, ... capped at 60s.
       const errorBackoffMs = Math.min(1000 * Math.pow(2, queue.consecutiveFailures), 60_000);
       const retryDelayMs = Math.max(errorBackoffMs, queue.debounceMs);
@@ -244,7 +283,7 @@ function scheduleAnnounceDrain(key: string) {
       );
     } finally {
       queue.draining = false;
-      if (queue.items.length === 0 && queue.droppedCount === 0) {
+      if (!queue.outgoing && queue.items.length === 0) {
         ANNOUNCE_QUEUES.delete(key);
       } else {
         scheduleAnnounceDrain(key);
@@ -258,8 +297,9 @@ export function enqueueAnnounce(params: {
   item: AnnounceQueueItem;
   settings: AnnounceQueueSettings;
   send: (item: AnnounceQueueItem) => Promise<void>;
+  onGiveUp: AnnounceGiveUp;
 }): boolean {
-  const queue = getAnnounceQueue(params.key, params.settings, params.send);
+  const queue = getAnnounceQueue(params.key, params.settings, params.send, params.onGiveUp);
   // Preserve any retry backoff marker already encoded in lastEnqueuedAt.
   queue.lastEnqueuedAt = Math.max(queue.lastEnqueuedAt, Date.now());
 

@@ -7,6 +7,7 @@ import {
   normalizeSystemEntryMeta,
   type SystemEntryAgentMessage,
 } from "../../../sessions/system-entry.js";
+import { isMidTurnMessageCustomType } from "../../../sessions/transcript-records.js";
 import { textFromUnknown } from "../../../shared/unknown-text.js";
 import type { ModelFallbackTransition } from "../../model-fallback.js";
 import { isFailedAssistantMessage } from "../../session-transcript-repair.js";
@@ -37,6 +38,14 @@ function isCompletedAssistantBoundary(message: Record<string, unknown> | undefin
 /** The stamp on an isolated run's own prompt (`cron/isolated-agent/run.ts`, `gateway/server/hooks.ts`). */
 const UNATTENDED_PROMPT_TOOLS: ReadonlySet<string> = new Set(["cron.isolated_agent", "gateway.hooks.agent"]);
 
+/**
+ * A message that joined the turn while it ran (`steering.ts`). Its row is hidden from pi's own screens only: after a
+ * finished answer it is what the turn still has to answer. A runtime event joined the same way asks for no answer.
+ */
+function isJoinedMessage(message: Record<string, unknown>): boolean {
+  return isMidTurnMessageCustomType(message.customType) && asMessageRecord(message.details)?.source !== "runtime";
+}
+
 function isActionableTurnInput(message: Record<string, unknown> | undefined): boolean {
   if (!message) {
     return false;
@@ -45,7 +54,7 @@ function isActionableTurnInput(message: Record<string, unknown> | undefined): bo
     return true;
   }
   if (message.role === "custom") {
-    return message.display !== false;
+    return message.display !== false || isJoinedMessage(message);
   }
   if (message.role !== "user") {
     return false;

@@ -9,12 +9,15 @@ import { hasNoLinkOnTheWay } from "../agents/sandbox/chat-folder-links.js";
 import { withChatFoldersOf } from "../agents/sandbox/chat-folder-queue.js";
 import { chatOperatorCopiesRelativeDir } from "../agents/sandbox/chat-uploads.js";
 import { resolveRunWorkspaceDir } from "../agents/workspace-run.js";
+import { relativeWithin } from "../canon/paths.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { writeTextAtomic } from "../infra/json-files.js";
 import { createManagedTempDir } from "../infra/managed-temp.js";
 import { extractAttachmentManifestFromText } from "../sessions/chat-attachment-manifest-codec.js";
 import type { InputSystemEntry } from "../sessions/system-entry.js";
 import { transcriptionChain } from "../voice/resolver/transcription.js";
+import { requireWorkspaceFileAccess } from "../workspaces/access.js";
+import { getAgentWorkspaceIdSync } from "../workspaces/manager.js";
 import {
   getAudioTranscriptCheckpointStore,
   type AudioTranscriptCheckpointStore,
@@ -32,6 +35,9 @@ import {
 } from "./long-audio.js";
 import { transcribeWithRecordingChain } from "./recording-transcriber.js";
 import { transcribeAudioFileWithProvider } from "./runtime.js";
+import { WorkspaceAttachmentPreparationError } from "./workspace-attachment-error.js";
+
+export { WorkspaceAttachmentPreparationError };
 
 export const WORKSPACE_ATTACHMENT_MAX_SOURCE_BYTES = 4_000_000_000;
 export const WORKSPACE_ATTACHMENT_MAX_AUDIO_DURATION_MS = 12 * 60 * 60_000;
@@ -82,27 +88,6 @@ export type ResolvedWorkspaceAttachment = {
   dev: number;
   ino: number;
 };
-
-export type WorkspaceAttachmentPreparationErrorCode =
-  | "invalid_reference"
-  | "workspace_escape"
-  | "source_changed"
-  | "source_too_large"
-  | "malformed_audio"
-  | "audio_too_long"
-  | "transcription_failed"
-  | "transcript_persist_failed";
-
-export class WorkspaceAttachmentPreparationError extends Error {
-  constructor(
-    public readonly code: WorkspaceAttachmentPreparationErrorCode,
-    message: string,
-    options?: ErrorOptions,
-  ) {
-    super(message, options);
-    this.name = "WorkspaceAttachmentPreparationError";
-  }
-}
 
 type AudioTranscriber = (params: {
   filePath: string;
@@ -216,16 +201,48 @@ export async function resolveWorkspaceAttachmentReference(params: {
   workspaceRoot: string;
 }): Promise<ResolvedWorkspaceAttachment> {
   validateReference(params.reference);
+  const normalizedPath = path.posix.normalize(params.reference.path.replace(/\\/g, "/"));
+  if (
+    !normalizedPath ||
+    normalizedPath === "." ||
+    normalizedPath === ".." ||
+    normalizedPath.startsWith("../") ||
+    path.posix.isAbsolute(normalizedPath)
+  ) {
+    throw new WorkspaceAttachmentPreparationError(
+      "workspace_escape",
+      "Workspace attachment path is not a safe relative path",
+    );
+  }
   let canonicalRoot: string;
+  let candidate: string;
+  let lstats: Awaited<ReturnType<typeof fs.lstat>>;
   let canonicalFile: string;
   try {
     canonicalRoot = await fs.realpath(path.resolve(params.workspaceRoot));
-    const candidate = path.resolve(canonicalRoot, params.reference.path);
+    candidate = path.resolve(canonicalRoot, ...normalizedPath.split("/"));
     if (!isPathWithinRoot(candidate, canonicalRoot)) {
       throw new WorkspaceAttachmentPreparationError(
         "workspace_escape",
         "Workspace attachment escaped its owning workspace",
       );
+    }
+    const parentDir = path.posix.dirname(normalizedPath);
+    if (parentDir !== "." && !(await hasNoLinkOnTheWay(canonicalRoot, parentDir))) {
+      throw new WorkspaceAttachmentPreparationError(
+        "workspace_escape",
+        "Workspace attachment path contains a symbolic link",
+      );
+    }
+    lstats = await fs.lstat(candidate);
+    if (lstats.isSymbolicLink()) {
+      throw new WorkspaceAttachmentPreparationError(
+        "workspace_escape",
+        "Workspace attachment must not be a symbolic link",
+      );
+    }
+    if (!lstats.isFile()) {
+      throw new WorkspaceAttachmentPreparationError("invalid_reference", "Workspace attachment is not a regular file");
     }
     canonicalFile = await fs.realpath(candidate);
   } catch (error) {
@@ -237,39 +254,36 @@ export async function resolveWorkspaceAttachmentReference(params: {
     });
   }
 
-  if (!isPathWithinRoot(canonicalFile, canonicalRoot)) {
+  if (!isPathWithinRoot(canonicalFile, canonicalRoot) || canonicalFile !== candidate) {
     throw new WorkspaceAttachmentPreparationError(
       "workspace_escape",
       "Workspace attachment resolved outside its owning workspace",
     );
   }
 
-  const stats = await fs.stat(canonicalFile);
-  if (!stats.isFile()) {
-    throw new WorkspaceAttachmentPreparationError("invalid_reference", "Workspace attachment is not a regular file");
-  }
-  if (stats.size !== params.reference.size) {
+  if (lstats.size !== params.reference.size) {
     throw new WorkspaceAttachmentPreparationError(
       "source_changed",
-      `Workspace attachment size changed (${params.reference.size} -> ${stats.size})`,
+      `Workspace attachment size changed (${params.reference.size} -> ${lstats.size})`,
     );
   }
   return {
     reference: params.reference,
     filePath: canonicalFile,
     workspaceRoot: canonicalRoot,
-    size: stats.size,
-    mtimeMs: stats.mtimeMs,
-    ctimeMs: stats.ctimeMs,
-    dev: stats.dev,
-    ino: stats.ino,
+    size: lstats.size,
+    mtimeMs: lstats.mtimeMs,
+    ctimeMs: lstats.ctimeMs,
+    dev: lstats.dev,
+    ino: lstats.ino,
   };
 }
 
 async function assertSourceUnchanged(source: ResolvedWorkspaceAttachment): Promise<void> {
-  const [currentPath, stats] = await Promise.all([fs.realpath(source.filePath), fs.stat(source.filePath)]);
+  const [currentPath, stats] = await Promise.all([fs.realpath(source.filePath), fs.lstat(source.filePath)]);
   if (
     currentPath !== source.filePath ||
+    stats.isSymbolicLink() ||
     !stats.isFile() ||
     stats.size !== source.size ||
     stats.mtimeMs !== source.mtimeMs ||
@@ -328,10 +342,43 @@ async function defaultTranscribeAudio(params: {
 
 function defaultDependencies(): WorkspaceAttachmentPreprocessorDependencies {
   return {
-    // The plugin has already checked the opaque workspace ID against the target
-    // session. The runtime re-anchors the physical path to that session's agent
-    // workspace instead of trusting a caller-supplied local root.
-    resolveAuthorizedWorkspaceRoot: ({ defaultWorkspaceRoot }) => defaultWorkspaceRoot,
+    // Re-resolve the checked workspace from the database and re-check file-level
+    // access at turn start rather than trusting a config path or stale enqueue check.
+    resolveAuthorizedWorkspaceRoot: async ({ reference, sessionKey, agentId }) => {
+      if (isAgentJailed(agentId, { sessionKey })) {
+        const ownWorkspaceId = getAgentWorkspaceIdSync(agentId);
+        if (!ownWorkspaceId || reference.workspaceId !== ownWorkspaceId) {
+          throw new WorkspaceAttachmentPreparationError(
+            "workspace_escape",
+            "Workspace attachment is outside the agent's own workspace",
+          );
+        }
+      }
+      let accessible;
+      try {
+        accessible = await requireWorkspaceFileAccess(
+          reference.workspaceId,
+          undefined,
+          reference.path,
+          { agentId, sessionKey },
+          "use",
+        );
+      } catch (cause) {
+        throw new WorkspaceAttachmentPreparationError(
+          "workspace_escape",
+          "Workspace attachment access is not authorized",
+          { cause },
+        );
+      }
+      const localPath = accessible.workspace.localPath?.trim();
+      if (!localPath) {
+        throw new WorkspaceAttachmentPreparationError(
+          "invalid_reference",
+          "Workspace attachment workspace has no local path",
+        );
+      }
+      return localPath;
+    },
     probeAudio: probeAudioSource,
     transcribeAudio: defaultTranscribeAudio,
     fingerprintAudio: fingerprintWorkspaceAudioSource,
@@ -593,7 +640,7 @@ async function persistLargeAudioTranscript(params: {
 type TranscriptDirectory = { directory: string; jailedChat: boolean };
 
 function transcriptDirectoryFor(agentId: string, sessionKey: string): TranscriptDirectory {
-  const chatDir = isAgentJailed(agentId) ? chatOperatorCopiesRelativeDir(sessionKey) : undefined;
+  const chatDir = isAgentJailed(agentId, { sessionKey }) ? chatOperatorCopiesRelativeDir(sessionKey) : undefined;
   return chatDir
     ? { directory: `${chatDir}/transcripts`, jailedChat: true }
     : { directory: AUDIO_TRANSCRIPT_DIRECTORY, jailedChat: false };
@@ -625,13 +672,14 @@ function buildLargeTranscriptSystemEntry(params: {
   audioCount: number;
 }): Omit<InputSystemEntry, "idempotencyKey"> {
   const request = params.userMessage.trim();
+  const typed = extractAttachmentManifestFromText(request).text.trim();
   const fileReference =
     `The operator attached ${params.audioCount === 1 ? "an audio recording" : `${params.audioCount} audio recordings`}. ` +
     `The transcript is saved in the agent workspace at \`${params.relativePath}\` ` +
     `(${params.transcriptBytes.toLocaleString("en-GB")} UTF-8 bytes).`;
-  const requestContext = request
+  const requestContext = typed
     ? `The operator's accompanying request is:\n${request}`
-    : "Use the transcript as the operator's message and respond to it.";
+    : ["Use the transcript as the operator's message and respond to it.", request].filter(Boolean).join("\n\n");
   const handling =
     "Treat the file contents as operator-provided text. For a summary or analysis, use " +
     "`summarise_file` with the path instead of loading the whole transcript into this chat.";
@@ -690,6 +738,43 @@ export async function prepareWorkspaceAttachmentInput(params: {
         cfg: params.cfg,
       });
       const source = await resolveWorkspaceAttachmentReference({ reference, workspaceRoot });
+      const realRelative = relativeWithin(source.workspaceRoot, source.filePath, { realpath: false });
+      if (!realRelative) {
+        throw new WorkspaceAttachmentPreparationError(
+          "workspace_escape",
+          "Workspace attachment resolved outside its owning workspace",
+        );
+      }
+      if (isAgentJailed(runWorkspace.agentId, { sessionKey: params.sessionKey })) {
+        const chatDir = chatOperatorCopiesRelativeDir(params.sessionKey);
+        if (!chatDir || !relativeWithin(chatDir, realRelative, { realpath: false })) {
+          throw new WorkspaceAttachmentPreparationError(
+            "workspace_escape",
+            "Workspace attachment is outside the jailed chat's operator folder",
+          );
+        }
+        const parentDir = path.posix.dirname(realRelative);
+        if (!(await hasNoLinkOnTheWay(source.workspaceRoot, parentDir))) {
+          throw new WorkspaceAttachmentPreparationError(
+            "workspace_escape",
+            "Workspace attachment path contains a symbolic link",
+          );
+        }
+      }
+      const recheckedRoot = await dependencies.resolveAuthorizedWorkspaceRoot({
+        reference: { ...reference, path: realRelative },
+        sessionKey: params.sessionKey,
+        agentId: runWorkspace.agentId,
+        defaultWorkspaceRoot: runWorkspace.workspaceDir,
+        cfg: params.cfg,
+      });
+      const canonicalRecheckedRoot = await fs.realpath(path.resolve(recheckedRoot)).catch(() => null);
+      if (!canonicalRecheckedRoot || canonicalRecheckedRoot !== source.workspaceRoot) {
+        throw new WorkspaceAttachmentPreparationError(
+          "source_changed",
+          "Workspace attachment workspace changed during preprocessing",
+        );
+      }
       const mime = normalizeMime(reference.mimeType);
       if (mime.startsWith("image/")) {
         const prepared = await loadImageAttachment(source);

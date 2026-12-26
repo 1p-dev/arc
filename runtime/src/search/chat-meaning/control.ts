@@ -1,8 +1,10 @@
 import { type EmbeddingBinding, sameEmbeddingModel } from "../../embeddings/binding.js";
 import { embeddingCatalogueProvider } from "../../embeddings/catalogue.js";
 import { embeddingModelKey } from "../../embeddings/model-key.js";
+import type { EmbeddingModelOff } from "../../embeddings/turned-off.js";
 import type { ChatMeaningDeps } from "./deps.js";
 import { chatMeaningPace } from "./pace.js";
+import { indexModelOff } from "./paused.js";
 import { chatMeaningProblem, noteChatMeaningProblem } from "./problem.js";
 import type { ChatMeaningState } from "./state.js";
 
@@ -14,7 +16,8 @@ import type { ChatMeaningState } from "./state.js";
  *
  * The vectors are bound to the model that made them. Switching on binds them
  * to the first routable embedding model that can serve; reordering the list,
- * a provider switched off or an embedding error never moves them. When the
+ * a provider switched off, the model turned off for Memory search or ignored (which pauses
+ * them) or an embedding error never moves them. When the
  * first model differs from the bound one, the page offers "Rebuild on <model>…",
  * which asks first (operator decision, 2026-11-15: the ask is beside the switch),
  * because it re-embeds every unit on the operator's account. The rebuild
@@ -37,6 +40,8 @@ export type ChatMeaningStatus = {
   serving: boolean;
   /** Why it cannot, in the seam's words. */
   reason?: string;
+  /** The operator turned the bound model off for Memory search, ignored it, or both: paused, with its vectors kept. */
+  modelOff?: EmbeddingModelOff;
   /** Who bills the embeddings, in the words every surface shows ("API", "Subscription", "Included"). */
   account?: string;
   /** Chat units (titles and summaries) on the bound model, and how many hold a vector; absent without an indexer. */
@@ -72,6 +77,7 @@ export async function chatMeaningStatus(deps: ChatMeaningDeps): Promise<ChatMean
   const first = await deps.open(null);
   const bound = state.binding ? await deps.open(state.binding) : null;
   const inUse = bound ?? first;
+  const modelOff = bound ? indexModelOff(bound) : undefined;
   const firstModel = first.ok ? modelOf(first.embedder.binding) : null;
   const boundModel = state.binding ? modelOf(state.binding) : null;
   const counts = boundModel ? await deps.vectors.status(boundModel.key).catch(() => null) : null;
@@ -87,6 +93,7 @@ export async function chatMeaningStatus(deps: ChatMeaningDeps): Promise<ChatMean
     rebuildTo: differs ? firstModel : null,
     serving: inUse.ok,
     ...(inUse.ok ? {} : { reason: inUse.reason }),
+    ...(modelOff ? { modelOff } : {}),
     ...(inUse.ok && inUse.embedder.account ? { account: inUse.embedder.account } : {}),
     ...(counts ? { units: counts.units, embedded: counts.embedded } : {}),
     ...(state.on && problem ? { problem } : {}),

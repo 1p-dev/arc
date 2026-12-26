@@ -85,6 +85,20 @@ describe("a channel chat on a route set to Auto pick", () => {
     expect(mocks.runAutoModel).toHaveBeenCalledTimes(1);
   });
 
+  it("takes off a fast mode turned on before Auto chose, and saves the chat without it", async () => {
+    let saved: SessionEntry | undefined;
+    mocks.upsert.mockImplementation(async (params: { entry: SessionEntry }) => {
+      saved = structuredClone(params.entry);
+    });
+    // `/fast on` was the chat's first message: a command, so Auto had not been asked yet.
+    const entry = { sessionId: "s9", updatedAt: 1, fastMode: true, fastModeCostShown: true } as SessionEntry;
+    await turn(entry, { [KEY]: entry });
+    expect(saved?.modelOverride).toBe("gpt-5.2");
+    expect(saved?.fastMode).toBeUndefined();
+    expect(saved?.fastModeCostShown).toBeUndefined();
+    expect(entry.fastMode).toBeUndefined();
+  });
+
   it("does not ask for a sentry's turn, a command, or a channel the operator gave its own model", async () => {
     for (const extra of [{ automated: true }, { prompt: "/status" }, { runNamesModel: true }]) {
       const entry = { sessionId: "s2", updatedAt: 1 } as SessionEntry;

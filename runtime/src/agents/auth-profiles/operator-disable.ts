@@ -19,7 +19,7 @@
  */
 
 import type { OperatorDisable } from "../../canon/availability.js";
-import { updateAuthProfileStoreWithLock } from "./store.js";
+import { saveAccounts } from "./save-accounts.js";
 
 export function readOperatorDisable(
   store: { operatorDisabled?: Record<string, OperatorDisable> },
@@ -31,7 +31,7 @@ export function readOperatorDisable(
 /**
  * Disable one account. `durationMs` absent = permanent (standing until
  * explicitly re-enabled or the account is deliberately reconnected).
- * Returns false when the profile does not exist.
+ * Returns false when the profile does not exist, and throws when it can't be saved.
  */
 export async function setOperatorDisable(params: {
   profileId: string;
@@ -42,7 +42,7 @@ export async function setOperatorDisable(params: {
 }): Promise<boolean> {
   const now = params.now ?? Date.now();
   let found = false;
-  await updateAuthProfileStoreWithLock({
+  await saveAccounts({
     agentDir: params.agentDir,
     updater: (store) => {
       if (!(params.profileId in store.profiles)) {
@@ -64,7 +64,7 @@ export async function setOperatorDisable(params: {
 /** Re-enable one account. Returns false when no disable was standing. */
 export async function clearOperatorDisable(params: { profileId: string; agentDir?: string }): Promise<boolean> {
   let cleared = false;
-  await updateAuthProfileStoreWithLock({
+  await saveAccounts({
     agentDir: params.agentDir,
     updater: (store) => {
       if (!store.operatorDisabled || !(params.profileId in store.operatorDisabled)) {

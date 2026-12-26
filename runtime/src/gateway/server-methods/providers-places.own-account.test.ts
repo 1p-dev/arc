@@ -6,6 +6,7 @@
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
+import { PLAYER_ONE_PLAN_PROFILE_MARKER, PLAYER_ONE_TRIAL_PROVIDER_ID } from "../../canon/player-one-plans.js";
 import type { GatewayClient } from "./types.js";
 
 const state = vi.hoisted(() => ({
@@ -18,6 +19,7 @@ const routableForChat = (profileId: string) => {
 };
 const place = vi.hoisted(() => ({
   placeAccountForKind: vi.fn(),
+  switchOnUsesTogether: vi.fn(async (p: { profileId: string }) => routableForChat(p.profileId).found),
   clearAccountPlace: vi.fn(),
   confirmAccountPlaces: vi.fn(),
 }));
@@ -43,6 +45,7 @@ vi.mock("../../agents/routing/store.js", async (importOriginal) => ({
 vi.mock("./kind-positions.js", () => ({
   currentProviderOrders: async () => ({}),
   forgetProviderOrders: () => {},
+  providerModelsOff: () => false,
   providerPosition: () => undefined,
 }));
 
@@ -54,13 +57,13 @@ const operatorUi = {
   },
 } as unknown as GatewayClient;
 
-async function call(method: string, params: unknown) {
+async function call(method: string, params: unknown, client: GatewayClient = operatorUi) {
   const respond = vi.fn();
   await providerPlacesHandlers[method]({
     params,
     respond: respond as never,
     context: {} as never,
-    client: operatorUi,
+    client,
     req: { type: "req", id: "1", method },
     isWebchatConnect: () => false,
   } as never);
@@ -159,5 +162,56 @@ describe("switching a held chat use on removes Player One AI", () => {
     expect(ok).toBe(true);
     await settle();
     expect(state.remove).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("an agent switching chat on where that ends the free trial", () => {
+  const PLAN = "anthropic:plan";
+  const agent = {
+    connect: {
+      client: { id: "gateway-client", displayName: "agent", version: "1", platform: "test", mode: "backend" },
+    },
+  } as unknown as GatewayClient;
+  const chatOn = { profileId: PLAN, kind: "chat", place: "routable" };
+
+  beforeEach(() => {
+    state.store = {
+      version: 1,
+      profiles: {
+        [PLAN]: {
+          type: "oauth",
+          provider: "anthropic",
+          access: "fixture-access",
+          refresh: "fixture-refresh",
+          expires: Date.now() + 3_600_000,
+        }, // secret-scan-ok -- test fixture
+        [`${PLAYER_ONE_TRIAL_PROVIDER_ID}:plan-trial`]: {
+          type: "api_key",
+          provider: PLAYER_ONE_TRIAL_PROVIDER_ID,
+          key: "fixture-trial", // secret-scan-ok -- test fixture
+          metadata: { vaultManaged: PLAYER_ONE_PLAN_PROFILE_MARKER, playerOnePlanId: "trial" },
+        },
+      },
+      accountPlace: { [PLAN]: "not_routable" },
+    } as AuthProfileStore;
+  });
+
+  it("is refused by the runtime, with the grant too, and the operator's own switch is not", async () => {
+    for (const refused of [
+      await call("providers.setAccountPlace", chatOn, agent),
+      await call("providers.redeemPlaceGrant", { profileId: PLAN, grant: "g-1" }, agent),
+    ]) {
+      expect([refused[0], refused[2]?.message]).toEqual([false, expect.stringContaining("free trial")]);
+    }
+    expect(place.placeAccountForKind).not.toHaveBeenCalled();
+
+    expect((await call("providers.setAccountPlace", chatOn))[0]).toBe(true);
+    expect(place.placeAccountForKind).toHaveBeenCalledTimes(1);
+  });
+
+  it("is let through for another use, and for chat with no trial stored", async () => {
+    expect((await call("providers.setAccountPlace", { ...chatOn, kind: "pdf-reading" }, agent))[0]).toBe(true);
+    delete state.store.profiles[`${PLAYER_ONE_TRIAL_PROVIDER_ID}:plan-trial`];
+    expect((await call("providers.setAccountPlace", chatOn, agent))[0]).toBe(true);
   });
 });

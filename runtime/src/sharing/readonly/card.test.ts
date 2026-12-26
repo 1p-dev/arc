@@ -65,7 +65,7 @@ describe("a Live copy an agent suggested", () => {
     const applied = await applyShareRequest(record(change), change);
     expect(created).toEqual([
       {
-        authority: { kind: "decision", requestId: "decision-7" },
+        authority: { kind: "decision", requestId: "decision-7", approvedByOperator: false },
         input: expect.objectContaining({
           sessionKey: CHAT,
           live: true,

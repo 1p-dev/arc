@@ -52,6 +52,7 @@ const {
 vi.mock("../system-entry.js", () => ({ appendSystemEntry: vi.fn() }));
 vi.mock("../../voice/realtime-mode.js", () => ({ resolveRealtimeVoiceSession }));
 vi.mock("../../voice/sessions.js", () => ({
+  buildVoiceSessionKey: (agentId: string, callId: string) => `agent:${agentId}:voice:${callId}`,
   armVoiceSessionPreparationLease,
   // The real projection, so the test pins what the browser actually gets.
   browserVoiceSession: (record: Record<string, unknown>) => {
@@ -113,10 +114,11 @@ const session = {
 
 type Responded = { ok: boolean; payload?: any; error?: any } | undefined;
 
-async function invoke(method: string, params: Record<string, unknown>): Promise<Responded> {
+async function invoke(method: string, params: Record<string, unknown>, client?: unknown): Promise<Responded> {
   let response: Responded;
   await voiceHandlers[method]({
     params,
+    ...(client ? { client } : {}),
     respond(ok: boolean, payload?: unknown, error?: unknown) {
       response = { ok, payload, error };
     },
@@ -575,6 +577,223 @@ describe("voice.* as core handlers", () => {
     });
     expect(startVoiceSession).not.toHaveBeenCalled();
     expect(primeVoiceCall).not.toHaveBeenCalled();
+  });
+
+  describe("a chat whose account pool holds no voice account", () => {
+    // With nothing connected for the call's turn the lists still name their first row (OpenAI), whose key read refuses.
+    const listCall = () => makeApi().callStart({ sttProvider: undefined, ttsProvider: undefined });
+    const notInPool = (poolName?: string) =>
+      ["elevenlabs", "openai"].map((provider) => ({
+        provider,
+        connected: false as const,
+        reason: "not-in-pool" as const,
+        message: poolName
+          ? `${provider} (API key) isn't in this chat's account pool, ${poolName}.`
+          : "This isn't in this chat's account pool.",
+        ...(poolName ? { poolName } : {}),
+      }));
+    const POOL_G1 =
+      "This chat's pool G1 has no voice account, so the call did not start. Switch the chat's pool, or add a voice account to G1.";
+
+    it("names only the chat's pool when the call's provider is outside it, never the seam's account", async () => {
+      getVoiceSession.mockReturnValue(undefined);
+      const { VoiceConnectionError } = await import("../../voice/connection.js");
+      resolveVoiceCallConnections.mockRejectedValue(
+        new VoiceConnectionError(
+          "openai",
+          "not-in-pool",
+          "OpenAI (API key) isn't in this chat's account pool, G1.",
+          "openai:default",
+          "G1",
+        ),
+      );
+      const answer = await listCall();
+      expect(answer).toMatchObject({ ok: false, error: { code: "voice_session_start_error", message: POOL_G1 } });
+      expect(JSON.stringify(answer)).not.toMatch(/\(API key\)|openai:default/);
+      expect(startVoiceSession).not.toHaveBeenCalled();
+    });
+
+    it("says the pool when the list's first row has no account but the others sit outside the chat's pool", async () => {
+      getVoiceSession.mockReturnValue(undefined);
+      const { VoiceConnectionError, voiceConnectionStatuses } = await import("../../voice/connection.js");
+      vi.mocked(voiceConnectionStatuses).mockReturnValueOnce(notInPool("G1"));
+      resolveVoiceCallConnections.mockRejectedValue(new VoiceConnectionError("openai", "not-connected"));
+      await expect(listCall()).resolves.toMatchObject({ ok: false, error: { message: POOL_G1 } });
+    });
+
+    it("gives an outsider the reason only: no pool name, no account", async () => {
+      getVoiceSession.mockReturnValue(undefined);
+      const { VoiceConnectionError } = await import("../../voice/connection.js");
+      resolveVoiceCallConnections.mockRejectedValue(
+        new VoiceConnectionError("openai", "not-in-pool", "This isn't in this chat's account pool."),
+      );
+      const answer = await listCall();
+      expect(answer).toMatchObject({
+        ok: false,
+        error: { message: "This chat's account pool has no voice account, so the call did not start." },
+      });
+      expect(JSON.stringify(answer)).not.toMatch(/G1|\(API key\)|openai:/);
+    });
+
+    it("keeps the seam's sentence when the pool is not why", async () => {
+      getVoiceSession.mockReturnValue(undefined);
+      const { VoiceConnectionError } = await import("../../voice/connection.js");
+      resolveVoiceCallConnections.mockRejectedValue(new VoiceConnectionError("openai", "not-connected"));
+      await expect(listCall()).resolves.toMatchObject({
+        ok: false,
+        error: { message: expect.stringContaining("Connect OpenAI on the Accounts page") },
+      });
+    });
+
+    it("gives the real resting reason when a provider in the pool is resting beside another outside the pool", async () => {
+      getVoiceSession.mockReturnValue(undefined);
+      const { VoiceConnectionError, voiceConnectionStatuses } = await import("../../voice/connection.js");
+      const restingMsg =
+        "OpenAI has no account that can serve right now. Check its accounts on the Accounts page (Admin → Accounts & Pools).";
+      const mixedStatuses = [
+        {
+          provider: "elevenlabs",
+          connected: false as const,
+          reason: "not-in-pool" as const,
+          message: "ElevenLabs (API key) isn't in this chat's account pool, G1.",
+          poolName: "G1",
+        },
+        {
+          provider: "openai",
+          connected: false as const,
+          reason: "unavailable" as const,
+          message: restingMsg,
+        },
+      ];
+
+      // Even if the list's first row was outside the pool, report the resting provider in the pool — never "has no voice account" or another pool's account.
+      vi.mocked(voiceConnectionStatuses).mockReturnValueOnce(mixedStatuses);
+      resolveVoiceCallConnections.mockRejectedValueOnce(
+        new VoiceConnectionError(
+          "elevenlabs",
+          "not-in-pool",
+          "ElevenLabs (API key) isn't in this chat's account pool, G1.",
+          "elevenlabs:default",
+          "G1",
+        ),
+      );
+      const fromOutOfPoolRow = await listCall();
+      expect(fromOutOfPoolRow).toMatchObject({ ok: false, error: { message: restingMsg } });
+      expect(JSON.stringify(fromOutOfPoolRow)).not.toMatch(/has no voice account|\(API key\)|elevenlabs:default/);
+
+      // When the list's first row is the resting provider itself, keep its real message directly.
+      resolveVoiceCallConnections.mockRejectedValueOnce(new VoiceConnectionError("openai", "unavailable", restingMsg));
+      const fromRestingRow = await listCall();
+      expect(fromRestingRow).toMatchObject({ ok: false, error: { message: restingMsg } });
+      expect(JSON.stringify(fromRestingRow)).not.toMatch(/has no voice account|\(API key\)/);
+
+      // When the list's first row is not-connected while another provider in the pool is resting, give the resting reason.
+      const elevenLabsResting =
+        "ElevenLabs has no account that can serve right now. Check its accounts on the Accounts page (Admin → Accounts & Pools).";
+      vi.mocked(voiceConnectionStatuses).mockReturnValueOnce([
+        {
+          provider: "openai",
+          connected: false as const,
+          reason: "not-connected" as const,
+          message: "OpenAI is not connected.",
+        },
+        {
+          provider: "elevenlabs",
+          connected: false as const,
+          reason: "unavailable" as const,
+          message: elevenLabsResting,
+        },
+      ]);
+      resolveVoiceCallConnections.mockRejectedValueOnce(new VoiceConnectionError("openai", "not-connected"));
+      const fromNotConnectedRow = await listCall();
+      expect(fromNotConnectedRow).toMatchObject({ ok: false, error: { message: elevenLabsResting } });
+      expect(JSON.stringify(fromNotConnectedRow)).not.toMatch(/OpenAI is not connected|has no voice account/);
+    });
+
+    it("names the missing provider when the agent's own voice is outside the pool while another provider in the pool can serve", async () => {
+      getVoiceSession.mockReturnValue(undefined);
+      connectedVoiceProviders.mockReturnValue(["openai"]);
+      getAgentVoiceConfig.mockReturnValue({ ttsProvider: "elevenlabs", ttsVoiceId: "voice-1" });
+      const { VoiceConnectionError } = await import("../../voice/connection.js");
+
+      // Owner turn: names ElevenLabs and pool G1, never an account or "pool G1 has no voice account".
+      resolveVoiceCallConnections.mockRejectedValueOnce(
+        new VoiceConnectionError(
+          "elevenlabs",
+          "not-in-pool",
+          "ElevenLabs (API key) isn't in this chat's account pool, G1.",
+          "elevenlabs:default",
+          "G1",
+        ),
+      );
+      const ownerAnswer = await listCall();
+      expect(ownerAnswer).toMatchObject({
+        ok: false,
+        error: {
+          message:
+            "This agent's own voice is on ElevenLabs, and this chat's pool G1 has no account for it, so the call did not start. Switch the chat's pool, or change the agent's voice.",
+        },
+      });
+      expect(JSON.stringify(ownerAnswer)).not.toMatch(/has no voice account|\(API key\)|elevenlabs:default/);
+
+      // Outsider turn (no poolName): reason only, no pool or account name.
+      resolveVoiceCallConnections.mockRejectedValueOnce(
+        new VoiceConnectionError("elevenlabs", "not-in-pool", "This isn't in this chat's account pool."),
+      );
+      const outsiderAnswer = await listCall();
+      expect(outsiderAnswer).toMatchObject({
+        ok: false,
+        error: {
+          message: "This agent's own voice can't speak in this chat's account pool, so the call did not start.",
+        },
+      });
+      expect(JSON.stringify(outsiderAnswer)).not.toMatch(/G1|\(API key\)|elevenlabs:/);
+    });
+
+    it("reports a use switched off in the pool without calling it a missing account", async () => {
+      getVoiceSession.mockReturnValue(undefined);
+      const { VoiceConnectionError } = await import("../../voice/connection.js");
+      resolveVoiceCallConnections.mockRejectedValueOnce(
+        new VoiceConnectionError(
+          "openai",
+          "not-in-pool",
+          "OpenAI isn't used for this in this chat's account pool, G1.",
+          "openai:default",
+          "G1",
+          true,
+        ),
+      );
+      const owner = {
+        connId: "conn-owner",
+        connect: { scopes: ["operator.admin"], client: { id: "webchat-ui", mode: "webchat" } },
+      };
+      const answer = await invoke(
+        "voice.session.start",
+        { agentId: session.agentId, callId: session.callId, sessionKey: session.sessionKey },
+        owner,
+      );
+      expect(answer).toMatchObject({
+        ok: false,
+        error: { message: "OpenAI isn't used for this in this chat's account pool, G1." },
+      });
+      expect(JSON.stringify(answer)).not.toMatch(/has no voice account|\(API key\)|openai:default/);
+
+      // An outsider's call: the reason only.
+      resolveVoiceCallConnections.mockRejectedValueOnce(
+        new VoiceConnectionError(
+          "openai",
+          "not-in-pool",
+          "This isn't in this chat's account pool.",
+          undefined,
+          undefined,
+          true,
+        ),
+      );
+      await expect(listCall()).resolves.toMatchObject({
+        ok: false,
+        error: { message: "This isn't in this chat's account pool." },
+      });
+    });
   });
 });
 

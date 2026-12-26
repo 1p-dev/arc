@@ -16,6 +16,7 @@ import { getPluginRuntimeGatewayRequestScope } from "../plugins/runtime/gateway-
 import { setGatewaySubagentRuntime } from "../plugins/runtime/index.js";
 import { LOADED_PLUGIN_ORIGIN } from "../plugins/runtime/plugin-session-input-origin.js";
 import type { PluginRuntime, SubagentRunParams, SubagentRunResult } from "../plugins/runtime/types.js";
+import type { VerifiedInboundFileReadGrant } from "../sessions/inbound-read-grants.js";
 import { type InputProvenance, readFlowInputSource } from "../sessions/input-provenance.js";
 import { narrowStatedOrigin, turnProvenanceStamp } from "../sessions/message-origin.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
@@ -339,6 +340,7 @@ function createSyntheticOperatorClient(params?: {
       scopes: params?.scopes ?? [WRITE_SCOPE],
     },
     internal: {
+      syntheticOperator: true,
       allowModelOverride: params?.allowModelOverride === true,
       allowInternalSystemEntry: params?.allowInternalSystemEntry === true,
       allowEphemeralSessionDelete: params?.allowEphemeralSessionDelete === true,
@@ -365,18 +367,25 @@ function withoutAmbientTrustedRunAuthority(client: GatewayRequestOptions["client
     !client?.internal?.trustedRunAuthority &&
     !client?.internal?.ownerTurnAuthority &&
     !client?.internal?.allowPoolOverride &&
-    !client?.internal?.operatorQueuedMessage
+    !client?.internal?.operatorQueuedMessage &&
+    !client?.internal?.inboundReadGrants &&
+    !client?.internal?.harnessReplyNote &&
+    !client?.internal?.queuedCardPress
   ) {
     return client;
   }
   // The owner's one turn is as un-inheritable as a trusted run: a nested
   // dispatch from inside it runs as the runtime, never as that turn.
-  // So are a queued row's pool stamp and its operator's origin: each applies to that row's own `agent` call alone.
+  // So are a queued row's pool stamp, its operator's origin, its turn-scoped file read grants, its runtime-authored
+  // Inbox note and its card's answer: each applies to that row's own `agent` call alone.
   const {
     trustedRunAuthority: _trustedRunAuthority,
     ownerTurnAuthority: _ownerTurnAuthority,
     allowPoolOverride: _allowPoolOverride,
     operatorQueuedMessage: _operatorQueuedMessage,
+    inboundReadGrants: _inboundReadGrants,
+    harnessReplyNote: _harnessReplyNote,
+    queuedCardPress: _queuedCardPress,
     ...internal
   } = client.internal;
   return {
@@ -418,6 +427,12 @@ async function dispatchGatewayMethod<T>(
     allowPoolOverride?: true;
     /** Only for a durable row's own dispatch of a message the operator's connection queued. */
     operatorQueuedMessage?: true;
+    /** Only for a durable row's own dispatch carrying re-verified turn-scoped file read grants. */
+    inboundReadGrants?: readonly VerifiedInboundFileReadGrant[];
+    /** Only for a durable row's own dispatch carrying runtime-authored Inbox/attachment lines for a coding app. */
+    harnessReplyNote?: string;
+    /** Only for a durable row's own dispatch of an answer the card's door accepted when it was queued. */
+    queuedCardPress?: { uiId: string; pressKey: string };
     syntheticScopes?: string[];
     forceSyntheticClient?: boolean;
   },
@@ -454,7 +469,10 @@ async function dispatchGatewayMethod<T>(
     options?.trustedRunAuthority !== undefined ||
     options?.ownerTurnAuthority !== undefined ||
     options?.allowPoolOverride === true ||
-    options?.operatorQueuedMessage === true;
+    options?.operatorQueuedMessage === true ||
+    Boolean(options?.inboundReadGrants?.length) ||
+    Boolean(options?.harnessReplyNote) ||
+    options?.queuedCardPress !== undefined;
   const requestClient =
     addInternalPermission && baseClient
       ? {
@@ -470,6 +488,9 @@ async function dispatchGatewayMethod<T>(
             ...(options?.ownerTurnAuthority ? { ownerTurnAuthority: options.ownerTurnAuthority } : {}),
             ...(options?.allowPoolOverride ? { allowPoolOverride: true as const } : {}),
             ...(options?.operatorQueuedMessage ? { operatorQueuedMessage: true as const } : {}),
+            ...(options?.inboundReadGrants?.length ? { inboundReadGrants: options.inboundReadGrants } : {}),
+            ...(options?.harnessReplyNote ? { harnessReplyNote: options.harnessReplyNote } : {}),
+            ...(options?.queuedCardPress ? { queuedCardPress: options.queuedCardPress } : {}),
           },
         }
       : baseClient;
@@ -542,6 +563,9 @@ async function invokeGatewayMethod<T>(request: {
     // client names it.
     if (refusal.code !== undefined) {
       (failure as Error & { gatewayCode?: string }).gatewayCode = refusal.code;
+    }
+    if (refusal.details !== undefined) {
+      (failure as Error & { gatewayDetails?: unknown }).gatewayDetails = refusal.details;
     }
     throw failure;
   }
@@ -645,6 +669,9 @@ export async function resolveExecApprovalAsChatButton(params: {
         role: "operator",
         scopes: [APPROVALS_SCOPE],
       },
+      internal: {
+        operatorDirectApproval: true,
+      },
     },
     context: params.context,
     isWebchatConnect: () => false,
@@ -665,6 +692,12 @@ function createGatewaySubagentRuntime(options?: {
     queuedAt?: number;
     /** Queued UI card press payload (`uiResponse`) from the server-held composer queue (T-1214). */
     uiResponse?: unknown;
+    /** Re-verified workspace files this queued turn may read on an outside turn, for this turn only. */
+    inboundReadGrants?: readonly VerifiedInboundFileReadGrant[];
+    /** Runtime-authored Inbox entry context and missing/unavailable attachment lines for an ACP coding-app turn. */
+    harnessReplyNote?: string;
+    /** The card's door accepted that press when it was queued (`cardPressAccepted`), under this key. */
+    queuedCardPress?: { uiId: string; pressKey: string };
   };
 }): PluginRuntime["subagent"] {
   const getSessionMessages: PluginRuntime["subagent"]["getSessionMessages"] = async (params) => {
@@ -825,7 +858,7 @@ function createGatewaySubagentRuntime(options?: {
       const storedSessionOverrideAllowed =
         durableSessionInput &&
         options.sessionInputRow?.modelOverrideAuthorized === true &&
-        sessionModelOverrideRequested &&
+        (sessionModelOverrideRequested || params.sessionOverrides?.autoModel === true) &&
         !directOverrideRequested;
       let allowOverride =
         storedSessionOverrideAllowed ||
@@ -923,6 +956,15 @@ function createGatewaySubagentRuntime(options?: {
           ownerTurnAuthority: options?.sessionInputRow?.ownerTurnAuthorized,
           ...(storedPoolOverrideAllowed ? { allowPoolOverride: true as const } : {}),
           ...(options?.sessionInputRow?.operatorQueuedMessage ? { operatorQueuedMessage: true as const } : {}),
+          ...(options?.sessionInputRow?.inboundReadGrants?.length
+            ? { inboundReadGrants: options.sessionInputRow.inboundReadGrants }
+            : {}),
+          ...(options?.sessionInputRow?.harnessReplyNote
+            ? { harnessReplyNote: options.sessionInputRow.harnessReplyNote }
+            : {}),
+          ...(options?.sessionInputRow?.queuedCardPress
+            ? { queuedCardPress: options.sessionInputRow.queuedCardPress }
+            : {}),
           // Only a validated durable row may carry a remote author, because
           // only a row the ingress wrote has an authenticated peer behind the
           // name. Ambient request scope grants nothing here.
@@ -985,6 +1027,9 @@ export async function runGatewaySubagentFromSessionInput(
   uiResponse?: unknown,
   poolOverrideAuthorized?: true,
   operatorQueuedMessage?: true,
+  inboundReadGrants?: readonly VerifiedInboundFileReadGrant[],
+  harnessReplyNote?: string,
+  queuedCardPress?: { uiId: string; pressKey: string },
 ): Promise<SubagentRunResult> {
   const sessionInputRow = {
     ...(runAuthority ? { runAuthority } : {}),
@@ -994,6 +1039,9 @@ export async function runGatewaySubagentFromSessionInput(
     ...(operatorQueuedMessage ? { operatorQueuedMessage: true as const } : {}),
     ...(queuedAt !== undefined ? { queuedAt } : {}),
     ...(uiResponse !== undefined ? { uiResponse } : {}),
+    ...(inboundReadGrants?.length ? { inboundReadGrants } : {}),
+    ...(harnessReplyNote ? { harnessReplyNote } : {}),
+    ...(queuedCardPress ? { queuedCardPress } : {}),
   };
   return await createGatewaySubagentRuntime({ sessionInputRow }).run(params);
 }

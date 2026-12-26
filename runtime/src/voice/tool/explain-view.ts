@@ -36,14 +36,14 @@ function changeFor(fn: VoiceFunction, step: VoiceStep, agentId: string): string 
   switch (step.decidedBy) {
     case "agent":
       if (fn === "call" && step.step === "conversing") {
-        return `its own Realtime with: Realtime with on its voice page, or voice(action=set_voice, agent=${agentId}, realtimeProvider, realtimeVoice); voice(action=clear_voice, agent=${agentId}, setting=realtime-with) returns it to Default, the Realtime list`;
+        return `its own Realtime with: Voice on fast calls on Admin > Voice, or voice(action=set_voice, agent=${agentId}, realtimeProvider, realtimeVoice); voice(action=clear_voice, agent=${agentId}, setting=realtime-with) returns it to Default, the Realtime list`;
       }
       return fn === "call" && step.step === "listening"
         ? `what its calls listen with is its own (set_voice with a provider sets it to that provider); voice(action=clear_voice, agent=${agentId}, setting=listens-with) leaves it to Listening on calls`
         : `voice(action=clear_voice, agent=${agentId}) makes it follow the lists; voice(action=set_voice, agent=${agentId}, provider, voiceId) changes its own voice`;
     case "call-mode": {
       const passed = namedCannotServe(step);
-      return `${passed}the agent's call mode, realtime: Call mode on its voice page, or voice(action=set_voice, agent=${agentId}, callMode=chained); voice(action=clear_voice, agent=${agentId}, setting=call-mode) leaves it to the installation's. ${passed ? "As Default" : "Its Realtime with is Default"}, the row is its own voice's provider's when the Realtime list has one, else the list's first: voice(action=order, list=realtime), or voice(action=set_voice, agent=${agentId}, realtimeProvider, realtimeVoice) names the provider and voice for this agent`;
+      return `${passed}the agent's call mode, realtime: When you call it on Admin > Voice, or voice(action=set_voice, agent=${agentId}, callMode=chained); voice(action=clear_voice, agent=${agentId}, setting=call-mode) leaves it to the installation's. ${passed ? "As Default" : "Its Realtime with is Default"}, the row is its own voice's provider's when the Realtime list has one, else the list's first: voice(action=order, list=realtime), or voice(action=set_voice, agent=${agentId}, realtimeProvider, realtimeVoice) names the provider and voice for this agent`;
     }
     case "request":
       return "the call itself named it";
@@ -52,14 +52,14 @@ function changeFor(fn: VoiceFunction, step: VoiceStep, agentId: string): string 
     case "config":
       // A call that runs realtime by the installation's call mode, or a transcriber the config names.
       return fn === "call"
-        ? `${namedCannotServe(step)}the installation's call mode, realtime (agents.defaults.callMode, Admin > Voice Models > Calls, Realtime); voice(action=set_voice, agent=${agentId}, callMode=chained) gives this agent its own, and voice(action=set_voice, agent=${agentId}, realtimeProvider, realtimeVoice) names the provider and voice its realtime calls run on`
+        ? `${namedCannotServe(step)}the installation's call mode, realtime (agents.defaults.callMode, Admin > Voice > Services, Kind of call); voice(action=set_voice, agent=${agentId}, callMode=chained) gives this agent its own, and voice(action=set_voice, agent=${agentId}, realtimeProvider, realtimeVoice) names the provider and voice its realtime calls run on`
         : "the operator's transcribers in the config (tools.media.audio), or one installed on this machine";
     case "fixed":
       return "fixed in the code";
     default:
       // Transcription is ordered on its page; the tool reads it.
       return listOf(fn, step) === "transcription"
-        ? "the operator orders Transcription on Admin > Voice Models > Transcription; voice(action=list, list=transcription) shows it"
+        ? "the operator orders Transcription on Admin > Voice > Services, Voice notes; voice(action=list, list=transcription) shows it"
         : `voice(action=order, list=${listOf(fn, step)}, order=[...]) moves a row; voice(action=list, list=${listOf(fn, step)}) shows them`;
   }
 }
@@ -112,6 +112,6 @@ export function explainView(explanation: AgentVoiceExplanation, only?: VoiceFunc
         { what: VOICE_FUNCTION_WORDS[fn], ...answerView(explanation.answers[fn], explanation.agentId) },
       ]),
     ),
-    note: "decidedBy, highest first: request (the call named it), agent (its own voice or settings; on a realtime call, its Realtime with), call-mode (its own call mode ran the call realtime), call (a reconnect), list (the Voice Models list), config (the installation's call mode, or a transcriber the config names or one on this machine). Change the level that decided, never one below it: a list order does not move an agent with its own voice. Spoken replies speak with the agent's own voice and model on its provider, as calls do; a free ElevenLabs plan that refuses the voice gets a premade one, and the reply says so.",
+    note: "decidedBy, highest first: request (the call named it), agent (its own voice or settings; on a realtime call, its Realtime with), call-mode (its own call mode ran the call realtime), call (a reconnect), list (the order on Admin > Voice > Services), config (the installation's call mode, or a transcriber the config names or one on this machine). Change the level that decided, never one below it: a list order does not move an agent with its own voice. Spoken replies speak with the agent's own voice and model on its provider, as calls do; a free ElevenLabs plan that refuses the voice gets a premade one, and the reply says so.",
   };
 }

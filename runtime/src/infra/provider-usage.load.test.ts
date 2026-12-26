@@ -104,6 +104,35 @@ describe("provider-usage.load", () => {
     expect(summary.providers.find((provider) => provider.provider === "xiaomi")?.windows).toEqual([]);
   });
 
+  it("reads one account alone when it is named, and a provider read as a whole with it", async () => {
+    const read: string[] = [];
+    resolveProviderUsageSnapshotWithPlugin.mockImplementation(async (raw: unknown) => {
+      const { provider, context } = raw as { provider: string; context: { token: string } };
+      read.push(context.token);
+      return { provider, displayName: provider, windows: [{ label: "5h", usedPercent: 10 }] };
+    });
+    const load = async (profileId?: string) => {
+      resetProviderUsageSummaryCacheForTests();
+      read.length = 0;
+      const summary = await loadProviderUsageSummary({
+        now: usageNow,
+        force: true,
+        ...(profileId ? { profileId } : {}),
+        auth: [
+          { provider: "openai-codex", token: "one", profileId: "openai-codex:one" },
+          { provider: "openai-codex", token: "two", profileId: "openai-codex:two" },
+          { provider: "zai", token: "whole" },
+        ],
+        fetch: createProviderUsageFetch(async () => makeResponse(200, {})) as unknown as typeof fetch,
+        config: { plugins: { enabled: false } } as never,
+      });
+      return { read: read.toSorted(), shown: summary.providers.map((entry) => entry.profileId ?? entry.provider) };
+    };
+
+    expect(await load("openai-codex:one")).toEqual({ read: ["one", "whole"], shown: ["openai-codex:one", "zai"] });
+    expect((await load()).read).toEqual(["one", "two", "whole"]);
+  });
+
   it("returns empty provider list when auth resolves to none", async () => {
     const mockFetch = createProviderUsageFetch(async () => makeResponse(404, "not found"));
     const summary = await loadUsageWithAuth(loadProviderUsageSummary, [], mockFetch);
@@ -389,7 +418,7 @@ describe("provider-usage.load", () => {
             reason: "auth_permanent",
             severity: "error",
             title: "Claude credentials rejected",
-            message: "Reconnect this Claude account under Admin → Accounts.",
+            message: "Reconnect this Claude account under Admin → Accounts & Pools.",
             action: "reconnect",
             actionLabel: "Reconnect Claude",
             attention: true,

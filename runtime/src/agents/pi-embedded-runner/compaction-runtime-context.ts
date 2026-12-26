@@ -27,6 +27,12 @@ export type EmbeddedCompactionRuntimeContext = {
   bashElevated?: ExecElevatedDefaults;
   extraSystemPrompt?: string;
   ownerNumbers?: string[];
+  /** `CompactEmbeddedPiSessionParams.operatorPickedModel`. */
+  operatorPickedModel?: true;
+  /** `CompactEmbeddedPiSessionParams.allowedProfileIds`, `.poolId` and `.keepSessionAccount`, of a held turn. */
+  allowedProfileIds?: readonly string[];
+  poolId?: string;
+  keepSessionAccount?: true;
 };
 
 export function buildEmbeddedCompactionRuntimeContext(params: {
@@ -52,6 +58,13 @@ export function buildEmbeddedCompactionRuntimeContext(params: {
   bashElevated?: ExecElevatedDefaults;
   extraSystemPrompt?: string;
   ownerNumbers?: string[];
+  operatorPickedModel?: boolean;
+  /**
+   * The turn is held to this account (`RunEmbeddedPiAgentParams.onlyAccountId`): its summaries are paid by that account
+   * too, inside the turn's pool, and move the chat to no other.
+   */
+  onlyAccountId?: string;
+  poolId?: string;
 }): EmbeddedCompactionRuntimeContext {
   return {
     sessionKey: params.sessionKey ?? undefined,
@@ -76,5 +89,13 @@ export function buildEmbeddedCompactionRuntimeContext(params: {
     bashElevated: params.bashElevated,
     extraSystemPrompt: params.extraSystemPrompt,
     ownerNumbers: params.ownerNumbers,
+    ...(params.operatorPickedModel ? { operatorPickedModel: true as const } : {}),
+    ...(params.onlyAccountId
+      ? {
+          allowedProfileIds: [params.onlyAccountId],
+          keepSessionAccount: true as const,
+          ...(params.poolId ? { poolId: params.poolId } : {}),
+        }
+      : {}),
   };
 }

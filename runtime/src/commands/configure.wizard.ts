@@ -202,7 +202,7 @@ async function promptWebToolsConfig(nextConfig: PlayerOneConfig, runtime: Runtim
       note(
         [
           ...describeSearchProviderConnection(entry, nextConfig),
-          `Player One selected ${entry.label} as your web_search provider.`,
+          `Arc selected ${entry.label} as your web_search provider.`,
           ...(entry.docsUrl ? [`Docs: ${entry.docsUrl}`] : []),
         ].join("\n"),
         "Web search",
@@ -238,7 +238,7 @@ async function promptWebToolsConfig(nextConfig: PlayerOneConfig, runtime: Runtim
 
 export async function runConfigureWizard(opts: ConfigureWizardParams, runtime: RuntimeEnv = defaultRuntime) {
   try {
-    intro(opts.command === "update" ? "Player One update wizard" : "Player One configure");
+    intro(opts.command === "update" ? "Arc update wizard" : "Arc configure");
     const prompter = createClackPrompter();
 
     const snapshot = await readConfigFileSnapshot();

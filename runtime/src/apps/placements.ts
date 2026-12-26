@@ -11,7 +11,8 @@
  * never touch `apps.pages` and are reconciled on read.
  *
  * One writer: this module, through `updateUiPrefs`. `ui.prefs.set` refuses both `apps.placements` and `apps.pages`
- * (`RESERVED_UI_PREFS_KEYS`).
+ * (`RESERVED_UI_PREFS_KEYS`). A change is announced as `apps.changed` (`events.ts`), which the menu, the pages and the
+ * tabs follow by reading again: `updateAppPages` emits it, and the service does for `updateAppPlacements`.
  *
  * Reads forgive, as `parsePanelsState` does: a stored value that does not parse reads as nothing placed, and a bad
  * line is dropped on its own. A ref to an app that is gone is kept (a project restore brings it back) and answered
@@ -194,7 +195,7 @@ export function updateAppPlacements<R extends { ok: boolean; placements?: AppPla
 ): R {
   let result: R | undefined;
   let writtenPages: AppPage[] = [];
-  updateUiPrefs((prefs) => {
+  const update = (prefs: UiPrefs): UiPrefs => {
     const currentPlacements = storedOrDefault(prefs[APP_PLACEMENTS_PREFS_KEY]);
     const currentPages = readPagesFromPrefs(prefs);
     const next = change(currentPlacements);
@@ -211,7 +212,8 @@ export function updateAppPlacements<R extends { ok: boolean; placements?: AppPla
       [APP_PLACEMENTS_PREFS_KEY]: mirroredPlacements,
       [APP_PAGES_PREFS_KEY]: { v: 1, pages: filledPages },
     };
-  }, db);
+  };
+  updateUiPrefs(update, db, { emit: false });
   revokeStaleSiteWideSessions(writtenPages, options?.sessions);
   return result as R;
 }
@@ -228,7 +230,7 @@ export function updateAppPages<R extends { ok: boolean; pages?: AppPage[] }>(
   let result: R | undefined;
   let changed = false;
   let writtenPages: AppPage[] | undefined;
-  updateUiPrefs((prefs) => {
+  const update = (prefs: UiPrefs): UiPrefs => {
     const currentPlacements = storedOrDefault(prefs[APP_PLACEMENTS_PREFS_KEY]);
     const currentPages = readPagesFromPrefs(prefs);
     const next = change(currentPages);
@@ -249,7 +251,8 @@ export function updateAppPages<R extends { ok: boolean; pages?: AppPage[] }>(
       [APP_PAGES_PREFS_KEY]: { v: 1, pages: filledPages },
       [APP_PLACEMENTS_PREFS_KEY]: mirroredPlacements,
     };
-  }, db);
+  };
+  updateUiPrefs(update, db, { emit: false });
   if (writtenPages) {
     revokeStaleSiteWideSessions(writtenPages, options?.sessions);
   }

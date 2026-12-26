@@ -120,6 +120,44 @@ describe("browser server-context ensureBrowserAvailable", () => {
     expect(stopPlayerOneChrome).not.toHaveBeenCalled();
   });
 
+  it("waits for a stop under way, though the browser still answers, and then launches", async () => {
+    const { launchPlayerOneChrome, stopPlayerOneChrome, isChromeCdpReady, profile, state } =
+      setupEnsureBrowserAvailableHarness();
+    isChromeCdpReady.mockResolvedValue(true);
+    mockLaunchedChrome(launchPlayerOneChrome, 123);
+    await profile.ensureBrowserAvailable();
+
+    vi.mocked(chromeModule.isChromeReachable).mockResolvedValue(true);
+    let finishStop!: () => void;
+    stopPlayerOneChrome.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          finishStop = resolve;
+        }),
+    );
+    // Two requests build two profile contexts, exactly as two tool calls do.
+    const ctx = createBrowserRouteContext({ getState: () => state });
+    const stopping = ctx.forProfile("player-one").stopRunningBrowser();
+    let ensured = false;
+    const ensuring = ctx
+      .forProfile("player-one")
+      .ensureBrowserAvailable()
+      .then(() => {
+        ensured = true;
+      });
+    await vi.advanceTimersByTimeAsync(10);
+    expect(stopPlayerOneChrome).toHaveBeenCalledTimes(1);
+    expect(ensured).toBe(false);
+
+    vi.mocked(chromeModule.isChromeReachable).mockResolvedValue(false);
+    mockLaunchedChrome(launchPlayerOneChrome, 456);
+    finishStop();
+    await expect(stopping).resolves.toEqual({ stopped: true });
+    await ensuring;
+    expect(launchPlayerOneChrome).toHaveBeenCalledTimes(2);
+    expect(state.profiles.get("player-one")?.running?.pid).toBe(456);
+  });
+
   it("launches one browser when two callers ensure the same profile at once (#847)", async () => {
     const { launchPlayerOneChrome, isChromeCdpReady, state } = setupEnsureBrowserAvailableHarness();
     let browserUp = false;
@@ -351,7 +389,7 @@ describe("browser server-context ensureBrowserAvailable", () => {
     isChromeCdpReady.mockResolvedValue(true);
     isOwnedChromeByCdp.mockResolvedValue(false);
 
-    await expect(profile.ensureBrowserAvailable()).rejects.toThrow("not using Player One's managed profile directory");
+    await expect(profile.ensureBrowserAvailable()).rejects.toThrow("not using Arc's managed profile directory");
 
     expect(launchPlayerOneChrome).not.toHaveBeenCalled();
   });

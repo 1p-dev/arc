@@ -24,7 +24,12 @@ import { resolveGlobalMap } from "../shared/global-singleton.js";
  */
 export const HALT_FENCE_TTL_MS = 120_000;
 
-type Fence = { at: number; until: number };
+type Fence = {
+  at: number;
+  until: number;
+  /** Put up by a steer that restarts the turn (`steer-restart-hold.ts`): no halt follows, and what it holds is delivered. */
+  forRestart?: true;
+};
 
 const fences = resolveGlobalMap<string, Fence>(Symbol.for("player-one.haltFences"));
 const lifted = new Set<() => void>();
@@ -32,6 +37,30 @@ const lifted = new Set<() => void>();
 /** The session's turn is about to be cut for a halt. */
 export function fenceSessionForHalt(sessionKey: string, now: number = Date.now()): void {
   fences.set(sessionKey.toLowerCase(), { at: now, until: now + HALT_FENCE_TTL_MS });
+}
+
+/**
+ * The session's turn is about to be cut and started again on a steer's message: its queue waits, and loses nothing.
+ * The returned function lifts this fence alone. A stop at work on the session keeps its own, which is never replaced.
+ */
+export function fenceSessionForRestart(sessionKey: string, now: number = Date.now()): () => void {
+  const key = sessionKey.toLowerCase();
+  const standing = fences.get(key);
+  if (standing && standing.until > now && !standing.forRestart) {
+    return () => {};
+  }
+  const fence: Fence = { at: now, until: now + HALT_FENCE_TTL_MS, forRestart: true };
+  fences.set(key, fence);
+  return () => {
+    if (fences.get(key) === fence) {
+      liftHaltFence(sessionKey);
+    }
+  };
+}
+
+/** Whether the fence on the session is a restart's, so that a message it holds comes back to be delivered. */
+export function isSessionFencedForRestart(sessionKey: string): boolean {
+  return fences.get(sessionKey.toLowerCase())?.forRestart === true;
 }
 
 /**

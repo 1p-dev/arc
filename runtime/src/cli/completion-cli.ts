@@ -4,6 +4,7 @@ import path from "node:path";
 import { Command, Option } from "commander";
 import { CLI_COMMAND_NAME } from "../canon/cli-launcher.js";
 import { resolveStateDir } from "../config/paths.js";
+import { decodeUtf8ForEdit } from "../infra/utf8-text-edit.js";
 import { routeLogsToStderr } from "../logging/console.js";
 import { pathExists } from "../utils.js";
 import { buildFishOptionCompletionLine, buildFishSubcommandCompletionLine } from "./completion-fish.js";
@@ -315,7 +316,7 @@ export async function installCompletion(shell: string, yes: boolean, binName = "
       await fs.writeFile(profilePath, "", "utf-8");
     }
 
-    const content = await fs.readFile(profilePath, "utf-8");
+    const content = decodeUtf8ForEdit(await fs.readFile(profilePath), profilePath);
     const update = updateCompletionProfile(content, binName, cachePath, sourceLine);
     if (!update.changed) {
       if (!yes) {

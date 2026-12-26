@@ -159,7 +159,16 @@ export interface BackupStatusImportSource {
   createdAt: string;
   status: Pick<
     ImportStatusResponse,
-    "importId" | "status" | "phase" | "source" | "preview" | "hold" | "checklist" | "error" | "errorCode"
+    | "importId"
+    | "status"
+    | "phase"
+    | "source"
+    | "preview"
+    | "hold"
+    | "checklist"
+    | "error"
+    | "errorCode"
+    | "stoppedRestoreLeft"
   > & {
     progress?: ImportStatusResponse["progress"];
     parts?: ImportStatusResponse["parts"];
@@ -1096,6 +1105,7 @@ export function buildBackupStatusOutput(snapshot: BackupStatusSnapshot): BackupS
           pullRefusal: pull?.refusal ?? null,
           error,
           errorCode,
+          stoppedRestoreLeft: status.stoppedRestoreLeft ?? null,
           // Names and ids come from the archive: scrubbed like any other free text.
           unrestorable: {
             items: unrestorable.items.map((item) => ({

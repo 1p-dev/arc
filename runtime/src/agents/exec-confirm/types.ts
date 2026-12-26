@@ -29,8 +29,11 @@ export type ClassOperands = {
  */
 export type ExecConfirmClass = {
   id: ExecConfirmClassId;
-  /** In the agent's result and the log: "recursive forced delete". */
-  label: string;
+  /**
+   * What the agent's result and the log call this line, after "a": "recursive
+   * forced delete" where the line shows one, else what is known about it.
+   */
+  labelOf: (line: ConfirmLine) => string;
   /** Whether the line runs a command of this class anywhere in it. */
   matches: (line: ConfirmLine) => boolean;
   /**

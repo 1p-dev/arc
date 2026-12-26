@@ -1468,28 +1468,50 @@ export function watchDirectory(options: WatchDirectoryOptions): DirWatcherHandle
         continue;
       }
 
-      // update: drop ghost updates under moved prefixes when the old path does not exist.
-      if (isUnderMovedDirPrefix(ev.path)) {
-        try {
-          fs.lstatSync(toSubscribePath(ev.path));
-        } catch {
+      const subPath = toSubscribePath(ev.path);
+      const wasDir = knownDirs.has(ev.path);
+      let isDir = wasDir;
+      try {
+        // The backend reports a path deleted and created again within one
+        // debounce as an update, so the disk says what is there now.
+        isDir = fs.lstatSync(subPath).isDirectory();
+      } catch {
+        // Drop ghost updates under moved prefixes when the old path does not exist.
+        if (isUnderMovedDirPrefix(ev.path)) {
           continue;
         }
       }
-      clearBurstDeletedPath(ev.path);
-      const isDir = knownDirs.has(ev.path);
       const updateParent = nodePath.dirname(ev.path);
-      const wasTracked = isDir || (dirChildren.get(updateParent)?.has(ev.path) ?? false);
+      let wasTracked = wasDir || (dirChildren.get(updateParent)?.has(ev.path) ?? false);
+      if (wasTracked && wasDir !== isDir) {
+        // A folder replaced by a file, or a file by a folder: the old entry is gone.
+        teardownSubSubscriptionsUnder(ev.path);
+        untrackTreeInto(ev.path, queue, { recordEmitted: true });
+        wasTracked = false;
+      }
+      clearBurstDeletedPath(ev.path);
       trackEntry(ev.path, isDir);
-      if (treeSeeded && !wasTracked && !isDir) {
+      if (treeSeeded && !wasTracked) {
         // When IN_Q_OVERFLOW drops IN_CREATE but IN_MODIFY survives for a brand-new
         // file, promote the first sighting to `create` and reconcile its folder.
+        // A folder first seen here was deleted and created again in one burst.
         if (updateParent === resolvedRoot || knownDirs.has(updateParent)) {
           burstTouchedParents.add(updateParent);
         }
-        queue.push({ type: "create", path: ev.path, isDirectory: false });
+        if (isDir) {
+          // The backend put a watch on the new folder when it was created.
+          nativelyWatchedDirs.add(ev.path);
+        }
+        queue.push({ type: "create", path: ev.path, isDirectory: isDir });
       } else {
         queue.push({ type: "update", path: ev.path, isDirectory: isDir });
+      }
+      if (treeSeeded && isDir) {
+        // What was made inside a recreated folder before its new watch landed
+        // sends no event. For a folder that only changed its attributes this
+        // reads one level: subfolders already watched are skipped. Without the
+        // seeded tree nothing counts as watched, so it would subscribe them all.
+        dirsToExpand.push({ callerPath: ev.path, subscribePath: subPath });
       }
     }
 
@@ -1693,17 +1715,13 @@ export function watchDirectory(options: WatchDirectoryOptions): DirWatcherHandle
 
           // Disk -> mirror: emit creates for live children absent from mirror.
           if (treeSeeded) {
+            let foundFolder = false;
             for (const item of liveEntries) {
               clearBurstDeletedPath(item.callerPath);
               if (!dirChildren.get(dir)?.has(item.callerPath)) {
                 trackEntry(item.callerPath, item.isRealDir);
                 recovered.push({ type: "create", path: item.callerPath, isDirectory: item.isRealDir });
-                if (item.isRealDir) {
-                  dirsToExpand.push({
-                    callerPath: item.callerPath,
-                    subscribePath: nodePath.join(subDir, item.name),
-                  });
-                }
+                foundFolder ||= item.isRealDir;
               }
               ops += 1;
               if (ops % SEED_PARSE_YIELD_EVERY === 0) {
@@ -1712,6 +1730,11 @@ export function watchDirectory(options: WatchDirectoryOptions): DirWatcherHandle
                   return;
                 }
               }
+            }
+            if (foundFolder) {
+              // Expand from the parent: that also watches the found folder
+              // itself, which no native `create` did.
+              dirsToExpand.push({ callerPath: dir, subscribePath: subDir });
             }
           }
         }

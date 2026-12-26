@@ -43,7 +43,7 @@ export type BrowserWatchdogPolicy = {
   memoryCapBytes: number | null;
 };
 
-export type BrowserWatchdogRecovery = "tab-closed" | "browser-restarted" | "none";
+export type BrowserWatchdogRecovery = "tab-closed" | "browser-restarted" | "already-stopping" | "none";
 
 export type BrowserWatchdogRecoveryRequest = {
   reason: "timeout" | "memory";
@@ -83,6 +83,8 @@ function describeRecovery(recovery: BrowserWatchdogRecovery): string {
       return "its tab was closed because the call hung; the browser and its other tabs are still open, so open the page again to go on";
     case "browser-restarted":
       return "the browser was stopped and relaunches on your next call";
+    case "already-stopping":
+      return "the browser was already being stopped or restarted, so nothing was closed for this call";
     default:
       return 'the browser could not be recovered automatically; stop the profile (browser action "stop") before retrying';
   }
@@ -103,9 +105,14 @@ export function describeWatchedActionTimeout(params: {
   recovery: BrowserWatchdogRecovery;
 }): string {
   const seconds = Math.max(1, Math.round(params.waitedMs / 1000));
-  return (
+  const whatHappened =
     `browser action timed out: "${params.action}" gave no answer within ${seconds}s${describeProfile(params.profile)} and was abandoned; ` +
-    `${describeRecovery(params.recovery)}. ` +
+    `${describeRecovery(params.recovery)}. `;
+  if (params.recovery === "already-stopping") {
+    return `${whatHappened}Try the same call again in a few seconds.`;
+  }
+  return (
+    whatHappened +
     "Retry once with less of the page at a time: a smaller viewport, a selector or frame instead of the whole page, " +
     "or a screenshot instead of a snapshot. A page whose canvas lives in a cross-origin iframe is usually too heavy to read whole. " +
     "Do not repeat the same call unchanged."

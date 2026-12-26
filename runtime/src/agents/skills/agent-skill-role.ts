@@ -64,17 +64,27 @@ function skillRoles(): AgentEntryCache<SkillRoleSets> {
  * never layer main/worker skills onto a sandboxed agent.
  */
 export function resolveAgentSkillRole(agentId: string): AgentSkillRole | null {
-  if (!agentId) return null;
+  if (!agentId) {
+    return null;
+  }
   // One question, three answers. An agent with no principal here has no role
   // here either: it is not built from this instance's skills and never loads
   // them, and null rather than "worker" because a worker role would have
   // skills-sync build it a local skills tree.
   const principal = resolveAgentLocalResourcePrincipal(agentId);
-  if (principal === "none") return null;
-  if (principal === "sandboxed") return "sandbox";
+  if (principal === "none") {
+    return null;
+  }
+  if (principal === "sandboxed") {
+    return "sandbox";
+  }
   const roles = skillRoles().value();
-  if (roles.mainIds.has(agentId)) return "main";
-  if (roles.coordinatorIds.has(agentId)) return "coordinator";
+  if (roles.mainIds.has(agentId)) {
+    return "main";
+  }
+  if (roles.coordinatorIds.has(agentId)) {
+    return "coordinator";
+  }
   // Everything else with a non-empty id is a worker.
   return "worker";
 }

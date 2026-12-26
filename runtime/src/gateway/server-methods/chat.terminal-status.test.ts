@@ -17,6 +17,8 @@
  */
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { createModelFallbackFailureError } from "../../agents/model-fallback-failure.js";
+import { CONTACT_FAILURE_TEXT } from "../../canon/contact-failure.js";
 import { emitAgentEvent } from "../../infra/agent-events.js";
 import { GATEWAY_CLIENT_MODES, GATEWAY_CLIENT_NAMES } from "../protocol/client-info.js";
 import type { DedupeEntry } from "../server-shared.js";
@@ -48,6 +50,8 @@ vi.mock("../session-utils.js", async (importOriginal) => {
 
 const { chatHandlers } = await import("./chat.js");
 
+const REASON = "All models failed (1): openai-codex/gpt-6.3-astra: Work (openai-codex:work) hit its limit";
+
 function createContext(): GatewayRequestContext {
   return {
     broadcast: vi.fn(),
@@ -64,7 +68,12 @@ function createContext(): GatewayRequestContext {
   } as unknown as GatewayRequestContext;
 }
 
-function invokeChatSend(params: { runId: string; context: GatewayRequestContext; respond?: ReturnType<typeof vi.fn> }) {
+function invokeChatSend(params: {
+  runId: string;
+  context: GatewayRequestContext;
+  respond?: ReturnType<typeof vi.fn>;
+  scopes?: string[];
+}) {
   return chatHandlers["chat.send"]({
     params: {
       sessionKey: "main",
@@ -82,7 +91,7 @@ function invokeChatSend(params: { runId: string; context: GatewayRequestContext;
           version: "test",
           platform: "test",
         },
-        scopes: ["operator.write"],
+        scopes: params.scopes ?? ["operator.write"],
       },
     } as never,
     isWebchatConnect: () => true,
@@ -149,18 +158,59 @@ describe("chat.send terminal run status", () => {
       dispatchThatEmits(runId, { phase: "error", endedAt: Date.now(), error: "All models failed (1)." }),
     );
 
-    await invokeChatSend({ runId, context });
-    await settle();
+    await invokeChatSend({ runId, context, scopes: ["operator.admin", "operator.write"] });
+    await vi.waitFor(() => {
+      expect(context.dedupe.has(`chat:${runId}`)).toBe(true);
+    });
 
-    const respond = vi.fn();
-    await invokeChatSend({ runId, context, respond });
-    expect(respond).toHaveBeenCalledWith(
+    const ownerRespond = vi.fn();
+    await invokeChatSend({ runId, context, respond: ownerRespond, scopes: ["operator.admin", "operator.write"] });
+    expect(ownerRespond).toHaveBeenCalledWith(
       false,
       expect.objectContaining({ status: "error" }),
       expect.objectContaining({ message: "All models failed (1)." }),
       expect.objectContaining({ cached: true }),
     );
+
+    const nonOwnerRespond = vi.fn();
+    await invokeChatSend({ runId, context, respond: nonOwnerRespond, scopes: ["operator.write"] });
+    expect(nonOwnerRespond).toHaveBeenCalledWith(
+      false,
+      expect.objectContaining({ status: "error", summary: CONTACT_FAILURE_TEXT }),
+      expect.objectContaining({ message: CONTACT_FAILURE_TEXT }),
+      expect.objectContaining({ cached: true }),
+    );
   });
+
+  it.each(["ends in a lifecycle error", "rejects"])(
+    "keeps the full reason of a run a non-owner started that %s, for the owner who asks later",
+    async (how) => {
+      const runId = `chat-owner-asks-later-${how.length}-${Date.now()}`;
+      const context = createContext();
+      const failure = createModelFallbackFailureError({ message: REASON, attempts: [] });
+      state.dispatchInboundMessage.mockImplementation(
+        how === "rejects"
+          ? async () => {
+              throw failure;
+            }
+          : dispatchThatEmits(runId, { phase: "error", error: REASON, modelFailure: { reason: "rate_limit" } }),
+      );
+      await invokeChatSend({ runId, context, scopes: ["operator.write"] });
+      await vi.waitFor(() => {
+        expect(context.dedupe.get(`chat:${runId}`)?.ok).toBe(false);
+      });
+
+      const ask = async (scopes: string[]) => {
+        const respond = vi.fn();
+        await invokeChatSend({ runId, context, respond, scopes });
+        return JSON.stringify(respond.mock.calls);
+      };
+      expect(await ask(["operator.admin", "operator.write"])).toContain("Work (openai-codex:work)");
+      const others = await ask(["operator.write"]);
+      expect(others).toContain(CONTACT_FAILURE_TEXT);
+      expect(others).not.toContain("openai-codex:work");
+    },
+  );
 
   it("records ok when the run ended normally", async () => {
     const runId = `chat-terminal-end-${Date.now()}`;

@@ -15,7 +15,7 @@ function requireConnection(
   connection: { apiKey: string; baseUrl?: string; wireModelId?: string; fetch?: typeof fetch } | undefined,
 ) {
   if (!connection?.apiKey) {
-    throw new Error("OpenAI is not connected. Connect OpenAI on the Accounts page (Admin → Accounts).");
+    throw new Error("OpenAI is not connected. Connect OpenAI on the Accounts page (Admin → Accounts & Pools).");
   }
   const baseUrl = (connection.baseUrl?.trim() || OPENAI_API_ROOT).replace(/\/+$/, "");
   return {

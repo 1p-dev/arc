@@ -79,7 +79,13 @@ async function applyApiKeyConfig(params: {
   if (params.applyConfig) {
     next = params.applyConfig(next);
   }
-  return params.defaultModel ? applyPrimaryModel(next, params.defaultModel) : next;
+  if (!params.defaultModel) {
+    return next;
+  }
+  const { routingLeadsWithOfferedModel } = await import("./offered-default-model.js");
+  return (await routingLeadsWithOfferedModel(next, params.defaultModel))
+    ? next
+    : applyPrimaryModel(next, params.defaultModel);
 }
 
 export function createProviderApiKeyAuthMethod(params: ProviderApiKeyAuthMethodOptions): ProviderAuthMethod {

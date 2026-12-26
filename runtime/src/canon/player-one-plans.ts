@@ -130,7 +130,7 @@ export function withoutPlanModelIdentity<T extends { provider: string; id: strin
  * confirm instead). The removal holds: nothing adds the plan back by itself.
  */
 export const PLAYER_ONE_PLAN_REMOVE_CONFIRM_TEXT =
-  "Player One AI is your only AI; removing it leaves no AI until you connect one, or choose Use this plan on the Player One Provider card.";
+  "Player One AI is your only AI account. Once it is removed, only a local model or this computer's own cloud login, which bills per use, can still answer, if you have one. To bring it back, choose Use this plan on the Player One Provider card.";
 
 /** The error code of a removal that waits on that confirm (`providers.delete`, `onboard.auth.remove`). */
 export const PLAYER_ONE_PLAN_REMOVE_CONFIRM_CODE = "player_one_plan_remove_confirm";

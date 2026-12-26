@@ -19,6 +19,7 @@ vi.mock("../../agents/providers/provider-access.js", async (importOriginal) =>
   (await import("../../test-utils/provider-access-fake.js")).fakeProviderAccessModule(await importOriginal(), access),
 );
 
+import { deleteAccountPool, writeAccountPool } from "../../agents/routing/pools-store.js";
 import { currentTurnUseScope } from "../../agents/turn-use-scope.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { registerOperatorCardFacts, resetOperatorCardFactsForTests } from "../../infra/operator-card-facts.js";
@@ -102,7 +103,7 @@ describe("transcribeAudioAttachments: the operator's language", () => {
 });
 
 describe("transcribeAudioAttachments", () => {
-  it("refuses, naming the Transcription list, when no provider can transcribe, and sends nothing", async () => {
+  it("refuses, naming the Voice notes list, when no provider can transcribe, and sends nothing", async () => {
     await placeKindRows({});
     // Nothing connected: the seam answers not-connected for every provider.
     access.state.clear();
@@ -119,7 +120,81 @@ describe("transcribeAudioAttachments", () => {
     });
     expect(transcribeFile).not.toHaveBeenCalled();
     expect(result.voiceTranscriptionFailed).toBe(true);
-    expect(warn).toHaveBeenCalledWith(expect.stringContaining("Transcription list"));
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining("Voice notes list"));
+    // Not the chat's pool: no pool sentence, so the sender gets the generic failure.
+    expect(result.refusal).toBeUndefined();
+  });
+
+  it("says the chat's pool has no transcriber when the pool is why, naming no account", async () => {
+    await placeKindRows({});
+    // Every transcriber is connected, but the chat's pool holds none of them (the seam's not-in-pool).
+    access.state.clear();
+    access.state.set("openai", "not-in-pool" as never);
+    const transcribeFile = vi.fn(async () => ({ text: "never" }));
+    const result = await transcribeAudioAttachments({
+      message: "",
+      attachments: [{ content: Buffer.from("clip").toString("base64"), mimeType: "audio/webm", fileName: "clip.webm" }],
+      cfg: {} as PlayerOneConfig,
+      agentDir: "/tmp/agent",
+      transcribeFile: transcribeFile as never,
+    });
+    expect(transcribeFile).not.toHaveBeenCalled();
+    expect(result.voiceTranscriptionFailed).toBe(true);
+    // The fake seam sets no pool name, as for an outsider's turn: the reason only.
+    expect(result.refusal).toBe("This chat's account pool has no voice account that transcribes recordings.");
+    expect(result.refusal).not.toMatch(/openai:|\(API key\)/);
+  });
+
+  it("says the chat's pool has transcription switched off when that is why, and leaves another failure generic", async () => {
+    const answerIn = async (params: { transcriptionOff: boolean; outside: boolean; sandboxed?: true }) => {
+      writeAccountPool({
+        id: "g1",
+        name: "G1",
+        isDefault: false,
+        accountOrder: ["openai:g1"],
+        strategy: { kind: "inherit" },
+        ...(params.transcriptionOff ? { disabledKinds: { transcription: true as const } } : {}),
+      });
+      const transcribeFile = vi.fn(async () => {
+        throw new Error("Audio transcription failed (HTTP 500)");
+      });
+      const result = await transcribeAudioAttachments({
+        message: "",
+        attachments: [
+          { content: Buffer.from("clip").toString("base64"), mimeType: "audio/webm", fileName: "clip.webm" },
+        ],
+        cfg: params.sandboxed
+          ? { ...RECORDER_CFG, agents: { list: [{ id: "boxed", sandbox: { mode: "all" } }] } }
+          : RECORDER_CFG,
+        ...(params.sandboxed ? { sessionKey: "agent:boxed:main" } : {}),
+        agentDir: "/tmp/agent",
+        transcribeFile: transcribeFile as never,
+        prepareAudio: async () => ({ kind: "original" }),
+        turnContext: { outside: params.outside, unattended: false, poolId: "g1" },
+      });
+      expect(result.voiceTranscriptionFailed).toBe(true);
+      return { refusal: result.refusal, tried: transcribeFile.mock.calls.length };
+    };
+    try {
+      // The list is judged on the chat's own pool, so with the switch off nothing is tried.
+      expect(await answerIn({ transcriptionOff: true, outside: false })).toEqual({
+        refusal:
+          "This chat's pool G1 has transcription switched off. Switch the chat's pool, or switch Transcription on for G1 under Advanced on Admin > Accounts & Pools.",
+        tried: 0,
+      });
+      expect(await answerIn({ transcriptionOff: true, outside: true })).toEqual({
+        refusal: "This chat's account pool has transcription switched off.",
+        tried: 0,
+      });
+      // The refusal is saved in the chat, where a sandboxed agent reads it: no pool name, the owner's own note included.
+      expect(await answerIn({ transcriptionOff: true, outside: false, sandboxed: true })).toEqual({
+        refusal: "This chat's account pool has transcription switched off.",
+        tried: 0,
+      });
+      expect(await answerIn({ transcriptionOff: false, outside: false })).toEqual({ refusal: undefined, tried: 1 });
+    } finally {
+      deleteAccountPool("g1");
+    }
   });
 
   it("uses the shared media transcriber, preserves order, and removes temp files", async () => {

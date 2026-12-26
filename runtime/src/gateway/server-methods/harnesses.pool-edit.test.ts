@@ -5,9 +5,13 @@
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
+import { holdRunOperatorText } from "../../agents/run-operator-text.js";
+import { NODE_SHELL_RUN_COMMAND } from "../../infra/node-commands.js";
+import type { NodeListNode } from "../../shared/node-list-types.js";
 import type { HarnessPoolEditDeps } from "../harness-pool/edits.js";
 import type { HarnessPoolRecord } from "../harness-pool/list.js";
 import { resetMachineQuotaCacheForTests, setCachedMachineQuotaEntry } from "../harness-pool/machine-quota-store.js";
+import { ADMIN_SCOPE, READ_SCOPE, WRITE_SCOPE } from "../method-scopes.js";
 import type { GatewayClient } from "./types.js";
 
 const NOW = 1_800_000_000_000;
@@ -16,6 +20,8 @@ const world = vi.hoisted(() => ({
   extraProfiles: {} as Record<string, unknown>,
   otherProjects: new Map<string, { accountProject: string; harnessProject: string; unresolved?: true }>(),
   logs: [] as string[],
+  mergedNodes: [] as NodeListNode[],
+  sidekickComputers: [] as Array<{ computer: { nodeId: string; home?: string } }>,
 }));
 const settings = vi.hoisted(() => ({ write: vi.fn() }));
 const logger = vi.hoisted(() => ({ debug: vi.fn() }));
@@ -52,6 +58,14 @@ vi.mock("../../config/config.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../config/config.js")>()),
   loadConfig: () => ({}),
 }));
+vi.mock("./nodes-merged.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./nodes-merged.js")>()),
+  listMergedNodes: async () => world.mergedNodes,
+}));
+vi.mock("../../agents/harnesses/machine-sign-in-usage.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../agents/harnesses/machine-sign-in-usage.js")>()),
+  listHarnessSidekickComputers: () => world.sidekickComputers,
+}));
 vi.mock("../harness-pool/edits.js", async (importOriginal) => {
   const real = await importOriginal<typeof import("../harness-pool/edits.js")>();
   const baseProfiles = {
@@ -76,10 +90,16 @@ vi.mock("../harness-pool/edits.js", async (importOriginal) => {
 
 const { harnessesHandlers } = await import("./harnesses.js");
 
-function client(id: string, displayName: string): GatewayClient {
-  return { connect: { client: { id, displayName, version: "1", platform: "test", mode: "ui" } } } as GatewayClient;
+function client(id: string, displayName: string, scopes?: string[]): GatewayClient {
+  return {
+    connect: {
+      role: "operator",
+      ...(scopes ? { scopes } : {}),
+      client: { id, displayName, version: "1", platform: "test", mode: "ui" },
+    },
+  } as GatewayClient;
 }
-const operatorUi = client("player-one-control-ui", "Player One");
+const operatorUi = client("player-one-control-ui", "Player One", [ADMIN_SCOPE, READ_SCOPE, WRITE_SCOPE]);
 // The harness_pools tool connects over the loopback, as the runtime's backend client.
 const agentTool = client("gateway-client", "agent");
 
@@ -155,6 +175,49 @@ describe("harnesses.pool edits: who may put an account that bills in a harness's
       (await send("harnesses.pool.add", agentTool, { harness: "claude", profileId: "anthropic:work", position: 0 }))[0],
     ).toBe(true);
     expect(listed()?.map((entry) => entry.profileId)).toEqual(["anthropic:work", "openai:key"]);
+  });
+
+  it("leaves it to the operator to move an account that can bill ahead of one of its provider that cannot", async () => {
+    world.extraProfiles = { "anthropic:key": { type: "api_key", provider: "anthropic", key: "sk-ant" } }; // secret-scan-ok: a test fixture
+    await send("harnesses.pool.add", operatorUi, { harness: "claude", profileId: "anthropic:key" });
+    const before = structuredClone(listed());
+    const refusal = {
+      code: "bills_first",
+      ahead: ["anthropic:key"],
+      accounts: [{ profileId: "anthropic:key", phrase: "pay_per_use" }, { profileId: "anthropic:work" }],
+      before: ["anthropic:work", "anthropic:key"],
+    };
+
+    const order = { harness: "claude", order: ["anthropic:key"] };
+    const [orderOk, orderPayload] = await send("harnesses.pool.order", agentTool, order);
+    expect(orderOk).toBe(false);
+    expect(orderPayload).toMatchObject(refusal);
+    // An add that moves an account already in the list is judged the same way.
+    const move = { harness: "claude", profileId: "anthropic:key", position: 0 };
+    const [moveOk, movePayload] = await send("harnesses.pool.add", agentTool, move);
+    expect(moveOk).toBe(false);
+    expect(movePayload).toMatchObject(refusal);
+    expect(listed()).toEqual(before);
+
+    expect((await send("harnesses.pool.order", operatorUi, order))[0]).toBe(true);
+    expect(listed()?.map((entry) => entry.profileId)).toEqual(["anthropic:key", "anthropic:work"]);
+    // Back again puts nothing that can bill ahead, so an agent may.
+    const back = { harness: "claude", order: ["anthropic:work", "anthropic:key"] };
+    expect((await send("harnesses.pool.order", agentTool, back))[0]).toBe(true);
+
+    // On an Account Pool the harness reads the pool's order, so this list's asks nothing.
+    world.records.set("claude", { ...(world.records.get("claude") as HarnessPoolRecord), poolId: "studio" });
+    expect((await send("harnesses.pool.order", agentTool, order))[0]).toBe(true);
+  });
+
+  it("lets an agent take out a plan account while one of its provider that can bill stays", async () => {
+    world.extraProfiles = { "anthropic:key": { type: "api_key", provider: "anthropic", key: "sk-ant" } }; // secret-scan-ok: a test fixture
+    await send("harnesses.pool.add", operatorUi, { harness: "claude", profileId: "anthropic:key" });
+    const work = { harness: "claude", profileId: "anthropic:work" };
+    expect((await send("harnesses.pool.remove", agentTool, work))[0]).toBe(true);
+    expect((world.records.get("claude") as HarnessPoolRecord).out).toEqual(["anthropic:work"]);
+    const key = { harness: "claude", profileId: "anthropic:key" };
+    expect((await send("harnesses.pool.remove", agentTool, key))[0]).toBe(true);
   });
 
   it("refuses a name that is not a harness's, and an edit with no account", async () => {
@@ -459,11 +522,65 @@ describe("harnesses.settings.set", () => {
       (await send("harnesses.settings.set", operatorUi, { harness: "antigravity", quotaHoldPercent: -1 }))[0],
     ).toBe(false);
   });
+
+  it("restricts reporting and connectors changes to owner operators or a loopback tool call for an operator-text run", async () => {
+    const writeOnlyDevice = client("player-one-control-ui", "WriteOnly", [READ_SCOPE, WRITE_SCOPE]);
+    const nonOwnerApp = {
+      ...client("player-one-control-ui", "App", [READ_SCOPE, WRITE_SCOPE]),
+      internal: { app: { source: "workspace", name: "other-app", mintedByOwner: false } },
+    } as unknown as GatewayClient;
+    const loopbackTool = client("gateway-client", "Player One Internal Network", [
+      ADMIN_SCOPE,
+      READ_SCOPE,
+      WRITE_SCOPE,
+    ]);
+
+    for (const caller of [writeOnlyDevice, nonOwnerApp, agentTool, loopbackTool]) {
+      const [ok, payload] = await send("harnesses.settings.set", caller, {
+        harness: "claude",
+        setting: "connectors",
+        value: "on",
+      });
+      expect(ok).toBe(false);
+      expect(payload).toMatchObject({ code: "operator_only" });
+
+      const [mixedOk, mixedPayload] = await send("harnesses.settings.set", caller, {
+        harness: "claude",
+        routingProfile: null,
+        setting: "connectors",
+        value: "on",
+      });
+      expect(mixedOk).toBe(false);
+      expect(mixedPayload).toMatchObject({
+        code: "needs_operator_confirmation",
+        requiresConfirmation: true,
+        harness: "claude",
+      });
+    }
+    expect(bindings.write).not.toHaveBeenCalled();
+    expect(settings.write).not.toHaveBeenCalled();
+
+    const release = holdRunOperatorText("run-op-setting", "Turn connectors on.");
+    try {
+      const [ok] = await send("harnesses.settings.set", loopbackTool, {
+        harness: "claude",
+        setting: "connectors",
+        value: "on",
+        requestedRunId: "run-op-setting",
+      });
+      expect(ok).toBe(true);
+      expect(settings.write).toHaveBeenCalledWith("claude", "connectors", "on");
+    } finally {
+      release();
+    }
+  });
 });
 
 describe("harnesses.quota.get and harnesses.quota.refresh (T-1214)", () => {
   beforeEach(() => {
     resetMachineQuotaCacheForTests();
+    world.mergedNodes = [];
+    world.sidekickComputers = [];
   });
 
   it("returns cached per-group quota and hold status via harnesses.quota.get", async () => {
@@ -539,6 +656,63 @@ describe("harnesses.quota.get and harnesses.quota.refresh (T-1214)", () => {
       });
       expect(arbitraryOk).toBe(false);
       expect(arbitraryErr?.message).toContain("invalid storeId");
+    }
+  });
+
+  it("keeps harnesses.quota.get readable for software and non-owner app callers with sign-in details redacted, and restricts refreshes to owner operators", async () => {
+    world.mergedNodes = [
+      {
+        nodeId: "node-secret",
+        displayName: "Studio PC",
+        platform: "linux",
+        paired: true,
+        connected: true,
+        commands: [NODE_SHELL_RUN_COMMAND],
+      },
+    ];
+    world.sidekickComputers = [{ computer: { nodeId: "node-secret", home: "pat" } }];
+    const softwareClient = {
+      ...client("player-one-control-ui", "Software", [READ_SCOPE]),
+      internal: { platformCaller: { actor: "svc" } },
+    } as unknown as GatewayClient;
+    const nonOwnerApp = {
+      ...client("player-one-control-ui", "App", [READ_SCOPE, WRITE_SCOPE]),
+      internal: { app: { source: "workspace", name: "other-app", mintedByOwner: false } },
+    } as unknown as GatewayClient;
+    const readOnlyDevice = client("player-one-control-ui", "ReadOnly", [READ_SCOPE]);
+
+    for (const caller of [softwareClient, nonOwnerApp]) {
+      const [getOk, getPayload] = await send("harnesses.quota.get", caller, {
+        harness: "antigravity",
+        nodeId: "node-secret",
+      });
+      expect(getOk).toBe(true);
+      expect(getPayload).toMatchObject({ harness: "antigravity", machines: expect.any(Array) });
+      const rows = (getPayload?.machines as Array<Record<string, unknown>>) ?? [];
+      expect(rows).toHaveLength(2);
+      for (const row of rows) {
+        expect(row).toMatchObject({ online: true, quota: expect.any(Object) });
+        expect(row).not.toHaveProperty("nodeId");
+        expect(row).not.toHaveProperty("home");
+        expect(row).not.toHaveProperty("storeId");
+        expect(row).not.toHaveProperty("displayName");
+      }
+      const serialized = JSON.stringify(getPayload);
+      for (const redacted of ["node-secret", "Studio PC", "pat"]) {
+        expect(serialized).not.toContain(redacted);
+      }
+    }
+
+    for (const caller of [softwareClient, nonOwnerApp, agentTool, readOnlyDevice]) {
+      const [quotaRefreshOk] = await send("harnesses.quota.refresh", caller, { harness: "antigravity" });
+      expect(quotaRefreshOk).toBe(false);
+      const [signInRefreshOk] = await send("harnesses.signIns.refresh", caller, { harness: "antigravity" });
+      expect(signInRefreshOk).toBe(false);
+    }
+
+    for (const caller of [softwareClient, nonOwnerApp]) {
+      expect((await send("harnesses.signIns.list", caller, { harness: "antigravity" }))[0]).toBe(false);
+      expect((await send("harnesses.overview.get", caller, {}))[0]).toBe(false);
     }
   });
 });

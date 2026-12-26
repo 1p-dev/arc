@@ -32,9 +32,10 @@ export function holderHasEnded(entry: SessionEntry, runActive: boolean): boolean
 }
 
 /**
- * Is a turn of the holder going or about to: a live run, or one waiting in a
- * lane to start (the queue lane's `queued` state, d986138fba). A queued turn
- * ends nothing: the session starts again as soon as its lane frees.
+ * Is a turn of the holder going or about to: a live run, or one on its way to
+ * its start, being prepared or waiting for a lane or a turn place
+ * (`pi-embedded-runner/session-turn-coming.ts`). Such a turn ends nothing: the
+ * session starts again as soon as its way is free.
  */
 export function holderRunLive(
   holder: { sessionKey: string; entry: Pick<SessionEntry, "sessionId"> },
@@ -61,6 +62,10 @@ export function holderEnding(entry: SessionEntry): HolderEnding {
 export const stillRunning = (label: string) =>
   `label already in use: ${label}. The session holding it is below you and still running: stop it first (oc_subagents action=kill), with alone: true if the sessions below it are to carry on and come under the new one, or choose another label.`;
 
+/** A stopped holder whose turn has not gone: one that was just cut is ending, one the stop came too early for starts. */
+const stoppedWithTurn = (label: string) =>
+  `label already in use: ${label}. The session holding it is below you and was stopped, but a turn of it is still ending or starting: start again in a moment, and if this answer comes again, stop it again first (oc_subagents action=kill, with alone: true if the sessions below it are to carry on and come under the new one).`;
+
 /** Why a holder below keeps its position, in words that name what to do, or undefined when it has ended. */
 export function holderRefusal(label: string, entry: SessionEntry, runActive: boolean): string | undefined {
   if (holderHasEnded(entry, runActive)) {
@@ -68,6 +73,9 @@ export function holderRefusal(label: string, entry: SessionEntry, runActive: boo
   }
   if (entry.acp) {
     return `label already in use: ${label}. A coding-harness session below you holds it; choose another label.`;
+  }
+  if (runActive && typeof entry.haltedAt === "number") {
+    return stoppedWithTurn(label);
   }
   if (runActive || entry.status === "running") {
     return stillRunning(label);

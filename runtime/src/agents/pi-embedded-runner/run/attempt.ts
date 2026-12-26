@@ -201,6 +201,7 @@ import { buildEmbeddedExtensionFactories } from "../extensions.js";
 import { applyExtraParamsToAgent, resolveExtraParams } from "../extra-params.js";
 import { logToolSchemasForGoogle, sanitizeSessionHistory, sanitizeToolsForGoogle } from "../google.js";
 import { getDmHistoryLimitFromSessionKey, limitHistoryTurns } from "../history.js";
+import { attachLimitRetryStop } from "../limit-retry-policy.js";
 import { createLiveToolAttach } from "../live-tool-attach.js";
 import { log } from "../logger.js";
 import { wrapStreamFnLoopbackConnectRetry } from "../loopback-connect-retry.js";
@@ -236,7 +237,7 @@ import {
   createSystemPromptOverride,
 } from "../system-prompt.js";
 import { queueTrailingTeamChatGuidance } from "../team-chat-guidance.js";
-import { wrapStreamFnAnnotateIncomingTeamChat } from "../team-chat-model-context.js";
+import { labelInputForModel, wrapStreamFnAnnotateIncomingTeamChat } from "../team-chat-model-context.js";
 import { dropThinkingBlocks } from "../thinking.js";
 import { collectAllowedToolNames } from "../tool-name-allowlist.js";
 import { installToolResultContextGuard } from "../tool-result-context-guard.js";
@@ -1715,6 +1716,9 @@ export function buildAfterTurnRuntimeContext(params: {
     | "extraSystemPrompt"
     | "ownerNumbers"
     | "authProfileId"
+    | "operatorPickedModel"
+    | "onlyAccountId"
+    | "poolId"
   >;
   workspaceDir: string;
   agentDir: string;
@@ -1742,6 +1746,9 @@ export function buildAfterTurnRuntimeContext(params: {
     bashElevated: params.attempt.bashElevated,
     extraSystemPrompt: params.attempt.extraSystemPrompt,
     ownerNumbers: params.attempt.ownerNumbers,
+    operatorPickedModel: params.attempt.operatorPickedModel,
+    onlyAccountId: params.attempt.onlyAccountId,
+    poolId: params.attempt.poolId,
   });
 }
 
@@ -2115,7 +2122,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
     // loadable universe (run/bundle-mcp-turn.ts). So a sandboxed run builds
     // neither; an operator who wants such a tool for a jailed agent has the
     // owner-authored `sandbox_` path.
-    const readJailStatus = readAgentJailStatus(sessionAgentId);
+    const readJailStatus = readAgentJailStatus(sessionAgentId, { sessionKey: params.sessionKey });
     const jailStatus = jailStatusForTurn({
       jailStatus: readJailStatus,
       senderIsOwner: params.senderIsOwner,
@@ -2800,8 +2807,14 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
             agentDir,
             workspaceDir: resolvedWorkspace,
             authProfileId: params.authProfileId,
+            // Placed by itself: not picked for the chat, nor named by the turn's own list.
+            ...(params.authProfileIdSource === "auto" && params.allowedProfileIds === undefined
+              ? { authProfilePlaced: true }
+              : {}),
             ...(params.poolId ? { poolId: params.poolId } : {}),
             ...(params.allowedProfileIds !== undefined ? { allowedProfileIds: params.allowedProfileIds } : {}),
+            ...(params.keepSessionAccount ? { keepSessionAccount: true } : {}),
+            ...(params.operatorPickedModel ? { operatorPickedModel: true } : {}),
             sessionKey: params.sessionKey,
             runId: params.runId,
             compactionSettings,
@@ -3755,7 +3768,25 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
         const retryBudget = createAttemptRetryBudgetCoordinator(settingsManager);
         loopbackRetryBudget = retryBudget;
         restoreRetryBudget = () => retryBudget.restore();
-        retryBudgetCleanup = attachRetryBudgetRestore(activeSession, retryBudget);
+        const detachBudgetRestore = attachRetryBudgetRestore(activeSession, retryBudget);
+        const detachLimitRetryStop = attachLimitRetryStop(activeSession, {
+          retryBudget,
+          canMove: params.canLeaveLimitedAccount === true,
+          retrySettings:
+            typeof settingsManager.getRetrySettings === "function" ? settingsManager.getRetrySettings() : undefined,
+          readRetryAfterSec: () =>
+            virtualAccountFailureTrace?.status === 429 ? virtualAccountFailureTrace.retryAfterSec : undefined,
+          onStop: () => {
+            log.info(
+              `evt=limit_no_same_account_retry runId=${params.runId} sessionId=${params.sessionId} ` +
+                `provider=${params.provider} model=${params.modelId} canMove=${params.canLeaveLimitedAccount === true}`,
+            );
+          },
+        });
+        retryBudgetCleanup = () => {
+          detachLimitRetryStop();
+          detachBudgetRestore();
+        };
         if (params.skipPreContentRetry) {
           // Cooling probe: suppress both wrapper retries and Pi's prompt-path auto-retry for this attempt.
           retryBudget.suppressPiRetryForCurrentCall();
@@ -4133,8 +4164,10 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
         closedToSteering: resolveRunSteeringClosure(params),
         // The owner's turn: a harness session's report is not steered into it.
         ownerTurn: params.senderIsOwner === true,
+        ownerBySessionStamp: params.senderIsOwner === true && params.ownerAuthoritySource === "session-stamp",
         runAbortSignal: runAbortController.signal,
         runId: params.runId,
+        turnStartId: params.turnStartId,
       });
       setActiveEmbeddedRun(params.sessionId, queueHandle, params.sessionKey, params.agentId);
 
@@ -4691,7 +4724,19 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
           updateActiveEmbeddedRunSnapshot(params.sessionId, {
             transcriptLeafId,
             messages: btwSnapshotMessages,
-            ...(promptForModel ? { inFlightPrompt: promptForModel } : {}),
+            ...(promptForModel
+              ? {
+                  // With what the runtime wrote in front of it, which names a channel's sender.
+                  inFlightPrompt: [
+                    ...(params.inboundSystemContext ? [params.inboundSystemContext] : []),
+                    labelInputForModel(
+                      promptForModel,
+                      { provenance: params.inputProvenance, teamChat: runInputTeamChat?.record },
+                      createRemoteSpeakerResolver(params.sessionKey),
+                    ),
+                  ].join("\n\n"),
+                }
+              : {}),
           });
 
           // A run that only compacts (run/compact-only.ts) sends no message

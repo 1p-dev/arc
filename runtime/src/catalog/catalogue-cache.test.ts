@@ -226,7 +226,10 @@ describe("the startup confirm", () => {
       (id) => ((newer.files.get(id) as { models?: unknown[] } | undefined)?.models ?? []).length > 0,
     )!;
     const file = newer.files.get(provider) as { models: Array<Record<string, unknown>> };
-    const future = { ...file.models.find((row) => row.recommended !== true)!, id: "future-row" };
+    const future = {
+      ...file.models.find((row) => row.recommended !== true && row.defaultFrom === undefined)!,
+      id: "future-row",
+    };
     newer.files.set(provider, {
       ...file,
       models: [...file.models, { ...future, minRuntimeVersion: "99.0.0", futureField: true }],

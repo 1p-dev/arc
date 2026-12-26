@@ -1,8 +1,16 @@
+import { ownRunFailureReason } from "../../gateway/run-failure-reason.js";
 import { wrapExternalContent } from "../../security/external-content.js";
+import { shortenOwnerFailureIn } from "../../sessions/owner-failure-text.js";
 import { flowRunInputProvenance } from "../builds/maker-origin.js";
 import { type FlowBuild, getFlowBuild } from "../builds/registry.js";
 import type { FlowEvent, FlowRun } from "../lib/types.js";
 import { appendRuntimeEvent, getRun, listEvents, newId } from "../store/runs.js";
+import {
+  maskCommandTextForResponse,
+  maskFlowArtifactForResponse,
+  maskFlowEventForResponse,
+  maskFlowRunForResponse,
+} from "./artifact-response-mask.js";
 import { fenceSourceFor, flowRunOutsideSources } from "./email-run.js";
 import {
   getFlowRuntimeHealingFallbackBackend,
@@ -279,7 +287,7 @@ async function observeHealingOutcome(
         "healing_failed",
         {
           ...base,
-          error: waited.error || "healing run failed",
+          error: ownRunFailureReason(params.agentRunId, waited.error) || "healing run failed",
           durationMs: Date.now() - startedAt,
         },
         "healing",
@@ -359,39 +367,48 @@ function buildHealingPrompt(params: {
   events: FlowEvent[];
 }): string {
   const compileReport = params.build?.compileReport ?? null;
+  const maskedRun = maskFlowRunForResponse(params.run);
+  const maskedError = typeof params.error === "string" ? maskCommandTextForResponse(params.error) : null;
+  const maskedPayload =
+    isPlainObject(params.payload) && typeof params.payload.error === "string"
+      ? { ...params.payload, error: maskCommandTextForResponse(params.payload.error) }
+      : (params.payload ?? null);
   const failureJson = JSON.stringify(
     {
       reason: params.reason,
-      error: params.error ?? null,
-      payload: params.payload ?? null,
+      error: maskedError,
+      payload: maskedPayload,
     },
     null,
     2,
   );
   const runJson = JSON.stringify(
     {
-      id: params.run.id,
-      flowName: params.run.flowName,
-      flowPath: params.run.flowPath,
-      status: params.run.status,
-      terminalReason: params.run.terminalReason ?? null,
-      workspaceId: params.run.workspaceId,
-      agentId: params.run.agentId,
-      startedAt: params.run.startedAt,
-      completedAt: params.run.completedAt,
-      inputs: params.run.inputs,
-      output: params.run.output ?? null,
+      id: maskedRun.id,
+      flowName: maskedRun.flowName,
+      flowPath: maskedRun.flowPath,
+      status: maskedRun.status,
+      terminalReason: maskedRun.terminalReason ?? null,
+      workspaceId: maskedRun.workspaceId,
+      agentId: maskedRun.agentId,
+      startedAt: maskedRun.startedAt,
+      completedAt: maskedRun.completedAt,
+      inputs: maskedRun.inputs,
+      output: maskedRun.output ?? null,
     },
     null,
     2,
   );
   const eventsJson = JSON.stringify(
-    params.events.map((event) => ({
-      ts: event.ts,
-      kind: event.kind,
-      payload: event.payload,
-      triggeredBy: event.triggeredBy,
-    })),
+    params.events.map((rawEvent) => {
+      const event = shortenOwnerFailureIn(maskFlowEventForResponse(rawEvent));
+      return {
+        ts: event.ts,
+        kind: event.kind,
+        payload: event.payload,
+        triggeredBy: event.triggeredBy,
+      };
+    }),
     null,
     2,
   );
@@ -432,7 +449,7 @@ ${JSON.stringify(
         id: params.build.id,
         flowPath: params.build.flowPath,
         sourceHash: params.build.sourceHash,
-        artifact: params.build.artifact,
+        artifact: maskFlowArtifactForResponse(params.build.artifact),
         compileReport,
         specHashes: params.build.specHashes,
         createdAt: params.build.createdAt,

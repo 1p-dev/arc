@@ -5,9 +5,12 @@
  * newer roster exists (findings 1 to 4, 20, 22, 26; D11; A45).
  *
  * Every roster passes `checkRosterBody` against the owner key this row holds
- * before a row moves; an older or equal number changes nothing.
+ * before a row moves; an older or equal number changes nothing. The row is
+ * compared once more inside the write: when another roster, a leave or a new ask
+ * moved it meanwhile, the roster is judged again against the row as it is.
  */
 
+import type { DatabaseSync } from "node:sqlite";
 import { loadA2aInstanceIdentity } from "../a2a/identity.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { resolveShareAgent } from "./agent.js";
@@ -60,6 +63,24 @@ export function collidesWithHeldShareTag(share: Pick<ShareRecord, "localId" | "o
   return listShares().some((held) => held.localId !== share.localId && shareTag(held.ownerKeyId, held.shareId) === tag);
 }
 
+/**
+ * Run a roster's writes only while the row is the one the roster was judged against. Null when its state, its roster
+ * number or its request moved since, and then nothing is written.
+ */
+async function writeOnJudgedRow<T>(
+  share: ShareRecord,
+  work: (database: DatabaseSync) => T,
+): Promise<{ value: T } | null> {
+  return await runShareTransaction((database) => {
+    const row = database
+      .prepare("SELECT state, roster_number, request_id FROM shares WHERE local_id = ?")
+      .get(share.localId) as { state: string; roster_number: number; request_id: string | null } | undefined;
+    const stands =
+      row?.state === share.state && row.roster_number === share.rosterNumber && row.request_id === share.requestId;
+    return stands ? { value: work(database) } : null;
+  });
+}
+
 const DOCUMENT_EVENTS: Record<string, ShareNoticeEvent> = {
   on: "document-on",
   off: "document-off",
@@ -73,7 +94,7 @@ async function join(
   self: ShareRosterBodyMember,
   selfKeyId: string,
   now: number,
-): Promise<RosterReceiveResult> {
+): Promise<RosterReceiveResult | null> {
   if (collidesWithHeldShareTag(share)) {
     return { ok: false, reason: "duplicate_share_tag" };
   }
@@ -87,7 +108,7 @@ async function join(
     title: body.name,
     askedFromSessionKey: share.askedFromSessionKey,
   });
-  await runShareTransaction((database) => {
+  const written = await writeOnJudgedRow(share, (database) => {
     updateShareInTransaction(
       database,
       share.localId,
@@ -114,7 +135,12 @@ async function join(
       now,
     });
   });
+  if (!written) {
+    return null;
+  }
   // The share chat, and the chat the ask came from when it is another one.
+  // Keyed by the row's `rev`, which every ask moves: joining again can bring the request id and the roster number of
+  // the join before.
   for (const chat of new Set([sessionKey, share.askedFromSessionKey].filter((key): key is string => !!key))) {
     await appendShareNotice({
       sessionKey: chat,
@@ -122,8 +148,9 @@ async function join(
       shareId: share.shareId,
       shareName: body.name,
       by: "owner",
+      causedBy: share.ownerKeyId,
       documents: body.documents.map((doc) => ({ filename: doc.filename })),
-      idempotencyKey: `share-notice:${share.shareId}:joined:${chat}`,
+      idempotencyKey: `share-notice:${share.shareId}:joined:${share.rev}:${chat}`,
       now,
     });
   }
@@ -144,11 +171,14 @@ async function endHere(
   signed: SignedShareRoster,
   state: "removed" | "ended" | "expired",
   now: number,
-): Promise<RosterReceiveResult> {
-  await runShareTransaction((database) => {
+): Promise<RosterReceiveResult | null> {
+  const written = await writeOnJudgedRow(share, (database) => {
     updateShareInTransaction(database, share.localId, { state, endedAt: now }, now);
     setReceivedRosterInTransaction(database, share.localId, { number: body.number, ...signed }, now);
   });
+  if (!written) {
+    return null;
+  }
   const event: ShareNoticeEvent = state === "removed" ? "removed" : state === "ended" ? "share-ended" : "share-expired";
   await appendShareNotice({
     sessionKey: share.localSessionKey,
@@ -156,7 +186,8 @@ async function endHere(
     shareId: share.shareId,
     shareName: share.name,
     by: "owner",
-    idempotencyKey: `share-notice:${share.shareId}:${event}`,
+    causedBy: share.ownerKeyId,
+    idempotencyKey: `share-notice:${share.shareId}:${event}:${share.rev}`,
     now,
   });
   emitSharesChanged({ shareId: share.shareId, sessionKey: share.localSessionKey });
@@ -182,12 +213,15 @@ async function endAsk(
   state: "ended" | "expired" | "removed",
   selfKeyId: string,
   now: number,
-): Promise<RosterReceiveResult> {
-  await runShareTransaction((database) => {
+): Promise<RosterReceiveResult | null> {
+  const written = await writeOnJudgedRow(share, (database) => {
     updateShareInTransaction(database, share.localId, { state, endedAt: now, name: body.name }, now);
     setReceivedRosterInTransaction(database, share.localId, { number: body.number, ...signed }, now);
     replaceRosterRowsInTransaction(database, share.localId, rowsFrom(body, selfKeyId));
   });
+  if (!written) {
+    return null;
+  }
   const event: ShareNoticeEvent = state === "removed" ? "removed" : state === "ended" ? "share-ended" : "share-expired";
   await appendShareNotice({
     sessionKey: share.askedFromSessionKey,
@@ -195,7 +229,8 @@ async function endAsk(
     shareId: share.shareId,
     shareName: body.name,
     by: "owner",
-    idempotencyKey: `share-notice:${share.shareId}:${event}`,
+    causedBy: share.ownerKeyId,
+    idempotencyKey: `share-notice:${share.shareId}:${event}:${share.rev}`,
     now,
   });
   emitSharesChanged({ shareId: share.shareId, sessionKey: share.askedFromSessionKey });
@@ -206,14 +241,20 @@ async function update(
   share: ShareRecord,
   body: ShareRosterBody,
   signed: SignedShareRoster,
-  selfKeyId: string,
+  self: ShareRosterBodyMember,
   now: number,
-): Promise<RosterReceiveResult> {
+): Promise<RosterReceiveResult | null> {
   const workspaceId = resolveShareAgent(share.agentId);
-  const result = await runShareTransaction((database) => {
-    updateShareInTransaction(database, share.localId, { name: body.name, expiresAt: body.expiresAt }, now);
+  const written = await writeOnJudgedRow(share, (database) => {
+    updateShareInTransaction(
+      database,
+      share.localId,
+      // This side's own id is new when the owner removed it and approved it again before it heard of either.
+      { name: body.name, expiresAt: body.expiresAt, selfParticipantId: self.participantId },
+      now,
+    );
     setReceivedRosterInTransaction(database, share.localId, { number: body.number, ...signed }, now);
-    const members = replaceRosterRowsInTransaction(database, share.localId, rowsFrom(body, selfKeyId));
+    const members = replaceRosterRowsInTransaction(database, share.localId, rowsFrom(body, self.keyId));
     const documents = replaceOwnerDocumentsInTransaction(database, {
       shareLocalId: share.localId,
       ownerParticipantId: body.owner.participantId,
@@ -226,6 +267,10 @@ async function update(
     });
     return { members, documents };
   });
+  if (!written) {
+    return null;
+  }
+  const result = written.value;
   const notice = (event: ShareNoticeEvent, extra: Partial<Parameters<typeof appendShareNotice>[0]>, key: string) =>
     appendShareNotice({
       sessionKey: share.localSessionKey,
@@ -233,24 +278,26 @@ async function update(
       shareId: share.shareId,
       shareName: body.name,
       by: "owner",
+      causedBy: share.ownerKeyId,
       idempotencyKey: `share-notice:${share.shareId}:${body.number}:${key}`,
       now,
       ...extra,
     });
-  for (const participantId of result.members.joined) {
-    const member = body.members.find((candidate) => candidate.participantId === participantId);
-    if (member && member.keyId !== selfKeyId) {
-      await notice("member-joined", { member }, `joined:${participantId}`);
-      void fetchShareMemberFace({ localId: share.localId, shareId: share.shareId }, { ...member, isSelf: false });
-    }
-  }
-  for (const gone of result.members.gone) {
+  // Who left before who joined: a member that left and joined again is in both, its old id first.
+  for (const gone of result.members.gone.filter((member) => !member.isSelf)) {
     await notice("member-left", { member: gone }, `left:${gone.participantId}`);
     await shareFilesHooks().onShareMemberGone({
       shareLocalId: share.localId,
       participantId: gone.participantId,
       senderKey: gone.keyId,
     });
+  }
+  for (const participantId of result.members.joined) {
+    const member = body.members.find((candidate) => candidate.participantId === participantId);
+    if (member && member.keyId !== self.keyId) {
+      await notice("member-joined", { member }, `joined:${participantId}`);
+      void fetchShareMemberFace({ localId: share.localId, shareId: share.shareId }, { ...member, isSelf: false });
+    }
   }
   for (const change of result.documents) {
     const event = change.from === null ? "document-added" : (DOCUMENT_EVENTS[change.to] ?? "document-off");
@@ -260,18 +307,47 @@ async function update(
   return { ok: true, accepted: body.number };
 }
 
+/** How often one roster is judged while its row keeps moving. The owner pushes again until its number is accepted. */
+const ROSTER_JUDGE_ATTEMPTS = 3;
+
 /** A roster pushed or pulled to a member row. */
 export async function receiveRosterOnMember(params: {
   share: ShareRecord;
   signed: SignedShareRoster;
   now: number;
 }): Promise<RosterReceiveResult> {
-  const { share, signed, now } = params;
+  let share = params.share;
+  for (let attempt = 0; attempt < ROSTER_JUDGE_ATTEMPTS; attempt += 1) {
+    const result = await judgeRoster(share, params.signed, params.now);
+    if (result) {
+      return result;
+    }
+    const current = getShareByLocalId(share.localId);
+    if (!current) {
+      return { ok: false, reason: "bad_roster" };
+    }
+    // The caller checked the welcome of the request it read (verbs.ts); an ask made since needs its own.
+    const askedSince = current.state === "asked" && (share.state !== "asked" || current.requestId !== share.requestId);
+    share = current;
+    if (askedSince) {
+      break;
+    }
+  }
+  return { ok: true, accepted: share.rosterNumber };
+}
+
+/** Judge one roster against the row and apply it; null when the row moved before the write. */
+async function judgeRoster(
+  share: ShareRecord,
+  signed: SignedShareRoster,
+  now: number,
+): Promise<RosterReceiveResult | null> {
   const check = checkRosterBody(signed, {
     shareId: share.shareId,
     ownerKeyId: share.ownerKeyId,
     ownerPublicKey: share.ownerPublicKey,
     held: listShareRoster(share.localId),
+    heldNumber: share.rosterNumber,
     allowPlainHttp: shareAllowsPlainHttp(),
   });
   if (!check.ok) {
@@ -279,7 +355,10 @@ export async function receiveRosterOnMember(params: {
     return { ok: false, reason: "bad_roster" };
   }
   const body = check.body;
-  if (body.number <= share.rosterNumber) {
+  // The number held already answers an ask made again (the welcome was checked, verbs.ts): the owner never took this
+  // side off its roster, so it has no newer one to send.
+  const answersAsk = share.state === "asked" && body.number === share.rosterNumber;
+  if (body.number <= share.rosterNumber && !answersAsk) {
     return { ok: true, accepted: share.rosterNumber };
   }
   const identity = loadA2aInstanceIdentity();
@@ -315,7 +394,7 @@ export async function receiveRosterOnMember(params: {
   if (body.state !== "active") {
     return await endHere(share, body, signed, body.state, now);
   }
-  return await update(share, body, signed, selfKeyId, now);
+  return await update(share, body, signed, self, now);
 }
 
 /** The owner said no (finding 21): one line, no reason. */
@@ -330,6 +409,7 @@ export async function receiveShareRefusal(share: ShareRecord, requestId: string,
     shareId: share.shareId,
     shareName: share.name,
     by: "owner",
+    causedBy: share.ownerKeyId,
     idempotencyKey: `share-notice:${share.shareId}:refused:${requestId}`,
     now,
   });
@@ -381,7 +461,12 @@ export async function pullRosterFromOwner(shareLocalId: string, now: number): Pr
   if (!verb.ok || verb.value.kind !== "roster") {
     return { ok: false, reason: "bad_roster" };
   }
-  const received = await receiveRosterOnMember({ share, signed: verb.value.roster, now });
+  // Read again: a newer roster may have come, or the share stopped being active, while the owner answered.
+  const current = getShareByLocalId(share.localId);
+  if (current?.state !== "active") {
+    return null;
+  }
+  const received = await receiveRosterOnMember({ share: current, signed: verb.value.roster, now });
   if (received.ok) {
     lastPullByShare.set(share.localId, { pulledAt: now, answered: received.accepted });
   }

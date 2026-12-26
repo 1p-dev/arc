@@ -22,7 +22,10 @@ import { createPlayerOneSessionTranscriptHeader } from "../config/sessions/trans
 import { CURRENT_PLAYER_ONE_SESSION_VERSION } from "../config/sessions/types.js";
 import { loadSessionMeta, parseAgentIdFromKey, resolveSessionFile } from "./session-files.js";
 
-export async function ensureAppendableSession(sessionKey: string): Promise<{
+export async function ensureAppendableSession(
+  sessionKey: string,
+  options?: { newSessionMessageOrigin?: "api" },
+): Promise<{
   agentId: string;
   sessionId: string;
   filePath: string;
@@ -56,11 +59,16 @@ export async function ensureAppendableSession(sessionKey: string): Promise<{
     const base: Record<string, unknown> =
       source && typeof source === "object" ? { ...(source as Record<string, unknown>) } : {};
     delete base.__agentDir;
+    // What is appended starts the chat, if only a refused message had made its row.
+    delete base.startRefused;
     const authoritativeSessionId =
       typeof base.sessionId === "string" && base.sessionId.trim().length > 0 ? base.sessionId : proposedSessionId;
     base.sessionId = authoritativeSessionId;
     if (created) {
       base.playerOneSessionVersion = CURRENT_PLAYER_ONE_SESSION_VERSION;
+      if (options?.newSessionMessageOrigin && base.messageOrigin === undefined) {
+        base.messageOrigin = options.newSessionMessageOrigin;
+      }
     }
     if (typeof base.sessionFile !== "string" || base.sessionFile.trim().length === 0) {
       base.sessionFile = nodePath.join(sessionsDir, `${authoritativeSessionId}.jsonl`);

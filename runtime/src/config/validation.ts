@@ -276,7 +276,7 @@ function validateConfigObjectWithPluginsBase(
     path,
     message:
       `${path} is deprecated for web search provider config. ` +
-      "Move it under plugins.entries.<plugin>.config.webSearch.*; Player One mapped it automatically for compatibility.",
+      "Move it under plugins.entries.<plugin>.config.webSearch.*; Arc mapped it automatically for compatibility.",
   }));
   // A sandbox that cannot run is reported here as a WARNING, never an issue.
   // Issues from this function are fatal on the LOAD path (io.ts throws

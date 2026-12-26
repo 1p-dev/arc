@@ -9,7 +9,15 @@ import { resolveAgentIdFromSessionKey } from "../../../routing/session-key.js";
 import { type ExternalDirectChat, externalDirectChatOf } from "../../../sessions/external-direct-chat.js";
 import type { TurnOrigin } from "../../../sessions/message-origin.js";
 import { resolveRootSessionKey } from "../../../sessions/root-session-key.js";
-import { deriveSessionChatType, isAcpSessionKey, isSubagentSessionKey } from "../../../sessions/session-key-utils.js";
+import {
+  deriveSessionChatType,
+  isAcpSessionKey,
+  isSoftwareSessionKey,
+  isSubagentSessionKey,
+  isVoiceCallExtensionSessionKey,
+} from "../../../sessions/session-key-utils.js";
+
+export { isVoiceCallExtensionSessionKey };
 import { readSessionLeadKey, readSessionSharedChat } from "../../../sessions/session-origin.js";
 import { resolveAgentLocalResourcePrincipal } from "../../policy/local-resource-principal.js";
 
@@ -65,7 +73,7 @@ export function isContactsChat(sessionKey: string): boolean {
 /** What the inside rule reads beyond the turn, given so a test can state it. Each may throw: a throw refuses. */
 export type InsideRuleDeps = {
   isHosted: (sessionKey: string) => boolean;
-  isLocalAgent: (agentId: string) => boolean;
+  isLocalAgent: (agentId: string, sessionKey?: string) => boolean;
   /** A group or channel chat by its row (`readSessionSharedChat`): it has senders besides the operator. */
   isSharedChat: (sessionKey: string) => boolean;
   /** A contact's own chat (`isContactsChat`). */
@@ -76,7 +84,7 @@ export type InsideRuleDeps = {
 
 export const defaultInsideRuleDeps: InsideRuleDeps = {
   isHosted: (sessionKey) => chatIsHosted({ sessionKey }),
-  isLocalAgent: (agentId) => resolveAgentLocalResourcePrincipal(agentId) === "local",
+  isLocalAgent: (agentId, sessionKey) => resolveAgentLocalResourcePrincipal(agentId, { sessionKey }) === "local",
   isSharedChat: readSessionSharedChat,
   isContactsChat,
 };
@@ -123,9 +131,39 @@ export function insideSessionPassesOn(sessionKey: string, deps: InsideRuleDeps =
     return chatsOf(key, deps.leadOf ?? readSessionLeadKey).every(
       (chat) =>
         !deps.isHosted(chat) &&
-        deps.isLocalAgent(resolveAgentIdFromSessionKey(chat)) &&
+        deps.isLocalAgent(resolveAgentIdFromSessionKey(chat), chat) &&
         !isSharedChatKey(chat) &&
         !deps.isSharedChat(chat) &&
+        !deps.isContactsChat(chat) &&
+        !isVoiceCallExtensionSessionKey(chat) &&
+        !isSoftwareSessionKey(chat),
+    );
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Whether the owner's own turn in a session may start a program on this computer (`agents/cli-owner-turn.ts`): not in a
+ * chat hosted for somebody else, nor a contact's own chat, nor descended from either; and in a group or channel chat
+ * only when the turn holds the owner's words alone (`ownersWordsOnly`).
+ * The agent's own standing is that check's to read. Read only by that check, never by the inside rule. A store that
+ * throws says no.
+ */
+export function ownerTurnMayRunProgramIn(
+  sessionKey: string,
+  turn: { ownersWordsOnly: boolean },
+  deps: InsideRuleDeps = defaultInsideRuleDeps,
+): boolean {
+  const key = sessionKey.trim();
+  if (!key) {
+    return false;
+  }
+  try {
+    return chatsOf(key, deps.leadOf ?? readSessionLeadKey).every(
+      (chat) =>
+        !deps.isHosted(chat) &&
+        (turn.ownersWordsOnly || (!isSharedChatKey(chat) && !deps.isSharedChat(chat))) &&
         !deps.isContactsChat(chat),
     );
   } catch {
@@ -143,15 +181,17 @@ export function insideSessionMayDrive(sessionKey: string, deps: InsideRuleDeps =
 }
 
 /**
- * The turn a run holds, marked `sessionRefused` when its origin is the operator's but its session may not pass an
- * inside origin on (`insideSessionPassesOn`): the operator's own message in a group, or written into a contact's chat.
- * The turn itself is unchanged for the inside rule, which already refuses its session, and for the operator-first
- * queue; what it sends, starts or schedules carries no inside origin (`turnProvenanceStamp`, `originToRecord`), so
- * the words of the others in that chat never reach a harness or the PC one hop on (the #208 second look, item 1).
+ * The turn a run holds, marked `sessionRefused` when its origin is the operator's or a scheduled job's (`cron`) and
+ * its session may not pass an inside origin on (`insideSessionPassesOn`): a group or contact's chat, a sandboxed or
+ * public agent's session, or a hosted chat. The turn itself is unchanged for the inside rule, which already refuses
+ * its session, and for the operator-first queue; account-use checks read the mark as outside (`turn-use-context.ts`),
+ * and what it sends, starts or schedules carries no inside or scheduled origin (`turnProvenanceStamp`,
+ * `originToRecord`), so the words of the others in that chat never reach a harness, the PC, or an inside-only
+ * account one hop on.
  */
 export function withSessionPassOnMark<T extends TurnOrigin>(turn: T, sessionKey: string | undefined): T {
   if (
-    (turn.origin !== "operator" && turn.ownerPhoneTurn !== true) ||
+    (turn.origin !== "operator" && turn.origin !== "cron" && turn.ownerPhoneTurn !== true) ||
     !sessionKey?.trim() ||
     insideSessionPassesOn(sessionKey)
   ) {

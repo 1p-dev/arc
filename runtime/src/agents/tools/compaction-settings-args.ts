@@ -6,6 +6,8 @@ import {
   COMPACTION_SUMMARY_TOKENS_RANGE,
   COMPACTION_TRIGGER_PERCENT_RANGE,
   type CompactionSettingsPatch,
+  type CompactionTriggerSetting,
+  DEFAULT_ARC_OPERATOR_COMPACTION_TRIGGER,
   DEFAULT_COMPACTION_IDLE_PERCENT,
   DEFAULT_COMPACTION_SUMMARY_TOKENS,
   DEFAULT_COMPACTION_TRIGGER,
@@ -43,7 +45,9 @@ export const COMPACTION_SETTING_ARGS = [
 const range = (r: { min: number; max: number }) => `${r.min}-${r.max.toLocaleString("en-US")}`;
 const integerIn = (r: { min: number; max: number }, description: string) =>
   Type.Optional(Type.Integer({ minimum: r.min, maximum: r.max, description }));
-const DEFAULT_TRIGGER_PERCENT = DEFAULT_COMPACTION_TRIGGER === "full" ? undefined : DEFAULT_COMPACTION_TRIGGER.percent;
+const percentOf = (trigger: CompactionTriggerSetting) => (trigger === "full" ? undefined : trigger.percent);
+const DEFAULT_TRIGGER_PERCENT = percentOf(DEFAULT_COMPACTION_TRIGGER);
+const ARC_OPERATOR_TRIGGER_PERCENT = percentOf(DEFAULT_ARC_OPERATOR_COMPACTION_TRIGGER);
 
 /** The six flat fields, as tool parameters. */
 export function compactionSettingsFields() {
@@ -53,7 +57,7 @@ export function compactionSettingsFields() {
     }),
     triggerPercent: integerIn(
       COMPACTION_TRIGGER_PERCENT_RANGE,
-      `Compact once the conversation passes this percent (${range(COMPACTION_TRIGGER_PERCENT_RANGE)}) of the room above the base prompt. Built-in default ${DEFAULT_TRIGGER_PERCENT}.`,
+      `Compact once the conversation passes this percent (${range(COMPACTION_TRIGGER_PERCENT_RANGE)}) of the room above the base prompt. Built-in default ${DEFAULT_TRIGGER_PERCENT}, or ${ARC_OPERATOR_TRIGGER_PERCENT} for an arc's operator chat.`,
     ),
     summaryTokens: /* secret-scan-ok -- token count */ integerIn(
       COMPACTION_SUMMARY_TOKENS_RANGE,

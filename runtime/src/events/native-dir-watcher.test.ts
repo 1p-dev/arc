@@ -1211,6 +1211,114 @@ describe("native-dir-watcher (@parcel/watcher + chokidar fallback)", () => {
     });
   });
 
+  describe("a folder deleted and created again within one burst", () => {
+    type NativeCallback = (err: Error | null, events: ParcelWatcherEvent[]) => unknown;
+
+    /** A seeded tree `d/e/old.md` under a fake backend that records every subscription. */
+    async function watchSeededFolder() {
+      const outer = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "parcel-recreated-")));
+      tempDirs.push(outer);
+      const root = path.join(outer, "workspaces");
+      const folder = path.join(root, "d");
+      const sub = path.join(folder, "e");
+      const oldNote = path.join(sub, "old.md");
+      fs.mkdirSync(sub, { recursive: true });
+      fs.writeFileSync(oldNote, "v1");
+
+      const callbacks = new Map<string, NativeCallback>();
+      const fakeParcel: ParcelWatcherModule = {
+        subscribe: async (dir, fn) => {
+          callbacks.set(dir, fn);
+          return { unsubscribe: async () => {} };
+        },
+        writeSnapshot: async (_dir, target) => {
+          const rows = [
+            `${Buffer.byteLength(folder)}${folder}1 1`,
+            `${Buffer.byteLength(sub)}${sub}1 1`,
+            `${Buffer.byteLength(oldNote)}${oldNote}1 0`,
+          ];
+          fs.writeFileSync(target, `${rows.length}\n${rows.join("\n")}\n`, "utf8");
+          return target;
+        },
+      };
+      const events: DirWatchEvent[] = [];
+      const handle = watchDirectory({
+        root,
+        backend: "parcel-watcher",
+        parcelLoader: async () => fakeParcel,
+        onBatch: (batch) => events.push(...batch),
+      });
+      openHandles.push(handle);
+      await handle.ready;
+      const native = (batch: ParcelWatcherEvent[]) => callbacks.get(root)?.(null, batch);
+      const has = (type: DirWatchEvent["type"], target: string, isDirectory: boolean) =>
+        events.some((e) => e.type === type && e.path === target && Boolean(e.isDirectory) === isDirectory);
+      return { root, folder, sub, oldNote, callbacks, events, native, has };
+    }
+
+    it.runIf(process.platform === "linux")("watches the subfolders made before the new watch landed", async () => {
+      const { folder, sub, oldNote, callbacks, native, has } = await watchSeededFolder();
+      const deep = path.join(sub, "f");
+      const newNote = path.join(deep, "new.md");
+      fs.rmSync(folder, { recursive: true });
+      fs.mkdirSync(deep, { recursive: true });
+      fs.writeFileSync(newNote, "v1");
+
+      native([
+        { type: "update", path: folder },
+        { type: "delete", path: sub },
+        { type: "delete", path: oldNote },
+      ]);
+
+      await vi.waitFor(() => expect(has("create", newNote, false)).toBe(true), { timeout: 5_000 });
+      expect(has("delete", oldNote, false)).toBe(true);
+      // The subfolder itself is watched, so a later write straight into it is seen.
+      const lateNote = path.join(sub, "late.md");
+      fs.writeFileSync(lateNote, "v1");
+      callbacks.get(sub)?.(null, [{ type: "create", path: lateNote }]);
+      await vi.waitFor(() => expect(has("create", lateNote, false)).toBe(true));
+    });
+
+    it.runIf(process.platform === "linux")(
+      "reads a folder whose delete was already delivered as a folder",
+      async () => {
+        const { folder, sub, callbacks, native, has } = await watchSeededFolder();
+        fs.rmSync(folder, { recursive: true });
+        native([{ type: "delete", path: folder }]);
+        await vi.waitFor(() => expect(has("delete", folder, true)).toBe(true));
+
+        const newNote = path.join(sub, "new.md");
+        fs.mkdirSync(sub, { recursive: true });
+        fs.writeFileSync(newNote, "v1");
+        native([{ type: "update", path: folder }]);
+
+        await vi.waitFor(() => expect(has("create", newNote, false)).toBe(true), { timeout: 5_000 });
+        expect(has("create", folder, true)).toBe(true);
+        expect(has("create", folder, false)).toBe(false);
+        expect(callbacks.has(sub)).toBe(true);
+      },
+    );
+
+    it.runIf(process.platform === "linux")("reads a folder replaced by a file as a file", async () => {
+      const { folder, oldNote, native, has } = await watchSeededFolder();
+      fs.rmSync(folder, { recursive: true });
+      fs.writeFileSync(folder, "a file now");
+      native([{ type: "update", path: folder }]);
+
+      await vi.waitFor(() => expect(has("create", folder, false)).toBe(true));
+      expect(has("delete", oldNote, false)).toBe(true);
+    });
+
+    it.runIf(process.platform === "linux")("adds no watch and no create for a folder that only changed", async () => {
+      const { root, folder, callbacks, events, native, has } = await watchSeededFolder();
+      native([{ type: "update", path: folder }]);
+      await vi.waitFor(() => expect(has("update", folder, true)).toBe(true));
+      await new Promise((r) => setTimeout(r, 100));
+      expect([...callbacks.keys()]).toEqual([root]);
+      expect(events.filter((e) => e.type === "create")).toEqual([]);
+    });
+  });
+
   it("keeps isDirectory: true on a stalled directory delete past the 2 s dedup TTL, and clears it if recreated as a file (T-1211)", async () => {
     if (process.platform !== "linux") {
       return;

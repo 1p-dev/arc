@@ -85,7 +85,7 @@ describe("describeHarnessFailure", () => {
     expect(
       describeHarnessFailure({ harness: "codex", command: "npx -y @agentclientprotocol/codex-acp@99.0.0", error }),
     ).toBe(
-      "Player One couldn't fetch its codex adapter (@agentclientprotocol/codex-acp@99.0.0): No matching version found for @agentclientprotocol/codex-acp@99.0.0.",
+      "Arc couldn't fetch its codex adapter (@agentclientprotocol/codex-acp@99.0.0): No matching version found for @agentclientprotocol/codex-acp@99.0.0.",
     );
   });
 
@@ -203,6 +203,36 @@ describe("an auth failure on an endpoint-routed harness", () => {
       access: { token: "t", endpoints: {}, models: { provider: "kimi", served: [] } }, // secret-scan-ok: fixture
     });
     expect(harnessFailureEndpoint("agent:main:acp:prov-only")).toEqual({ name: "kimi" });
+  });
+});
+
+describe("a provider's server error an adapter reports as a line of its own", () => {
+  const say = (harness: string, line: string) =>
+    describeHarnessFailure({ harness, command: "x", error: new Error(line) });
+
+  it.each([
+    ["⚠ NOT_FOUND (code 404): Requested entity was not found.", "NOT_FOUND, code 404"],
+    ["⚠ UNAVAILABLE (code 503): The service is currently unavailable.", "UNAVAILABLE, code 503"],
+  ])("says %s passes and a message resumes the conversation, with the line itself", (line, named) => {
+    const message = say("antigravity", line);
+    expect(message).toContain(`server error (${named})`);
+    expect(message).toContain("send a message to resume it");
+    expect(message).toContain(`Underlying error: ${line}`);
+  });
+
+  it("keeps a limit's own words, which name its reset", () => {
+    const line = "⚠ RESOURCE_EXHAUSTED (code 429): Individual quota reached. Resets in 2h54m.";
+    expect(say("antigravity", line)).toBe(line);
+  });
+
+  it("keeps the words of a request the provider refused", () => {
+    const line = "⚠ INVALID_ARGUMENT (code 400): Request contains an invalid argument.";
+    expect(say("antigravity", line)).toBe(line);
+  });
+
+  it("reads no such line for a harness whose adapter reports none", () => {
+    const line = "⚠ NOT_FOUND (code 404): Requested entity was not found.";
+    expect(say("claude", line)).toBe(line);
   });
 });
 

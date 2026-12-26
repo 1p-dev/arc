@@ -1,7 +1,8 @@
 import {
   type ConversationTodoItem,
-  type ConversationTodoState,
   isOpenTodo,
+  summariseTodoLists,
+  type TodoListSummary,
   todoService,
 } from "../../sessions/todos.js";
 
@@ -9,7 +10,7 @@ import {
  * How many of the chat's todo items are still open, as one line on the
  * model-bound tail (`appendTrailingModelContext`), never the list itself.
  *
- * The list lives on `SessionEntry.todos`, outside the transcript, so a
+ * The list lives on `SessionEntry.todos` (named ones on `todoLists`), outside the transcript, so a
  * compaction keeps it but takes away every `todo` result the model had read.
  * This line is what tells the model afterwards that a list is still open. It
  * rides the tail beside the surfaces and the open operator questions: the
@@ -24,8 +25,15 @@ import {
  * cost a lot in tokens): the `todo` tool's view action gives the items and
  * their detail. Nothing at all once no item is pending or in progress.
  */
-export function renderOpenTodosLine(items: readonly ConversationTodoItem[]): string {
+export function renderOpenTodosLine(
+  items: readonly ConversationTodoItem[],
+  lists: readonly TodoListSummary[] = [],
+): string {
   const open = items.filter(isOpenTodo);
+  const named = lists.filter((list) => list.open > 0);
+  if (named.length > 0) {
+    return renderOpenListsLine(open.length, named);
+  }
   if (open.length === 0) {
     return "";
   }
@@ -35,16 +43,31 @@ export function renderOpenTodosLine(items: readonly ConversationTodoItem[]): str
 }
 
 /**
- * The line for a session's live list. A store fault leaves the line out: it
+ * The line once a named list has open items: the count of each list by name,
+ * hidden ones too, since the line is there so an agent does not lose its own
+ * work after a compaction. Still no item.
+ */
+function renderOpenListsLine(unnamedOpen: number, named: readonly TodoListSummary[]): string {
+  const total = named.reduce((sum, list) => sum + list.open, unnamedOpen);
+  const parts = [
+    ...(unnamedOpen > 0 ? [`${unnamedOpen} in the unnamed list`] : []),
+    ...named.map((list) => `${list.open} in ${JSON.stringify(list.list)}${list.hidden ? " (hidden)" : ""}`),
+  ];
+  return `Todo: ${total} open: ${parts.join(", ")}.`;
+}
+
+/**
+ * The line for a session's live lists. A store fault leaves the line out: it
  * must never fail the prompt it rides.
  */
 export function readOpenTodosLine(
   sessionKey: string,
   agentId?: string,
-  view: (sessionKey: string, agentId?: string) => ConversationTodoState = (key, id) => todoService.view(key, id),
+  view: typeof todoService.viewAll = (key, id) => todoService.viewAll(key, id),
 ): string {
   try {
-    return renderOpenTodosLine(view(sessionKey, agentId).items);
+    const { todos, lists } = view(sessionKey, agentId);
+    return renderOpenTodosLine(todos.items, summariseTodoLists(lists));
   } catch {
     return "";
   }

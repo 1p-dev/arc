@@ -108,7 +108,7 @@ import {
   resolveWorkdir,
   truncateMiddle,
 } from "./bash-tools.shared.js";
-import { confirmRequiredMessage } from "./confirm/call.js";
+import { confirmRefusalWords } from "./confirm/call.js";
 import { recordConfirmedCall } from "./confirm/record.js";
 import { consumeConfirmToken, issueConfirmToken } from "./confirm/tokens.js";
 import { resolveExecApprovalLeadChat } from "./exec-approval-lead.js";
@@ -116,6 +116,7 @@ import { findExecConfirmClass } from "./exec-confirm/classes.js";
 import { execHardStopRefusal } from "./exec-confirm/gate.js";
 import { cleanConfirmReason } from "./exec-confirm/reason.js";
 import { recordConfirmedRun } from "./exec-confirm/record.js";
+import { buildPermissionFileWriteResult } from "./exec-confirm/result.js";
 import { policyMayName, repoRulesNoticeFor } from "./repo-rules/notice.js";
 import { assertSandboxPath } from "./sandbox-paths.js";
 import { resolveSessionProjectWorkspace } from "./session-project-workspace.js";
@@ -818,14 +819,15 @@ export function createExecTool(
         // Legacy commands without either retain their compatibility environment.
         installationProfile: isolatedConnectionRequested ? "vault-native" : installationProfile,
       });
-      const hostEnvResult =
-        host === "sandbox"
-          ? null
-          : sanitizeHostExecEnvWithDiagnostics({
-              baseEnv: inheritedBaseEnv,
-              overrides: params.env,
-              blockPathOverrides: true,
-            });
+      // By the sandbox and not by the host's name: a call that names no host is "sandbox" by default, and without one
+      // behind it the command runs on this computer, where its `env` has to reach it and be checked.
+      const hostEnvResult = sandbox
+        ? null
+        : sanitizeHostExecEnvWithDiagnostics({
+            baseEnv: inheritedBaseEnv,
+            overrides: params.env,
+            blockPathOverrides: true,
+          });
       if (
         hostEnvResult &&
         params.env &&
@@ -1003,32 +1005,29 @@ export function createExecTool(
             } else {
               const now = Date.now();
               const { token, expiresAtMs } = issueConfirmToken(confirmBinding, now);
-              const text = confirmRequiredMessage({
-                facts: `this exec command writes directly to ${permissionFileHit.label} (${permissionFileHit.target})`,
-                tool: "exec",
-                token,
-                intent: "write it",
-                factsChanged: "the target permission file changed since that token was issued",
-                ...(spent && !spent.ok ? { refused: spent } : {}),
-              });
-              return {
-                content: [{ type: "text", text }],
-                details: {
-                  status: "confirm-required",
-                  class: "permission-file-write",
-                  classLabel: `direct write to ${permissionFileHit.label}`,
-                  command: params.command,
-                  cwd: workdir,
-                  label: permissionFileHit.label,
-                  target: permissionFileHit.target,
-                  confirm: {
-                    token,
-                    expiresAtMs,
-                    expiresInSeconds: Math.max(0, Math.round((expiresAtMs - now) / 1000)),
-                    how: "Run exec again with exactly the same command and workdir, confirm set to this token and reason set to why it is needed. It works once, in this run only.",
-                  },
+              return buildPermissionFileWriteResult({
+                status: "confirm-required",
+                class: "permission-file-write",
+                classLabel: `direct write to ${permissionFileHit.label}`,
+                command: params.command,
+                cwd: workdir,
+                label: permissionFileHit.label,
+                target: permissionFileHit.target,
+                ...(spent && !spent.ok
+                  ? {
+                      tokenNotAccepted: confirmRefusalWords(
+                        spent,
+                        "the target permission file changed since that token was issued",
+                      ),
+                    }
+                  : {}),
+                confirm: {
+                  token,
+                  expiresAtMs,
+                  expiresInSeconds: Math.max(0, Math.round((expiresAtMs - now) / 1000)),
+                  how: "Run exec again with exactly the same command and workdir, confirm set to this token and reason set to why it is needed. It works once, in this run only.",
                 },
-              };
+              });
             }
           }
         }
@@ -1090,6 +1089,7 @@ export function createExecTool(
           notifySessionKey,
           trustedSafeBinDirs,
           attended: defaults?.attended === true,
+          ...(signal ? { signal } : {}),
         });
       }
 

@@ -1,3 +1,5 @@
+import { PASSTHROUGH_AGENT_ID } from "../agents/policy/system-agents.js";
+import { isCanonicalSubagentKey } from "../canon/outside-relay-targets.js";
 import { runPlayerOneDbWrite } from "../player-one-db/database.js";
 import { sqlParams } from "../player-one-db/orchestration-store.js";
 import { DEFAULT_PROJECT_ID } from "../projects/store.js";
@@ -8,6 +10,7 @@ import {
   setSessionProjectIds as setStoredSessionProjectIds,
 } from "../projects/store.js";
 import { ENGRAM_AGENT_ID } from "../projects/types.js";
+import { isAcpSessionKey, normalizeSessionKey, parseAgentSessionKey } from "../sessions/session-key-utils.js";
 import {
   CHAT_KINDS,
   type ChatKind,
@@ -22,6 +25,7 @@ import { extractVisibleTextForRole, isSyntheticRuntimePreviewText } from "../ses
 import { textFromUnknown } from "../shared/unknown-text.js";
 import { CHAT_TRASH_TYPE, reconcileChatMissingFromRuntime, trashChatRestore } from "../trash/chat-trash.js";
 import { agentScopeCondition } from "./agent-scope.js";
+import { containsIgnoringCase } from "./contains-ignoring-case.js";
 import { ACTIVE_SESSION_INDEX_WHERE } from "./live-row.js";
 import { getChatCatalogDb as getDb } from "./store.js";
 
@@ -122,6 +126,12 @@ export type SessionIndexListOptions = {
   excludeSessionKeyContains?: string[];
   /** Keep matching keys even when they also match an excluded fragment. */
   allowSessionKeyContains?: string[];
+  /**
+   * Only chats keyed as the dashboard keys them (`main`, `aa:*`, `dashboard:*`, `webchat:*`), so a page of them is not
+   * filled by API chats, channels or background sessions. It says nothing about whose a chat is: a caller that needs
+   * that checks each row.
+   */
+  dashboardKeysOnly?: boolean;
   isPinned?: boolean;
   isArchived?: boolean;
   unread?: boolean;
@@ -169,6 +179,16 @@ export type SessionIndexListOptions = {
    *  `slim` is retained for surfaces that DO render a preview (e.g. AgentDetail).
    *  Takes precedence over `slim` when both are set. */
   micro?: boolean;
+  /** Return only live canonical `agent:<id>:subagent:<id>` helper chats accepted
+   *  by `isCanonicalSubagentKey` (excludes operator chats, coding-harness `:acp:`
+   *  sessions, scheduled/flow/API/voice chats, non-dispatchable system agents,
+   *  and deleted/trashed rows). */
+  relayTargetsOnly?: boolean;
+  /** Optional case-insensitive substring match against `title` (never message
+   *  previews) or `agentId`, composed with `matchAgentIds` when provided. */
+  titleQuery?: string;
+  /** Agent ids whose resolved display name matched `titleQuery`. */
+  matchAgentIds?: string[];
 };
 
 const SLIM_COLUMNS = [
@@ -1768,13 +1788,68 @@ function appendDeletedStateCondition(
   }
 }
 
+const RELAY_TARGET_SESSION_KEY_SQL = `(
+  lower(trim(sessionKey)) LIKE 'agent:%'
+  AND instr(substr(lower(trim(sessionKey)), 7), ':') > 1
+  AND substr(lower(trim(sessionKey)), 7 + instr(substr(lower(trim(sessionKey)), 7), ':'), 9) = 'subagent:'
+  AND length(substr(lower(trim(sessionKey)), 16 + instr(substr(lower(trim(sessionKey)), 7), ':'))) > 0
+  AND sessionKey NOT LIKE '%*%'
+  AND sessionKey NOT LIKE '%::%'
+  AND sessionKey NOT GLOB '*[ \t\r\n]*'
+  AND substr(trim(sessionKey), -1) <> ':'
+)`;
+
+function isEligibleRelayTargetSessionKey(sessionKey: string): boolean {
+  if (!isCanonicalSubagentKey(sessionKey)) {
+    return false;
+  }
+  const parsed = parseAgentSessionKey(normalizeSessionKey(sessionKey));
+  if (!parsed) {
+    return false;
+  }
+  return parsed.agentId !== ENGRAM_AGENT_ID && parsed.agentId !== PASSTHROUGH_AGENT_ID;
+}
+
+function appendRelayAndTitleConditions(
+  conditions: string[],
+  bindings: unknown[],
+  opts?: Pick<SessionIndexListOptions, "relayTargetsOnly" | "titleQuery" | "matchAgentIds">,
+): void {
+  if (opts?.relayTargetsOnly) {
+    conditions.push(RELAY_TARGET_SESSION_KEY_SQL);
+    conditions.push("agentId NOT IN (?, ?)");
+    bindings.push(ENGRAM_AGENT_ID, PASSTHROUGH_AGENT_ID);
+  }
+  const needle = opts?.titleQuery?.trim() ?? "";
+  if (needle.length > 0) {
+    const escaped = needle.replace(/[\\%_]/g, "\\$&");
+    const pattern = `%${escaped}%`;
+    const inTitle = containsIgnoringCase(getDb(), "title", needle);
+    const matchIds = [...new Set((opts?.matchAgentIds ?? []).map((id) => id.trim()).filter(Boolean))];
+    if (matchIds.length > 0) {
+      const placeholders = matchIds.map(() => "?").join(",");
+      conditions.push(`(${inTitle.sql} OR agentId LIKE ? ESCAPE '\\' OR agentId IN (${placeholders}))`);
+      bindings.push(...inTitle.values, pattern, ...matchIds);
+    } else {
+      conditions.push(`(${inTitle.sql} OR agentId LIKE ? ESCAPE '\\')`);
+      bindings.push(...inTitle.values, pattern);
+    }
+  }
+}
+
+const DASHBOARD_KEYS_SQL = `(sessionKey LIKE 'agent:%:main' OR sessionKey LIKE 'agent:%:aa:%'
+  OR sessionKey LIKE 'agent:%:dashboard:%' OR sessionKey LIKE 'agent:%:webchat:%')`;
+
 /** List sessions from the index with optional filtering. */
 export function sessionIndexList(opts?: SessionIndexListOptions): SessionIndexRow[] {
   const db = getDb();
   const conditions: string[] = [];
   const bindings: unknown[] = [];
 
-  appendDeletedStateCondition(conditions, opts);
+  appendDeletedStateCondition(
+    conditions,
+    opts?.relayTargetsOnly ? { includeDeleted: false, onlyDeleted: false } : opts,
+  );
   appendAgentScopeCondition(conditions, bindings, opts?.agentId, knownChatKinds(opts?.kinds));
   if (opts?.projectId) {
     conditions.push("projectId = ?");
@@ -1788,6 +1863,10 @@ export function sessionIndexList(opts?: SessionIndexListOptions): SessionIndexRo
     bindings.push(...excludeAgentIds);
   }
   appendSessionKeyVisibilityCondition(conditions, bindings, opts);
+  appendRelayAndTitleConditions(conditions, bindings, opts);
+  if (opts?.dashboardKeysOnly) {
+    conditions.push(DASHBOARD_KEYS_SQL);
+  }
   if (opts?.isPinned !== undefined) {
     conditions.push("isPinned = ?");
     bindings.push(opts.isPinned ? 1 : 0);
@@ -1828,7 +1907,8 @@ export function sessionIndexList(opts?: SessionIndexListOptions): SessionIndexRo
     .prepare(`SELECT ${cols} FROM session_index ${where} ORDER BY ${orderCol} ${orderDir} LIMIT ? OFFSET ?`)
     .all(...sqlParams(...bindings, limit, offset)) as Record<string, unknown>[];
 
-  return rows.map(rowToSessionIndex);
+  const mapped = rows.map(rowToSessionIndex);
+  return opts?.relayTargetsOnly ? mapped.filter((row) => isEligibleRelayTargetSessionKey(row.sessionKey)) : mapped;
 }
 
 /** One chat of an agent by when it was last active. */
@@ -1907,6 +1987,24 @@ export function sessionIndexGet(sessionKey: string): SessionIndexRow | null {
 }
 
 /**
+ * Which of these chats run on a coding harness: those with an ACP key, and those whose row records a harness mode, as an
+ * ordinary agent's chat on a harness does. One primary-key query for the whole page.
+ */
+export function sessionIndexHarnessChatKeys(sessionKeys: readonly string[]): string[] {
+  if (sessionKeys.length === 0) {
+    return [];
+  }
+  const rows = getDb()
+    .prepare(
+      `SELECT sessionKey FROM session_index
+        WHERE sessionKey IN (SELECT value FROM json_each(?)) AND harnessMode IS NOT NULL`,
+    )
+    .all(JSON.stringify(sessionKeys)) as { sessionKey: string }[];
+  const recorded = new Set(rows.map((row) => row.sessionKey));
+  return sessionKeys.filter((key) => recorded.has(key) || isAcpSessionKey(key));
+}
+
+/**
  * The generation a chat's row names: its session id, `""` while the row is
  * unbound, or `null` when there is no row. One primary-key read, for a caller
  * deciding whether the row still has to be told its generation.
@@ -1919,6 +2017,44 @@ export function sessionIndexGetSessionId(sessionKey: string): string | null {
     .prepare("SELECT sessionId FROM session_index WHERE sessionKey = ?")
     .get(...sqlParams(sessionKey)) as { sessionId: string | null } | undefined;
   return row ? (row.sessionId ?? "") : null;
+}
+
+/**
+ * Resolve the chat key (and agent id) whose catalogue row names `sessionId`. Used when a turn
+ * passes only a session id and no healthy session-store row matches it.
+ */
+export function sessionIndexGetSessionKeyBySessionId(
+  sessionId: string,
+  agentId?: string,
+): { sessionKey: string; agentId: string } | null {
+  const id = sessionId.trim();
+  if (!id) {
+    return null;
+  }
+  try {
+    const db = getDb();
+    if (agentId?.trim()) {
+      const hit = db
+        .prepare(
+          "SELECT sessionKey, agentId FROM session_index WHERE agentId = ? AND sessionId = ? ORDER BY updatedAt DESC LIMIT 1",
+        )
+        .get(...sqlParams(agentId.trim(), id)) as { sessionKey?: unknown; agentId?: unknown } | undefined;
+      const hitKey = hit?.sessionKey ? textFromUnknown(hit.sessionKey).trim() : "";
+      if (hitKey) {
+        return { sessionKey: hitKey, agentId: textFromUnknown(hit?.agentId ?? agentId).trim() };
+      }
+    }
+    const row = db
+      .prepare("SELECT sessionKey, agentId FROM session_index WHERE sessionId = ? ORDER BY updatedAt DESC LIMIT 1")
+      .get(...sqlParams(id)) as { sessionKey?: unknown; agentId?: unknown } | undefined;
+    const rowKey = row?.sessionKey ? textFromUnknown(row.sessionKey).trim() : "";
+    if (!rowKey) {
+      return null;
+    }
+    return { sessionKey: rowKey, agentId: textFromUnknown(row?.agentId ?? "").trim() };
+  } catch {
+    return null;
+  }
 }
 
 /** O(1) engagement lookup; never scans the session transcript. */
@@ -2029,6 +2165,9 @@ export function sessionIndexCount(
     | "kinds"
     | "includeDeleted"
     | "onlyDeleted"
+    | "relayTargetsOnly"
+    | "titleQuery"
+    | "matchAgentIds"
   > & {
     /** Count only chats this operator has written in (`session_operator_last`). */
     participatedByOperatorId?: string;
@@ -2040,7 +2179,10 @@ export function sessionIndexCount(
   const conditions: string[] = [];
   const bindings: unknown[] = [];
 
-  appendDeletedStateCondition(conditions, opts);
+  appendDeletedStateCondition(
+    conditions,
+    opts?.relayTargetsOnly ? { includeDeleted: false, onlyDeleted: false } : opts,
+  );
   appendAgentScopeCondition(conditions, bindings, opts?.agentId, knownChatKinds(opts?.kinds));
   if (opts?.projectId) {
     conditions.push("projectId = ?");
@@ -2054,6 +2196,7 @@ export function sessionIndexCount(
     bindings.push(...excludeAgentIds);
   }
   appendSessionKeyVisibilityCondition(conditions, bindings, opts);
+  appendRelayAndTitleConditions(conditions, bindings, opts);
   if (opts?.isPinned !== undefined) {
     conditions.push("isPinned = ?");
     bindings.push(opts.isPinned ? 1 : 0);
@@ -2473,14 +2616,19 @@ export function sessionIndexReconcile(agentId: string, liveKeys: Set<string>): n
 }
 
 /** Simple text search across title, firstText, lastText. */
-export function sessionIndexSearch(query: string, opts?: SessionIndexListOptions): SessionIndexRow[] {
+export function sessionIndexSearch(
+  query: string,
+  opts?: SessionIndexListOptions & { acceptRow?: (row: SessionIndexRow) => boolean },
+): SessionIndexRow[] {
   const db = getDb();
   const conditions: string[] = [];
   const bindings: unknown[] = [];
 
-  const pattern = `%${query.replace(/%/g, "\\%").replace(/_/g, "\\_")}%`;
-  conditions.push("(title LIKE ? ESCAPE '\\' OR firstText LIKE ? ESCAPE '\\' OR lastText LIKE ? ESCAPE '\\')");
-  bindings.push(pattern, pattern, pattern);
+  const inTitle = containsIgnoringCase(db, "title", query);
+  const inFirstText = containsIgnoringCase(db, "firstText", query);
+  const inLastText = containsIgnoringCase(db, "lastText", query);
+  conditions.push(`(${inTitle.sql} OR ${inFirstText.sql} OR ${inLastText.sql})`);
+  bindings.push(...inTitle.values, ...inFirstText.values, ...inLastText.values);
 
   appendDeletedStateCondition(conditions, opts);
   appendAgentScopeCondition(conditions, bindings, opts?.agentId, knownChatKinds(opts?.kinds));
@@ -2495,6 +2643,20 @@ export function sessionIndexSearch(query: string, opts?: SessionIndexListOptions
   const orderDir = opts?.order === "asc" ? "ASC" : "DESC";
   const limit = Math.min(Math.max(1, opts?.limit ?? 50), 200);
   const offset = Math.max(0, opts?.offset ?? 0);
+
+  if (opts?.acceptRow) {
+    const rawRows = db
+      .prepare(`SELECT * FROM session_index ${where} ORDER BY ${orderCol} ${orderDir}`)
+      .all(...sqlParams(...bindings)) as Record<string, unknown>[];
+    const accepted: SessionIndexRow[] = [];
+    for (const raw of rawRows) {
+      const row = rowToSessionIndex(raw);
+      if (opts.acceptRow(row)) {
+        accepted.push(row);
+      }
+    }
+    return accepted.slice(offset, offset + limit);
+  }
 
   const rows = db
     .prepare(`SELECT * FROM session_index ${where} ORDER BY ${orderCol} ${orderDir} LIMIT ? OFFSET ?`)

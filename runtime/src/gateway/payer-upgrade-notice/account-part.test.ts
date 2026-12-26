@@ -96,13 +96,13 @@ describe("readAccountPart", () => {
       at,
       at,
     );
-    return (await readAccountPart({ cfg }))?.context ?? "";
+    return (await readAccountPart({ cfg, updatedOn: "28 Dec 2026" }))?.context ?? "";
   }
 
   it("names the chat, both accounts by name, and a command with the account's id", async () => {
     const text = await textFor({ authProfileOverrideSource: "user" });
     expect(text).toContain(
-      "Chat **Invoices**: since this update, **Work plan**, the account saved for this chat, pays for its messages",
+      "Chat **Invoices**: since the update on 28 Dec 2026, **Work plan**, the account saved for this chat, pays for its messages",
     );
     expect(text).toContain(
       "and for side questions (`/btw`). Before, **Company key**, the account your default model names",
@@ -110,10 +110,16 @@ describe("readAccountPart", () => {
     expect(text).toContain("`/model fx-plan/alpha@fx-plan:key`");
   });
 
-  it("leaves out a chat with a model of its own or an account Arc placed", async () => {
+  it("says that the account Arc placed pays where the default's account did", async () => {
+    const text = await textFor({ authProfileOverrideSource: "auto" });
+    expect(text).toContain(
+      "Chat **Invoices**: since the update on 28 Dec 2026, **Work plan**, the account this chat is on, pays for its messages from the web app and for side questions (`/btw`). Before, **Company key**, the account your routing names, paid.",
+    );
+  });
+
+  it("leaves out a chat with a model of its own", async () => {
     const pinned = { providerOverride: "fx-plan", modelOverride: "alpha", authProfileOverrideSource: "user" as const };
     expect(await textFor(pinned)).not.toContain("Invoices");
-    expect(await textFor({ authProfileOverrideSource: "auto", modelOverride: undefined })).not.toContain("Invoices");
   });
 
   it("writes a chat's name as plain words", async () => {
@@ -144,6 +150,56 @@ describe("readAccountPart", () => {
     expect(text).toContain("Before, **Company key**, the account this chat's own routing names");
   });
 
+  const FOR_CLAUDE = "fx-plan/alpha@fx-plan:key[harness=claude]";
+  const FOR_ARC = "fx-plan/alpha@fx-plan:work";
+
+  it("tells of a default whose entry for a coding harness Arc leaves out, and names nobody who paid before", async () => {
+    writeRoutingTable({ default: { models: [FOR_CLAUDE, FOR_ARC] } });
+    flushRouterCaches();
+    const entry = await readAccountPart({ cfg, updatedOn: "28 Dec 2026" });
+    expect(entry?.question).toBe("An update changed how Arc reads a model list and what happens at an account's limit");
+    expect(entry?.context).toContain(
+      "Your default model list has an entry set to run on a coding harness: `fx-plan/alpha` on **Company key** for Claude Code. Since the update on 28 Dec 2026, chats and jobs that follow the list on Arc leave it out, so another account may pay than before.",
+    );
+    expect(entry?.context).not.toContain("Before, ");
+    for (const authProfileOverrideSource of ["auto", "user"] as const) {
+      expect(await textFor({ authProfileOverrideSource, authProfileOverride: "fx-plan:key" })).not.toContain(
+        "Invoices",
+      );
+    }
+  });
+
+  it("gives no name or step to an account that is gone", async () => {
+    writeRoutingTable({ default: { models: ["fx-plan/alpha@fx-plan:old[harness=claude]", FOR_ARC] } });
+    flushRouterCaches();
+    const text = (await readAccountPart({ cfg, updatedOn: "28 Dec 2026" }))?.context;
+    expect(text).toContain("`fx-plan/alpha` on **an account Arc doesn't have** for Claude Code.");
+    expect(text).not.toContain("/model");
+  });
+
+  it("still names who paid before for a chat where the entry stands behind Arc's first", async () => {
+    writeRoutingTable({
+      default: { models: ["fx-plan/alpha@fx-plan:key", "fx-plan/alpha@fx-plan:work[harness=claude]"] },
+    });
+    flushRouterCaches();
+    const text = await textFor({ authProfileOverrideSource: "auto" });
+    expect(text).toContain("Before, **Company key**, the account your routing names, paid.");
+    expect(text).toContain("no longer go on to it when a model ahead can't answer");
+  });
+
+  it("tells of an Auto pick's list and of a chat's own routing by the chat's name", async () => {
+    writeRoutingTable({ default: { auto: true, models: [FOR_ARC, FOR_CLAUDE] } });
+    flushRouterCaches();
+    await setSessionRoute(CHAT, { models: [FOR_CLAUDE, FOR_ARC] }, "operator");
+    const text = await textFor({ authProfileOverride: undefined });
+    expect(text).toContain(
+      "Since the update on 28 Dec 2026, Auto pick on Arc leaves it out, so another account may pay than before.",
+    );
+    expect(text).toContain(
+      "Chat **Invoices**: its own routing has an entry set to run on a coding harness: `fx-plan/alpha` on **Company key** for Claude Code. Since the update on 28 Dec 2026, this chat leaves it out",
+    );
+  });
+
   it("names an agent whose chats can't be read, beside what could be", async () => {
     const storePath = resolveStorePath(undefined, { agentId: "nova" });
     fs.mkdirSync(path.dirname(storePath), { recursive: true });
@@ -152,7 +208,7 @@ describe("readAccountPart", () => {
     getPlayerOneDb()
       .prepare("INSERT INTO session_index (sessionKey, agentId, createdAt, updatedAt) VALUES (?, 'nova', ?, ?)")
       .run(CHAT, at, at);
-    const entry = await readAccountPart({ cfg });
+    const entry = await readAccountPart({ cfg, updatedOn: "28 Dec 2026" });
     expect(entry?.question).toBe("An update changed who pays");
     expect(entry?.context).toContain(
       "Where your routing names an account for a channel (Company key), new chats there in that account's pool start on it.",

@@ -51,6 +51,7 @@ import {
   writeSync,
   type Stats,
 } from "node:fs";
+import { decodeUtf8ForEdit } from "../infra/utf8-text-edit.js";
 import { MEMORY_SPACE_READ_MAX_BYTES, readOpenedSync } from "./memory-space-bounded-read.js";
 import {
   MEMORY_SPACE_FILE_UNREADABLE,
@@ -135,14 +136,14 @@ function refuseUnlessOwnFile(fd: number, stats: Stats): void {
   }
 }
 
-/** The text of `name` in `folder` now, or null when it is not there. */
+/** The text of `name` in `folder` now, to be changed and written back, or null when it is not there. */
 function readCurrent(folder: Folder, name: string): string | null {
   const opened = openFileSync(folder.at(name), REFUSED, MEMORY_SPACE_FILE_UNREADABLE);
   if (opened === "missing") {
     return null;
   }
   refuseUnlessOwnFile(opened.fd, opened.stats);
-  return readOpenedSync(opened, MEMORY_SPACE_FILE_UNREADABLE, MEMORY_SPACE_READ_MAX_BYTES).toString("utf8");
+  return decodeUtf8ForEdit(readOpenedSync(opened, MEMORY_SPACE_FILE_UNREADABLE, MEMORY_SPACE_READ_MAX_BYTES), name);
 }
 
 /** The changelog, open to append to, or null when there is none yet. */

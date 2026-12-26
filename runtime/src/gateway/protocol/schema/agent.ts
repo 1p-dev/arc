@@ -97,6 +97,8 @@ export const SessionOverridesSchema = Type.Object(
     model: Type.Optional(Type.Union([NonEmptyString, Type.Null()])),
     thinkingLevel: Type.Optional(Type.Union([NonEmptyString, Type.Null()])),
     fastMode: Type.Optional(Type.Union([Type.Boolean(), Type.Null()])),
+    /** As in `sessions.patch`: `fastMode: true` counts only with it. */
+    fastModeCostShown: Type.Optional(Type.Literal(true)),
     verboseLevel: Type.Optional(Type.Union([NonEmptyString, Type.Null()])),
     reasoningLevel: Type.Optional(Type.Union([NonEmptyString, Type.Null()])),
     responseUsage: Type.Optional(
@@ -215,6 +217,10 @@ export const AgentParamsSchema = Type.Object(
     label: Type.Optional(SessionLabelString),
     /** A card press (private-repo/1p/plans/ui-cards/, seam S5): the normal parameters plus this. */
     uiResponse: Type.Optional(UiResponseSchema),
+    // The page's word that the person sent this from the composer and pasted each share link in it there themselves:
+    // not text the page sends for someone, nor a link something else put in the box. It proves nothing alone: the door
+    // reads it only beside what it knows of the connection.
+    typedInComposer: Type.Optional(Type.Boolean()),
   },
   { additionalProperties: false },
 );

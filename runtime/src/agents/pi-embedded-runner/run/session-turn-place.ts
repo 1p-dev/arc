@@ -112,7 +112,10 @@ function samePath(recorded: unknown, live: string): boolean {
  * A turn bound to the session's live place: refused when it names another
  * session, transcript, agent, transcript file, workspace or agent directory,
  * and otherwise given the place's own values for each. A turn that named no
- * agent or agent directory leaves them to the run, as the turn did.
+ * agent or agent directory leaves them to the run, as the turn did. Fast mode
+ * a turn was simply handed as on (a scheduled job's) is not repeated: it costs
+ * more, and the switch behind it may be off by now. The model's configuration
+ * then decides; the chat's own switch is read again by the run (`chatFastMode`).
  */
 export function bindLastTurnToPlace(turn: SessionLastTurn, place: SessionTurnPlace): LastTurnBinding {
   const sessionKey = turn.sessionKey?.trim();
@@ -139,6 +142,7 @@ export function bindLastTurnToPlace(turn: SessionLastTurn, place: SessionTurnPla
     ok: true,
     turn: {
       ...turn,
+      ...(turn.fastMode === true ? { fastMode: undefined } : {}),
       sessionKey,
       sessionId: place.sessionId,
       ...(turn.agentId !== undefined ? { agentId: place.agentId } : {}),

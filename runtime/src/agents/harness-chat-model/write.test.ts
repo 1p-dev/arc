@@ -210,4 +210,24 @@ describe("the check before a harness chat's first session", () => {
     chooseHarnessChatSettings({ models: MODELS, model: B, gate });
     expect(gate.spend).not.toHaveBeenCalled();
   });
+
+  it("reports the bare model name when a spent grant refuses a ref carrying a trailing account suffix", () => {
+    const pinnedB = `${B}@anthropic:kept`;
+    const gate: HarnessPinGate = {
+      refusal: vi.fn(() => null),
+      spend: vi.fn(() => false),
+    };
+    const outcome = chooseHarnessChatSettings({
+      models: { ...MODELS, models: [A, pinnedB] },
+      model: pinnedB,
+      initiatedBy: "agent",
+      gate,
+    });
+    expect(outcome.kind).toBe("pin-refused");
+    if (outcome.kind === "pin-refused") {
+      expect(outcome.refusal.candidate).toBe(B);
+      expect(outcome.refusal.message).toContain(B);
+      expect(outcome.refusal.message).not.toContain("@anthropic:kept");
+    }
+  });
 });

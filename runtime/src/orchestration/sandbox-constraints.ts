@@ -197,54 +197,6 @@ export function buildExecWrapper(sandbox: SandboxConfig): string {
 }
 
 /**
- * Build runtime agent config overrides for the "runtime" strategy.
- * Returns an object suitable for passing to the runtime's agent
- * config when spawning a subagent session. The coordinator prompt
- * tells agents about the sandbox; this function produces the
- * machine-readable config that enforces it on the runtime side.
- *
- * Not yet wired into the spawn flow -- the runtime's sessions_spawn
- * RPC does not currently accept per-call sandbox overrides. This is
- * ready to integrate once that runtime feature lands.
- */
-export function buildGatewayAgentSandboxConfig(
-  sandbox: SandboxConfig,
-  workspaces: WorkspaceRef[],
-): Record<string, unknown> | undefined {
-  if (!sandbox.enabled) {
-    return undefined;
-  }
-
-  const strategy = sandbox.strategy ?? "gateway";
-  if (strategy !== "gateway") {
-    return undefined;
-  }
-
-  const localPaths = workspaces.filter((w) => w.provider === "local" && w.uri.trim()).map((w) => w.uri);
-
-  const config: Record<string, unknown> = {
-    sandbox: {
-      mode: "all",
-      scope: "session",
-      workspaceAccess: "rw",
-      ...sandbox.gatewayOverrides,
-    },
-  };
-
-  // If specific paths are allowed, add them as bind mounts
-  const bindPaths = sandbox.allowedPaths?.length ? sandbox.allowedPaths : localPaths;
-  if (bindPaths.length > 0) {
-    const binds = bindPaths.map((p) => `${p}:${p}:rw`);
-    (config.sandbox as Record<string, unknown>).docker = {
-      binds,
-      ...(sandbox.denyNetwork ? { network: "none" } : {}),
-    };
-  }
-
-  return config;
-}
-
-/**
  * Build a summary line describing the active sandbox for status displays.
  */
 export function buildSandboxStatusLine(sandbox: SandboxConfig): string {

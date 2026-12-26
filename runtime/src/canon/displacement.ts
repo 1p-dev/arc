@@ -110,7 +110,7 @@ export function formatDisplacementDetail(params: {
   to?: string;
 }): string | undefined {
   if (params.reason === "account_not_routable" && params.needsOk) {
-    return `You allowed ${params.from} for chat, but its account bills and was never allowed for chat, so it needs your OK first: Allow on Agent Models`;
+    return `You allowed ${params.from} for chat, but its account bills and was never allowed for chat, so it needs your OK first: Allow on Routing & Models → Chat & Rules`;
   }
   switch (params.reason) {
     case "operator_ignored":
@@ -204,6 +204,8 @@ export function describeTraceReason(
       return "switched off for chat by you";
     case "account_removed":
       return "its account was removed";
+    case "router_name":
+      return "it names the router, not one of its accounts";
     case "flagged_unavailable":
     case "model_not_found":
       return "model not found";
@@ -296,6 +298,8 @@ function describeSelectedModelReason(
       return "Selected model switched off for chat by you";
     case "account_removed":
       return "Selected model's account was removed";
+    case "router_name":
+      return "Selected model names the router, not one of its accounts";
     case "flagged_unavailable":
     case "model_not_found":
       return "Selected model not found";
@@ -409,25 +413,27 @@ type RemedyKey =
   | "plan_includes"
   | "make_routable"
   | "make_model_routable"
+  | "router_account"
   | "appeal";
 
 const REMEDY_TEXT: Record<RemedyKey, string> = {
   add_fallback: "add a fallback under Routes so the chat can continue on another model",
-  re_enable_provider: "re-enable the provider under Admin → Accounts",
+  re_enable_provider: "re-enable the provider under Admin → Accounts & Pools",
   unignore: "unignore the model from its info panel",
-  reconnect: "reconnect the account under Admin → Accounts",
+  reconnect: "reconnect the account under Admin → Accounts & Pools",
   billing: "check the account's billing with the provider",
   wait: "wait for it to recover",
   fix_routing: "fix or replace the routing entry",
-  connect_provider: "connect the provider under Admin → Accounts",
+  connect_provider: "connect the provider under Admin → Accounts & Pools",
   allowed_model: "pick a model this agent is allowed to use",
   compact: "compact the conversation or start a new chat",
-  account: "re-enable or reconnect an account under Admin → Accounts",
+  account: "re-enable or reconnect an account under Admin → Accounts & Pools",
   retry_shortly: "wait for the restart to finish and send it again",
   fix_config: "ask an operator to fix this instance's configuration — no model or account is at fault",
   plan_includes: "pick another model, or connect an account whose plan includes this one",
-  make_routable: "switch Chat on for an account of the provider, in its Used for panel under Admin → Accounts",
-  make_model_routable: "switch the model on under Also used automatically, on Admin → Agent Models",
+  make_routable: "switch Chat on for an account of the provider, in its Used for panel under Admin → Accounts & Pools",
+  make_model_routable: "switch the model on under Also used automatically, on Admin → Routing & Models → Chat & Rules",
+  router_account: "choose the model on one of the router's accounts, on Admin → Routing & Models → Chat & Rules",
   appeal: "pick another model; the account owner can appeal the suspension with the provider",
 };
 
@@ -474,6 +480,8 @@ function remedyFor(reason: TraceReason | undefined): RemedyKey | undefined {
       return "make_model_routable";
     case "account_removed":
       return "fix_routing";
+    case "router_name":
+      return "router_account";
     case "gateway_restarting":
       return "retry_shortly";
     case "invalid_config":

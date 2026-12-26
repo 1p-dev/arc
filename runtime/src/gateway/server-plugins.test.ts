@@ -1016,13 +1016,121 @@ describe("loadGatewayPlugins", () => {
     expect(getLastDispatchedClientInternal()).not.toHaveProperty("allowPoolOverride");
   });
 
+  test("a queued card answer's dispatch names its card and key, and only when the row was accepted", async () => {
+    const scope = {
+      context: createTestContext("queued-card-press"),
+      client: { connect: { scopes: ["operator.write"] } } as GatewayRequestOptions["client"],
+      isWebchatConnect: () => false,
+    } satisfies PluginRuntimeGatewayRequestScope;
+    const row = { sessionKey: "agent:main:main", message: "Pick: yes", deliver: false, clientMessageId: "press-1" };
+    const uiResponse = { uiId: "ui_abcdefghijklmnopqrst", round: 1, revision: 1, action: "yes" };
+    const queuedCardPress = { uiId: uiResponse.uiId, pressKey: "press-1" };
+    const send = (accepted?: typeof queuedCardPress) =>
+      gatewayRequestScopeModule.withPluginRuntimeGatewayRequestScope(scope, () =>
+        serverPluginsModule.runGatewaySubagentFromSessionInput(
+          row,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          uiResponse,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          accepted,
+        ),
+      );
+
+    await send(queuedCardPress);
+    expect(getLastDispatchedParams()).toMatchObject({ uiResponse, clientMessageId: "press-1" });
+    expect(getLastDispatchedClientInternal()).toMatchObject({ queuedCardPress });
+    await send();
+    expect(getLastDispatchedClientInternal()).not.toHaveProperty("queuedCardPress");
+  });
+
+  const queuedRowOnlyFields = {
+    inboundReadGrants: [
+      {
+        workspaceId: "ws-1",
+        workspaceRoot: "/ws",
+        relativePath: "attachments/a.pdf",
+        realPath: "/ws/attachments/a.pdf",
+      },
+    ],
+    harnessReplyNote: "[Inbox Entry req-1]",
+    queuedCardPress: { uiId: "ui_abcdefghijklmnopqrst", pressKey: "press-1" },
+  };
+
+  test("a queued row's read grants, Inbox note and card answer each reach its own request, together and alone", async () => {
+    const scope = {
+      context: createTestContext("queued-row-fields"),
+      client: { connect: { scopes: ["operator.write"] } } as GatewayRequestOptions["client"],
+      isWebchatConnect: () => false,
+    } satisfies PluginRuntimeGatewayRequestScope;
+    const send = (fields: Partial<typeof queuedRowOnlyFields>) =>
+      gatewayRequestScopeModule.withPluginRuntimeGatewayRequestScope(scope, () =>
+        serverPluginsModule.runGatewaySubagentFromSessionInput(
+          { sessionKey: "agent:main:main", message: "Queued", deliver: false, clientMessageId: "queued-1" },
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          fields.inboundReadGrants,
+          fields.harnessReplyNote,
+          fields.queuedCardPress,
+        ),
+      );
+
+    await send(queuedRowOnlyFields);
+    expect(getLastDispatchedClientInternal()).toMatchObject(queuedRowOnlyFields);
+    for (const [name, value] of Object.entries(queuedRowOnlyFields)) {
+      await send({ [name]: value } as Partial<typeof queuedRowOnlyFields>);
+      const internal = getLastDispatchedClientInternal();
+      expect(internal).toMatchObject({ [name]: value });
+      for (const other of Object.keys(queuedRowOnlyFields).filter((key) => key !== name)) {
+        expect(internal).not.toHaveProperty(other);
+      }
+    }
+  });
+
+  // One field at a time: the check that lets a client through unchanged names each of them, and a missing one would leak.
+  test.each(Object.entries(queuedRowOnlyFields))(
+    "a nested run inside a queued row's turn does not inherit its %s",
+    async (name, value) => {
+      const runtime = await createSubagentRuntime(serverPluginsModule);
+      const scope = {
+        context: createTestContext(`ambient-${name}`),
+        client: {
+          connect: { role: "operator", scopes: ["operator.write"] },
+          internal: { [name]: value },
+        } as unknown as GatewayRequestOptions["client"],
+        isWebchatConnect: () => false,
+      } satisfies PluginRuntimeGatewayRequestScope;
+
+      await gatewayRequestScopeModule.withPluginRuntimeGatewayRequestScope(scope, () =>
+        runtime.run({ sessionKey: "agent:main:other", message: "Nested run", deliver: false }),
+      );
+
+      expect(getLastDispatchedClientInternal() ?? {}).not.toHaveProperty(name);
+    },
+  );
+
   test("a nested run inside a stamped row's turn inherits neither its pool permission nor its operator's origin", async () => {
     const runtime = await createSubagentRuntime(serverPluginsModule);
     const scope = {
       context: createTestContext("ambient-pool-override"),
       client: {
         connect: { role: "operator", scopes: ["operator.write"] },
-        internal: { allowPoolOverride: true, operatorQueuedMessage: true, allowInternalSystemEntry: true },
+        internal: {
+          allowPoolOverride: true,
+          operatorQueuedMessage: true,
+          queuedCardPress: { uiId: "ui_abcdefghijklmnopqrst", pressKey: "press-1" },
+          allowInternalSystemEntry: true,
+        },
       } as GatewayRequestOptions["client"],
       isWebchatConnect: () => false,
     } satisfies PluginRuntimeGatewayRequestScope;
@@ -1043,6 +1151,7 @@ describe("loadGatewayPlugins", () => {
 
     expect(getLastDispatchedClientInternal()).not.toHaveProperty("allowPoolOverride");
     expect(getLastDispatchedClientInternal()).not.toHaveProperty("operatorQueuedMessage");
+    expect(getLastDispatchedClientInternal()).not.toHaveProperty("queuedCardPress");
   });
 
   test("a queued row's queuedAt reaches the agent request, so its harness turn cuts only an older turn", async () => {

@@ -55,7 +55,9 @@ export async function listUnresolvedDeclaredSkills(params: {
   const declare = (source: DeclaredSkillSource, names: unknown) => {
     for (const name of stringList(names)) {
       const sources = declared.get(name) ?? [];
-      if (!sources.includes(source)) sources.push(source);
+      if (!sources.includes(source)) {
+        sources.push(source);
+      }
       declared.set(name, sources);
     }
   };

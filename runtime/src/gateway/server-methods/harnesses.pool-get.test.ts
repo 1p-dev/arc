@@ -6,6 +6,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { InvalidCursorError } from "../../backup/paging.js";
 import { ErrorCodes } from "../protocol/index.js";
+import type { GatewayClient } from "./types.js";
 
 const view = vi.hoisted(() => ({
   read: vi.fn(
@@ -24,11 +25,16 @@ vi.mock("../../config/config.js", async (importOriginal) => ({
 
 const { harnessesHandlers } = await import("./harnesses.js");
 
-async function call(params: Record<string, unknown>) {
+const OPERATOR_CLIENT = {
+  connect: { client: { id: "player-one-control-ui", version: "1", platform: "web", mode: "ui" } },
+} as unknown as GatewayClient;
+
+async function call(params: Record<string, unknown>, client: GatewayClient | null = OPERATOR_CLIENT) {
   const respond = vi.fn();
   await harnessesHandlers["harnesses.pool.get"]({
     params,
     respond,
+    client,
     context: undefined,
   } as unknown as Parameters<(typeof harnessesHandlers)["harnesses.pool.get"]>[0]);
   return respond.mock.calls[0] as [boolean, unknown, { code?: string; message?: string } | undefined];
@@ -68,5 +74,21 @@ describe("harnesses.pool.get pages older sessions", () => {
     expect(ok).toBe(false);
     expect(error?.code).toBe(ErrorCodes.INVALID_REQUEST);
     expect(error?.message).toContain("nextCursor");
+  });
+
+  it("refuses non-operator app and software callers", async () => {
+    const nonOwnerApp = {
+      connect: { client: { id: "player-one-control-ui" } },
+      internal: { app: { source: "workspace", name: "other-app", mintedByOwner: false } },
+    } as unknown as GatewayClient;
+    const softwareClient = {
+      connect: { client: { id: "player-one-control-ui" } },
+      internal: { platformCaller: { actor: "svc" } },
+    } as unknown as GatewayClient;
+    for (const caller of [null, nonOwnerApp, softwareClient]) {
+      const [ok] = await call({ harness: "claude" }, caller);
+      expect(ok).toBe(false);
+    }
+    expect(view.read).not.toHaveBeenCalled();
   });
 });

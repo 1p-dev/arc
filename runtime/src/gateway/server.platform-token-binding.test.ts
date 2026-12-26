@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { WebSocket } from "ws";
 import { loadOrCreateDeviceIdentity } from "../infra/device-identity.js";
-import { getPairedDevice, verifyDeviceToken } from "../infra/device-pairing.js";
+import { getPairedDevice, removePairedDevice, verifyDeviceToken } from "../infra/device-pairing.js";
 import { listSystemPresence } from "../infra/system-presence.js";
 import { setProcessPlatformTokenVerifier } from "./platform-token-process.js";
 import type { PlatformTokenVerdict } from "./platform-token.js";
@@ -38,6 +38,8 @@ type BindResult = Awaited<ReturnType<typeof import("../infra/platform-device-bin
 const hooks = vi.hoisted(() => ({
   bind: undefined as undefined | ((params: BindParams, real: () => Promise<BindResult>) => Promise<BindResult>),
   approve: undefined as undefined | (() => Promise<void>),
+  /** Runs before a device token is handed out, the first step after the binding is written. */
+  afterBinding: undefined as undefined | (() => Promise<void>),
   revokeRenewalKey: undefined as undefined | (() => Promise<void>),
   /** The last real pairing approval, so a case can wait for what it wrote. */
   approved: undefined as undefined | Promise<unknown>,
@@ -62,6 +64,10 @@ vi.mock("../infra/device-pairing.js", async (importOriginal) => {
       await hooks.approve?.();
       hooks.approved = (actual.approveDevicePairing as (...a: unknown[]) => Promise<unknown>)(...args);
       return await hooks.approved;
+    },
+    ensureDeviceToken: async (...args: Parameters<typeof actual.ensureDeviceToken>) => {
+      await hooks.afterBinding?.();
+      return await actual.ensureDeviceToken(...args);
     },
   };
 });
@@ -128,6 +134,7 @@ describe("binding a platform connect's record before anything else is written fo
   afterEach(async () => {
     hooks.bind = undefined;
     hooks.approve = undefined;
+    hooks.afterBinding = undefined;
     hooks.revokeRenewalKey = undefined;
     hooks.approved = undefined;
     for (const ws of sockets.splice(0)) {
@@ -377,8 +384,20 @@ describe("binding a platform connect's record before anything else is written fo
       expect(first.ok, first.error?.message).toBe(true);
       const liveToken = (first.payload as { auth?: { deviceToken?: string } }).auth?.deviceToken ?? ""; // secret-scan-ok: read off the test's own hello
       const deviceId = loadOrCreateDeviceIdentity(identityPath(name)).deviceId;
-      return { platformToken, liveToken, deviceId, liveClosed: () => liveClose };
+      return { live, platformToken, liveToken, deviceId, liveClosed: () => liveClose };
     }
+
+    test("stays present, its token working, when the older of its two connections closes", async () => {
+      const phone = await boundWithLiveSocket("bound-older-closes");
+      const newer = await connectPhone(await socket(), "bound-older-closes", { platformToken: phone.platformToken }); // secret-scan-ok: a stand-in token name
+      expect(newer.ok, newer.error?.message).toBe(true);
+      phone.live.close();
+      await expect.poll(() => phone.liveClosed(), { timeout: 5_000 }).toBeDefined();
+      await settle();
+      expect(presentAsConnected(phone.deviceId)).toBe(true);
+      expect((await getPairedDevice(phone.deviceId))?.lastDisconnectedAtMs).toBeUndefined();
+      expect(await tokenWorks(phone.deviceId, phone.liveToken)).toBe(true);
+    });
 
     test("connects again beside it, handed the same token", async () => {
       const phone = await boundWithLiveSocket("bound-again");
@@ -409,6 +428,167 @@ describe("binding a platform connect's record before anything else is written fo
         expect(await tokenWorks(phone.deviceId, phone.liveToken), outcome).toBe(true);
       }
       expect(phone.liveClosed()).toBeUndefined();
+    });
+  });
+
+  describe("a sign-in that fails beside another connection of the same phone", () => {
+    /** A platform connect held right after its binding is written, until it is let go on or gives up. */
+    async function heldAfterBinding(name: string, platformToken: string) {
+      const entered = gate();
+      const release = gate();
+      hooks.afterBinding = async () => {
+        hooks.afterBinding = undefined;
+        entered.open();
+        await release.wait;
+      };
+      const ws = await socket();
+      const answer = connectPhone(ws, name, { platformToken }).catch(() => undefined);
+      await entered.wait;
+      return {
+        goOn: async () => {
+          release.open();
+          return await answer;
+        },
+        giveUp: async () => {
+          const wsClosed = closed(ws);
+          ws.close();
+          await wsClosed;
+          release.open();
+          await answer;
+          await settle();
+        },
+      };
+    }
+
+    test("leaves no binding when the phone is live on its device token", async () => {
+      const { identity, deviceToken } = await pairOldWay("beside-old-way");
+      const live = await connectPhone(await socket(), "beside-old-way", { deviceToken });
+      expect(live.ok, live.error?.message).toBe(true);
+      const failing = await heldAfterBinding("beside-old-way", token());
+      expect((await getPairedDevice(identity.deviceId))?.platformSignIn).toBeDefined();
+      await failing.giveUp();
+      expect((await getPairedDevice(identity.deviceId))?.platformSignIn).toBeUndefined();
+      const back = await connectPhone(await socket(), "beside-old-way", { deviceToken });
+      expect(back.ok, back.error?.message).toBe(true);
+    });
+
+    test("leaves no binding when the socket closes while the renewal key is revoked", async () => {
+      const { identity, deviceToken } = await pairOldWay("closes-in-renewal-key");
+      const entered = gate();
+      const release = gate();
+      hooks.revokeRenewalKey = async () => {
+        entered.open();
+        await release.wait;
+      };
+      const ws = await socket();
+      const wsClosed = closed(ws);
+      const pending = connectPhone(ws, "closes-in-renewal-key", { platformToken: token() }).catch(() => undefined);
+      await entered.wait;
+      ws.close();
+      await wsClosed;
+      release.open();
+      await pending;
+      await expect
+        .poll(async () => (await getPairedDevice(identity.deviceId))?.platformSignIn, { timeout: 5_000 })
+        .toBeUndefined();
+      const back = await connectPhone(await socket(), "closes-in-renewal-key", { deviceToken });
+      expect(back.ok, back.error?.message).toBe(true);
+    });
+
+    test("leaves a device removed that its owner removes meanwhile", async () => {
+      const { identity } = await pairOldWay("removed-meanwhile");
+      const failing = await heldAfterBinding("removed-meanwhile", token());
+      await removePairedDevice(identity.deviceId, undefined, { revoke: false });
+      await failing.giveUp();
+      expect(await getPairedDevice(identity.deviceId)).toBeNull();
+    });
+
+    test("leaves no binding when the handshake throws after the binding", async () => {
+      const { identity, deviceToken } = await pairOldWay("throws-after-binding");
+      hooks.afterBinding = async () => {
+        hooks.afterBinding = undefined;
+        throw new Error("disk full");
+      };
+      await connectPhone(await socket(), "throws-after-binding", { platformToken: token() }).catch(() => undefined);
+      await expect
+        .poll(async () => (await getPairedDevice(identity.deviceId))?.platformSignIn, { timeout: 5_000 })
+        .toBeUndefined();
+      const back = await connectPhone(await socket(), "throws-after-binding", { deviceToken });
+      expect(back.ok, back.error?.message).toBe(true);
+    });
+
+    test.each(["paired the old way", "a new key"] as const)(
+      "keeps what a retry relies on when the first fails before the retry is bound, %s",
+      async (kind) => {
+        const name = `retry-unbound-${kind.replaceAll(" ", "-")}`;
+        if (kind === "paired the old way") {
+          await pairOldWay(name);
+        }
+        const deviceId = loadOrCreateDeviceIdentity(identityPath(name)).deviceId;
+        const platformToken = token({ deviceId: `${name}-device` });
+        const first = await heldAfterBinding(name, platformToken);
+        const entered = gate();
+        const release = gate();
+        hooks.bind = async (_params, real) => {
+          hooks.bind = undefined;
+          entered.open();
+          await release.wait;
+          return await real();
+        };
+        let renewalKeyRevoked = 0;
+        hooks.revokeRenewalKey = async () => {
+          renewalKeyRevoked += 1;
+        };
+        const retry = connectPhone(await socket(), name, { platformToken });
+        await entered.wait;
+        const firstGone = first.giveUp();
+        release.open();
+        const res = await retry;
+        await firstGone;
+        expect(res.ok, res.error?.message).toBe(true);
+        expect((await getPairedDevice(deviceId))?.platformSignIn?.deviceId).toBe(`${name}-device`);
+        // The first sign-in's binding was never registered, so this is still the first time the record is bound.
+        expect(renewalKeyRevoked).toBe(1);
+      },
+    );
+
+    describe.each(["paired the old way", "a new key"] as const)("two sign-ins at once, %s", (kind) => {
+      async function twoHeld(name: string) {
+        const old = kind === "paired the old way" ? await pairOldWay(name) : undefined;
+        const deviceId = loadOrCreateDeviceIdentity(identityPath(name)).deviceId;
+        const platformToken = token({ deviceId: `${name}-device` });
+        const first = await heldAfterBinding(name, platformToken);
+        const second = await heldAfterBinding(name, platformToken);
+        return { name, deviceId, deviceToken: old?.deviceToken, first, second }; // secret-scan-ok: a variable
+      }
+
+      test.each(["first", "second"] as const)(
+        "keeps the binding of the one that connects when the %s fails",
+        async (failing) => {
+          const phone = await twoHeld(`one-fails-${failing}-${kind.replaceAll(" ", "-")}`);
+          await phone[failing].giveUp();
+          const res = await phone[failing === "first" ? "second" : "first"].goOn();
+          expect(res?.ok, res?.error?.message).toBe(true);
+          expect((await getPairedDevice(phone.deviceId))?.platformSignIn?.deviceId).toBe(`${phone.name}-device`);
+        },
+      );
+
+      test.each(["first", "second"] as const)(
+        "leaves nothing of either when both fail, the %s one first",
+        async (failing) => {
+          const phone = await twoHeld(`both-fail-${failing}-${kind.replaceAll(" ", "-")}`);
+          await phone[failing].giveUp();
+          await phone[failing === "first" ? "second" : "first"].giveUp();
+          const after = await getPairedDevice(phone.deviceId);
+          if (!phone.deviceToken) {
+            expect(after).toBeNull();
+            return;
+          }
+          expect(after?.platformSignIn).toBeUndefined();
+          const back = await connectPhone(await socket(), phone.name, { deviceToken: phone.deviceToken }); // secret-scan-ok: a variable
+          expect(back.ok, back.error?.message).toBe(true);
+        },
+      );
     });
   });
 });

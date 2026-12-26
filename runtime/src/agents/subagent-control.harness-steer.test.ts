@@ -25,6 +25,8 @@ vi.mock("./pi-embedded.js", async (importOriginal) => ({
 
 const { __testing: subagentControlTesting, steerControlledSubagentRun } = await import("./subagent-control.js");
 const { resetSubagentRegistryForTests } = await import("./subagent-registry.js");
+const { fencedSessions, liftHaltFence } = await import("./halt-fence.js");
+const { emitAgentEvent } = await import("../infra/agent-events.js");
 
 const LEAD = "agent:main:subagent:lead";
 const HARNESS = "agent:claude:acp:11111111-1111-1111-1111-111111111111";
@@ -70,6 +72,7 @@ beforeEach(() => {
 afterEach(() => {
   subagentControlTesting.setDepsForTest();
   resetSubagentRegistryForTests({ persist: false });
+  liftHaltFence(HARNESS);
   fs.rmSync(directory, { recursive: true, force: true });
 });
 
@@ -111,4 +114,38 @@ describe("a steer of a coding harness", () => {
       expect(agentCall?.params?.message).toBe("also run the linter");
     },
   );
+
+  it("holds the session's queue from before the cut until the steer's own run has its place", async () => {
+    hoisted.steerIntoHarnessTurn.mockResolvedValue("no-turn");
+    let heldAtCut: string[] = [];
+    hoisted.abortEmbeddedPiRun.mockImplementationOnce(() => {
+      heldAtCut = fencedSessions();
+      return true;
+    });
+
+    await steerControlledSubagentRun({ cfg, controller, entry, message: "stop the roll" });
+
+    expect(heldAtCut).toEqual([HARNESS]);
+    expect(fencedSessions()).toEqual([HARNESS]);
+    const runId = calls.find((call) => call.method === "agent")?.params?.idempotencyKey as string;
+    emitAgentEvent({ runId, stream: "lifecycle", data: { phase: "start", startedAt: 1 } });
+    expect(fencedSessions()).toEqual([]);
+  });
+
+  it("lets the queue go when the restart fails", async () => {
+    hoisted.steerIntoHarnessTurn.mockResolvedValue("no-turn");
+    subagentControlTesting.setDepsForTest({
+      callGateway: (async (opts: { method?: string }) => {
+        if (opts.method === "agent") {
+          throw new Error("gateway busy");
+        }
+        return { status: "ok" };
+      }) as never,
+    });
+
+    const result = await steerControlledSubagentRun({ cfg, controller, entry, message: "stop the roll" });
+
+    expect(result).toMatchObject({ status: "error", error: "gateway busy" });
+    expect(fencedSessions()).toEqual([]);
+  });
 });

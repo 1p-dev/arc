@@ -267,6 +267,6 @@ const defaultScheduledMakerDeps: ScheduledMakerDeps = {
       return true;
     }
     const { isAgentJailed } = await import("../policy/local-resource-principal.js");
-    return isAgentJailed(resolveAgentIdFromSessionKey(sessionKey));
+    return isAgentJailed(resolveAgentIdFromSessionKey(sessionKey), { sessionKey });
   },
 };

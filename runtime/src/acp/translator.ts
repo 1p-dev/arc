@@ -28,6 +28,7 @@ import type {
 } from "@agentclientprotocol/sdk";
 import { PROTOCOL_VERSION } from "@agentclientprotocol/sdk";
 import { listThinkingLevels } from "../auto-reply/thinking.js";
+import { FAST_MODE_COST_LINES } from "../config/sessions/chat-fast-mode.js";
 import type { GatewayClient } from "../gateway/client.js";
 import type { EventFrame } from "../gateway/protocol/index.js";
 import type { GatewaySessionRow, SessionsListResult } from "../gateway/session-utils.js";
@@ -221,21 +222,21 @@ function buildSessionPresentation(params: {
       id: ACP_THOUGHT_LEVEL_CONFIG_ID,
       name: "Thought level",
       category: "thought_level",
-      description: "Controls how much deliberate reasoning Player One requests from the Gateway model.",
+      description: "Controls how much deliberate reasoning Arc requests from the Gateway model.",
       currentValue: currentModeId,
       values: availableLevelIds,
     }),
     buildSelectConfigOption({
       id: ACP_FAST_MODE_CONFIG_ID,
       name: "Fast mode",
-      description: "Controls whether OpenAI sessions use the Gateway fast-mode profile.",
+      description: FAST_MODE_COST_LINES.unknown,
       currentValue: row.fastMode ? "on" : "off",
       values: ["off", "on"],
     }),
     buildSelectConfigOption({
       id: ACP_VERBOSE_LEVEL_CONFIG_ID,
       name: "Tool verbosity",
-      description: "Controls how much tool progress and output detail Player One keeps enabled for the session.",
+      description: "Controls how much tool progress and output detail Arc keeps enabled for the session.",
       currentValue: row.verboseLevel?.trim() || "off",
       values: ["off", "on", "full"],
     }),
@@ -249,7 +250,7 @@ function buildSessionPresentation(params: {
     buildSelectConfigOption({
       id: ACP_RESPONSE_USAGE_CONFIG_ID,
       name: "Usage detail",
-      description: "Controls how much usage information Player One attaches to responses for the session.",
+      description: "Controls how much usage information Arc attaches to responses for the session.",
       currentValue: row.responseUsage?.trim() || "off",
       values: ["off", "tokens", "full"],
     }),
@@ -1048,7 +1049,7 @@ export class AcpGatewayAgent implements Agent {
         };
       case ACP_FAST_MODE_CONFIG_ID:
         return {
-          patch: { fastMode: value === "on" },
+          patch: { fastMode: value === "on", ...(value === "on" ? { fastModeCostShown: true } : {}) },
           overrides: { fastMode: value === "on" },
         };
       case ACP_VERBOSE_LEVEL_CONFIG_ID:
@@ -1156,7 +1157,7 @@ export class AcpGatewayAgent implements Agent {
       return;
     }
     throw new Error(
-      "ACP bridge mode does not support per-session MCP servers. Configure MCP on the Player One runtime or agent instead.",
+      "ACP bridge mode does not support per-session MCP servers. Configure MCP on the Arc runtime or agent instead.",
     );
   }
 

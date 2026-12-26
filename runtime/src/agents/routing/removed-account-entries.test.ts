@@ -8,6 +8,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { recheckAuthSingleStoreEnabled } from "../auth-profiles/paths.js";
 import { clearRuntimeAuthProfileStoreSnapshots } from "../auth-profiles/store.js";
 import {
   lookupMigratedModelRef,
@@ -28,6 +29,7 @@ import {
   withoutEntriesForProviders,
   withoutEntriesNaming,
 } from "./removed-account-entries.js";
+import { recordRemovedAccounts } from "./removed-accounts.js";
 import {
   flagModelUnavailable,
   readKindOrder,
@@ -83,6 +85,7 @@ beforeEach(() => {
 
 afterEach(() => {
   setRoutingDbPathForTests(null);
+  recheckAuthSingleStoreEnabled();
 });
 
 describe("the pure parts", () => {
@@ -165,22 +168,39 @@ describe("cleanRoutingOfRemovedAccounts", () => {
 });
 
 describe("the boot pass and the removal hook", () => {
-  it("cleans only the accounts the store no longer holds, so an account off in Arc keeps its entries", async () => {
+  it("boot pass skips missing accounts without a removal record (e.g. router sync blip), and strips only fallback entries for recorded removals", async () => {
     writeRoutingTable(maiShapedTable() as unknown as Parameters<typeof writeRoutingTable>[0]);
+    // Missing without a removal record: untouched.
+    expect(await cleanRoutingOfAccountsNotInStore(new Set([OFF, "anthropic:default"]))).toBeUndefined();
+    expect(accountsNamedInRouting(readRoutingTable())).toEqual(new Set([REMOVED, OFF]));
+
+    // With a removal record: fallback entries are cleaned, while a list whose index 0 names REMOVED keeps its primary.
+    recordRemovedAccounts([REMOVED], "operator");
     const cleaned = await cleanRoutingOfAccountsNotInStore(new Set([OFF, "anthropic:default"]));
     expect(cleaned?.accounts).toEqual([REMOVED]);
-    expect(accountsNamedInRouting(readRoutingTable())).toEqual(new Set([OFF]));
-    // Run again: nothing is dead any more.
+    // `with-removed` had REMOVED at index 0, so its primary stays intact for compile to refuse.
+    expect(readRoutingTable().lists?.["with-removed"]?.models).toEqual([
+      `vendor-off/model-x-xhigh@${REMOVED}`,
+      "openai/gpt-6",
+    ]);
+    // Rules and default chain had REMOVED as fallback (index > 0), so those fallback entries were cleaned.
+    for (const id of RULE_IDS) {
+      expect(readRoutingTable().rules?.find((rule) => rule.id === id)?.use).toEqual({
+        models: ["anthropic/claude-opus-5-5[high]", "openai/gpt-6[high]"],
+      });
+    }
+    // Run again: no fallback entries remain to clean.
     expect(await cleanRoutingOfAccountsNotInStore(new Set([OFF, "anthropic:default"]))).toBeUndefined();
   });
 
   it("cleans nothing when the store holds no accounts at all (unreadable or not set up)", async () => {
+    recordRemovedAccounts([REMOVED], "operator");
     writeRoutingTable(maiShapedTable() as unknown as Parameters<typeof writeRoutingTable>[0]);
     expect(await cleanRoutingOfAccountsNotInStore(new Set())).toBeUndefined();
     expect(accountsNamedInRouting(readRoutingTable())).toEqual(new Set([REMOVED, OFF]));
   });
 
-  it("after a removal, leaves an account the runtime's store still holds", async () => {
+  it("after a removal, leaves routing chains intact so compile sees dead entries", async () => {
     writeRoutingTable(maiShapedTable() as unknown as Parameters<typeof writeRoutingTable>[0]);
     const cleaned = await cleanRoutingAfterAccountsRemoved([REMOVED, OFF], {
       readTable: readRoutingTable,
@@ -188,8 +208,8 @@ describe("the boot pass and the removal hook", () => {
       clearFlags: (await import("./store.js")).clearCatalogueMissFlags,
       profileIdsInStore: () => new Set([OFF]),
     });
-    expect(cleaned?.accounts).toEqual([REMOVED]);
-    expect(accountsNamedInRouting(readRoutingTable())).toEqual(new Set([OFF]));
+    expect(cleaned).toBeUndefined();
+    expect(accountsNamedInRouting(readRoutingTable())).toEqual(new Set([REMOVED, OFF]));
   });
 });
 
@@ -286,6 +306,7 @@ describe("cleanRoutingOfRemovedProvider (T-1209 item 4 & T-1207-provider-delete-
     try {
       process.env.PLAYER_ONE_AGENT_DIR = authDir;
       process.env.PLAYER_ONE_AUTH_SINGLE_STORE = "0";
+      recheckAuthSingleStoreEnabled();
       fs.writeFileSync(
         path.join(authDir, "auth-profiles.json"),
         JSON.stringify({
@@ -329,6 +350,7 @@ describe("cleanRoutingOfRemovedProvider (T-1209 item 4 & T-1207-provider-delete-
     try {
       process.env.PLAYER_ONE_AGENT_DIR = tmp;
       process.env.PLAYER_ONE_AUTH_SINGLE_STORE = "0";
+      recheckAuthSingleStoreEnabled();
       const configPath = path.join(tmp, "1p.json");
       fs.writeFileSync(path.join(tmp, "auth-profiles.json"), JSON.stringify({ version: 1, profiles: {} }), "utf8");
       fs.writeFileSync(
@@ -477,6 +499,7 @@ describe("cleanRoutingOfRemovedProvider (T-1209 item 4 & T-1207-provider-delete-
     try {
       process.env.PLAYER_ONE_AGENT_DIR = tmp;
       process.env.PLAYER_ONE_AUTH_SINGLE_STORE = "0";
+      recheckAuthSingleStoreEnabled();
       const configPath = path.join(tmp, "1p.json");
       fs.writeFileSync(configPath, JSON.stringify({}), "utf8");
       process.env.PLAYER_ONE_CONFIG_PATH = configPath;

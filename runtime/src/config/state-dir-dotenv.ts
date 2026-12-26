@@ -5,6 +5,7 @@ import {
   isDangerousHostEnvOverrideVarName,
   isDangerousHostEnvVarName,
   isFixtureProviderEnvVarName,
+  isStateDirDotEnvRefusedOutboundTrustVarName,
   normalizeEnvVarKey,
 } from "../infra/host-env-security.js";
 import { collectConfigServiceEnvVars } from "./config-env-vars.js";
@@ -17,7 +18,12 @@ import type { PlayerOneConfig } from "./types.js";
  * a value from the file into the host's own.
  */
 function isBlockedServiceEnvVar(key: string): boolean {
-  return isDangerousHostEnvVarName(key) || isDangerousHostEnvOverrideVarName(key) || isFixtureProviderEnvVarName(key);
+  return (
+    isDangerousHostEnvVarName(key) ||
+    isDangerousHostEnvOverrideVarName(key) ||
+    isFixtureProviderEnvVarName(key) ||
+    isStateDirDotEnvRefusedOutboundTrustVarName(key)
+  );
 }
 
 /**

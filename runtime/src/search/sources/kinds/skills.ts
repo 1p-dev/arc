@@ -33,6 +33,7 @@ export const skillsKind: SourceKind = {
             caller.projectId,
             caller.agentId,
             caller.profile.skillsCeiling,
+            caller.sessionKey,
           ),
       }),
     ];

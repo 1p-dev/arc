@@ -1,3 +1,4 @@
+import { withAuthProfileStoreReadScope } from "../../agents/auth-profiles/store.js";
 import { turnedOffRefusal } from "../../agents/routing/kind-resolver.js";
 import { isTurnedOffForKind } from "../../agents/routing/kind-sources.js";
 import { effectiveTurnUseContext, type TurnContextInput } from "../../agents/turn-use-scope.js";
@@ -76,6 +77,11 @@ export type ExplainDeps = {
 };
 
 export function explainAgentVoice(agentId: string, deps: ExplainDeps = {}): AgentVoiceExplanation {
+  // Every list below judges its rows against the accounts store: one load serves them all.
+  return withAuthProfileStoreReadScope(() => explainInScope(agentId, deps));
+}
+
+function explainInScope(agentId: string, deps: ExplainDeps): AgentVoiceExplanation {
   const cfg = deps.cfg ?? loadConfig();
   const agentVoice = deps.agentVoice !== undefined ? deps.agentVoice : getAgentVoiceConfig(agentId);
   const turn = deps.turnContext ? { turnContext: deps.turnContext } : {};

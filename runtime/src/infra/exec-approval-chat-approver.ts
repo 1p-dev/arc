@@ -38,6 +38,8 @@ export function isOperatorChannelConfigSender(params: {
   senderId: string;
   readConfig?: () => { channels?: unknown };
 }): boolean {
+  // Inbound email and IRC never count as the operator (D-1211): their rows on
+  // the operator card receive outbound alerts only, never approve actions.
   if (!channelCanAnswerAsOperator(params.channel)) {
     return false;
   }
@@ -158,7 +160,7 @@ export function isGroupOperatorContext(params: {
  * (T-1207).
  *
  * Returns true only when the sender is the operator by identity:
- * - never inbound email (D-1211), decided from ingress (`provider`/`surface`)
+ * - never inbound email or IRC (D-1211), decided from ingress (`provider`/`surface`)
  *   when present rather than `OriginatingChannel`;
  * - never an unverified sender (`senderIdentityUnverified === true`);
  * - never a group's own conversation ID masquerading as `senderId` in a group;

@@ -278,20 +278,35 @@ export async function teardownAgentRegistration(params: {
   } else {
     try {
       const { workspaceRemotesDisconnect } = await import("../../workspaces/sync.js");
-      const wsRows = db.prepare("SELECT id FROM workspaces WHERE agentId = ?").all(agentId) as Array<{ id: string }>;
-      for (const ws of wsRows) {
-        const mountRows = db
-          .prepare("SELECT remoteId FROM workspace_mount_points WHERE workspaceId = ?")
-          .all(ws.id) as Array<{ remoteId: string }>;
-        for (const mount of mountRows) {
-          try {
-            await workspaceRemotesDisconnect({ remoteId: mount.remoteId, removeConfig: true });
-          } catch {
-            /* best effort */
-          }
+      // Each drive once, however many folders it is mounted on; one whose row is gone has nothing left to disconnect.
+      const remotes = db
+        .prepare(
+          `SELECT id, provider, label, connectionRefId FROM workspace_remotes WHERE id IN (
+             SELECT m.remoteId FROM workspace_mount_points m JOIN workspaces w ON w.id = m.workspaceId
+             WHERE w.agentId = ?)
+           ORDER BY id`,
+        )
+        .all(agentId) as Array<{ id: string; provider: string; label: string | null; connectionRefId: string | null }>;
+      const kept: string[] = [];
+      const failed: string[] = [];
+      for (const remote of remotes) {
+        const name = remote.label ? `${remote.label} (${remote.provider})` : remote.provider;
+        if (remote.connectionRefId) {
+          // A project's own connection: the disconnect refuses it to a caller outside that project, as this one is.
+          kept.push(name);
+          continue;
+        }
+        try {
+          await workspaceRemotesDisconnect({ remoteId: remote.id, removeConfig: true });
+        } catch (err) {
+          failed.push(`${name}: ${err instanceof Error ? err.message : String(err)}`);
         }
       }
-      record("workspace_remotes", true);
+      const notes = [
+        ...(failed.length > 0 ? [`still connected, the disconnect failed: ${failed.join("; ")}`] : []),
+        ...(kept.length > 0 ? [`left connected, they belong to a project: ${kept.join(", ")}`] : []),
+      ];
+      record("workspace_remotes", failed.length === 0, notes.join(". ") || undefined);
     } catch (err) {
       record("workspace_remotes", false, String(err));
     }

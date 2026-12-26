@@ -310,7 +310,7 @@ describe("a coding harness on Player One's MCP server", () => {
   );
 
   it(
-    "2. the key lists only its own tools, and setup names the key and hands over the Player One skill",
+    "2. the key lists only its own tools, and setup names the key and hands over the Arc skill",
     async () => {
       client = await connectHarness(requireKey().token);
 

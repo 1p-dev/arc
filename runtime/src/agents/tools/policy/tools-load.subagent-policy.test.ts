@@ -65,6 +65,7 @@ async function createSubagentFixture(params: {
   maxSpawnDepth: number;
   spawnDepth?: number;
   subagentRole?: "orchestrator" | "leaf";
+  role?: string;
   subagentToolsDeny?: string[];
 }): Promise<Fixture> {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "tools-load-subagent-"));
@@ -108,6 +109,7 @@ async function createSubagentFixture(params: {
       updatedAt: Date.now(),
       ...(params.spawnDepth !== undefined ? { spawnDepth: params.spawnDepth } : {}),
       ...(params.subagentRole ? { subagentRole: params.subagentRole } : {}),
+      ...(params.role ? { role: params.role } : {}),
     }),
   });
 
@@ -297,6 +299,20 @@ describe("tools_load and deferred tool plan under subagent tool policy", () => {
     expect(String(res.message)).toContain("oc_subagents");
     expect(String(res.message)).toContain("leaf");
     expect(getLoadedTools(agentId, sessionKey)).toEqual(["journal"]);
+  });
+
+  it("loads oc_subagents for a manager at the maximum depth and names only the spawning tools as denied", async () => {
+    const agentId = "manager";
+    const sessionKey = "agent:manager:subagent:a2a-deep-lead";
+    fixture = await createSubagentFixture({ agentId, sessionKey, maxSpawnDepth: 2, spawnDepth: 2, role: "manager" });
+
+    const toolsLoad = createToolsLoadTool(sessionKey, agentId, false, { config: fixture.config } as never);
+    const loaded = (await toolsLoad.execute("c-lead", { tools: ["oc_subagents"] })) as Record<string, unknown>;
+    expect(loaded).toMatchObject({ status: "ok", loaded: ["oc_subagents"] });
+
+    const denied = (await toolsLoad.execute("c-spawn", { tools: ["oc_sessions_spawn"] })) as Record<string, unknown>;
+    expect(denied).toMatchObject({ status: "error", error: "subagent_policy_denied" });
+    expect(JSON.stringify(denied)).toContain("denies the spawning tools (oc_sessions_spawn, oc_agents_list)");
   });
 
   it("does not promise 'will be available next turn' in live-tool-attach when the run has no definition for the tool", async () => {

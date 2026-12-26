@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { chatSendReplyIsHarnessTurn, chatSendReplyText } from "./chat-send-reply-text.js";
+import { chatReplyIsHarnessRefusal, chatSendReplyIsHarnessTurn, chatSendReplyText } from "./chat-send-reply-text.js";
 
 describe("the reply chat.send writes for a turn that wrote none", () => {
   const blocks = [
@@ -40,5 +40,20 @@ describe("whether chat.send's reply is a harness turn's own", () => {
       false,
     );
     expect(chatSendReplyIsHarnessTurn(blocks, { acpTurn: false })).toBe(false);
+  });
+});
+
+describe("whether a written reply is Arc's sentence on a refused message", () => {
+  const refusal = { kind: "final" as const, payload: { text: "It was not started.", isHarnessRefusal: true as const } };
+
+  it("is, when nothing else was said", () => {
+    expect(chatReplyIsHarnessRefusal([refusal])).toBe(true);
+    expect(chatReplyIsHarnessRefusal([{ kind: "block", payload: { text: " " } }, refusal])).toBe(true);
+  });
+
+  it("is not, with a harness's own words beside it, for any other reply, or for none", () => {
+    expect(chatReplyIsHarnessRefusal([{ kind: "block", payload: { text: "pong" } }, refusal])).toBe(false);
+    expect(chatReplyIsHarnessRefusal([{ kind: "final", payload: { text: "status ok" } }])).toBe(false);
+    expect(chatReplyIsHarnessRefusal([])).toBe(false);
   });
 });

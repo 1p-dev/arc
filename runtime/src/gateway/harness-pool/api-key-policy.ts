@@ -11,6 +11,8 @@
  *   through to Default Pool or ambient/environment credentials.
  */
 
+import { resolvePlayerOneCodingAgentDir } from "../../agents/agent-paths.js";
+import { ensureAuthProfileStore } from "../../agents/auth-profiles.js";
 import { emptyFailClosedPool } from "../../agents/routing/active-pool.js";
 import { isPoolFenceSeen, isRoutingStoreAvailable } from "../../agents/routing/pool-fence-seen.js";
 import {
@@ -19,11 +21,14 @@ import {
   UNREADABLE_ACCOUNT_POOL_ID,
   readAccountPool,
 } from "../../agents/routing/pools-store.js";
+import { CHAT_PAYER_UNREAD } from "../../canon/account-pools-unreadable.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
+import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
 import { type ApiKeyRecord, type StrictApiKeyReadResult, readLiveApiKeyByIdStrict } from "../api-keys-store.js";
 import { type HarnessCaller, resolveHarnessCaller } from "./caller.js";
-import { resolveEffectiveHarnessPool } from "./effective-pool.js";
+import { type EffectiveHarnessPoolResult, harnessPoolScopeOf, resolveEffectiveHarnessPool } from "./effective-pool.js";
+import { type PoolStop, poolStopOf, reasonForReader } from "./no-account-why.js";
 
 const log = createSubsystemLogger("gateway/api-key-policy");
 
@@ -164,6 +169,13 @@ export type ResolvedProxyCallerPolicy = {
   unreadable: boolean;
   /** When set, POST inference routes fail closed immediately with 503 (deleted/disabled/unreadable bound pool). */
   inferenceBlockReason?: string;
+  /** A harness's request for a model: what pays for its chat, read once for the whole request (`HarnessPool`). */
+  effectivePool?: EffectiveHarnessPoolResult;
+  /**
+   * Set when that pool as a whole gives no account, one that can't be read included: the route answers with
+   * `poolStopError` (`no-account-why.ts`).
+   */
+  poolStop?: PoolStop;
   /** True when a bound plain key's pool is missing or disables chat, so `GET .../models` returns empty. */
   emptyModelList?: boolean;
 };
@@ -177,31 +189,56 @@ export function resolveProxyCallerPolicy(params: {
   apiKeyId: string | undefined;
   cfg: PlayerOneConfig | undefined;
   caller?: HarnessCaller;
+  /** The request is for a model's answer, not a list of models or a token count: its pool is judged as a whole too. */
+  modelRequest?: true;
 }): ResolvedProxyCallerPolicy {
   const caller = params.caller ?? resolveHarnessCaller(params.apiKeyId);
   if (caller?.harness) {
-    const effective = resolveEffectiveHarnessPool({
-      harness: caller.harness,
-      scope: {
-        ...(caller.sessionPoolId ? { sessionPoolId: caller.sessionPoolId } : {}),
-        ...(caller.sessionPoolAssignedBy ? { sessionPoolAssignedBy: caller.sessionPoolAssignedBy } : {}),
-        ...(caller.sessionPoolInheritedFromOperator ? { sessionPoolInheritedFromOperator: true as const } : {}),
-        ...(caller.projectId ? { projectId: caller.projectId } : {}),
-        ...(caller.agentId ? { agentId: caller.agentId } : {}),
-      },
-      ...(params.cfg ? { cfg: params.cfg } : {}),
-    });
+    let effective: EffectiveHarnessPoolResult;
+    try {
+      effective = resolveEffectiveHarnessPool({
+        harness: caller.harness,
+        ...(caller.ordinaryAgentHarnessSession ? { poolHarness: "arc" } : {}),
+        scope: harnessPoolScopeOf(caller),
+        // Read with the accounts, as the pool reads it: whether a harness's list is its own depends on them.
+        ...(params.modelRequest ? { store: ensureAuthProfileStore(resolvePlayerOneCodingAgentDir()) } : {}),
+        ...(params.cfg ? { cfg: params.cfg } : {}),
+      });
+    } catch (error) {
+      if (!params.modelRequest) {
+        throw error;
+      }
+      log.warn(`evt=harness-policy-pool-unread session=${caller.sessionKey} error=${String(error)}`);
+      return { caller, unreadable: false, poolStop: { state: "unread", why: CHAT_PAYER_UNREAD, mayPass: true } };
+    }
+    const stop =
+      params.modelRequest || effective.unreadable
+        ? poolStopOf(effective, {
+            harness: caller.harness,
+            ordinaryAgent: caller.ordinaryAgentHarnessSession === true,
+            agentId: caller.agentId?.trim() || resolveAgentIdFromSessionKey(caller.sessionKey),
+          })
+        : undefined;
     if (effective.unreadable) {
       return {
         caller,
         poolId: effective.poolId ?? UNREADABLE_ACCOUNT_POOL_ID,
         unreadable: true,
+        ...(params.modelRequest && stop ? { poolStop: stop } : {}),
+        // The harness shows this in its chat, whose reader may be one who may see no accounts.
+        inferenceBlockReason: reasonForReader({
+          reason: stop?.why ?? CHAT_PAYER_UNREAD,
+          status: 503,
+          sessionKey: caller.sessionKey,
+          ...(params.cfg ? { cfg: params.cfg } : {}),
+        }),
       };
     }
     return {
       caller,
       ...(effective.source === "legacy" ? {} : { poolId: effective.poolId }),
       unreadable: false,
+      ...(params.modelRequest ? { effectivePool: effective, ...(stop ? { poolStop: stop } : {}) } : {}),
     };
   }
 

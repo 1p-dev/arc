@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { __testing } from "./pi-bundle-mcp-tools.js";
+import { buildPayloads } from "./pi-embedded-runner/run/payloads.test-helpers.js";
+import { extractToolErrorMessage } from "./pi-embedded-subscribe.tools.js";
+import {
+  createToolFailureBreakerState,
+  NOT_FOUND_ABORT_THRESHOLD,
+  recordToolFailureForAbort,
+} from "./tool-failure-circuit-breaker.js";
 import type { AnyAgentTool } from "./tools/common.js";
 import { toolErrorResultFromThrown } from "./tools/tool-error-result.js";
 import { isMarkedToolRefusal, PlatformRefusalError, readToolResultRefusalCode } from "./tools/tool-refusal.js";
@@ -99,6 +106,40 @@ describe("an MCP call that fails", () => {
     expect(error.match(START)).toHaveLength(1);
     expect(error).toContain("From: mcp:notes:read_note");
     expect(error).toContain("MCP error -32000: Quarterly report");
+  });
+
+  /** What the run keeps as the reason of a call that failed so. */
+  async function reasonOf(message: string): Promise<string | undefined> {
+    const error = await thrownBy(new Error(message));
+    return extractToolErrorMessage(toolErrorResultFromThrown({ toolName: "read_note", error }));
+  }
+
+  it("keeps the server's first line as the reason, never the label around it", async () => {
+    expect(await reasonOf("\nQuarterly report is locked.\nTry later.")).toBe("Quarterly report is locked.");
+    expect(await reasonOf("---\nQuarterly report")).toBe("---");
+    // With no words of its own, what is left is the status.
+    expect(await reasonOf("")).toBe("error");
+  });
+
+  it("warns a person only of a failure the agent cannot put right, and names its reason when they ask for detail", async () => {
+    const warnings = async (message: string, verboseLevel: "off" | "on") =>
+      buildPayloads({
+        lastToolError: { toolName: "read_note", error: await reasonOf(message), mutatingAction: false },
+        verboseLevel,
+      }).map(({ text }) => text ?? "");
+    expect(await warnings("title is required", "off")).toEqual([]);
+    const [detailed] = await warnings("Quarterly report is locked.", "on");
+    expect(detailed).toMatch(/failed: Quarterly report is locked\.$/);
+  });
+
+  it("stops a run that keeps calling a tool the server says it does not have", async () => {
+    const state = createToolFailureBreakerState();
+    const errorMessage = await reasonOf("Tool read_note not found");
+    const decisions = Array.from({ length: NOT_FOUND_ABORT_THRESHOLD }, () =>
+      recordToolFailureForAbort(state, { isError: true, toolName: "read_note", errorMessage }),
+    );
+    expect(decisions.slice(0, -1).every(({ abort }) => !abort)).toBe(true);
+    expect(decisions.at(-1)).toMatchObject({ abort: true, kind: "unknown_tool" });
   });
 
   it("leaves an abort and a refusal of Arc's own as they are", async () => {

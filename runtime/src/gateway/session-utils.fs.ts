@@ -17,10 +17,12 @@ import { readClientMessageId } from "../sessions/client-message-id.js";
 import { hasInterSessionUserProvenance, normalizeInputProvenance } from "../sessions/input-provenance.js";
 import { isAssistantMessageHidden } from "../sessions/message-display.js";
 import { type ModelInitiatedBy, modelSwitchActorSuffix, readModelInitiatedBy } from "../sessions/model-initiated-by.js";
+import { filterTranscriptMessageForNonOwner } from "../sessions/owner-failure-redaction.js";
 import { readReplyToMessageFlag } from "../sessions/reply-to-message.js";
 import { normalizeSystemEntryMeta } from "../sessions/system-entry.js";
-import { openTranscriptSync, readTranscriptFile, readTranscriptFileSync } from "../sessions/transcript-file.js";
-import { invalidateSessionTranscriptMutation } from "../sessions/transcript-mutations.js";
+import { openTranscriptSync, readTranscriptFileSync } from "../sessions/transcript-file.js";
+import { readTranscriptLinesOffLoop } from "../sessions/transcript-line-stream.js";
+import { invalidateSessionTranscriptMutation, onSessionTranscriptMutation } from "../sessions/transcript-mutations.js";
 import {
   readDisplayedMidTurnText,
   readMidTurnClientMessageId,
@@ -211,9 +213,12 @@ function modelSwitchText(
   return `${withEffort}${modelSwitchActorSuffix(initiatedBy)}`;
 }
 
-// Yield to the event loop every N parsed lines in the async reader, so a large
-// transcript never holds the single-threaded runtime loop for its whole parse.
-const TRANSCRIPT_PARSE_YIELD_EVERY = 1000;
+// Yield to the event loop every N messages while the async reader redacts what
+// it answers with, so a caller that asks for a whole long chat never holds it.
+const MESSAGE_REDACT_YIELD_EVERY = 1000;
+// How often the async reader starts again when the transcript is rewritten under
+// it, before it reads the file in one go.
+const MESSAGES_READ_ATTEMPTS = 3;
 interface TranscriptParseState {
   messages: unknown[];
   messageSeq: number;
@@ -473,43 +478,85 @@ export function readSessionMessages(sessionId: string, storePath: string | undef
   return st.messages.map(redactRunNoticeMessage);
 }
 
+/** Redacts messages as the sync reader does, letting other work run in between. */
+async function redactMessagesInSlices(messages: readonly unknown[]): Promise<unknown[]> {
+  const redacted: unknown[] = [];
+  for (const message of messages) {
+    redacted.push(redactRunNoticeMessage(message));
+    if (redacted.length % MESSAGE_REDACT_YIELD_EVERY === 0) {
+      await new Promise<void>((resolve) => setImmediate(resolve));
+    }
+  }
+  return redacted;
+}
+
 /**
- * Async, cooperatively-yielding variant of {@link readSessionMessages}. Reads
- * the transcript with async I/O and yields to the event loop every
- * TRANSCRIPT_PARSE_YIELD_EVERY parsed lines, so opening a large chat never
- * freezes the single-threaded runtime (the chat.history hot path). Output is
- * identical to the sync reader.
+ * {@link readSessionMessages} without holding the event loop: the transcript is
+ * read and parsed in pieces, with other work running in between. The output is
+ * the sync reader's, or its last `limit` messages, and no more than twice
+ * `limit` messages are held at once.
+ *
+ * A line appended during the read is included. The read starts again when a
+ * rewrite of the transcript is announced during it, or when the file ends at a
+ * different size than was read (it was cut, or the read met it half-written);
+ * after a few tries the file is read in one go. One that was moved away or
+ * deleted (a reset) is answered from the open file, and one gone before it could
+ * be opened as a chat with no transcript.
  */
 export async function readSessionMessagesAsync(
   sessionId: string,
   storePath: string | undefined,
   sessionFile?: string,
+  opts: { limit?: number } = {},
 ): Promise<unknown[]> {
   const filePath = resolveExistingSessionTranscriptPath(sessionId, storePath, sessionFile);
   if (!filePath) {
     return [];
   }
 
-  const content = await readTranscriptFile(filePath);
-  const lines = content.split(/\r?\n/);
-  const st = newTranscriptParseState();
-  let sinceYield = 0;
-  for (const line of lines) {
-    if (!line.trim()) {
-      continue;
+  const limit = opts.limit ?? Number.POSITIVE_INFINITY;
+  const resolved = path.resolve(filePath);
+  let rewritten = false;
+  const stopListening = onSessionTranscriptMutation((mutation) => {
+    const onlyAdds =
+      mutation.kind === "append" || (mutation.kind === "invalidate" && mutation.reason === "unseeded_append");
+    if (!onlyAdds && mutation.path === resolved) {
+      rewritten = true;
     }
-    try {
-      processTranscriptLine(line, st);
-    } catch {
-      // ignore bad lines
+  });
+  try {
+    for (let attempt = 0; attempt < MESSAGES_READ_ATTEMPTS; attempt += 1) {
+      rewritten = false;
+      const st = newTranscriptParseState();
+      const scan = await readTranscriptLinesOffLoop(filePath, (line) => {
+        if (!line.trim()) {
+          return;
+        }
+        try {
+          processTranscriptLine(line, st);
+        } catch {
+          // ignore bad lines
+        }
+        // A later line changes or replaces the last message only, so the older ones can go.
+        if (st.messages.length >= limit * 2) {
+          st.messages.splice(0, st.messages.length - limit);
+        }
+      });
+      // Not every writer announces a rewrite, and a file caught empty or half-written reads as one that ended.
+      const readToItsEnd = scan.snapshotAfter?.size === scan.bytesRead;
+      if ((readToItsEnd && !rewritten) || !fs.existsSync(filePath)) {
+        return await redactMessagesInSlices(st.messages.slice(-limit));
+      }
     }
-    sinceYield += 1;
-    if (sinceYield >= TRANSCRIPT_PARSE_YIELD_EVERY) {
-      sinceYield = 0;
-      await new Promise<void>((resolve) => setImmediate(resolve));
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+      return [];
     }
+    throw error;
+  } finally {
+    stopListening();
   }
-  return st.messages.map(redactRunNoticeMessage);
+  return readSessionMessages(sessionId, storePath, sessionFile).slice(-limit);
 }
 
 export function resolveSessionTranscriptCandidates(
@@ -1353,9 +1400,18 @@ function buildPreviewItems(
   messages: TranscriptPreviewMessage[],
   maxItems: number,
   maxChars: number,
+  ownerVisibility = true,
 ): SessionPreviewItem[] {
   const items: SessionPreviewItem[] = [];
-  for (const message of messages) {
+  for (const rawMessage of messages) {
+    let message = rawMessage;
+    if (!ownerVisibility) {
+      const filtered = filterTranscriptMessageForNonOwner(rawMessage);
+      if (filtered.drop) {
+        continue;
+      }
+      message = filtered.message as TranscriptPreviewMessage;
+    }
     // Typed system entries are not conversation (see isInternalSystemEntry).
     if (isInternalSystemEntry(message)) {
       continue;
@@ -1460,6 +1516,7 @@ export function readSessionPreviewItemsFromTranscript(
   agentId: string | undefined,
   maxItems: number,
   maxChars: number,
+  opts?: { ownerVisibility?: boolean },
 ): SessionPreviewItem[] {
   const candidates = resolveSessionTranscriptCandidates(sessionId, storePath, sessionFile, agentId);
   const filePath = candidates.find((p) => fs.existsSync(p));
@@ -1472,10 +1529,11 @@ export function readSessionPreviewItemsFromTranscript(
   // Scan a wide tail so that, after dropping tool calls and reasoning, enough
   // genuine conversation remains to fill `boundedItems`.
   const scanCount = Math.min(PREVIEW_SCAN_MESSAGES, PREVIEW_MAX_LINES);
+  const ownerVisibility = opts?.ownerVisibility ?? true;
 
   for (const readSize of PREVIEW_READ_SIZES) {
     const messages = readRecentMessagesFromTranscript(filePath, scanCount, readSize);
-    const items = buildPreviewItems(messages, boundedItems, boundedChars);
+    const items = buildPreviewItems(messages, boundedItems, boundedChars, ownerVisibility);
     const isLastSize = readSize === PREVIEW_READ_SIZES[PREVIEW_READ_SIZES.length - 1];
     // Escalate the read window when the tail held only tool/reasoning noise, so a
     // larger slice can reach the last real exchange.

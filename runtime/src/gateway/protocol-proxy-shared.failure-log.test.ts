@@ -12,6 +12,13 @@ vi.mock("../logging/subsystem.js", () => ({
 }));
 vi.mock("./usage-db/store.js", () => ({ recordUsageEvent: vi.fn(() => true) }));
 vi.mock("./client-usage-store.js", () => ({ recordClientUsage: vi.fn() }));
+vi.mock("../agents/auth-profiles.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../agents/auth-profiles.js")>()),
+  ensureAuthProfileStore: () => ({
+    version: 1,
+    profiles: { "anthropic:plan": { type: "oauth", provider: "anthropic", expires: 0 } },
+  }),
+}));
 
 const { recordProxyCall } = await import("./protocol-proxy-shared.js");
 
@@ -73,6 +80,22 @@ describe("a failed proxy call", () => {
     expect(line).toContain("destination=refused locally");
     expect(line).toContain("reason=TypeError");
     expect(line).not.toContain(SECRET);
+  });
+
+  it("adds the code of Anthropic's refusal of a Claude sign-in to the line, and keeps the rest of it", () => {
+    recordProxyCall({
+      apiKey: KEY,
+      resolved: resolved("anthropic:plan"),
+      outcome: "error",
+      streaming: true,
+      startedAt: Date.now(),
+      failure: { status: 400, body: "Third-party apps now draw from your extra usage, not your plan limits." },
+    });
+    const [line] = lines();
+    expect(line).toContain("upstreamStatus=400");
+    expect(line).toContain("reason=bad_request");
+    expect(line).not.toContain("Third-party apps");
+    expect(line.endsWith(" refusal=claude_sign_in_extra_usage")).toBe(true);
   });
 
   it("logs a caller's hang-up at info, and a completed call as before", () => {

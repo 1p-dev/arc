@@ -537,6 +537,32 @@ describe("resolveSessionThinkingState", () => {
       }),
     ).toMatchObject({ level: "max", isOverride: true, source: "session" });
   });
+
+  test.each([
+    ["set in the chat", undefined, { level: "low", isOverride: true, source: "session" }],
+    ["seeded from its agent", true, { level: "low", isOverride: false, source: "agent-default" }],
+  ])("reads a harness chat's effort from its own record: %s", (_name, fromAgent, expected) => {
+    expect(
+      resolveSessionThinkingState({
+        cfg,
+        entry: {
+          sessionId: "harness-session",
+          updatedAt: Date.now(),
+          acp: {
+            backend: "arc",
+            agent: "claude",
+            runtimeSessionName: "harness-session",
+            mode: "persistent",
+            state: "idle",
+            lastActivityAt: 1,
+            runtimeOptions: { backendExtras: { thought_level: "low" } },
+            ...(fromAgent ? { effortFromAgentDefault: true as const } : {}),
+          },
+        },
+        catalog,
+      }),
+    ).toEqual(expected);
+  });
 });
 
 describe("resolveSessionThinkingState reads the route's chain entries", () => {

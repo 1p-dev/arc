@@ -234,4 +234,59 @@ describe("one model-fallback entry per run (#70)", () => {
       text: "D2 G1 · via CLIProxyAPI hit its limit (resets 18:20 UTC); moved this turn to D1 G1 in the same pool. Your pin stays on D2 G1 · via CLIProxyAPI.",
     });
   });
+
+  it("keeps a sandboxed session's operator sentence apart from the text its agent reads", () => {
+    const { handler } = createHandler();
+    handler({
+      runId: "run-pin-yield-sandboxed",
+      seq: 1,
+      stream: "lifecycle",
+      ts: Date.now(),
+      sessionKey: SESSION_KEY,
+      data: {
+        phase: "account_failover",
+        fromProfileId: "anthropic:acct-1a2b3c4d5e",
+        toProfileId: "anthropic:acct-5e4d3c2b1a",
+        fromLabel: "anthropic:acct-1a2b3c4d5e",
+        toLabel: "anthropic:acct-5e4d3c2b1a",
+        text: "Your pinned Claude account (anthropic:acct-1a2b3c4d5e) is cooling down; moved this turn to another Claude account (anthropic:acct-5e4d3c2b1a). Your pin stays on anthropic:acct-1a2b3c4d5e.",
+        operatorText:
+          "jane.doe@example.com is cooling down; moved this turn to Work. Your pin stays on jane.doe@example.com.",
+      },
+    });
+    const writes = [...gatewayWrites.append.mock.calls, ...gatewayWrites.appendInLane.mock.calls].filter(
+      ([params]) => params?.type === "account-failover",
+    );
+    expect(writes).toHaveLength(1);
+    const entry = writes[0]?.[0] as {
+      text: string;
+      rollupKey: string;
+      idempotencyKey: string;
+      data: Record<string, unknown>;
+    };
+    expect(entry.text).not.toContain("jane");
+    expect(entry.rollupKey).not.toContain("jane");
+    expect(entry.idempotencyKey).not.toContain("jane");
+    expect(entry.data.operatorText).toBe(
+      "jane.doe@example.com is cooling down; moved this turn to Work. Your pin stays on jane.doe@example.com.",
+    );
+  });
+
+  it("writes one quiet line when a turn waits out an overloaded provider", () => {
+    const { handler } = createHandler();
+    const text = "ChatGPT is overloaded. Arc will try again in about a minute.";
+    handler({
+      runId: "run-provider-wait",
+      seq: 1,
+      stream: "lifecycle",
+      ts: Date.now(),
+      sessionKey: SESSION_KEY,
+      data: { phase: "provider_wait", text },
+    });
+    const writes = [...gatewayWrites.append.mock.calls, ...gatewayWrites.appendInLane.mock.calls].filter(
+      ([params]) => params?.type === "usage-notice",
+    );
+    expect(writes).toHaveLength(1);
+    expect(writes[0]?.[0]).toMatchObject({ sessionKey: SESSION_KEY, severity: "info", text });
+  });
 });

@@ -1,4 +1,5 @@
 import { resolveAgentDir, resolveAgentWorkspaceDir } from "../../agents/agent-scope.js";
+import { sessionPickedAccountId } from "../../agents/auth-profiles/session-picked-account.js";
 import { resolveCompactionAccount } from "../../agents/compaction-account.js";
 import {
   type CompactorFallbackResult,
@@ -8,6 +9,7 @@ import {
 } from "../../agents/compaction-request.js";
 import { compactEmbeddedPiSession } from "../../agents/pi-embedded.js";
 import { resolveActivePoolForContext, sessionRowPoolInput } from "../../agents/routing/active-pool.js";
+import { payingPoolIdOf } from "../../agents/routing/session-pool-rule.js";
 import { connectionCarriesOwnerAuthority } from "../../agents/session-owner-authority.js";
 import { appSenderFields } from "../../apps/permissions/index.js";
 import { normalizeThinkLevel } from "../../auto-reply/thinking.shared.js";
@@ -21,6 +23,7 @@ import type { SessionEntry } from "../../config/sessions/types.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { readSessionProjectId } from "../../projects/pool-read.js";
 import { type TurnUseContext, UNKNOWN_TURN_USE_CONTEXT } from "../../sessions/turn-use-context.js";
+import { damagedChatOf, damagedChatRefusal } from "../damaged-chat-refusal.js";
 import { platformCallerSenderFields } from "../platform-caller.js";
 import { ErrorCodes, errorShape } from "../protocol/index.js";
 import { loadSessionEntry, resolveSessionModelRef } from "../session-utils.js";
@@ -93,6 +96,7 @@ async function compactWithSeparateCompactor(params: {
   agentId: string;
   entry: SessionEntry & { sessionId: string };
   sessionFile: string;
+  storePath: string;
   episodeId: string;
   personsOwnChat: boolean;
   confirmedPins?: readonly string[];
@@ -100,11 +104,20 @@ async function compactWithSeparateCompactor(params: {
   const { cfg, entry, agentId } = params;
   const model = resolveSessionModelRef(cfg, entry, agentId);
   const agentDir = resolveAgentDir(cfg, agentId);
-  const activePoolId = resolveActivePoolForContext({
-    ...sessionRowPoolInput(entry),
-    agentId,
-    projectId: readSessionProjectId(params.sessionKey),
-  }).poolId;
+  const activePoolId = payingPoolIdOf(
+    resolveActivePoolForContext({
+      ...sessionRowPoolInput(entry),
+      agentId,
+      projectId: readSessionProjectId(params.sessionKey),
+    }),
+  );
+  const pickedAccountId = sessionPickedAccountId({
+    entry,
+    sessionKey: params.sessionKey,
+    storePath: params.storePath,
+    agentDir,
+    turn: { cfg, modelId: model.model, poolId: activePoolId },
+  });
   const account = resolveCompactionAccount({
     cfg,
     entry,
@@ -112,6 +125,7 @@ async function compactWithSeparateCompactor(params: {
     modelId: model.model,
     agentDir,
     personsOwnChat: params.personsOwnChat,
+    ...(pickedAccountId ? { pickedAccountId } : {}),
     poolId: activePoolId,
     // The operator's own ask is attended and inside; any other caller names no turn, so it is judged as an unknown one
     // (from outside, fail closed; T-1206).
@@ -134,9 +148,12 @@ async function compactWithSeparateCompactor(params: {
     agentDir,
     config: cfg,
     skillsSnapshot: entry.skillsSnapshot,
-    provider: model.provider,
+    provider: account.provider ?? model.provider,
     model: model.model,
     authProfileId: account.profileId,
+    ...(account.allowedProfileIds ? { allowedProfileIds: account.allowedProfileIds } : {}),
+    ...(account.operatorPickedModel ? { operatorPickedModel: true } : {}),
+    ...(pickedAccountId ? { pickedAccountId } : {}),
     poolId: activePoolId,
     thinkLevel: normalizeThinkLevel(entry.thinkingLevel),
     trigger: "manual",
@@ -179,7 +196,13 @@ export const chatCompactHandlers: GatewayRequestHandlers = {
     if (rejectReservedEngramSessionMutation({ sessionKey: requestedKey, config: loadConfig(), respond })) {
       return;
     }
-    const { cfg, storePath, entry, canonicalKey, legacyKey } = loadSessionEntry(requestedKey);
+    const loaded = loadSessionEntry(requestedKey);
+    const damagedChat = damagedChatOf(loaded);
+    if (damagedChat) {
+      respond(false, undefined, damagedChatRefusal(damagedChat));
+      return;
+    }
+    const { cfg, storePath, entry, canonicalKey, legacyKey } = loaded;
     const sessionId = entry?.sessionId;
     if (!entry || !sessionId) {
       // Nothing to compact, and no episode: a quiet answer, not a failure.
@@ -205,6 +228,7 @@ export const chatCompactHandlers: GatewayRequestHandlers = {
           agentId,
           entry: { ...entry, sessionId },
           sessionFile,
+          storePath,
           episodeId,
           personsOwnChat,
           confirmedPins: opts?.confirmedPins,

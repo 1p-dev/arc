@@ -93,6 +93,11 @@ export const VOICE_RESUME_HEARD_HEADER = `${PREFIX}voice-resume-heard`;
  * model with that turn only and are never written to the chat (`sessions/transient-images.ts`).
  */
 export const VOICE_CAMERA_HEADER = `${PREFIX}voice-camera`;
+/**
+ * Per-request mark added by this runtime's own voice tunnel (`voice/tunnel.ts`, `voice/tunnel-request-marks.ts`)
+ * while a proxied `/v1/chat/completions` call is open.
+ */
+export const VOICE_TUNNEL_REQUEST_HEADER = `${PREFIX}voice-tunnel-request`;
 
 // -- The APNs push relay. Stored format: the relay is a separately deployed
 //    service outside this repository that reads these exact names, so they
@@ -192,6 +197,7 @@ export const WIRE_HEADER_NAMES: readonly string[] = [
   VOICE_RESUME_HEADER,
   VOICE_RESUME_HEARD_HEADER,
   VOICE_CAMERA_HEADER,
+  VOICE_TUNNEL_REQUEST_HEADER,
   ROUTING_SURFACE_HEADER,
   HARNESS_SESSION_HEADER,
   HARNESS_RUN_HEADER,

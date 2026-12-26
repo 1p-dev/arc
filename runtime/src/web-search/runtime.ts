@@ -7,6 +7,7 @@ import {
   rowUse,
 } from "../agents/providers/provider-access.js";
 import { logKindRouteDecision } from "../agents/routing/decision-log.js";
+import { describeKindPoolRefusal } from "../agents/routing/kind-pool-refusal.js";
 import { describeKindDrop, turnedOffRefusal, type KindOrder } from "../agents/routing/kind-resolver.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { logVerbose } from "../globals.js";
@@ -169,7 +170,7 @@ function noConnectedSearchProviderNotice(providers: PluginWebSearchProviderEntry
   ];
   const list = names.length > 1 ? `${names.slice(0, -1).join(", ")} or ${names.at(-1)}` : (names[0] ?? "");
   return list
-    ? `No search provider is connected, so this search ran on ${used}, which needs no key. Connecting ${list} on the Accounts page (Admin → Accounts) gives web search a provider of its own.`
+    ? `No search provider is connected, so this search ran on ${used}, which needs no key. Connecting ${list} on the Accounts page (Admin → Accounts & Pools) gives web search a provider of its own.`
     : `No search provider is connected, so this search ran on ${used}, which needs no key.`;
 }
 
@@ -179,7 +180,7 @@ function noConnectedSearchProviderNotice(providers: PluginWebSearchProviderEntry
  * an outsider, the account and its switch for the operator), never as "not connected".
  */
 function failoverNotice(failed: readonly SearchFailure[], used: string): string {
-  const refused = failed.flatMap((entry) => (entry.sentence ? [entry.sentence] : []));
+  const refused = [...new Set(failed.flatMap((entry) => (entry.sentence ? [entry.sentence] : [])))];
   const others = failed.filter((entry) => !entry.sentence);
   const named = others.map((entry) => `${entry.label} (${entry.reason})`).join(", ");
   const tail = `this answer is from ${used}, the next provider in the Web Search list.`;
@@ -194,13 +195,19 @@ function failoverNotice(failed: readonly SearchFailure[], used: string): string 
 /** A provider the search could not use: its label and reason, and for a turn refusal the seam's sentence. */
 type SearchFailure = { label: string; reason: string; sentence?: string };
 
-/** The seam's sentence for a provider refused for this turn by its accounts' own switches, else undefined. */
+/**
+ * The seam's sentence for a provider refused for this turn by its accounts' own switches, or because the chat's account
+ * pools can't be read (an `unavailable` that carries a sentence), else undefined.
+ */
 function turnRefusalSentence(
   provider: PluginWebSearchProviderEntry | undefined,
   reason: string,
   config: PlayerOneConfig | undefined,
 ): string | undefined {
-  if (!provider?.connection || (reason !== "not-for-others" && reason !== "not-for-unattended")) {
+  if (
+    !provider?.connection ||
+    (reason !== "not-for-others" && reason !== "not-for-unattended" && reason !== "unavailable")
+  ) {
     return undefined;
   }
   const status = providerAccessStatus({ provider: provider.connection, cfg: config });
@@ -481,6 +488,10 @@ export function resolveWebSearchDefinition(
 /** The answer when no search provider in the list can serve: the reasons as values, and a sentence. */
 function nothingRoutableResult(order: KindOrder): Record<string, unknown> {
   const passedOver = order.passedOver.map((entry) => ({ provider: entry.row.key, why: describeKindDrop(entry) }));
+  const poolRefusal = describeKindPoolRefusal("web-search");
+  if (poolRefusal) {
+    return { error: "no_routable_search_provider", passedOver, message: `web_search cannot run. ${poolRefusal}` };
+  }
   return {
     error: "no_routable_search_provider",
     passedOver,

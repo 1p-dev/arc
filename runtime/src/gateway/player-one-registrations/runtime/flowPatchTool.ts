@@ -16,6 +16,8 @@
 // plugin/src/flowRuntimeGateway.ts (runFlowPatchConfig).
 
 import { readRunTurnOrigin } from "../../../agents/turn-origin.js";
+import { maskFlowBuildForResponse } from "../../../flowdown/runtime/artifact-response-mask.js";
+import { isFileNotUtf8Error } from "../../../infra/utf8-text-edit.js";
 import { runFlowPatchConfig } from "../flowRuntimeGateway.js";
 
 type ToolResult = { status: "ok"; [k: string]: unknown } | { status: "error"; error: string; message: string };
@@ -83,14 +85,14 @@ export function createFlowPatchTool(runId?: string) {
         return ok({
           patched: result.patched,
           bindingsPath: result.bindingsPath,
-          build: result.build,
+          build: maskFlowBuildForResponse(result.build),
           acceptance: result.acceptance,
           message:
             `Patched ${result.patched.length} config key(s) and re-accepted the existing artifact (no recompile). ` +
             "The correction is recorded in REVIEW.md.",
         });
       } catch (e) {
-        return err("flow_patch_failed", (e as Error).message);
+        return err(isFileNotUtf8Error(e) ? "file_not_utf8" : "flow_patch_failed", (e as Error).message);
       }
     },
   };

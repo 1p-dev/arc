@@ -148,6 +148,8 @@ export function appendAssistantTranscriptMessage(params: {
   broadcastSessionKey?: string;
   /** The model that wrote the reply, when one did: a coding harness's, on the `chat.send` path. */
   model?: { provider: string; model: string };
+  /** The row is Arc's sentence on a message a coding harness refused (`sessions/harness-refusal-row.ts`). */
+  harnessRefusal?: boolean;
 }): TranscriptAppendResult {
   const transcriptPath = resolveTranscriptPath({
     sessionId: params.sessionId,
@@ -190,6 +192,7 @@ export function appendAssistantTranscriptMessage(params: {
     remoteLiveVoice: params.remoteLiveVoice,
     broadcastSessionKey: params.broadcastSessionKey,
     ...(params.model ? { model: params.model } : {}),
+    ...(params.harnessRefusal ? { harnessRefusal: true } : {}),
     ...(params.timestamp === undefined ? {} : { now: params.timestamp }),
   });
 }

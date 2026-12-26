@@ -319,6 +319,17 @@ describe("native Engram tools", () => {
     expect(inspect.description).toContain("Do not run it as the ordinary note-filing prelude");
   });
 
+  it("answers an edit of a file that is not UTF-8 with its own code and sentence", async () => {
+    mocks.provider.files.edit.mockRejectedValueOnce(
+      Object.assign(new Error("'memory/a.md' was not edited"), { code: "file_not_utf8" }),
+    );
+    const result = await createEngramWorkspaceEditFileTool(
+      { agentId: "engram", sessionKey: SESSION_KEY },
+      dependencies,
+    ).execute("edit", { path: "memory/concepts/fact.md", old_string: "fact", new_string: "updated" });
+    expect(payload(result)).toEqual({ error: "file_not_utf8", message: "'memory/a.md' was not edited" });
+  });
+
   it("routes read and every file mutation through the ID-scoped provider boundary", async () => {
     const caller = { agentId: "engram", sessionKey: SESSION_KEY };
     const read = await createEngramWorkspaceReadFileTool(caller, dependencies).execute("read", {

@@ -12,6 +12,7 @@
 
 import { createHash } from "node:crypto";
 import { loadConfig } from "../config/config.js";
+import { embeddingAccountsStamp } from "../embeddings/accounts-stamp.js";
 import {
   embedDocuments,
   embedQueryText,
@@ -29,7 +30,7 @@ const log = createSubsystemLogger("memory-search");
 /** The longest the ranking is waited for before the words decide. */
 export const FIT_DEADLINE_MS = 2_500;
 
-/** How long an opened embedder is reused: opening reads the provider's connection. */
+/** The longest an opened embedder is reused, while no account, provider or list changes. */
 const OPENED_REUSE_MS = 30_000;
 
 /** Description vectors kept, by model and text; the oldest go first past the cap. */
@@ -40,9 +41,11 @@ export type SpaceFitDeps = {
   embedQuery: (result: Extract<KindEmbedderResult, { ok: true }>, text: string) => Promise<number[]>;
   embedDocuments: (result: Extract<KindEmbedderResult, { ok: true }>, texts: string[]) => Promise<number[][]>;
   now: () => number;
+  /** What an opened embedder was judged by; undefined: reuse none (accounts-stamp.ts). */
+  accountsStamp: () => string | undefined;
 };
 
-let opened: { at: number; result: KindEmbedderResult } | null = null;
+let opened: { at: number; stamp?: string; result: KindEmbedderResult } | null = null;
 const vectors = new Map<string, number[]>();
 
 const productionDeps: SpaceFitDeps = {
@@ -50,6 +53,7 @@ const productionDeps: SpaceFitDeps = {
   embedQuery: (result, text) => embedQueryText(result.embedder.provider, text),
   embedDocuments: (result, texts) => embedDocuments(result.embedder.provider, texts),
   now: Date.now,
+  accountsStamp: () => embeddingAccountsStamp(),
 };
 
 function vectorKey(model: string, text: string): string {
@@ -62,8 +66,9 @@ async function meaningScores(
   deps: SpaceFitDeps,
 ): Promise<number[]> {
   const now = deps.now();
-  if (!opened || now - opened.at > OPENED_REUSE_MS) {
-    opened = { at: now, result: await deps.open() };
+  const stamp = deps.accountsStamp();
+  if (!opened || stamp === undefined || opened.stamp !== stamp || now - opened.at > OPENED_REUSE_MS) {
+    opened = { at: now, stamp, result: await deps.open() };
   }
   const result = opened.result;
   if (!result.ok) {

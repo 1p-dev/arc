@@ -20,6 +20,8 @@ const echoNewError = process.argv.includes("--echo-new-error");
 const legacyModels = process.argv.includes("--legacy-models");
 // As Copilot CLI on a Copilot Free sign-in does: no model to choose at all, in either form.
 const noModels = process.argv.includes("--no-models");
+// As agy acp does: a model its list does not hold is refused, and the session stays on the one it had.
+const refuseUnknownModels = process.argv.includes("--refuse-unknown-models");
 // Optional newline-delimited JSON arrays of `{ value, name }` model options: each `session/new` consumes the next line
 // (holding the last) so tests can simulate a transient partial list or a sign-in switch between fresh opens.
 const modelsQueuePath = process.argv.includes("--models-queue")
@@ -645,6 +647,11 @@ function handle(message) {
       return;
     case "session/set_config_option": {
       const session = sessions.get(params.sessionId);
+      const known = session?.modelOptions ?? [];
+      if (refuseUnknownModels && params.configId === "model" && !known.some((o) => o.value === params.value)) {
+        send({ id, error: { code: -32602, message: `Unknown model ID: ${params.value}` } });
+        return;
+      }
       if (session && params.configId === "model") {
         session.model = params.value;
       }

@@ -3,6 +3,7 @@ import { insideSessionPassesOn } from "../agents/tools/policy/inside-session.js"
 import { isUnrecordedOperatorDashboardSession, readSourceSessionOrigin } from "../agents/turn-origin.js";
 import { resolveCommandAuthorization } from "../auto-reply/command-auth.js";
 import type { MsgContext } from "../auto-reply/templating.js";
+import { CONTACT_FAILURE_TEXT } from "../canon/contact-failure.js";
 import { loadConfig, type PlayerOneConfig } from "../config/config.js";
 import { type MessageOrigin, moreOutsideOrigin } from "../sessions/message-origin.js";
 import { cronJobOrigin } from "./origin-migration.js";
@@ -35,6 +36,89 @@ export function isCronCreatorChannelOwner(cfg: PlayerOneConfig, createdBy: CronJ
   } catch {
     return false;
   }
+}
+
+/** Where a job's text is sent, as `resolveDeliveryTarget` answers it. */
+export type CronTextTarget = { channel: string; to?: string; accountId?: string };
+
+/**
+ * Whether a job's text goes to the owner's own chat: its target is a person on that channel's owner list, by the check
+ * above. A target may carry the channel (`slack:U1`), the kind (`user:456`) or a topic beside the person's id. A group,
+ * a channel and a target given by name are nobody's own chat.
+ */
+export function isCronTargetOwner(cfg: PlayerOneConfig, target: CronTextTarget): boolean {
+  const { channel, accountId } = target;
+  let id = target.to?.trim() ?? "";
+  if (id.toLowerCase().startsWith(`${channel.toLowerCase()}:`)) {
+    id = id.slice(channel.length + 1);
+  }
+  id = id.replace(/^(?:user|dm):/i, "").replace(/:topic:\d+$/i, "");
+  return (
+    Boolean(id) &&
+    isCronCreatorChannelOwner(cfg, { provider: channel, senderId: id, ...(accountId ? { accountId } : {}) })
+  );
+}
+
+/**
+ * Normalize a channel target id for equality checks (strips channel prefix and user/dm prefix).
+ * Keeps any `:topic:<n>` suffix intact so distinct topics of one group do not collapse.
+ */
+export function normalizeCronTargetId(channel: string | undefined, to: string | undefined): string {
+  let id = to?.trim() ?? "";
+  const normalizedChannel = channel?.trim().toLowerCase() ?? "";
+  if (normalizedChannel && id.toLowerCase().startsWith(`${normalizedChannel}:`)) {
+    id = id.slice(normalizedChannel.length + 1);
+  }
+  return id
+    .replace(/^(?:user|dm):/i, "")
+    .trim()
+    .toLowerCase();
+}
+
+function splitCronTargetTopic(
+  channel: string | undefined,
+  to: string | undefined,
+  threadId?: string | number,
+): { id: string; topic: string } {
+  const normalized = normalizeCronTargetId(channel, to);
+  const topicMatch = /:topic:(\d+)$/i.exec(normalized);
+  const id = topicMatch ? normalized.slice(0, topicMatch.index).trim() : normalized;
+  const explicitThread = threadId !== undefined && threadId !== null ? String(threadId).trim().toLowerCase() : "";
+  const topic = explicitThread || (topicMatch?.[1]?.toLowerCase() ?? "");
+  return { id, topic };
+}
+
+/** Whether two resolved or configured cron targets refer to the same channel recipient and topic/thread. */
+export function isSameNormalizedCronTarget(
+  a: { channel?: string; to?: string; accountId?: string; threadId?: string | number },
+  b: { channel?: string; to?: string; accountId?: string; threadId?: string | number },
+): boolean {
+  const channelA = a.channel?.trim().toLowerCase() || "last";
+  const channelB = b.channel?.trim().toLowerCase() || "last";
+  if (channelA !== channelB) {
+    return false;
+  }
+  const targetA = splitCronTargetTopic(channelA === "last" ? undefined : channelA, a.to, a.threadId);
+  const targetB = splitCronTargetTopic(channelB === "last" ? undefined : channelB, b.to, b.threadId);
+  if (!targetA.id || !targetB.id || targetA.id !== targetB.id || targetA.topic !== targetB.topic) {
+    return false;
+  }
+  const acctA = a.accountId?.trim().toLowerCase() ?? "";
+  const acctB = b.accountId?.trim().toLowerCase() ?? "";
+  return !acctA || !acctB || acctA === acctB;
+}
+
+/**
+ * A failed job's words for whoever its target is: `reason` for the owner, `chosenPlaceText` where the target is a place
+ * picked for failures, the fixed sentence for anyone else.
+ */
+export function cronFailureTextFor(
+  cfg: PlayerOneConfig,
+  target: CronTextTarget,
+  reason: string,
+  chosenPlaceText?: string,
+): string {
+  return isCronTargetOwner(cfg, target) ? reason : (chosenPlaceText ?? CONTACT_FAILURE_TEXT);
 }
 
 /**

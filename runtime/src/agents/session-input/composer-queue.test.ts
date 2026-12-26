@@ -1,7 +1,7 @@
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { migratePlayerOneDb, PLAYER_ONE_DB_SCHEMA_VERSION } from "../../player-one-db/schema.js";
-import { createSessionInputDeliveryService } from "./service.js";
+import { createSessionInputDeliveryService, type SessionInputSteerCallbacks } from "./service.js";
 import { createSessionInputQueueStore, dropQueuedSessionInputsForSession } from "./store.js";
 import type { QueuedSessionInput, QueueSnapshot } from "./types.js";
 
@@ -213,6 +213,42 @@ describe("server-held composer queue (schema, store, service)", () => {
     service.resumeComposerQueue({ sessionKey });
     await service.waitForIdle();
     expect(delivered).toEqual(["teammate:msg-99", "composer-1"]);
+  });
+
+  it("never lets a queued fast mode count on the cost shown for an earlier change", () => {
+    const sessionKey = "agent:main:fast-queue";
+    const service = createSessionInputDeliveryService({
+      store: createSessionInputQueueStore(makeDb()),
+      logger,
+      pollMs: 5_000,
+      hasPersisted: () => false,
+      trySteer: () => false,
+      runTurn: async () => {},
+      appendFailureNotice: async () => {},
+      onComposerQueueSnapshot: () => {},
+    });
+    services.push(service);
+    let changes = 0;
+    const queue = (patch: Record<string, unknown>, unsetFields?: string[]) => {
+      changes += 1;
+      service.upsertComposerSessionSettings({
+        sessionKey,
+        author: { ownerAuthority: true },
+        idempotencyKey: `fast-${changes}`,
+        patch,
+        ...(unsetFields ? { unsetFields } : {}),
+      });
+      return service.getComposerQueueSnapshot(sessionKey).items[0]?.patch;
+    };
+    const shown = { fastMode: true, fastModeCostShown: true };
+
+    expect(queue(shown)).toEqual(shown);
+    expect(queue({ thinkingLevel: "high" })).toEqual({ ...shown, thinkingLevel: "high" });
+    expect(queue({ fastMode: false })).toEqual({ fastMode: false, thinkingLevel: "high" });
+    // A page left open from before the cost was shown sends the switch alone.
+    expect(queue({ fastMode: true })).toEqual({ fastMode: true, thinkingLevel: "high" });
+    expect(queue(shown)).toEqual({ ...shown, thinkingLevel: "high" });
+    expect(queue({}, ["fastMode"])).toEqual({ thinkingLevel: "high" });
   });
 
   it("holds lone-tail session-settings barrier visible, merges patches with unsetFields, blocks earlier steers, and applies atomically at turn boundary", async () => {
@@ -609,6 +645,180 @@ describe("server-held composer queue (schema, store, service)", () => {
     expect(paused.queue.items[0]?.idempotencyKey).toBe("steered-1");
     expect(paused.queue.items[0]?.state).toBe("paused");
     expect(paused.queue.items[0]?.editable).toBe(true);
+  });
+
+  describe("a queue that goes on again after a Stop", () => {
+    const sessionKey = "agent:main:webchat:goes-on-after-stop";
+
+    /**
+     * A chat whose turn is streaming, then stopped and still ending, then gone. While it ends a steer is armed for the
+     * next run; when it is gone nothing collects the armed ones, as when the session's lane goes quiet.
+     */
+    function makeStoppedChat(withdrawal: "withdrawn" | "stopping") {
+      const db = makeDb();
+      const store = createSessionInputQueueStore(db);
+      const ran: string[] = [];
+      const steered = new Map<string, SessionInputSteerCallbacks>();
+      const armed = new Map<string, SessionInputSteerCallbacks>();
+      let turn: "streaming" | "ending" | "gone" = "streaming";
+      const service = createSessionInputDeliveryService({
+        store,
+        logger,
+        pollMs: 60_000,
+        hasPersisted: () => false,
+        trySteer: (item, callbacks) => {
+          if (turn === "streaming" && item.composerItem) {
+            steered.set(item.idempotencyKey, callbacks);
+            callbacks.onQueued?.();
+            return true;
+          }
+          if (turn === "ending") {
+            armed.set(item.deliveryId, callbacks);
+            callbacks.onArmed?.();
+            return true;
+          }
+          callbacks.onRefused?.(turn === "streaming" ? "origin_mismatch" : "no_active_run");
+          return false;
+        },
+        withdrawSteer: () => withdrawal,
+        releaseArmedSteer: (item) => void armed.delete(item.deliveryId),
+        runTurn: async (item, _signal, onDispatchStart) => {
+          onDispatchStart();
+          ran.push(item.idempotencyKey);
+        },
+        appendFailureNotice: async () => {},
+        onComposerQueueSnapshot: () => {},
+      });
+      services.push(service);
+      // The streaming turn keeps the drain off the chat: the teammates' rows are leased meanwhile.
+      const holdTeammates = (until: number | null) =>
+        db
+          .prepare("UPDATE session_input_queue SET lease_owner = ?, lease_expires_at = ? WHERE composer_item = 0")
+          .run(until === null ? null : "running-turn", until);
+      return {
+        store,
+        service,
+        ran,
+        steered,
+        armed,
+        holdTeammates,
+        teammateWrites: (idempotencyKey: string) =>
+          service.deliver({
+            sessionKey,
+            idempotencyKey,
+            input: {
+              kind: "user",
+              text: idempotencyKey,
+              inputProvenance: { kind: "inter_session", sourceSessionKey: "agent:lead:main" },
+            },
+            steerMode: "defer",
+          }),
+        operatorWrites: (idempotencyKey: string) =>
+          service.enqueueComposerMessage({
+            delivery: {
+              sessionKey,
+              idempotencyKey,
+              input: { kind: "user", text: idempotencyKey },
+              steerMode: "interrupt",
+            },
+            steerMode: "interrupt",
+          }),
+        stopTurn: () => {
+          turn = "ending";
+          holdTeammates(null);
+        },
+        endTurn: () => {
+          turn = "gone";
+          for (const callbacks of armed.values()) {
+            callbacks.onExpired?.();
+          }
+          armed.clear();
+        },
+      };
+    }
+
+    it.each(["withdrawn", "stopping"] as const)(
+      "runs the operator's messages next, before older ones from other sessions (steer %s)",
+      async (withdrawal) => {
+        const chat = makeStoppedChat(withdrawal);
+        chat.teammateWrites("teammate-1");
+        chat.teammateWrites("teammate-2");
+        chat.holdTeammates(Date.now() + 600_000);
+        chat.service.start();
+        chat.operatorWrites("operator-1");
+        chat.operatorWrites("operator-2");
+        await vi.waitFor(() => expect(chat.steered.has("operator-1")).toBe(true));
+
+        // Stop, then the queue goes on while the stopped turn is still ending.
+        chat.stopTurn();
+        chat.service.pauseComposerQueue({ sessionKey, pauseReason: "user", revertUnread: true });
+        chat.service.resumeComposerQueue({ sessionKey });
+        for (const callbacks of chat.steered.values()) {
+          callbacks.onLost("aborted");
+        }
+        await vi.waitFor(() => expect(chat.armed.size).toBe(1));
+        await chat.service.drainNow();
+        expect(chat.ran).toEqual([]);
+
+        chat.endTurn();
+        await vi.waitFor(() => expect(chat.store.countQueued()).toBe(0));
+        expect(chat.ran).toEqual(["operator-1", "operator-2", "teammate-1", "teammate-2"]);
+      },
+    );
+
+    it("moves the operator's rows and settings changes ahead in their own order, and later rows stay behind", () => {
+      const chat = makeStoppedChat("withdrawn");
+      const order = () => {
+        const claimed: string[] = [];
+        for (;;) {
+          const [head] = chat.store.claimReadyHeads({ owner: "reader", now: Date.now(), leaseMs: 60_000, limit: 5 });
+          if (!head) {
+            return claimed;
+          }
+          claimed.push(head.idempotencyKey);
+          chat.store.finish({
+            deliveryId: head.deliveryId,
+            owner: "reader",
+            sessionKey,
+            idempotencyKey: head.idempotencyKey,
+            outcome: "processed",
+            now: Date.now(),
+          });
+        }
+      };
+      chat.teammateWrites("teammate-1");
+      chat.operatorWrites("operator-1");
+      chat.service.upsertComposerSessionSettings({
+        sessionKey,
+        idempotencyKey: "settings-1",
+        patch: { model: "openai/gpt-5" },
+        author: { ownerAuthority: true },
+      });
+      chat.operatorWrites("operator-2");
+      chat.service.pauseComposerQueue({ sessionKey, pauseReason: "user" });
+      chat.service.resumeComposerQueue({ sessionKey });
+      chat.teammateWrites("teammate-2");
+      chat.operatorWrites("operator-3");
+
+      expect(order()).toEqual(["operator-1", "settings-1", "operator-2", "teammate-1", "teammate-2", "operator-3"]);
+    });
+
+    it("still puts a restart continuation before a queue that moved ahead", () => {
+      const chat = makeStoppedChat("withdrawn");
+      chat.teammateWrites("teammate-1");
+      chat.operatorWrites("operator-1");
+      chat.service.pauseComposerQueue({ sessionKey, pauseReason: "user" });
+      chat.service.resumeComposerQueue({ sessionKey });
+      chat.store.enqueue({
+        sessionKey,
+        idempotencyKey: "restart-continuation",
+        input: { kind: "user", text: "Continue" },
+        consumeOnClaim: true,
+      });
+
+      const claimed = chat.store.claimReadyHeads({ owner: "reader", now: Date.now(), leaseMs: 60_000, limit: 5 });
+      expect(claimed.map((item) => item.idempotencyKey)).toEqual(["restart-continuation"]);
+    });
   });
 
   it("preserves session-settings barriers when reordering waiting messages and supports edit and clear", () => {

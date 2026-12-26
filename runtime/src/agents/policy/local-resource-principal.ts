@@ -33,6 +33,7 @@
 import * as fs from "node:fs";
 import { resolveAgentExecutionKind, type AgentExecutionKind } from "../../canon/agent-execution-kind.js";
 import {
+  isActiveSandboxMode,
   LOCAL_RESOURCE_PRINCIPAL_DENIAL,
   resolveAgentLocalResourcePrincipalFromEntry,
   resolveEffectiveSandboxBlock,
@@ -40,15 +41,81 @@ import {
 } from "../../canon/agent-local-resource-principal.js";
 import { resolvePlayerOneConfigPath } from "../../canon/paths.js";
 import { agentsDirFingerprint } from "../../config/agent-files.js";
+import { canonicalizeMainSessionAlias, resolveAgentMainSessionKey } from "../../config/sessions/main-session.js";
+import type { SessionScope } from "../../config/sessions/types.js";
 import { createAgentEntryCache, type AgentEntryCache } from "./agent-entry-cache.js";
 
 type PrincipalRow = {
   principal: AgentLocalResourcePrincipal;
   /** The principal from the agent's own entry, without the instance's default jail. */
   ownPrincipal: AgentLocalResourcePrincipal;
+  /** Normalized effective sandbox mode when active (`agent.sandbox?.mode ?? defaults.sandbox?.mode`), or null. */
+  effectiveSandboxMode: string | null;
   kind: AgentExecutionKind | null;
 };
-type PrincipalProjection = Map<string, PrincipalRow>;
+type SessionMainConfig = { scope?: SessionScope; mainKey?: string };
+type PrincipalProjection = {
+  rows: Map<string, PrincipalRow>;
+  /** Active `agents.defaults.sandbox.mode` for unregistered agents, or null when off. */
+  defaultSandboxMode: string | null;
+  session?: SessionMainConfig;
+};
+
+function activeDefaultSandboxMode(defaultSandbox: unknown): string | null {
+  if (!isActiveSandboxMode(defaultSandbox)) {
+    return null;
+  }
+  const mode = (defaultSandbox as { mode?: unknown }).mode;
+  return typeof mode === "string" ? mode.trim() : null;
+}
+
+function normalizeSessionMainConfig(raw: Record<string, unknown> | undefined): SessionMainConfig | undefined {
+  if (!raw) {
+    return undefined;
+  }
+  const scope = raw.scope === "global" || raw.scope === "per-sender" ? raw.scope : undefined;
+  const mainKey = typeof raw.mainKey === "string" && raw.mainKey.trim() ? raw.mainKey.trim() : undefined;
+  return scope || mainKey ? { ...(scope ? { scope } : {}), ...(mainKey ? { mainKey } : {}) } : undefined;
+}
+
+function isMainSessionForAgent(agentId: string, sessionKey: string, session?: SessionMainConfig): boolean {
+  const cfg = session ? { session } : undefined;
+  const mainSessionKey = session?.scope === "global" ? "global" : resolveAgentMainSessionKey({ cfg, agentId });
+  return canonicalizeMainSessionAlias({ cfg, agentId, sessionKey }).trim() === mainSessionKey.trim();
+}
+
+function defaultPrincipalFor(
+  projection: PrincipalProjection,
+  agentId: string,
+  sessionKey?: string | null,
+): AgentLocalResourcePrincipal {
+  if (!projection.defaultSandboxMode) {
+    return "local";
+  }
+  if (projection.defaultSandboxMode !== "non-main") {
+    return "sandboxed";
+  }
+  const key = sessionKey?.trim();
+  if (!key) {
+    return "local";
+  }
+  return isMainSessionForAgent(agentId, key, projection.session) ? "local" : "sandboxed";
+}
+
+function rowPrincipalFor(
+  row: PrincipalRow,
+  projection: PrincipalProjection,
+  agentId: string,
+  sessionKey?: string | null,
+): AgentLocalResourcePrincipal {
+  if (row.principal === "sandboxed" && row.effectiveSandboxMode === "non-main") {
+    const key = sessionKey?.trim();
+    if (key && isMainSessionForAgent(agentId, key, projection.session)) {
+      return "local";
+    }
+  }
+  return row.principal;
+}
 
 // Built on first use, never at module scope: see the note in
 // `./agent-entry-cache.ts` on the import cycle and `__name is not a function`.
@@ -57,9 +124,9 @@ let principalCache: AgentEntryCache<PrincipalProjection> | null = null;
 function principals(): AgentEntryCache<PrincipalProjection> {
   principalCache ??= createAgentEntryCache<PrincipalProjection>({
     stateKey: Symbol.for("player-one.agents.local-resource-principal-cache"),
-    empty: () => new Map(),
-    project: (entries, defaults) => {
-      const rows: PrincipalProjection = new Map();
+    empty: () => ({ rows: new Map(), defaultSandboxMode: null }),
+    project: (entries, defaults, session) => {
+      const rows = new Map<string, PrincipalRow>();
       // THE INSTANCE'S DEFAULT JAIL IS PART OF THE ANSWER, and leaving it out
       // made this disagree with the runtime about a whole class of agents. The
       // call-time tool gate reads `agentCfg?.sandbox?.mode ??
@@ -75,18 +142,25 @@ function principals(): AgentEntryCache<PrincipalProjection> {
           continue;
         }
         const shaped = entry as { runtime?: { type?: unknown } | null; sandbox?: unknown };
+        const effectiveSandbox = resolveEffectiveSandboxBlock(shaped.sandbox, defaultSandbox);
         rows.set(entry.id, {
           principal: resolveAgentLocalResourcePrincipalFromEntry({
             ...shaped,
             // Same mode precedence as `resolveSandboxConfigForAgent` and the
             // call-time tool gate: `agent.sandbox?.mode ?? defaults.sandbox?.mode`.
-            sandbox: resolveEffectiveSandboxBlock(shaped.sandbox, defaultSandbox),
+            sandbox: effectiveSandbox,
           }),
           ownPrincipal: resolveAgentLocalResourcePrincipalFromEntry(shaped),
+          effectiveSandboxMode: activeDefaultSandboxMode(effectiveSandbox),
           kind: resolveAgentExecutionKind(shaped.runtime),
         });
       }
-      return rows;
+      const sessionCfg = normalizeSessionMainConfig(session);
+      return {
+        rows,
+        defaultSandboxMode: activeDefaultSandboxMode(defaultSandbox),
+        ...(sessionCfg ? { session: sessionCfg } : {}),
+      };
     },
   });
   return principalCache;
@@ -96,19 +170,29 @@ function rowFor(agentId: string | null | undefined): PrincipalRow | undefined {
   if (typeof agentId !== "string" || !agentId) {
     return undefined;
   }
-  return principals().value().get(agentId);
+  return principals().value().rows.get(agentId);
 }
 
 /**
  * What this agent id may touch here.
  *
- * An id with no registration answers `local`, which is what the two predicates
- * this replaces both answered and what a files-only registration is. See the
- * canon module for why that is the honest answer rather than the permissive
- * one.
+ * An id with no registration inherits `agents.defaults.sandbox` when active (with `mode: "non-main"` keeping the
+ * agent's main session `local` and sandboxing non-main sessions when `sessionKey` is given), and otherwise answers
+ * `local`.
  */
-export function resolveAgentLocalResourcePrincipal(agentId: string | null | undefined): AgentLocalResourcePrincipal {
-  return rowFor(agentId)?.principal ?? "local";
+export function resolveAgentLocalResourcePrincipal(
+  agentId: string | null | undefined,
+  opts?: { sessionKey?: string | null },
+): AgentLocalResourcePrincipal {
+  if (typeof agentId !== "string" || !agentId) {
+    return "local";
+  }
+  const projection = principals().value();
+  const row = projection.rows.get(agentId);
+  if (row) {
+    return rowPrincipalFor(row, projection, agentId, opts?.sessionKey);
+  }
+  return defaultPrincipalFor(projection, agentId, opts?.sessionKey);
 }
 
 /** True when this agent may touch this instance's resources at all. */
@@ -124,8 +208,8 @@ export function agentHasLocalResourcePrincipal(agentId: string | null | undefine
  * to HAND OVER a resource asks for the principal instead, so that `none` is a
  * case it has to answer rather than one it can read as "not jailed".
  */
-export function isAgentJailed(agentId: string | null | undefined): boolean {
-  return readAgentJailStatus(agentId) !== "not_jailed";
+export function isAgentJailed(agentId: string | null | undefined, opts?: { sessionKey?: string | null }): boolean {
+  return readAgentJailStatus(agentId, opts) !== "not_jailed";
 }
 
 /**
@@ -152,8 +236,11 @@ export function isAgentJailed(agentId: string | null | undefined): boolean {
  */
 export type AgentJailStatus = "jailed" | "not_jailed" | "unknown";
 
-export function readAgentJailStatus(agentId: string | null | undefined): AgentJailStatus {
-  return jailStatusBy(agentId, "principal");
+export function readAgentJailStatus(
+  agentId: string | null | undefined,
+  opts?: { sessionKey?: string | null },
+): AgentJailStatus {
+  return jailStatusBy(agentId, "principal", opts?.sessionKey);
 }
 
 /**
@@ -171,14 +258,22 @@ export function isAgentJailedByItsOwnBlock(agentId: string | null | undefined): 
   return jailStatusBy(agentId, "ownPrincipal") !== "not_jailed";
 }
 
-function jailStatusBy(agentId: string | null | undefined, field: "principal" | "ownPrincipal"): AgentJailStatus {
+function jailStatusBy(
+  agentId: string | null | undefined,
+  field: "principal" | "ownPrincipal",
+  sessionKey?: string | null,
+): AgentJailStatus {
   if (typeof agentId !== "string" || !agentId) {
     return "not_jailed";
   }
   const { value, stale } = principals().read();
-  const row = value.get(agentId);
+  const row = value.rows.get(agentId);
   if (row) {
-    return row[field] === "sandboxed" ? "jailed" : "not_jailed";
+    const resolved = field === "principal" ? rowPrincipalFor(row, value, agentId, sessionKey) : row.ownPrincipal;
+    return resolved === "sandboxed" ? "jailed" : "not_jailed";
+  }
+  if (field === "principal" && defaultPrincipalFor(value, agentId, sessionKey) === "sandboxed") {
+    return "jailed";
   }
   if (!stale || nothingRegisteredAnywhere()) {
     return "not_jailed";
@@ -239,7 +334,7 @@ export function assertAgentHasLocalResourcePrincipal(
 /** Every agent id with this principal, sorted. */
 export function listAgentIdsWithPrincipal(principal: AgentLocalResourcePrincipal): string[] {
   const ids: string[] = [];
-  for (const [id, row] of principals().value()) {
+  for (const [id, row] of principals().value().rows) {
     if (row.principal === principal) {
       ids.push(id);
     }
@@ -250,7 +345,7 @@ export function listAgentIdsWithPrincipal(principal: AgentLocalResourcePrincipal
 /** Every agent id registered with this execution kind, sorted. */
 export function listAgentIdsWithExecutionKind(kind: AgentExecutionKind): string[] {
   const ids: string[] = [];
-  for (const [id, row] of principals().value()) {
+  for (const [id, row] of principals().value().rows) {
     if (row.kind === kind) {
       ids.push(id);
     }

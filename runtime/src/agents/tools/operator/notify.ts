@@ -68,7 +68,7 @@ export function createOperatorNotifyTool(
       // 2026-10-20): its turns are a public visitor's, and a push to the
       // operator is not theirs to word. The floor, the ceiling and every turn's
       // allow list leave it out; this is the refusal for a path that did not.
-      if (isAgentJailed(agentId)) {
+      if (isAgentJailed(agentId, { sessionKey })) {
         throw new PlatformRefusalError(
           "operator_notify is not available to a sandboxed agent. Record what the owner should know with suggestion_record.",
         );

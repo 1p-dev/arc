@@ -206,9 +206,15 @@ describe("provider auth-choice contract", () => {
       allowSecretRefPrompt: false,
     });
 
+    // The first sign-in keeps `:default`; the second gets a random opaque id, so read it back.
+    const profileIds = Object.keys(second.config.auth?.profiles ?? {});
+    expect(profileIds).toHaveLength(2);
+    expect(profileIds).toContain("minimax-portal:default");
+    const secondProfileId = profileIds.find((profileId) => profileId !== "minimax-portal:default") ?? "";
+    expect(secondProfileId).toMatch(/^minimax-portal:acct-[0-9a-f]{8}$/);
     expect(second.config.auth?.profiles).toMatchObject({
       "minimax-portal:default": { provider: "minimax-portal", mode: "oauth" },
-      "minimax-portal:account-2": { provider: "minimax-portal", mode: "oauth" },
+      [secondProfileId]: { provider: "minimax-portal", mode: "oauth" },
     });
     const stored = await readAuthProfilesForAgent<{
       profiles?: Record<string, StoredAuthProfile>;
@@ -217,12 +223,12 @@ describe("provider auth-choice contract", () => {
       provider: "minimax-portal",
       oauthRef: { source: "vault", provider: "player-one" },
     });
-    expect(stored.profiles?.["minimax-portal:account-2"]).toMatchObject({
+    expect(stored.profiles?.[secondProfileId]).toMatchObject({
       provider: "minimax-portal",
       oauthRef: { source: "vault", provider: "player-one" },
     });
     const firstCredential = stored.profiles?.["minimax-portal:default"] as OAuthCredential;
-    const secondCredential = stored.profiles?.["minimax-portal:account-2"] as OAuthCredential;
+    const secondCredential = stored.profiles?.[secondProfileId] as OAuthCredential; // secret-scan-ok: a lookup, not a value
     await expect(
       resolveOAuthProfileCredential({
         profileId: "minimax-portal:default",
@@ -231,7 +237,7 @@ describe("provider auth-choice contract", () => {
     ).resolves.toMatchObject({ access: "access-first", refresh: "refresh-first" });
     await expect(
       resolveOAuthProfileCredential({
-        profileId: "minimax-portal:account-2",
+        profileId: secondProfileId,
         credential: secondCredential,
       }),
     ).resolves.toMatchObject({ access: "access-second", refresh: "refresh-second" });

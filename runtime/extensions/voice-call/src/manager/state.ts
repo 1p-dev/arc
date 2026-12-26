@@ -1,4 +1,10 @@
-import { TerminalStates, type CallRecord, type CallState, type TranscriptEntry } from "../types.js";
+import {
+  TerminalStates,
+  type AccountPoolRefusal,
+  type CallRecord,
+  type CallState,
+  type TranscriptEntry,
+} from "../types.js";
 
 const ConversationStates = new Set<CallState>(["speaking", "listening"]);
 
@@ -38,4 +44,19 @@ export function addTranscriptEntry(call: CallRecord, speaker: "bot" | "user", te
     isFinal: true,
   };
   call.transcript.push(entry);
+}
+
+/** What a refused call's record keeps as `metadata.accountPoolRefusal`. */
+export function refusalRecord({
+  line,
+  pool,
+  reason,
+  project,
+}: AccountPoolRefusal): AccountPoolRefusal & { at: number } {
+  return { at: Date.now(), line, ...(pool ? { pool } : {}), reason, ...(project ? { project } : {}) };
+}
+
+/** Whether the line's account pool refused this call, which is then being told so and ended. */
+export function isRefusedByPool(call: CallRecord | undefined): boolean {
+  return call?.metadata?.accountPoolRefusal !== undefined;
 }

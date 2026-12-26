@@ -106,10 +106,10 @@ export function backupInfoText(input: BackupInfoInput): string {
   );
   const emptyHomes = input.emptyHomes ?? 0;
   const lines = [
-    "A Player One backup",
+    "An Arc backup",
     "",
     `Made: ${when(input.createdAt, input.timeZone)}`,
-    `Player One version: ${VERSION_RE.test(input.version) ? input.version : "unknown"}`,
+    `Arc version: ${VERSION_RE.test(input.version) ? input.version : "unknown"}`,
     `Covers: ${input.wholeInstance ? "the whole instance, with its settings" : "chosen items"}`,
     `Holds: ${holds.length > 0 ? holds.join(", ") : "nothing counted"}`,
     ...(!input.wholeInstance && emptyHomes > 0
@@ -126,7 +126,7 @@ export function backupInfoText(input: BackupInfoInput): string {
       : "Encryption: not encrypted. It still holds every chat, contact and file it covers, so keep it somewhere safe.",
     `Parts: ${count(input.partCount, "part", "parts")}, ${size(input.totalBytes)} in all`,
     "",
-    "To restore: keep every part, the manifest and this file together. In Player One, open Backups, then Restore, and drop them all in, or drop the single file if you downloaded the backup as one.",
+    "To restore: keep every part, the manifest and this file together. In Arc, open Backups, then Restore, and drop them all in, or drop the single file if you downloaded the backup as one.",
     "",
   ];
   return lines.join("\n");

@@ -36,12 +36,19 @@ import {
 import { compareServingProviders, normaliseProviderForOrder } from "../../canon/provider-preference.js";
 import { isModelNeed, type RankedModelNeed } from "../../catalog/curated-models.js";
 import { loadConfig } from "../../config/config.js";
-import { AUTO_NOTE_MAX_CHARS, isRoutingOnLimit, ROUTING_ON_LIMIT } from "../../config/types.model-routing.js";
+import {
+  AUTO_NOTE_MAX_CHARS,
+  isRoutingOnLimit,
+  type ModelRoutingConfig,
+  ROUTING_ON_LIMIT,
+} from "../../config/types.model-routing.js";
 import { withLoopbackGateway } from "../../gateway/loopback/client.js";
 import { resolveAgentModelChoice } from "../agent-model-choice.js";
 import { resolveSessionAgentIds } from "../agent-scope.js";
+import { agentNamedAccountRefusal } from "../auth-profiles/agent-named-account.js";
 import { autoHasRoutableChoice } from "../auto-model/available.js";
 import { evaluateAvailability } from "../availability/evaluate.js";
+import { knownCanBill } from "../availability/known-can-bill.js";
 import { HARNESS_PIN_GATE } from "../harness-chat-model/pin-gate.js";
 import { accountKindServed, billingPhraseServingKind, isSubscriptionServed } from "../model-billing.js";
 import { modelKey } from "../model-key.js";
@@ -49,16 +56,18 @@ import { splitTrailingAuthProfile } from "../model-ref-profile.js";
 import { buildModelAliasIndex, parseModelRef, resolveModelRefFromString } from "../model-selection.js";
 import { normalizeProviderId } from "../provider-id.js";
 import { providerDisplayName } from "../providers/provider-issue.js";
+import { accountNamingRef, entriesRunNow, newAccountNameRefusal } from "../routing/agent-named-entries.js";
 import { readChatRowJudge } from "../routing/chat-row-routability.js";
 import { listRefModels } from "../routing/list-ref.js";
 import type { DefaultRule } from "../routing/needs.js";
 import { orderConnectedProviders, resolveProviderConnectivity } from "../routing/router.js";
 import { hasModelPinGrant, redeemModelPinGrant, setModelSwitch, setSessionRoute } from "../routing/store.js";
 import { askForAccess } from "./permission-request-tool.js";
-import type { OperatorDeviceTurn } from "./policy/operator-devices.js";
+import { describeOperatorDeviceDenial, type OperatorDeviceTurn } from "./policy/operator-devices.js";
 import { type BillingRow, billingPutAhead } from "./routing-billing-ahead.js";
 import { normalizeChainEntries } from "./routing-chain-entries.js";
 import {
+  agentRuleIndex,
   billingRowsPutAhead,
   type ChatRouteTarget,
   type ListRef,
@@ -69,6 +78,8 @@ import {
 import {
   isRoutingPoolAction,
   lookupProjectByIdOrName,
+  previewPoolNeedsOperator,
+  resolveRoutingWriteDenial,
   ROUTING_POOL_ACTIONS,
   runRoutingPoolAction,
 } from "./routing-pools.js";
@@ -83,6 +94,7 @@ import {
   outsideRoutingSwitchOffRefusal,
   outsideRoutingWarning,
 } from "./routing-row-words.js";
+import { unknownSandboxedAccount, withSandboxedProfileIds } from "./sandboxed-profile-ids.js";
 
 function ok(data: Record<string, unknown>) {
   return { status: "ok", ...data };
@@ -98,7 +110,109 @@ type SimulateAnswer = {
   route?: SimulatedRoute;
   effort?: unknown;
   passedOver?: Array<{ ref: string; reason?: string; why?: string }>;
+  activePool?: { id?: string; name?: string; source?: string; exists?: boolean; payerSummary?: string };
+  sessionPool?: unknown;
+  projectPoolPolicy?: unknown;
+  chosenBy?: unknown;
+  routeDecision?: unknown;
+  needSource?: unknown;
+  fellBack?: unknown;
+  reason?: unknown;
 };
+
+type EligibleHarnessRow = { harness: string; eligible: boolean; code?: string; reason?: string };
+type EligibleHarnessesAnswer = {
+  entry?: string;
+  model?: string;
+  pool?: { id: string; name: string };
+  harnesses?: EligibleHarnessRow[];
+};
+
+function chainHasHarnessPreference(models: readonly string[] | null | undefined): boolean {
+  if (!Array.isArray(models)) {
+    return false;
+  }
+  return models.some((raw) => {
+    const parsed = splitTrailingThinkingLevel(raw);
+    return parsed.harness !== undefined || parsed.invalidHarness !== undefined;
+  });
+}
+
+function whenTargetsHarnessScope(when: unknown): boolean {
+  if (!Array.isArray(when)) {
+    return false;
+  }
+  return when.some((cond) => {
+    if (!cond || typeof cond !== "object") {
+      return false;
+    }
+    const rec = cond as { provider?: unknown; op?: unknown; value?: unknown };
+    if (typeof rec.provider !== "string" || rec.provider.trim().toLowerCase() !== "scope") {
+      return false;
+    }
+    const op = typeof rec.op === "string" ? rec.op.trim().toLowerCase() : "eq";
+    if (op === "matches") {
+      return true;
+    }
+    const values = Array.isArray(rec.value) ? rec.value : [rec.value];
+    return values.some((v) => typeof v === "string" && v.trim().toLowerCase().startsWith("harness:"));
+  });
+}
+
+function listRefTargetsHarness(table: RoutingTable, use: ListRef | undefined): boolean {
+  if (!use) {
+    return false;
+  }
+  if ("models" in use) {
+    return chainHasHarnessPreference(use.models);
+  }
+  if ("list" in use) {
+    return chainHasHarnessPreference(table.lists?.[use.list]?.models);
+  }
+  return false;
+}
+
+function ruleTargetsHarness(rule: RoutingRule | undefined, table?: RoutingTable): boolean {
+  if (!rule) {
+    return false;
+  }
+  if (whenTargetsHarnessScope(rule.when)) {
+    return true;
+  }
+  return listRefTargetsHarness(table ?? {}, rule.use);
+}
+
+function tableHasHarnessRule(table: RoutingTable): boolean {
+  if (listRefTargetsHarness(table, table.default)) {
+    return true;
+  }
+  if ((table.rules ?? []).some((rule) => ruleTargetsHarness(rule, table))) {
+    return true;
+  }
+  return Object.values(table.lists ?? {}).some((entry) => chainHasHarnessPreference(entry?.models));
+}
+
+/**
+ * A sandboxed caller receives each harness's `code` without its descriptive sentence.
+ */
+function summarizeHarnessEligibility(answer: EligibleHarnessesAnswer, sandboxed: boolean) {
+  const rows = Array.isArray(answer.harnesses) ? answer.harnesses : [];
+  const harnesses = sandboxed ? rows.map(({ reason: _reason, ...row }) => row as EligibleHarnessRow) : rows;
+  return {
+    ...(answer.entry ? { entry: answer.entry } : {}),
+    ...(answer.model ? { model: answer.model } : {}),
+    ...(answer.pool ? { pool: answer.pool } : {}),
+    harnesses,
+    eligible: harnesses.filter((h) => h.eligible).map((h) => h.harness),
+    ineligible: harnesses
+      .filter((h) => !h.eligible)
+      .map((h) => ({
+        harness: h.harness,
+        ...(h.code ? { code: h.code } : {}),
+        ...(h.reason ? { reason: h.reason } : {}),
+      })),
+  };
+}
 
 /** A `models.list` row, as far as Simulate reads it: the runtime's own level and phrase for the row. */
 type ListedChatRow = { provider: string; id: string; billing?: string; decidedBy?: DecidingLevel };
@@ -219,6 +333,26 @@ function withTableLock<T>(fn: () => Promise<T>): Promise<T> {
   const run = tableWriteChain.then(fn, fn);
   tableWriteChain = run.catch(() => {});
   return run;
+}
+
+/** What the route a set_default, set_agent or set_rule writes runs now, under the conditions it would have. */
+function routeRunsNow(table: ModelRoutingConfig, action: string, params: Record<string, unknown>): string[] {
+  if (action === "set_default") {
+    return entriesRunNow(table, "default");
+  }
+  if (action === "set_agent") {
+    const agentId = typeof params.agentId === "string" ? params.agentId.trim() : "";
+    const own = agentRuleIndex((table.rules ?? []) as RoutingRule[], agentId);
+    const when = [{ provider: "agent", value: agentId }];
+    return entriesRunNow(table, { rule: (rule) => rule === table.rules?.[own], when });
+  }
+  const ruleId = typeof params.ruleId === "string" ? params.ruleId.trim() : "";
+  const when = Array.isArray(params.when)
+    ? (params.when as NonNullable<ModelRoutingConfig["rules"]>[number]["when"]).filter(
+        (one) => one && typeof one.provider === "string" && one.value !== undefined,
+      )
+    : [];
+  return entriesRunNow(table, { rule: (rule) => rule.id === ruleId, when });
 }
 
 function parseModels(params: Record<string, unknown>): string[] | null {
@@ -560,8 +694,9 @@ async function gateRouteOutsideRouting(params: {
       }),
     };
   }
-  const hasKnownAccounts = availVerdicts.some((verdict) => verdict.accounts.length > 0);
-  const anyCanBill = hasKnownAccounts ? availVerdicts.some((verdict) => verdict.canBill) : undefined;
+  // As the card says it: no bill only when every row is known to add none.
+  const rowsCanBill = new Set(outside.map((row) => knownCanBill("chat", row)));
+  const anyCanBill = rowsCanBill.has(true) ? true : rowsCanBill.has(undefined) ? undefined : false;
   const primaryReason = availVerdicts[0]?.reason;
   const instruction = typeof params.params.instruction === "string" ? params.params.instruction : undefined;
   const choices = await Promise.all(
@@ -622,6 +757,7 @@ async function gateRouteOutsideRouting(params: {
       ...(accountKind ? { accountKind } : {}),
       route: { target, models },
       outsideRouting: keys,
+      ...(anyCanBill === false ? { cannotBill: true as const } : {}),
     },
     reason: params.reason || `route ${describeChatRouteTarget(target)} through ${subject}`,
     sessionKey: params.sessionKey,
@@ -831,17 +967,29 @@ async function chainWarnings(models: string[]): Promise<string | undefined> {
   return warnings.length > 0 ? warnings.join("\n") : undefined;
 }
 
+/** The params of `routing` that carry account ids: pool account/sign-in lists, and a chain entry's pinned account. */
+const ROUTING_PROFILE_ID_PARAMS = {
+  list: ["harnessSignInRefs", "accountOrder"],
+  modelRefs: ["entry"],
+  modelRefLists: ["models"],
+} as const;
+
 export function createRoutingTool(registrationCtx?: {
   sessionKey?: string;
+  runId?: string;
+  senderIsOwner?: boolean;
   /** The run's own facts, so a card is raised only from the operator's own chats (as the models tool raises one). */
   operatorDeviceTurn?: OperatorDeviceTurn;
+  /** The caller's exec runs in a sandbox: it reads account ids that may name the person as stand-ins. */
+  sandboxed?: boolean;
 }) {
   const registrationSessionKey = typeof registrationCtx?.sessionKey === "string" ? registrationCtx.sessionKey : "";
-  return {
+  const registrationRunId = typeof registrationCtx?.runId === "string" ? registrationCtx.runId : undefined;
+  const tool = {
     name: "routing",
     label: "Model routing (rules / chains / simulate)",
     description:
-      "The Model Router: manages ordered fallback chains and rules matching `agent`, `surface`, `voice`, `task`, `job`, `flow`, `channel`, and `scope` (first match wins; default chain is not inherited; changes apply from the next message). Load the `config-routing` skill for precedence, billing-order cards, outside-routing rules, and recipes. Actions: `get` (default) reads the full routing table and diagnostics. `simulate` previews the chain, billing, and passed-over rows for a context. `set_default`, `set_agent`, `set_rule` (by `ruleId`, `when`, `models` or `need`, optional `role` and `position`), and `set_chat` write routes (empty `models` clears; pass `need: 'fast'` or `'cheap'` instead of `models` to route by need). `remove_rule` deletes by `ruleId` or `ruleIds` (prefer `ruleIds` for batches). `set_provider_order` sets operator provider priority. `agents_may_ask` (`on: false`) turns off the outside-routing switch (only the operator turns it on). `set_auto_note` sets operator guidance for Auto when asked. `profiles`, `set_profile`, `remove_profile`, and `assign_profile` manage harness and agent routing profiles (a profile never adds accounts outside `harness_pools`). `pools`, `assign_pool` (`scope: 'session' | 'agent' | 'project'`), `check_pool_capability`, `set_pool_placement`, `set_pool_harness_sign_ins`, and `set_pool_allowed_harnesses` inspect and configure account pools (agent/project assignments, placement, harness sign-in refs, allowed harnesses, and cross-payer session assignments raise an operator confirmation card). `set_placement_stop` (`stopPercentLeft`: 0-50, or null for the default 3) asks the operator on a card to change how much is left on an account when it takes no new session, for every pool. Chain format and safety stops: entries are `provider/model-id` with optional `[level]` (check `models(action=levels)` first). Putting a pay-per-use model or provider ahead of plan rows asks the operator on an approval card (`reason` required, even for main). Never put an outside-routing model on a route without the operator's recorded instruction (`instruction`) or approval card.",
+      "The Model Router: manages ordered fallback chains and rules matching `agent`, `surface`, `voice`, `task`, `job`, `flow`, `channel`, and `scope` (first match wins; default chain is not inherited; changes apply from the next message). Load the `config-routing` skill for precedence, billing-order cards, outside-routing rules, and recipes. Actions: `get` (default) reads the full routing table and diagnostics. `simulate` previews the chain, pool, billing, passed-over rows, and harness eligibility for a context. `eligible_harnesses` explains which harnesses can or cannot run an optional `entry` for an agent, project, or pool without launching or spending. `set_default`, `set_agent`, `set_rule` (by `ruleId`, `when`, `models` or `need`, optional `role` and `position`; or `ruleId` + `position` alone to reorder), and `set_chat` write routes (empty `models` clears; pass `need: 'fast'` or `'cheap'` instead of `models` to route by need). `remove_rule` deletes by `ruleId` or `ruleIds` (prefer `ruleIds` for batches). `set_provider_order` sets operator provider priority. `agents_may_ask` (`on: false`) turns off the outside-routing switch (only the operator turns it on). `set_auto_note` sets operator guidance for Auto when asked. `profiles`, `set_profile`, `remove_profile`, and `assign_profile` manage harness and agent routing profiles (a profile never adds accounts outside `harness_pools`). `pools`, `project_resources` (what a project can use: effective pool, permitted harnesses, models, machines, sign-ins, quota, capacity), `create_pool`, `update_pool`, `delete_pool`, `assign_pool` (`scope: 'session' | 'agent' | 'project'`; pass `poolId: null` on `scope: 'agent'` to unassign), `check_pool_capability`, `set_pool_placement`, `set_pool_harness_sign_ins`, and `set_pool_allowed_harnesses` inspect and configure account pools (pool create/update/delete, agent/project assignments and unassign, placement, harness sign-in refs, allowed harnesses, and cross-payer session assignments raise an operator confirmation card). `set_placement_stop` (`stopPercentLeft`: 0-50, or null for the default 3) asks the operator on a card to change how much is left on an account when it takes no new session, for every pool. Chain format and safety stops: entries are `provider/model-id` with optional `[level]`, `[harness=<id>]`, or `[level,harness=<id>]` (check `models(action=levels)` first; omitting harness means Auto). Putting a pay-per-use model or provider ahead of plan rows asks the operator on an approval card (`reason` required, even for main). Never put an outside-routing model on a route without the operator's recorded instruction (`instruction`) or approval card.",
     parameters: {
       type: "object",
       properties: {
@@ -850,6 +998,7 @@ export function createRoutingTool(registrationCtx?: {
           enum: [
             "get",
             "simulate",
+            "eligible_harnesses",
             "set_default",
             "set_agent",
             "set_rule",
@@ -863,6 +1012,11 @@ export function createRoutingTool(registrationCtx?: {
           ],
           description: "What to do. Defaults to 'get'.",
         },
+        entry: {
+          type: "string",
+          description:
+            "eligible_harnesses / simulate (optional): chain entry to check harness compatibility for (e.g. 'anthropic/claude-sonnet-4-5[high,harness=claude]').",
+        },
         profile: {
           type: ["string", "null"],
           description:
@@ -871,18 +1025,38 @@ export function createRoutingTool(registrationCtx?: {
         poolId: {
           type: ["string", "null"],
           description:
-            "assign_pool / check_pool_capability / set_pool_placement / set_pool_harness_sign_ins / set_pool_allowed_harnesses: target account pool id (e.g. 'default', 'studio'). For scope='project', sets the project's defaultPoolId (pass null to clear to inherit Default Pool). Crossing outside the project's allowedPools raises an operator confirmation card.",
+            "update_pool / delete_pool / assign_pool / check_pool_capability / set_pool_placement / set_pool_harness_sign_ins / set_pool_allowed_harnesses: target account pool id (e.g. 'default', 'studio'). For scope='project', sets the project's defaultPoolId (pass null to clear it: chats then use the first allowed pool, or the Default Pool when there is no list). For scope='agent', pass null to unassign the agent's pool. Crossing outside the project's allowedPools raises an operator confirmation card.",
+        },
+        name: {
+          type: "string",
+          description: "create_pool / update_pool: human display name for the account pool (up to 120 characters).",
+        },
+        accountOrder: {
+          type: "array",
+          items: { type: "string" },
+          description:
+            "create_pool / update_pool: ordered account profile IDs in the pool (cannot remove an account from its last pool).",
+        },
+        disabledKinds: {
+          type: ["object", "null"],
+          description:
+            "create_pool / update_pool: optional map of routing kinds disabled in this pool (e.g. { 'image-generation': true }); null clears on update_pool.",
+        },
+        strategy: {
+          type: "object",
+          description:
+            "create_pool / update_pool: model-selection strategy ({ kind: 'inherit' }, { kind: 'profile', profileId }, or { kind: 'auto', models? }).",
         },
         placement: {
           type: ["string", "null"],
           description:
-            "set_pool_placement only: per-pool account placement strategy ('spread', 'fill', or 'reserve'), or 'inherit'/null to follow the install-wide setting.",
+            "create_pool / update_pool / set_pool_placement: per-pool account placement strategy ('spread', 'fill', or 'reserve'), or 'inherit'/null to follow the install-wide setting.",
         },
         harnessSignInRefs: {
           type: ["array", "null"],
           items: { type: "string" },
           description:
-            "set_pool_harness_sign_ins only: ordered machine sign-in account ids (<provider>:<nodeId>[~<home>]), or null to clear without disconnecting any computer.",
+            "set_pool_harness_sign_ins only: ordered machine sign-in account ids (<provider>:<nodeId>[~<home>]), [] to leave the pool with no sign-ins, or null (same when the pool already has a list; changes nothing if it never had one; never disconnects any computer).",
         },
         allowedHarnesses: {
           type: ["array", "null"],
@@ -903,7 +1077,7 @@ export function createRoutingTool(registrationCtx?: {
           type: ["array", "null"],
           items: { type: "string" },
           description:
-            "assign_pool (scope='project'): pool ids the project's agents may use without confirmation (pass null or [] to clear to inherit Default Pool).",
+            "assign_pool (scope='project'): pool ids the project's agents may use without confirmation (pass null or [] to clear the list: only the project's default pool is then allowed, or the Default Pool when it has none).",
         },
         kind: {
           type: "string",
@@ -927,7 +1101,7 @@ export function createRoutingTool(registrationCtx?: {
           type: "array",
           items: { type: "string" },
           description:
-            "set_* only: complete ordered chain, primary first (for example ['<provider>/<model-id>[high]', '<provider>/<other-model-id>']). Omit brackets for defaults; empty list clears the route.",
+            "set_* only: complete ordered chain, primary first (for example ['<provider>/<model-id>[high,harness=claude]', '<provider>/<other-model-id>']). Omit brackets for default effort and Auto harness; empty list clears the route.",
         },
         on: {
           type: "boolean",
@@ -986,7 +1160,8 @@ export function createRoutingTool(registrationCtx?: {
             properties: {
               provider: {
                 type: "string",
-                description: "Condition kind: agent, surface, voice, task, job, flow, channel, or scope.",
+                description:
+                  "Condition kind: agent, surface, voice, task, job, flow, channel, project, pool, or scope.",
               },
               op: { type: "string", description: "eq (default), in, or matches (regex)." },
               value: {
@@ -1004,7 +1179,7 @@ export function createRoutingTool(registrationCtx?: {
         position: {
           type: "number",
           description:
-            "set_rule only: 0-based position in the rules table (first match wins). Omit to keep an existing rule's position / append a new one.",
+            "set_rule only: 0-based position in the rules table (first match wins). Pass ruleId + position alone to reorder an existing rule without changing its conditions or chain; omit to keep an existing rule's position or append a new one.",
         },
         onLimit: {
           type: "string",
@@ -1026,22 +1201,41 @@ export function createRoutingTool(registrationCtx?: {
     },
     async execute(_id: string, params: Record<string, unknown>, ctx?: { sessionKey?: unknown; runId?: unknown }) {
       const sessionKey = (typeof ctx?.sessionKey === "string" && ctx.sessionKey) || registrationSessionKey;
-      const runId = typeof ctx?.runId === "string" && ctx.runId.trim() ? ctx.runId.trim() : undefined;
+      const runId =
+        (typeof ctx?.runId === "string" && ctx.runId.trim() ? ctx.runId.trim() : undefined) ?? registrationRunId;
       const action = typeof params.action === "string" ? params.action : "get";
+      const operatorDeviceTurn =
+        registrationCtx?.operatorDeviceTurn || runId
+          ? {
+              ...registrationCtx?.operatorDeviceTurn,
+              ...(runId && !registrationCtx?.operatorDeviceTurn?.runId ? { runId } : {}),
+            }
+          : undefined;
+      const routingHarnessWriteDenial = () =>
+        resolveRoutingWriteDenial({
+          sessionKey,
+          runId,
+          operatorDeviceTurn: registrationCtx?.operatorDeviceTurn,
+        });
       if (isRoutingPoolAction(action)) {
-        const operatorDeviceTurn =
-          registrationCtx?.operatorDeviceTurn || runId
-            ? {
-                ...registrationCtx?.operatorDeviceTurn,
-                ...(runId && !registrationCtx?.operatorDeviceTurn?.runId ? { runId } : {}),
-              }
-            : undefined;
         return await runRoutingPoolAction(action, params, {
           ...(sessionKey ? { sessionKey } : {}),
+          ...(runId ? { runId } : {}),
+          ...(registrationCtx?.senderIsOwner !== undefined ? { senderIsOwner: registrationCtx.senderIsOwner } : {}),
           ...(operatorDeviceTurn ? { operatorDeviceTurn } : {}),
+          ...(registrationCtx?.sandboxed === true ? { sandboxed: true } : {}),
         });
       }
       if (isRoutingProfileAction(action)) {
+        if (action !== "profiles") {
+          const denial = routingHarnessWriteDenial();
+          if (denial) {
+            return err(
+              "operator_only",
+              `Refused: routing profiles can only be changed from an operator or inside agent turn, and ${describeOperatorDeviceDenial(denial)}. Nothing was changed.`,
+            );
+          }
+        }
         return await runRoutingProfileAction(action, params, {
           billingAhead: async (models, against) =>
             (
@@ -1055,8 +1249,8 @@ export function createRoutingTool(registrationCtx?: {
           pinGate: HARNESS_PIN_GATE,
           withLock: withTableLock,
           sessionKey,
-          ...(typeof ctx?.runId === "string" ? { runId: ctx.runId } : {}),
-          ...(registrationCtx?.operatorDeviceTurn ? { operatorDeviceTurn: registrationCtx.operatorDeviceTurn } : {}),
+          ...(runId ? { runId } : {}),
+          ...(operatorDeviceTurn ? { operatorDeviceTurn } : {}),
         });
       }
       const askContext = {
@@ -1065,6 +1259,48 @@ export function createRoutingTool(registrationCtx?: {
         operatorDeviceTurn: registrationCtx?.operatorDeviceTurn,
       };
       try {
+        if (
+          (action === "set_default" || action === "set_agent" || action === "set_rule" || action === "set_chat") &&
+          (chainHasHarnessPreference(parseModels(params)) ||
+            (action === "set_rule" && whenTargetsHarnessScope(params.when)))
+        ) {
+          const denial = routingHarnessWriteDenial();
+          if (denial) {
+            return err(
+              "operator_only",
+              `Refused: routing harness preferences can only be changed from an operator or inside agent turn, and ${describeOperatorDeviceDenial(denial)}. Nothing was changed.`,
+            );
+          }
+        }
+        if (action === "set_default" || action === "set_agent" || action === "set_rule" || action === "remove_rule") {
+          const denial = routingHarnessWriteDenial();
+          if (denial) {
+            const currentTable = await getTable();
+            if (tableHasHarnessRule(currentTable)) {
+              return err(
+                "operator_only",
+                `Refused: changing routing rules while the table contains harness routing can only be done from an operator or inside agent turn, and ${describeOperatorDeviceDenial(denial)}. Nothing was changed.`,
+              );
+            }
+            if (action === "set_default" && currentTable.default && "list" in currentTable.default) {
+              return err(
+                "operator_only",
+                `Refused: changing a default route backed by a named routing profile can only be done from an operator or inside agent turn, and ${describeOperatorDeviceDenial(denial)}. Nothing was changed.`,
+              );
+            }
+          }
+        }
+        // An account only a person may pick is not an agent's to name in a route, whatever yes its model has. Asked
+        // before any card or yes, as the write asks it (`table-commit.ts`): only what the route runs now may stay.
+        const written = action.startsWith("set_") ? (parseModels(params) ?? []) : [];
+        if (written.some((entry) => accountNamingRef(entry))) {
+          const known =
+            action === "set_chat" ? [] : routeRunsNow((await getTable()) as ModelRoutingConfig, action, params);
+          const refused = newAccountNameRefusal(written, known, agentNamedAccountRefusal);
+          if (refused) {
+            return err("operator_only", `${refused} Nothing was written.`);
+          }
+        }
         // An agent's route is a pin by another door: the first model of a rule,
         // of an agent's route and every model of this chat's own route are
         // choices on purpose, so one outside routing goes through the one gate
@@ -1115,8 +1351,67 @@ export function createRoutingTool(registrationCtx?: {
               unavailableModels: unavailable,
               roles,
               defaultRules,
-              note: "Rules are checked top to bottom; the first match decides the chain. No match = default chain; no default = the implicit pick (first provider in providerOrder, first model). `unavailableModels` are skipped by automatic routing; operator_ignored and model_not_found entries remain manually selectable, while not_in_catalog entries do not. Use the models tool to ignore or unignore one. `roles` is the complete set a rule's `role` may take -- a role names a model CAPABILITY, never a condition value. `defaultRules` are the built-in background jobs (Fold, chat titles, file summaries: cheap; search ranking: fast), read-only; a rule whose conditions name a job's surface or scope overrides it, and `overriddenBy` names the one that does. Saving refuses only errors your write INTRODUCES, so pre-existing errors never block repairing them. Thinking: an entry written as `provider/model[level]` runs at that level when it answers; the chat's own level beats it, it beats the per-agent, per-model and global defaults, and the model clamps last.",
+              note: "Rules are checked top to bottom; the first match decides the chain. No match = default chain; no default = the implicit pick (first provider in providerOrder, first model). `unavailableModels` are skipped by automatic routing; a model_not_found entry can still be picked, while an operator_ignored or not_in_catalog one can't be picked for one of Arc's own chats. Use the models tool to ignore or unignore one. `roles` is the complete set a rule's `role` may take -- a role names a model CAPABILITY, never a condition value. `defaultRules` are the built-in background jobs (Fold, chat titles, file summaries: cheap; search ranking: fast), read-only; a rule whose conditions name a job's surface or scope overrides it, and `overriddenBy` names the one that does. Saving refuses only errors your write INTRODUCES, so pre-existing errors never block repairing them. Thinking: an entry written as `provider/model[level]` runs at that level when it answers; the chat's own level beats it, it beats the per-agent, per-model and global defaults, and the model clamps last.",
             });
+          }
+          case "eligible_harnesses": {
+            const rpcParams: Record<string, unknown> = {};
+            let previewProject: Parameters<typeof previewPoolNeedsOperator>[0]["project"];
+            if (typeof params.entry === "string" && params.entry.trim()) {
+              rpcParams.entry = params.entry.trim();
+            }
+            if (typeof params.agentId === "string" && params.agentId.trim()) {
+              rpcParams.agentId = params.agentId.trim();
+            }
+            if (typeof params.projectId === "string" && params.projectId.trim()) {
+              const lookup = lookupProjectByIdOrName(params.projectId);
+              if (lookup.status === "ambiguous") {
+                return err(
+                  "ambiguous_project",
+                  `Project name "${params.projectId.trim()}" is ambiguous; pass the project id instead.`,
+                );
+              }
+              if (lookup.status === "not_found") {
+                return err("not_found", `Project "${params.projectId.trim()}" does not exist.`);
+              }
+              previewProject = lookup.project;
+              rpcParams.projectId = lookup.project.id;
+            }
+            if (typeof params.poolId === "string" && params.poolId.trim()) {
+              rpcParams.poolId = params.poolId.trim().toLowerCase();
+            }
+            if (sessionKey) {
+              rpcParams.requestedFrom = sessionKey;
+            }
+            if (runId) {
+              rpcParams.requestedRunId = runId;
+            }
+            try {
+              const answer = await withLoopbackGateway(async (client) =>
+                client.request<EligibleHarnessesAnswer>("routing.eligibleHarnesses", rpcParams),
+              );
+              const needsOperator =
+                typeof rpcParams.poolId === "string" &&
+                previewPoolNeedsOperator({ poolId: rpcParams.poolId, sessionKey, project: previewProject });
+              return ok({
+                ...summarizeHarnessEligibility(answer ?? {}, registrationCtx?.sandboxed === true),
+                ...(needsOperator
+                  ? {
+                      requiresConfirmation: true,
+                      poolNote:
+                        "This pool isn't among the project's allowed pools: using it asks the operator first (assign_pool).",
+                    }
+                  : {}),
+                note: "Pure read-only eligibility check (no session launched and nothing spent). Each ineligible harness gives the exact reason it cannot run here.",
+              });
+            } catch (e) {
+              const details =
+                e && typeof e === "object" && "details" in e && e.details && typeof e.details === "object"
+                  ? (e.details as Record<string, unknown>)
+                  : undefined;
+              const code = details?.reason === "operator_only" ? "operator_only" : "eligible_harnesses_failed";
+              return err(code, e instanceof Error ? e.message : String(e));
+            }
           }
           case "simulate": {
             const context: Record<string, unknown> = {};
@@ -1151,13 +1446,61 @@ export function createRoutingTool(registrationCtx?: {
               }
               context.need = need;
             }
-            const { result, decisions } = await withLoopbackGateway(async (client) => {
+            const explicitEntry =
+              typeof params.entry === "string" && params.entry.trim() ? params.entry.trim() : undefined;
+            const { result, decisions, harnessEligibility } = await withLoopbackGateway(async (client) => {
               const simulated = await client.request<SimulateAnswer>("routing.test", { context });
               // Each chat row's level and phrase, as models.list answers them for the pages: asked, never derived.
               const listed = await client
                 .request<{ models?: ListedChatRow[] }>("models.list", {})
                 .catch(() => undefined);
-              return { result: simulated, decisions: indexRowDecisions(listed?.models) };
+              const simRoute = (simulated?.route ?? simulated) as SimulatedRoute | undefined;
+              const rows = chainRows(simRoute);
+              const candidateEntries: string[] = [];
+              const addCandidate = (entry: string) => {
+                if (entry && !candidateEntries.includes(entry) && candidateEntries.length < 5) {
+                  candidateEntries.push(entry);
+                }
+              };
+              if (explicitEntry) {
+                addCandidate(explicitEntry);
+              } else {
+                if (rows[0]) {
+                  addCandidate(rows[0]);
+                }
+                for (const fallback of rows.slice(1)) {
+                  if (splitTrailingThinkingLevel(fallback).harness !== undefined) {
+                    addCandidate(fallback);
+                  }
+                }
+              }
+              const poolIdForCheck =
+                typeof simulated?.activePool?.id === "string" && simulated.activePool.id.trim()
+                  ? simulated.activePool.id.trim()
+                  : undefined;
+              const eligibilityRows: Array<ReturnType<typeof summarizeHarnessEligibility>> = [];
+              for (const entry of candidateEntries) {
+                const answer = await client
+                  .request<EligibleHarnessesAnswer>("routing.eligibleHarnesses", {
+                    entry,
+                    ...(typeof context.agentId === "string" ? { agentId: context.agentId } : {}),
+                    ...(typeof context.projectId === "string" ? { projectId: context.projectId } : {}),
+                    ...(poolIdForCheck ? { poolId: poolIdForCheck } : {}),
+                    ...(sessionKey ? { requestedFrom: sessionKey } : {}),
+                    ...(runId ? { requestedRunId: runId } : {}),
+                  })
+                  .catch(() => undefined);
+                if (answer && Array.isArray(answer.harnesses)) {
+                  eligibilityRows.push(
+                    summarizeHarnessEligibility({ entry, ...answer }, registrationCtx?.sandboxed === true),
+                  );
+                }
+              }
+              return {
+                result: simulated,
+                decisions: indexRowDecisions(listed?.models),
+                harnessEligibility: eligibilityRows.length > 0 ? eligibilityRows : undefined,
+              };
             });
             const route = (result?.route ?? result) as SimulatedRoute | undefined;
             return ok({
@@ -1184,7 +1527,16 @@ export function createRoutingTool(registrationCtx?: {
                   ...(billing ? { billing } : {}),
                 };
               }),
-              note: "`rows` are the chain's models in order, each with how it bills (`billing`) and the level that decided its place (`decidedBy`, with `decided` in words). `passedOver` names what the router left out of this chain and why; one left out by the rule names the level that kept it out in `decidedBy`: off (switched off or ignored), account (its account is kept out of chat) or blocked (the operator blocked the model). A row kept out still serves when chosen on purpose. `effort` is the level each entry would run at: its own `[level]` where it carries one, else the defaults. A chat that sets its own level wins over every row.",
+              ...(result?.activePool !== undefined ? { activePool: result.activePool } : {}),
+              ...(result?.sessionPool !== undefined ? { sessionPool: result.sessionPool } : {}),
+              ...(result?.projectPoolPolicy !== undefined ? { projectPoolPolicy: result.projectPoolPolicy } : {}),
+              ...(result?.chosenBy !== undefined ? { chosenBy: result.chosenBy } : {}),
+              ...(result?.routeDecision !== undefined ? { routeDecision: result.routeDecision } : {}),
+              ...(result?.needSource !== undefined ? { needSource: result.needSource } : {}),
+              ...(result?.fellBack !== undefined ? { fellBack: result.fellBack } : {}),
+              ...(result?.reason !== undefined ? { reason: result.reason } : {}),
+              ...(harnessEligibility ? { harnessEligibility } : {}),
+              note: "`rows` are the chain's models in order, each with how it bills (`billing`) and the level that decided its place (`decidedBy`, with `decided` in words). `passedOver` names what the router left out of this chain and why; one left out by the rule names the level that kept it out in `decidedBy`: off (switched off or ignored), account (its account is kept out of chat) or blocked (the operator blocked the model). A row kept out still serves when chosen on purpose. `effort` is the level each entry would run at: its own `[level]` where it carries one, else the defaults. A chat that sets its own level wins over every row. `activePool` and `harnessEligibility` (when present) preview which pool pays and which harnesses can or cannot run each entry without launching or spending.",
             });
           }
           case "set_default": {
@@ -1197,22 +1549,50 @@ export function createRoutingTool(registrationCtx?: {
               return err("model_not_routable", auto.error);
             }
             const target = auto.target;
-            if ("need" in target) {
-              const diagnostics = await withTableLock(async () =>
-                setTable(withRouteAt(await getTable(), "default", { need: target.need })),
+            const use: ListRef =
+              "need" in target
+                ? { need: target.need }
+                : "auto" in target
+                  ? target.models
+                    ? { auto: true, models: target.models }
+                    : { auto: true }
+                  : { models: target.models };
+            if ("models" in use && !("auto" in use)) {
+              const asked = await askBeforeBillingAhead({ ...askContext, target: "default", models: use.models });
+              if (asked) {
+                return asked;
+              }
+            }
+            const outcome = await withTableLock(async () => {
+              const table = await getTable();
+              if (tableHasHarnessRule(table)) {
+                const denial = routingHarnessWriteDenial();
+                if (denial) {
+                  return { kind: "denied" as const, reason: "harness" as const, denial };
+                }
+              }
+              if (table.default && "list" in table.default) {
+                const denial = routingHarnessWriteDenial();
+                if (denial) {
+                  return { kind: "denied" as const, reason: "profile" as const, denial };
+                }
+              }
+              const diagnostics = await setTable(withRouteAt(table, "default", use));
+              return { kind: "ok" as const, diagnostics };
+            });
+            if (outcome.kind === "denied") {
+              return err(
+                "operator_only",
+                outcome.reason === "profile"
+                  ? `Refused: changing a default route backed by a named routing profile can only be done from an operator or inside agent turn, and ${describeOperatorDeviceDenial(outcome.denial)}. Nothing was changed.`
+                  : `Refused: changing routing rules while the table contains harness routing can only be done from an operator or inside agent turn, and ${describeOperatorDeviceDenial(outcome.denial)}. Nothing was changed.`,
               );
+            }
+            const { diagnostics } = outcome;
+            if ("need" in target) {
               return ok({ defaultNeed: target.need, diagnostics, note: needRouteNote(target.need) });
             }
             if ("auto" in target) {
-              const diagnostics = await withTableLock(async () =>
-                setTable(
-                  withRouteAt(
-                    await getTable(),
-                    "default",
-                    target.models ? { auto: true, models: target.models } : { auto: true },
-                  ),
-                ),
-              );
               return ok({
                 defaultAuto: true,
                 models: target.models ?? [],
@@ -1221,18 +1601,10 @@ export function createRoutingTool(registrationCtx?: {
                 ...autoSkippedNote(auto.skipped),
               });
             }
-            const models = target.models;
-            const asked = await askBeforeBillingAhead({ ...askContext, target: "default", models });
-            if (asked) {
-              return asked;
-            }
-            const diagnostics = await withTableLock(async () =>
-              setTable(withRouteAt(await getTable(), "default", { models })),
-            );
             return ok({
-              defaultChain: models,
+              defaultChain: target.models,
               diagnostics,
-              warning: await chainWarnings(models),
+              warning: await chainWarnings(target.models),
             });
           }
           case "set_agent": {
@@ -1260,9 +1632,24 @@ export function createRoutingTool(registrationCtx?: {
                 return asked;
               }
             }
-            const diagnostics = await withTableLock(async () =>
-              setTable(withRouteAt(await getTable(), `agent:${agentId}`, use)),
-            );
+            const outcome = await withTableLock(async () => {
+              const table = await getTable();
+              if (tableHasHarnessRule(table)) {
+                const denial = routingHarnessWriteDenial();
+                if (denial) {
+                  return { kind: "denied" as const, denial };
+                }
+              }
+              const diagnostics = await setTable(withRouteAt(table, `agent:${agentId}`, use));
+              return { kind: "ok" as const, diagnostics };
+            });
+            if (outcome.kind === "denied") {
+              return err(
+                "operator_only",
+                `Refused: changing routing rules while the table contains harness routing can only be done from an operator or inside agent turn, and ${describeOperatorDeviceDenial(outcome.denial)}. Nothing was changed.`,
+              );
+            }
+            const { diagnostics } = outcome;
             allowChosenRows();
             if ("need" in target) {
               return ok({ agentId, need: target.need, diagnostics, note: needRouteNote(target.need) });
@@ -1288,6 +1675,55 @@ export function createRoutingTool(registrationCtx?: {
           }
           case "set_rule": {
             const ruleId = typeof params.ruleId === "string" ? params.ruleId.trim() : "";
+            const isPureReorder =
+              Boolean(ruleId) &&
+              typeof params.position === "number" &&
+              Number.isInteger(params.position) &&
+              params.when === undefined &&
+              params.models === undefined &&
+              params.need === undefined &&
+              params.auto === undefined &&
+              params.role === undefined &&
+              params.onLimit === undefined;
+            if (isPureReorder) {
+              const targetPos = params.position as number;
+              const outcome = await withTableLock(async () => {
+                const table = await getTable();
+                if (tableHasHarnessRule(table)) {
+                  const denial = routingHarnessWriteDenial();
+                  if (denial) {
+                    return { kind: "denied" as const, denial };
+                  }
+                }
+                const rules = [...(table.rules ?? [])];
+                const idx = rules.findIndex((rule) => rule.id === ruleId);
+                if (idx < 0) {
+                  return { kind: "not_found" as const };
+                }
+                const to = Math.max(0, Math.min(rules.length - 1, targetPos));
+                if (to !== idx) {
+                  rules.splice(to, 0, ...rules.splice(idx, 1));
+                }
+                const diagnostics = await setTable({ ...table, rules });
+                return { kind: "ok" as const, diagnostics, finalPosition: rules.findIndex((r) => r.id === ruleId) };
+              });
+              if (outcome.kind === "not_found") {
+                return err("not_found", `No rule with id "${ruleId}".`);
+              }
+              if (outcome.kind === "denied") {
+                return err(
+                  "operator_only",
+                  `Refused: changing routing rules while the table contains harness routing can only be done from an operator or inside agent turn, and ${describeOperatorDeviceDenial(outcome.denial)}. Nothing was changed.`,
+                );
+              }
+              return ok({
+                ruleId,
+                position: outcome.finalPosition,
+                reordered: true,
+                diagnostics: outcome.diagnostics,
+                note: "Rule reordered; its conditions, chain, role and limit option were preserved.",
+              });
+            }
             const parsed = parseRouteTarget(params, "set_rule");
             if ("error" in parsed) {
               return err("invalid_params", parsed.error);
@@ -1321,10 +1757,17 @@ export function createRoutingTool(registrationCtx?: {
                 return asked;
               }
             }
-            const { diagnostics, finalPosition } = await withTableLock(async () => {
+            const outcome = await withTableLock(async () => {
               const table = await getTable();
+              if (tableHasHarnessRule(table)) {
+                const denial = routingHarnessWriteDenial();
+                if (denial) {
+                  return { kind: "denied" as const, denial };
+                }
+              }
               const rules = [...(table.rules ?? [])];
               const idx = rules.findIndex((rule) => rule.id === ruleId);
+              const hasPosition = typeof params.position === "number" && Number.isInteger(params.position);
               const onLimit = isRoutingOnLimit(params.onLimit) ? params.onLimit : rules[idx]?.onLimit;
               const rule: RoutingRule = {
                 id: ruleId,
@@ -1338,14 +1781,21 @@ export function createRoutingTool(registrationCtx?: {
               } else {
                 rules.push(rule);
               }
-              if (typeof params.position === "number" && Number.isInteger(params.position)) {
+              if (hasPosition) {
                 const from = idx >= 0 ? idx : rules.length - 1;
-                const to = Math.max(0, Math.min(rules.length - 1, params.position));
+                const to = Math.max(0, Math.min(rules.length - 1, params.position as number));
                 rules.splice(to, 0, ...rules.splice(from, 1));
               }
               const diagnostics = await setTable({ ...table, rules });
-              return { diagnostics, finalPosition: rules.findIndex((r) => r.id === ruleId) };
+              return { kind: "ok" as const, diagnostics, finalPosition: rules.findIndex((r) => r.id === ruleId) };
             });
+            if (outcome.kind === "denied") {
+              return err(
+                "operator_only",
+                `Refused: changing routing rules while the table contains harness routing can only be done from an operator or inside agent turn, and ${describeOperatorDeviceDenial(outcome.denial)}. Nothing was changed.`,
+              );
+            }
+            const { diagnostics, finalPosition } = outcome;
             allowChosenRows();
             return withOutsideWarning(
               ok({
@@ -1378,8 +1828,14 @@ export function createRoutingTool(registrationCtx?: {
             if (ids.length === 0) {
               return err("invalid_params", "remove_rule needs ruleId or ruleIds.");
             }
-            const { removed, missing, diagnostics } = await withTableLock(async () => {
+            const outcome = await withTableLock(async () => {
               const table = await getTable();
+              if (tableHasHarnessRule(table)) {
+                const denial = routingHarnessWriteDenial();
+                if (denial) {
+                  return { kind: "denied" as const, denial };
+                }
+              }
               const rules = [...(table.rules ?? [])];
               const removed: RoutingRule[] = [];
               const missing: string[] = [];
@@ -1392,8 +1848,15 @@ export function createRoutingTool(registrationCtx?: {
                 }
               }
               const diagnostics = removed.length > 0 ? await setTable({ ...table, rules }) : [];
-              return { removed, missing, diagnostics };
+              return { kind: "ok" as const, removed, missing, diagnostics };
             });
+            if (outcome.kind === "denied") {
+              return err(
+                "operator_only",
+                `Refused: changing routing rules while the table contains harness routing can only be done from an operator or inside agent turn, and ${describeOperatorDeviceDenial(outcome.denial)}. Nothing was changed.`,
+              );
+            }
+            const { removed, missing, diagnostics } = outcome;
             if (removed.length === 0) {
               return err("not_found", `No rule with id ${ids.map((i) => `"${i}"`).join(", ")}.`);
             }
@@ -1502,7 +1965,7 @@ export function createRoutingTool(registrationCtx?: {
             if (params.on !== false) {
               return err(
                 "operator_only",
-                `Only the operator turns on "${AGENTS_MAY_ASK_SWITCH_NAME}", on Agent Models; no agent can, and no card asks. You may turn it off: on=false.`,
+                `Only the operator turns on "${AGENTS_MAY_ASK_SWITCH_NAME}", on Routing & Models → Chat & Rules; no agent can, and no card asks. You may turn it off: on=false.`,
               );
             }
             await withLoopbackGateway(async (client) => {
@@ -1526,4 +1989,11 @@ export function createRoutingTool(registrationCtx?: {
       }
     },
   };
+  // A sandboxed caller sees stand-ins for account ids that may name the person; its pool sign-in refs map back.
+  return withSandboxedProfileIds(
+    tool,
+    registrationCtx?.sandboxed === true,
+    ROUTING_PROFILE_ID_PARAMS,
+    unknownSandboxedAccount,
+  );
 }

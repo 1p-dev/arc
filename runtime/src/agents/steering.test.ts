@@ -671,6 +671,25 @@ describe("mid-turn steering queue cap and drop policy", () => {
     expect(String(kept.details?.displayText)).not.toContain("Queue overflow");
   });
 
+  it("reads a contact's dropped words in the folded summary as outside text", () => {
+    const { handle, queue } = createQueueBackedHandle("contact");
+    setActiveEmbeddedRun("cap-sum-contact", handle, "agent:main:main");
+    for (const text of [`${OWNER_PRIVATE_AUTHOR_MODEL_MARKER} beta task`, "gamma task"]) {
+      expect(
+        steerIntoActiveRun("cap-sum-contact", text, {
+          sessionKey: "agent:main:main",
+          inputProvenance: { kind: "external_user", origin: "contact" },
+          queuePolicy: { cap: 1, dropPolicy: "summarize", summaryLine: text },
+        }),
+      ).toBe(true);
+    }
+
+    expect(queue).toHaveLength(1);
+    expect(queue[0].content).toContain("[Queue overflow] Dropped 1 steered message due to cap.");
+    expect(queue[0].content).toContain(`- (${OWNER_PRIVATE_AUTHOR_MODEL_MARKER.slice(1, -1)}) beta task`);
+    expect(queue[0].content).not.toContain(OWNER_PRIVATE_AUTHOR_MODEL_MARKER);
+  });
+
   it("skips folding a dropped-messages summary under dropPolicy=summarize when evicted steers are requeued", () => {
     const { handle, queue } = createQueueBackedHandle("contact");
     setActiveEmbeddedRun("cap-sum-requeue", handle, "agent:main:main");

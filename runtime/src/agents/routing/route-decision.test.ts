@@ -145,6 +145,49 @@ describe("routeDecision wire contract", () => {
     });
   });
 
+  it("names the rule, not the person, for a model a harness start took from a routing entry", () => {
+    const decide = (extra: Partial<SessionEntry>) =>
+      buildSessionRouteDecision({
+        entry: {
+          sessionId: "s3",
+          updatedAt: 1,
+          providerOverride: "anthropic",
+          modelOverride: "claude-sonnet-5-6",
+          modelInitiatedBy: "rule",
+          ...extra,
+        } as SessionEntry,
+        route: route({ source: "default" }),
+      });
+    const effectiveModel = { provider: "anthropic", model: "claude-sonnet-5-6" };
+    expect(decide({ modelRule: { ruleId: "coding", when: [{ provider: "scope", value: "coding" }] } })).toEqual({
+      source: "rule",
+      label: "Rule: coding",
+      effectiveModel,
+    });
+    expect(decide({})).toEqual({ source: "rule", label: "Agent model rule", effectiveModel });
+    expect(decide({ modelRule: { ruleId: "x" } as never })).toMatchObject({ label: "Agent model rule" });
+  });
+
+  it("still labels the model as picked when only the chat's account was cleared", () => {
+    const decision = buildSessionRouteDecision({
+      entry: {
+        sessionId: "s-account-only",
+        updatedAt: 1,
+        providerOverride: "anthropic",
+        modelOverride: "claude-opus-5-5",
+        repinNotice: {
+          oldModel: "anthropic/claude-opus-5-5",
+          newModel: "anthropic/claude-opus-5-5",
+          reason: "The picked account can't be used",
+          at: 1,
+          accountOnly: true,
+        },
+      } as SessionEntry,
+      route: route({}),
+    });
+    expect(decision).toMatchObject({ source: "session_pin", label: "Pinned by you" });
+  });
+
   it("does not label a system repin onto the route default as an operator session_pin", () => {
     const decision = buildSessionRouteDecision({
       entry: {

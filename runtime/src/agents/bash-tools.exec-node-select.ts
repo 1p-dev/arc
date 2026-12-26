@@ -5,7 +5,7 @@ import { listMachines } from "../machines/store.js";
 import { deviceNameKey, resolveShownDeviceName } from "../shared/device-name.js";
 import type { NodeListNode } from "../shared/node-list-types.js";
 import { resolveNodeMatches } from "../shared/node-match.js";
-import { describeOfflineNodes } from "../shared/node-offline-note.js";
+import { describeOfflineNode, describeOfflineNodes } from "../shared/node-offline-note.js";
 
 /**
  * Which computer an `exec host=node` call runs on when the model named none.
@@ -94,6 +94,23 @@ function matchMachineAliases(machines: readonly ExecNodeMachineAlias[], query: s
 }
 
 /**
+ * The named computer, or a refusal when it is paired but not connected and lists no command to run: a computer that
+ * is away can list none, which says nothing of what it supports. One that still lists a command goes on to its own
+ * path, which can wake it.
+ */
+function named(node: NodeListNode): ExecNodeSelection {
+  if (node.connected !== false || declares(node, NODE_SHELL_RUN_COMMAND) || declares(node, SYSTEM_RUN_COMMAND)) {
+    return { ok: true, node };
+  }
+  return {
+    ok: false,
+    message:
+      `exec host=node: ${describeOfflineNode(node)}, so nothing was run. It may be reconnecting: try once more in a ` +
+      "minute, and if it is still away ask the user to check that Sidekick is running on it.",
+  };
+}
+
+/**
  * Choose the node for a command, given the model's optional `node` query.
  *
  * A named node resolves first through the shared matcher (`shared/node-match.ts`),
@@ -101,9 +118,10 @@ function matchMachineAliases(machines: readonly ExecNodeMachineAlias[], query: s
  * `displayName`) so the name on the Sidekick standing line reaches the same
  * computer here as in `nodes` and `browser`. When no paired node matches directly,
  * any sidekick record in `machines` whose name matches the query resolves to its
- * paired node id so a name from either list reaches the computer. A node that runs
- * neither exec shape is still returned -- that refusal belongs to the caller, which
- * can say which shape is missing.
+ * paired node id so a name from either list reaches the computer. A connected node
+ * that runs neither exec shape is still returned -- that refusal belongs to the
+ * caller, which can say which shape is missing. A disconnected one is refused here
+ * as disconnected (`named`).
  */
 export function selectExecNode(params: {
   nodes: NodeListNode[];
@@ -154,7 +172,7 @@ export function selectExecNode(params: {
           }
         }
       }
-      return { ok: true, node: directNode };
+      return named(directNode);
     }
     if (matches.length > 1) {
       return ambiguous(`nodes named "${query}"`, matches, params.machines);
@@ -170,7 +188,7 @@ export function selectExecNode(params: {
         if (machine.kind === "sidekick" && machine.nodeId) {
           const linked = params.nodes.find((n) => n.nodeId === machine.nodeId);
           if (linked) {
-            return { ok: true, node: linked };
+            return named(linked);
           }
           return {
             ok: false,

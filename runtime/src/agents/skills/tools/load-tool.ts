@@ -8,6 +8,7 @@
  */
 
 import { resolveEffectiveHintedSkills } from "../../prompt-config/config.js";
+import { isHarnessChat } from "../harness-chat.js";
 import { limitSkillNoteForLoad, readSkillNoteSources } from "../notes.js";
 import { resolvePrefixHeldSkills } from "../prefix-held.js";
 import { promptCarriedAtStart } from "../prompt-carried.js";
@@ -27,8 +28,17 @@ export type BundledRootsFn = () => string[];
 /**
  * The skills the hydrated search inlined into this chat's window, unchanged
  * since: read from the session's hydration record, loaded only when asked.
+ * None for a chat on a coding harness: a compaction there does not empty the
+ * record, so it cannot say what the harness still holds.
  */
-async function hydratedSkills(ctx: { agentId: string; sessionKey: string; workspaceDir?: string }) {
+async function hydratedSkills(ctx: {
+  agentId: string;
+  sessionKey: string;
+  workspaceDir?: string;
+}): Promise<ReadonlySet<string>> {
+  if (isHarnessChat(ctx.sessionKey)) {
+    return new Set();
+  }
   const [{ readAlreadyHave }, { currentSkillDigest }] = await Promise.all([
     import("../../../search/hydrate/record.runtime.js"),
     import("../../../search/hydrate/skill.runtime.js"),

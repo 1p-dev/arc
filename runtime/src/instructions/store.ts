@@ -25,6 +25,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { resolveStateDir } from "../config/paths.js";
 import { writeTextAtomic } from "../infra/json-files.js";
+import { decodeUtf8ForEdit } from "../infra/utf8-text-edit.js";
 import { KeyedAsyncQueue } from "../plugin-sdk/keyed-async-queue.js";
 import { resolveProjectContentRoot } from "../projects/skills-store.js";
 import { isPathInside } from "../security/scan-paths.js";
@@ -328,6 +329,25 @@ export async function readInstructionFile(target: InstructionFileTarget): Promis
   };
 }
 
+/**
+ * Refuses an edit of an instruction file that is not UTF-8. The text an editor
+ * was given had its unreadable bytes replaced (`readInstructionFile` still
+ * shows it, for the prompt and the page), so saving it back would lose them.
+ */
+export async function assertInstructionFileEditable(target: InstructionFileTarget): Promise<void> {
+  const filePath = resolveInstructionFilePath(target);
+  let bytes: Buffer;
+  try {
+    bytes = await fs.readFile(filePath);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+      return;
+    }
+    throw error;
+  }
+  decodeUtf8ForEdit(bytes, path.basename(filePath));
+}
+
 export async function writeInstructionFile(input: WriteInstructionFileInput): Promise<InstructionFileContent> {
   const content = normalizeInstructionContent(input?.content);
   // Measured the way the prompt reads the file, in characters, so the editor
@@ -351,6 +371,7 @@ export async function writeInstructionFile(input: WriteInstructionFileInput): Pr
       if (current.revision !== input.expectedRevision) {
         throw new Error("instruction_file_revision_conflict");
       }
+      await assertInstructionFileEditable(input);
     }
     // Re-check immediately before the write: the target may have been replaced
     // by a link since the path was resolved.

@@ -53,6 +53,9 @@ const { createGatewayBoundSessionInputRuntime } = await import("../session-input
 const { ensureSessionInputTarget } = await import("../session-input-target.js");
 const { loadSessionEntry } = await import("../session-utils.js");
 const { readChatHistoryPage } = await import("./chat-history-page.js");
+const { createApiKey } = await import("../api-keys-store.js");
+const { closeRoutingStore, setAgentsMayAskOutsideRouting, setModelNotRoutable, setRoutingDbPathForTests } =
+  await import("../../agents/routing/store.js");
 
 type SubagentRunParams = import("../../plugins/runtime/types.js").SubagentRunParams;
 
@@ -158,6 +161,7 @@ beforeEach(async () => {
   env.writeAgentsConfig([{ id: "main", default: true }, { id: "research" }]);
   setSessionsDbPathForTests(path.join(env.directory, "sessions.db"));
   setChatCatalogDbPathForTests(path.join(env.directory, "catalog.db"));
+  setRoutingDbPathForTests(":memory:");
   runs = [];
   context = createContext();
   doubles.publicChats.clear();
@@ -206,6 +210,8 @@ afterEach(() => {
   closeOrchestrationDb();
   closeChatCatalogDbForTests();
   setChatCatalogDbPathForTests(null);
+  closeRoutingStore();
+  setRoutingDbPathForTests(null);
   closeSessionsDb();
   setSessionsDbPathForTests(null);
   env.dispose();
@@ -241,6 +247,54 @@ describe("a harness with the model scope, in a chat it started", () => {
     expect(pinOf(OWN)).toBeUndefined();
     expect(lineCount(OWN, "not in this instance's catalogue")).toBe(1);
     expect(chatText(OWN)).not.toContain("nonesuch");
+  });
+
+  it("lets an mcp.owner key pin an outside-routing model through the in-process operator path while refusing non-owner keys", async () => {
+    setModelNotRoutable(MODEL, true);
+    setAgentsMayAskOutsideRouting(false);
+
+    const nonOwner = await send(`/model ${MODEL}`);
+    expect(nonOwner.payload).toMatchObject({ status: "handled" });
+    expect(String(nonOwner.payload?.notice)).toContain("only the operator can pin it");
+    expect(pinOf(OWN)).toBeUndefined();
+
+    const { record } = createApiKey({
+      name: "Owner harness",
+      contactId: "contact_owner",
+      scopes: ["mcp.chat", "mcp.model", "mcp.owner"],
+    });
+    const ownerChat = "agent:research:aa:owner-harness-chat";
+    await seedChat(ownerChat, `mcp:${record.id}`);
+    let answer: Answer | undefined;
+    await chatHandlers["chat.send"]({
+      params: { sessionKey: ownerChat, message: `/model ${MODEL}`, idempotencyKey: "send-owner-model" },
+      respond: ((ok: boolean, payload?: Record<string, unknown>, error?: Answer["error"]) => {
+        answer = { ok, payload, error };
+      }) as never,
+      req: { type: "req", id: "1", method: "chat.send" },
+      client: {
+        connect: {
+          role: "operator",
+          scopes: ["operator.write"],
+          client: { id: "gateway-client", displayName: "Owner harness" },
+        },
+        internal: {
+          apiKeyCaller: {
+            keyId: record.id,
+            contactId: "contact_owner",
+            displayName: "Owner harness",
+            scopes: ["mcp.chat", "mcp.model", "mcp.owner"],
+            allowedMethods: new Set(["chat.send", "sessions.create"]),
+          },
+        },
+      } as never,
+      isWebchatConnect: () => false,
+      context,
+    });
+    await settle();
+    expect(answer).toMatchObject({ ok: true, payload: { status: "handled", sessionKey: ownerChat, notice: SET_LINE } });
+    expect(pinOf(ownerChat)).toBe(MODEL);
+    expect(loadSessionEntry(ownerChat).entry?.modelInitiatedBy).toBeUndefined();
   });
 });
 

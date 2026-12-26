@@ -8,6 +8,7 @@ import type { PlayerOneConfig } from "../../config/config.js";
 import type { ModelDefinitionConfig } from "../../config/types.models.js";
 import { kindPicksFromConfig } from "../../gateway/kind-lists-seed.js";
 import { defaultImageModelFor } from "../../media-understanding/defaults.js";
+import type { ImageDescriptionCall } from "../../media-understanding/types.js";
 import { getMediaScratchRoot } from "../../media/local-roots.js";
 import type {
   ImageDescriptionRequest,
@@ -16,9 +17,13 @@ import type {
 } from "../../plugin-sdk/media-understanding.js";
 import { withFetchPreconnect } from "../../test-utils/fetch-mock.js";
 import { placeKindRowsFromConfig } from "../../test-utils/kind-lists.js";
+import { getApiKeyForModel } from "../model-auth.js";
+import * as modelFallback from "../model-fallback.js";
 import type { SandboxFsBridge } from "../sandbox/fs-bridge.js";
 import { createHostSandboxFsBridge } from "../test-helpers/host-sandbox-fs-bridge.js";
 import { createUnsafeMountedSandbox } from "../test-helpers/unsafe-mounted-sandbox.js";
+import { runInTurnUseScope } from "../turn-use-scope.js";
+import { setSystemUsageSink, type SystemUsageReport } from "../usage-sink.js";
 import { makeZeroUsageSnapshot } from "../usage.js";
 import { __testing, createImageTool, resolveImageModelConfigForTool } from "./image-tool.js";
 
@@ -731,6 +736,30 @@ describe("image tool implicit imageModel config", () => {
     });
   });
 
+  it("passes over a declared model marked for picking by hand only, and takes the next one", async () => {
+    const byHand = realCatalogue.where("a manualOnly model that reads images", (row) =>
+      Boolean(row.manualOnly && row.input.includes("image")),
+    );
+    await withTempAgentDir(async (agentDir) => {
+      await writeAuthProfiles(agentDir, {
+        version: 1,
+        profiles: {
+          "acme:default": { type: "api_key", provider: "acme", key: "sk-test" },
+        },
+      });
+      const configWith = (models: ModelDefinitionConfig[]): PlayerOneConfig => ({
+        agents: { defaults: { model: { primary: "acme/text-1" } } },
+        models: { providers: { acme: { baseUrl: "https://example.com", models } } },
+      });
+      const marked = { ...makeModelDefinition("by-hand-1", ["text", "image"]), canonicalRef: byHand.ref };
+      const plain = makeModelDefinition("vision-1", ["text", "image"]);
+      expect(resolveImageModelConfigForTool({ cfg: configWith([marked, plain]), agentDir })).toEqual({
+        primary: "acme/vision-1",
+      });
+      expect(resolveImageModelConfigForTool({ cfg: configWith([marked]), agentDir })).toBeNull();
+    });
+  });
+
   it("prefers the model the operator placed first in the Images list, which agents.defaults.imageModel was read into", async () => {
     await withTempAgentDir(async (agentDir) => {
       const cfg: PlayerOneConfig = {
@@ -944,6 +973,96 @@ describe("image tool implicit imageModel config", () => {
         await expectImageToolExecOk(withWorkspace, imagePath);
 
         expect(fetch).toHaveBeenCalledTimes(1);
+      });
+    });
+  });
+
+  it.each([
+    { session: "a sandboxed session", mode: "all" as const, sandboxed: true },
+    { session: "a session with no sandbox", mode: "off" as const, sandboxed: undefined },
+  ])("tells the model walk whether it runs for a sandboxed session: $session", async ({ mode, sandboxed }) => {
+    const walk = vi.spyOn(modelFallback, "runWithImageModelFallback");
+    try {
+      await withTempWorkspacePng(async ({ workspaceDir, imagePath }) => {
+        stubMinimaxOkFetch();
+        await withTempAgentDir(async (agentDir) => {
+          const base = createMinimaxImageConfig();
+          const config: PlayerOneConfig = {
+            ...base,
+            agents: { ...base.agents, defaults: { ...base.agents?.defaults, sandbox: { mode } } },
+          };
+          const tool = await createRequiredImageTool({
+            config,
+            agentDir,
+            workspaceDir,
+            sessionKey: "agent:main:telegram:group:1",
+          });
+
+          await expectImageToolExecOk(tool, imagePath);
+
+          expect(walk).toHaveBeenCalledTimes(1);
+          expect(walk.mock.calls[0]?.[0].sandboxed).toBe(sandboxed);
+        });
+      });
+    } finally {
+      walk.mockRestore();
+    }
+  });
+
+  it.each([
+    { session: "a sandboxed session", mode: "all" as const },
+    { session: "a session with no sandbox", mode: "off" as const },
+  ])("words the key pick's refusal for its reader, in a scheduled job: $session", async ({ mode }) => {
+    // The provider asks the real key pick, as the bundled ones do.
+    const describeImage = async (req: ImageDescriptionRequest) => {
+      await getApiKeyForModel({
+        model: { provider: req.provider, id: req.model } as Parameters<typeof getApiKeyForModel>[0]["model"],
+        cfg: req.cfg,
+        agentDir: req.agentDir,
+        routableFor: "image-description",
+        use: req.onPurpose ? "on-purpose" : "automatic",
+      });
+      return { text: "ok", model: req.model };
+    };
+    installImageUnderstandingProviderStubs({ ...minimaxProvider, describeImage });
+    await withTempWorkspacePng(async ({ workspaceDir, imagePath }) => {
+      await withTempAgentDir(async (agentDir) => {
+        const base = createMinimaxImageConfig();
+        const config: PlayerOneConfig = {
+          ...base,
+          agents: { ...base.agents, defaults: { ...base.agents?.defaults, sandbox: { mode } } },
+        };
+        const tool = await createRequiredImageTool({
+          config,
+          agentDir,
+          workspaceDir,
+          sessionKey: "agent:main:telegram:group:1",
+        });
+        await writeAuthProfiles(agentDir, {
+          version: 1,
+          profiles: {
+            "minimax:default": {
+              type: "api_key",
+              provider: "minimax",
+              key: "fixture-minimax-key", // secret-scan-ok: inert fixture
+              metadata: { displayName: "Sam" },
+            },
+          },
+          unattendedUse: { "minimax:default": { allowed: false, by: "operator", at: "2026-01-01T00:00:00.000Z" } },
+        });
+
+        const result = await runInTurnUseScope({ outside: false, unattended: true }, () =>
+          tool.execute("t1", { prompt: "Describe the image.", image: imagePath }),
+        );
+
+        const said = JSON.stringify(result);
+        expect(said).toContain("used for unattended work");
+        if (mode === "all") {
+          expect(said).toContain("This isn't used for unattended work.");
+          expect(said).not.toContain("Sam");
+        } else {
+          expect(said).toContain("Sam");
+        }
       });
     });
   });
@@ -1180,6 +1299,47 @@ describe("image tool multi-image requests", () => {
       count: 2,
       max: 1,
     });
+  });
+
+  it.each([1, 2])("counts a call on %i image(s) in the usage of the chat it is made for", async (count) => {
+    const answer = async (req: Pick<ImageDescriptionRequest, "onFinishedCall">) => {
+      req.onFinishedCall?.({
+        model: { provider: "minimax", id: "MiniMax-VL-01" },
+        message: { stopReason: "stop", usage: { input: 1_000, output: 50, cacheRead: 0, cacheWrite: 0 } }, // secret-scan-ok: token count
+        profileId: "minimax:work",
+      } as unknown as ImageDescriptionCall);
+      return { text: "ok", model: "MiniMax-VL-01" };
+    };
+    installImageUnderstandingProviderStubs({
+      id: "minimax",
+      capabilities: ["image"],
+      describeImage: answer,
+      describeImages: answer,
+    });
+    const reports: SystemUsageReport[] = [];
+    setSystemUsageSink((report) => reports.push(report));
+    try {
+      const agentDir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-image-usage-"));
+      vi.stubEnv("MINIMAX_API_KEY", "minimax-test");
+      const cfg = createMinimaxImageConfig();
+      await placeKindRowsFromConfig(cfg);
+      const tool = createImageTool({ config: cfg, agentDir, sessionKey: "agent:main:aa:chat" });
+      const images = [`data:image/png;base64,${pngB64}`, `data:image/jpeg;base64,${ONE_PIXEL_JPEG_B64}`];
+      await tool?.execute("t-usage", { prompt: "Describe.", images: images.slice(0, count) });
+    } finally {
+      setSystemUsageSink(null);
+    }
+
+    expect(reports).toMatchObject([
+      {
+        purpose: "describing images",
+        model: "MiniMax-VL-01",
+        inputTokens: 1_000, // secret-scan-ok: token count
+        outputTokens: 50, // secret-scan-ok: token count
+        sessionKey: "agent:main:aa:chat",
+        accountProfileId: "minimax:work",
+      },
+    ]);
   });
 
   it("scales timeoutMs for multi-image describeImages calls instead of capping all batches at 30s", async () => {

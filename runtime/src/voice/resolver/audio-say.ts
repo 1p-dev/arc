@@ -6,7 +6,7 @@ import type { SpeechAttemptFailure } from "../../tts/speech-kind.js";
 import { speechDropWords } from "../../tts/speech-kind.js";
 import type { AgentVoiceConfig } from "../config.js";
 import type { VoiceConnectionStatus } from "../connection.js";
-import { VOICE_NOT_IN_POOL_CODE, voiceNotInPoolMessage } from "../not-in-pool-refusal.js";
+import { VOICE_NOT_IN_POOL_CODE, voiceNotInPoolMessage, voicePoolLackOf } from "../not-in-pool-refusal.js";
 import { unnamedSpeechVoiceOf } from "../unnamed-speech-voice.js";
 import { defaultVoiceModelFor } from "../voice-models.js";
 import type { VoiceAnswer, VoiceCandidate, VoiceLevel, VoiceStep } from "./answer.js";
@@ -154,6 +154,20 @@ export function resolveAudioSay(
   if (explicitStatus && !explicitStatus.connected) {
     const code = audioSayConnectionRefusalCode(explicitStatus.reason);
     if (code === AUDIO_SAY_NOT_IN_POOL_CODE) {
+      if (explicitStatus.lacksKind) {
+        return refuse(
+          {
+            code,
+            message: explicitStatus.message,
+            details: {
+              provider: explicit,
+              reason: explicitStatus.reason,
+              ...(explicitStatus.poolName ? { pool: explicitStatus.poolName } : {}),
+            },
+          },
+          { provider: explicit, decidedBy: "request" },
+        );
+      }
       return refuse(audioSayNotInPoolRefusal(explicitStatus.poolName), { provider: explicit, decidedBy: "request" });
     }
     return refuse(
@@ -164,11 +178,12 @@ export function resolveAudioSay(
     );
   }
   if (available.length === 0) {
+    const statuses = AUDIO_SAY_PROVIDERS.map((provider) => deps.status(provider));
     // Voices connected but refused for this turn are named with the seam's own sentence, never "not connected".
-    const refusedForTurn = AUDIO_SAY_PROVIDERS.flatMap((provider) => {
-      const status = deps.status(provider);
-      return !status.connected && accountUseRefusalOfReason(status.reason) ? [status] : [];
-    });
+    const refusedForTurn = statuses.filter(
+      (status): status is Extract<VoiceConnectionStatus, { connected: false }> =>
+        !status.connected && Boolean(accountUseRefusalOfReason(status.reason)),
+    );
     if (refusedForTurn.length > 0) {
       return refuse({
         code: AUDIO_SAY_TURN_REFUSAL_CODE,
@@ -177,12 +192,23 @@ export function resolveAudioSay(
       });
     }
     // Voice is connected, but the chat's pool holds none of it: name the chat's own pool, never "not connected".
-    const notInPool = AUDIO_SAY_PROVIDERS.map((provider) => deps.status(provider)).find(
-      (status): status is Extract<VoiceConnectionStatus, { connected: false }> =>
-        !status.connected && status.reason === "not-in-pool",
-    );
+    const notInPool = voicePoolLackOf(statuses);
     if (notInPool) {
       return refuse(audioSayNotInPoolRefusal(notInPool.poolName));
+    }
+    // A voice provider is in the chat's pool (resting, switched off, needs an API key, or kind off), not missing.
+    const inPoolFailure = statuses.find(
+      (status): status is Extract<VoiceConnectionStatus, { connected: false }> =>
+        !status.connected &&
+        status.reason !== "not-connected" &&
+        (status.reason !== "not-in-pool" || Boolean(status.lacksKind)),
+    );
+    if (inPoolFailure) {
+      return refuse({
+        code: audioSayConnectionRefusalCode(inPoolFailure.reason),
+        message: inPoolFailure.message,
+        details: { provider: inPoolFailure.provider, reason: inPoolFailure.reason },
+      });
     }
     // Before readiness is published the providers may not have loaded: never "not connected" in the boot window. After
     // it, nothing here says "starting".
@@ -196,7 +222,7 @@ export function resolveAudioSay(
     return refuse({
       code: "provider_not_connected",
       message:
-        "No voice provider is connected. Ask the operator to connect ElevenLabs or OpenAI on the Accounts page (Admin → Accounts), or connect one with the providers tool, then retry.",
+        "No voice provider is connected. Ask the operator to connect ElevenLabs or OpenAI on the Accounts page (Admin → Accounts & Pools), or connect one with the providers tool, then retry.",
       details: { ...SUPPORTED, recommended: "elevenlabs" },
     });
   }
@@ -290,7 +316,7 @@ export function resolveAudioSay(
     return refuse({
       code: "no_supported_provider",
       message:
-        "No provider in the Spoken replies list (Voice Models > Speech) that audio_say renders on can serve now: OpenAI or ElevenLabs must be connected and used automatically, above the list's line.",
+        "No provider in the Spoken replies list (Admin > Voice > Services, What speaks) that audio_say renders on can serve now: OpenAI or ElevenLabs must be connected and used automatically, above the list's line.",
       details: SUPPORTED,
     });
   }

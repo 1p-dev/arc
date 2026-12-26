@@ -17,7 +17,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   CATALOGUE_ID,
   CATALOGUE_VERSION,
@@ -339,6 +339,39 @@ describe("both shapes of the table: with the old template_json column and withou
     }
     return target;
   }
+
+  it("gives a table that already exists its lookup indexes when the store opens, and the lookups use them", () => {
+    const existing = new DatabaseSync(":memory:");
+    migratePlayerOneDb(existing);
+    existing.exec(PREVIOUS_UI_INSTANCES);
+    // Boot runs these before the store opens, and the first adds `recipe_json`. The table's own migration is left
+    // out: once it is marked as done it never runs again, so only the store's open can add an index.
+    for (const step of [recipesMigration, recipeShapesMigration]) {
+      step.run({ db: existing, log: quiet });
+    }
+    const lookupIndexes = ["idx_ui_instances_press_key", "idx_ui_instances_in_flight"];
+    const indexes = (): string[] =>
+      (existing.prepare("PRAGMA index_list(ui_instances)").all() as Array<{ name: string }>).map((index) => index.name);
+    expect(indexes().filter((name) => lookupIndexes.includes(name))).toEqual([]);
+    // The statements the store itself prepares, so the plans are the real lookups'.
+    const prepare = vi.spyOn(existing, "prepare");
+    createUiInstancesStore({ db: existing, now: () => T0 });
+    const statements = prepare.mock.calls.map(([sql]) => sql);
+    prepare.mockRestore();
+    expect(indexes()).toEqual(expect.arrayContaining(lookupIndexes));
+    const planOf = (part: string): string => {
+      const found = statements.filter((sql) => sql.startsWith("SELECT") && sql.includes(part));
+      expect(found).toHaveLength(1);
+      return (existing.prepare(`EXPLAIN QUERY PLAN ${found[0]}`).all("x") as Array<{ detail: string }>)
+        .map((step) => step.detail)
+        .join("; ");
+    };
+
+    expect(planOf("WHERE press_key = ?")).toMatch(/^SEARCH .*idx_ui_instances_press_key/);
+    expect(planOf("pending_since IS NOT NULL")).toMatch(/^SEARCH .*idx_ui_instances_in_flight/);
+    expect(planOf("state = 'pending' AND transcript_path = ?")).toMatch(/^SEARCH .*idx_ui_instances_pending/);
+    existing.close();
+  });
 
   const deps: CardBuildDeps = {
     validate: validateCardStructure,

@@ -31,6 +31,7 @@ import {
   findClientMessageInTranscriptTail,
   findIdempotentEntryInTranscriptTailSync,
 } from "../sessions/transcript-idempotency.js";
+import { damagedChatOf } from "./damaged-chat-refusal.js";
 import { appendInjectedUserMessageToTranscript } from "./server-methods/chat-transcript-inject.js";
 import { loadSessionEntry } from "./session-utils.lookup.js";
 import type { SessionPatchModelRefusal } from "./sessions-patch.js";
@@ -327,8 +328,9 @@ export async function appendBootSystemEntry(params: AppendSystemEntryParams): Pr
  * already exists.
  */
 async function ensureMainSessionForBootNotice(sessionKey: string): Promise<void> {
-  const { storePath, entry, canonicalKey } = loadSessionEntry(sessionKey);
-  if (entry?.sessionId) {
+  const loaded = loadSessionEntry(sessionKey);
+  const { storePath, entry, canonicalKey } = loaded;
+  if (entry?.sessionId || damagedChatOf(loaded)) {
     return;
   }
   const mainKey = resolveMainSessionKeyFromConfig();
@@ -425,6 +427,11 @@ export function appendSystemEntryInSessionLane(
   options?: {
     beforeTranscriptWrite?: () => void | Promise<void>;
     /**
+     * Runs in the lane once the entry is written, before the next task queued behind it. Not combined with
+     * `beforeTranscriptWrite`.
+     */
+    afterTranscriptWrite?: () => Promise<void>;
+    /**
      * Write even though the runtime is draining. For the notices that exist
      * BECAUSE of the drain: without it they queue behind the very shutdown
      * they report and are rejected, which is how #546's interruption notice
@@ -438,7 +445,11 @@ export function appendSystemEntryInSessionLane(
     resolveSessionLane(params.sessionKey),
     async () => {
       if (!options?.beforeTranscriptWrite) {
-        return appendSystemEntryWarm(params);
+        const written = await appendSystemEntryWarm(params);
+        if (written.ok) {
+          await options?.afterTranscriptWrite?.();
+        }
+        return written;
       }
       const { storePath, entry, canonicalKey } = loadSessionEntry(params.sessionKey);
       const sessionId = entry?.sessionId;
@@ -581,7 +592,9 @@ export async function appendModelFitRefusalSystemEntry(params: {
   // The explainer on a refused switch: the refusal sentence already says
   // what and why with the remedy; canon adds what stays. No walk happened,
   // so there is no trace.
-  const why = `${text} ${REFUSAL_STAYS_SENTENCE}`;
+  // The card's own words, when the agent's leave the account's name out.
+  const operatorText = "operatorMessage" in refusal ? refusal.operatorMessage : undefined;
+  const why = `${operatorText ?? text} ${REFUSAL_STAYS_SENTENCE}`;
   return await appendSystemEntryMakingTranscript({
     ...where,
     type: "model-refused",
@@ -601,21 +614,35 @@ export async function appendModelFitRefusalSystemEntry(params: {
               candidate: refusal.candidate,
               provider: refusal.provider,
               reason: "provider_disabled",
+              ...(operatorText ? { operatorText } : {}),
               why,
             }
           : refusal.kind === "MODEL_IGNORED"
-            ? { candidate: refusal.candidate, reason: "model_ignored", why }
-            : refusal.kind === "MODEL_NOT_IN_CATALOGUE"
-              ? { candidate: refusal.candidate, reason: "model_not_in_catalogue", why }
-              : refusal.kind === "PROVIDER_NOT_CONNECTED"
-                ? { candidate: refusal.candidate, reason: "provider_not_connected", why }
-                : refusal.kind === "MODEL_NOT_ROUTABLE"
-                  ? { candidate: refusal.candidate, reason: "model_not_routable", why }
-                  : {
-                      candidate: refusal.candidate,
-                      reason: refusal.reason ?? "model_disabled",
-                      ...(refusal.canBill !== undefined ? { canBill: refusal.canBill } : {}),
-                      why,
-                    },
+            ? {
+                candidate: refusal.candidate,
+                reason: "model_ignored",
+                ...(operatorText ? { operatorText } : {}),
+                why,
+              }
+            : refusal.kind === "MODEL_NOT_IN_POOL"
+              ? {
+                  candidate: refusal.candidate,
+                  reason: "model_not_in_pool",
+                  ...(operatorText ? { operatorText } : {}),
+                  why,
+                }
+              : refusal.kind === "MODEL_NOT_IN_CATALOGUE"
+                ? { candidate: refusal.candidate, reason: "model_not_in_catalogue", why }
+                : refusal.kind === "PROVIDER_NOT_CONNECTED"
+                  ? { candidate: refusal.candidate, reason: "provider_not_connected", why }
+                  : refusal.kind === "MODEL_NOT_ROUTABLE"
+                    ? { candidate: refusal.candidate, reason: "model_not_routable", why }
+                    : {
+                        candidate: refusal.candidate,
+                        reason: refusal.reason ?? "model_disabled",
+                        ...(refusal.canBill !== undefined ? { canBill: refusal.canBill } : {}),
+                        ...(operatorText ? { operatorText } : {}),
+                        why,
+                      },
   });
 }

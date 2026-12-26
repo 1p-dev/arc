@@ -15,8 +15,14 @@ vi.mock("../logging/subsystem.js", async (importOriginal) => {
   };
 });
 
-const { __testing, isSetByStateDirDotEnv, loadDotEnv, loadDotEnvAtBoot, STATE_DIR_DOTENV_VAR_REFUSED_EVENT } =
-  await import("./dotenv.js");
+const {
+  __testing,
+  isSetByStateDirDotEnv,
+  loadDotEnv,
+  loadDotEnvAtBoot,
+  STATE_DIR_DOTENV_VAR_REFUSED_EVENT,
+  STATE_DIR_DOTENV_VAR_WARN_EVENT,
+} = await import("./dotenv.js");
 
 async function writeEnvFile(filePath: string, contents: string) {
   await fs.mkdir(path.dirname(filePath), { recursive: true });
@@ -181,6 +187,16 @@ describe("loadDotEnv host-only fixture switches", () => {
       hostValue: "http://127.0.0.1:40004/host",
     },
     { name: "PLAYER_ONE_TEST_FAST", fileValue: "1", hostValue: "1" },
+    {
+      name: "PLAYER_ONE_EXTRA_PROXY_HOSTS",
+      fileValue: "extra.proxy.example",
+      hostValue: "host.proxy.example",
+    },
+    {
+      name: "NODE_TLS_REJECT_UNAUTHORIZED",
+      fileValue: "0",
+      hostValue: "1",
+    },
   ] as const;
 
   afterEach(() => {
@@ -262,9 +278,35 @@ describe("loadDotEnv host-only fixture switches", () => {
         expect(refusedNames).toHaveLength(FAMILIES.length);
         expect(new Set(refusedNames)).toEqual(new Set(FAMILIES.map((f) => f.name)));
         const logged = JSON.stringify(envLog.warn.mock.calls);
-        for (const { fileValue } of FAMILIES.filter((f) => f.fileValue !== "1")) {
+        for (const { fileValue } of FAMILIES.filter((f) => f.fileValue !== "1" && f.fileValue !== "0")) {
           expect(logged).not.toContain(fileValue);
         }
+      });
+    });
+  });
+
+  it("warns once without value while preserving legacy proxy/voice settings in state-dir .env", async () => {
+    await withIsolatedEnvAndCwd(async () => {
+      await withDotEnvFixture(async ({ stateDir }) => {
+        await writeEnvFile(
+          path.join(stateDir, ".env"),
+          "HTTPS_PROXY=http://proxy.internal:8080\nPLAYER_ONE_VOICE_BASE_URL=https://voice.internal\n",
+        );
+        delete process.env.HTTPS_PROXY;
+        delete process.env.PLAYER_ONE_VOICE_BASE_URL;
+
+        loadDotEnvAtBoot({ quiet: true });
+        loadDotEnv({ quiet: true });
+
+        expect(process.env.HTTPS_PROXY).toBe("http://proxy.internal:8080");
+        expect(process.env.PLAYER_ONE_VOICE_BASE_URL).toBe("https://voice.internal");
+        const warns = envLog.warn.mock.calls.filter(([, meta]) => meta?.evt === STATE_DIR_DOTENV_VAR_WARN_EVENT);
+        expect(new Set(warns.map(([, meta]) => meta?.name))).toEqual(
+          new Set(["HTTPS_PROXY", "PLAYER_ONE_VOICE_BASE_URL"]),
+        );
+        const logged = JSON.stringify(envLog.warn.mock.calls);
+        expect(logged).not.toContain("proxy.internal");
+        expect(logged).not.toContain("voice.internal");
       });
     });
   });

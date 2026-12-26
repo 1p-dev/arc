@@ -6,6 +6,7 @@ import { handleAgentEnd, handleAgentStart } from "./pi-embedded-subscribe.handle
 import type { EmbeddedPiSubscribeContext } from "./pi-embedded-subscribe.handlers.types.js";
 
 vi.mock("../infra/agent-events.js", () => ({
+  QUEUED_LIFECYCLE_PHASE: "queued",
   emitAgentEvent: vi.fn(),
 }));
 

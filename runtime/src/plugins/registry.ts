@@ -7,7 +7,9 @@ import { createPluginScopedEngramRuntime } from "../engram/adapter-registry.js";
 import type { GatewayRequestHandler, GatewayRequestHandlers } from "../gateway/server-methods/types.js";
 import { registerInternalHook } from "../hooks/internal-hooks.js";
 import type { HookEntry } from "../hooks/types.js";
+import { registerProviderLimitResets } from "../infra/provider-usage.limit-reset-support.js";
 import { createPluginScopedMemorySpacesRuntime } from "../memory-spaces/provider.js";
+import { shortenOwnerFailureIn } from "../sessions/owner-failure-text.js";
 import { resolveUserPath } from "../utils.js";
 import { registerPluginCommand, validatePluginCommandDefinition } from "./command-registration.js";
 import { normalizePluginHttpPath } from "./http-path.js";
@@ -646,6 +648,13 @@ export function createPluginRegistry(registryParams: PluginRegistryParams) {
     return list.some((entry) => normalizeProviderId(entry) === normalizedId);
   };
 
+  /** Only a trusted plugin may say which requests go out with an account's sign-in; another's declaration is ignored. */
+  const takeLimitResets = (record: PluginRecord, providerId: string, from: Pick<ProviderPlugin, "limitResets">) => {
+    if (from.limitResets && (record.operatorExtension === true || record.origin === "bundled")) {
+      registerProviderLimitResets(providerId, from.limitResets);
+    }
+  };
+
   const registerProvider = (record: PluginRecord, provider: ProviderPlugin, opts?: ProviderRegistrationOptions) => {
     const normalizedProvider = normalizeRegisteredProvider({
       pluginId: record.id,
@@ -721,6 +730,7 @@ export function createPluginRegistry(registryParams: PluginRegistryParams) {
       if (!record.providerIds.includes(id)) {
         record.providerIds.push(id);
       }
+      takeLimitResets(record, id, normalizedProvider);
       return;
     }
 
@@ -775,6 +785,7 @@ export function createPluginRegistry(registryParams: PluginRegistryParams) {
         if (!record.providerIds.includes(id)) {
           record.providerIds.push(id);
         }
+        takeLimitResets(record, id, normalizedProvider);
         return;
       }
       pushDiagnostic({
@@ -795,6 +806,7 @@ export function createPluginRegistry(registryParams: PluginRegistryParams) {
       origin: record.origin,
       ...(record.operatorExtension ? { operatorExtension: true as const } : {}),
     });
+    takeLimitResets(record, id, normalizedProvider);
   };
 
   const registerProviderAttachment = (record: PluginRecord, attachment: ProviderConnectionAttachment) => {
@@ -861,6 +873,7 @@ export function createPluginRegistry(registryParams: PluginRegistryParams) {
       origin: record.origin,
       ...(record.operatorExtension ? { operatorExtension: true as const } : {}),
     });
+    takeLimitResets(record, providerId, normalizedAttachment);
   };
 
   const VALID_CONNECTION_CLIENT_ADAPTERS: ReadonlySet<string> = new Set<ConnectionClientAdapterId>([
@@ -1368,7 +1381,7 @@ export function createPluginRegistry(registryParams: PluginRegistryParams) {
           return {
             ensureTarget: (params) => sessionInput.ensureTarget(params),
             deliver: (params) => sessionInput.deliver(narrowPluginSessionInput(params)),
-            deliveryStatus: (params) => sessionInput.deliveryStatus(params),
+            deliveryStatus: async (params) => shortenOwnerFailureIn(await sessionInput.deliveryStatus(params)),
             cancel: (params) => sessionInput.cancel(params),
           } satisfies PluginRuntime["sessionInput"];
         }

@@ -23,7 +23,7 @@ export function checkOperatorCardToolAccess(params: {
   readonly origin?: MessageOrigin;
   readonly refuseOutsideOrigins?: boolean;
 }): OperatorCardToolAccessResult {
-  if (!params.agentId || isAgentJailed(params.agentId)) {
+  if (!params.agentId || isAgentJailed(params.agentId, { sessionKey: params.sessionKey })) {
     return {
       ok: false,
       message: `${params.subject} are not available to a sandboxed agent.`,

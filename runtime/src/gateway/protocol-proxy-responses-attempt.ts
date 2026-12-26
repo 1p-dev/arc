@@ -4,6 +4,7 @@ import { createSubsystemLogger } from "../logging/subsystem.js";
 import type { ProviderResponsesForward } from "../plugins/types.js";
 import { providerReadsLimit } from "./harness-pool/limit-signal.js";
 import type { AttemptOutcome } from "./protocol-proxy-account-attempts.js";
+import { proxyErrorReason } from "./protocol-proxy-failure.js";
 import type { ProtocolProxyModel } from "./protocol-proxy-inference.js";
 import { readResponsesLead, type ResponsesLead } from "./protocol-proxy-responses-lead.js";
 import { upstreamResponsesHeaders } from "./protocol-proxy-responses-wire.js";
@@ -60,7 +61,8 @@ export async function sendResponsesAttempt(params: {
         forward: params.forward,
       });
     } catch (error) {
-      log.warn(`responses forward not sent for ${resolved.id}: ${(error as Error).message}`);
+      const reason = proxyErrorReason(error, [params.apiKey]); // secret-scan-ok: passed for redaction, never logged
+      log.warn(`responses forward not sent for ${resolved.id}: ${reason}`);
       throw error;
     }
   }

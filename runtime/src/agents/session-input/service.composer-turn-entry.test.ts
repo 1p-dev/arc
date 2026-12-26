@@ -54,7 +54,8 @@ const flushMicrotasks = async () => {
 
 type Turn = { item: QueuedSessionInput; signal: AbortSignal; end(): void; fail(error: Error): void };
 
-function startQueue(options: { subscribe?: boolean; writeRowOnStart?: boolean } = {}) {
+/** `refuse`: why the running reply takes no message. */
+function startQueue(options: { subscribe?: boolean; writeRowOnStart?: boolean; refuse?: string } = {}) {
   const db = new DatabaseSync(":memory:");
   migratePlayerOneDb(db);
   dbs.push(db);
@@ -67,7 +68,12 @@ function startQueue(options: { subscribe?: boolean; writeRowOnStart?: boolean } 
     logger,
     pollMs: 60_000,
     hasPersisted: () => false,
-    trySteer: () => false,
+    trySteer: (_item, callbacks) => {
+      if (options.refuse) {
+        callbacks.onRefused?.(options.refuse);
+      }
+      return false;
+    },
     runTurn: (item, signal, onDispatchStart) =>
       new Promise<void>((resolve, reject) => {
         onDispatchStart();
@@ -104,6 +110,50 @@ function queuePicture(service: Queue["service"], idempotencyKey: string, text: s
 
 const listed = (service: Queue["service"]) =>
   service.getComposerQueueSnapshot(SESSION).items.map((item) => `${item.idempotencyKey}:${item.state}`);
+
+describe("the queue marks a message that goes as a turn of its own", () => {
+  const marks = (service: Queue["service"]) =>
+    service
+      .getComposerQueueSnapshot(SESSION)
+      .items.map((item) => `${item.idempotencyKey}:${item.state}:${item.ownTurn === true}`);
+  const queueTyped = (service: Queue["service"], idempotencyKey: string) =>
+    service.enqueueComposerMessage({
+      delivery: {
+        sessionKey: SESSION,
+        idempotencyKey,
+        input: { kind: "user", text: "and this" },
+        steerMode: "interrupt",
+      },
+      steerMode: "interrupt",
+      displayText: "and this",
+      steerProvenance: OPERATOR,
+    });
+
+  it("one that never joins a reply has the mark while it waits and once it is handed over", async () => {
+    const { service, nextTurn } = startQueue({ writeRowOnStart: false });
+    queuePicture(service, "pic-1", "look at this");
+    queueTyped(service, "typed-2");
+    expect(marks(service)).toEqual(["pic-1:queued:true", "typed-2:queued:false"]);
+
+    const started = nextTurn();
+    service.start();
+    await started;
+    expect(marks(service)[0]).toBe("pic-1:delivering:true");
+  });
+
+  it("one that could join has it only once no reply took it", async () => {
+    const { service, snapshots, nextTurn } = startQueue({ writeRowOnStart: false, refuse: "origin_mismatch" });
+    queueTyped(service, "typed-1");
+    expect(marks(service)).toEqual(["typed-1:queued:false"]);
+
+    const started = nextTurn();
+    service.start();
+    await started;
+    expect(marks(service)).toEqual(["typed-1:delivering:true"]);
+    // The page hears of it: the last list sent has the mark too.
+    expect(snapshots.at(-1)?.items[0]).toMatchObject({ state: "delivering", ownTurn: true });
+  });
+});
 
 describe("a composer row run as its own turn leaves the queue when its message enters the turn", () => {
   it("is gone from the queue once its own user row is written, while its turn still runs", async () => {

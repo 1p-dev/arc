@@ -87,7 +87,7 @@ export async function execHardStopRefusal(
     workspaceRoots: input.workspaceRoots,
     anchors: await (deps.anchors ?? resolveHardStopAnchors)(),
   });
-  return facts.hardStop ? hardStopMessage(cls.label, facts.hardStop) : null;
+  return facts.hardStop ? hardStopMessage(cls.labelOf(input.line), facts.hardStop) : null;
 }
 
 export async function runExecConfirmGate(
@@ -99,6 +99,7 @@ export async function runExecConfirmGate(
     return { kind: "pass" };
   }
   const now = deps.now ?? Date.now;
+  const label = cls.labelOf(input.line);
   const gather = async () =>
     await gatherConfirmFacts({
       cls,
@@ -109,7 +110,7 @@ export async function runExecConfirmGate(
     });
   const facts = await gather();
   if (facts.hardStop) {
-    return { kind: "refused", classId: cls.id, message: hardStopMessage(cls.label, facts.hardStop) };
+    return { kind: "refused", classId: cls.id, message: hardStopMessage(label, facts.hardStop) };
   }
   const binding = {
     classId: cls.id,
@@ -125,7 +126,7 @@ export async function runExecConfirmGate(
       kind: "confirmed",
       run: {
         classId: cls.id,
-        classLabel: cls.label,
+        classLabel: label,
         command: input.line.command,
         cwd: input.context.cwd,
         reason: input.presented.reason,
@@ -146,6 +147,7 @@ export async function runExecConfirmGate(
     kind: "required",
     payload: buildConfirmRequiredPayload({
       cls,
+      label,
       command: input.line.command,
       cwd: input.context.cwd,
       facts,

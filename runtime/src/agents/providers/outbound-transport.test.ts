@@ -11,6 +11,8 @@ import { elevenLabsTTS, openaiTTS } from "../../tts/tts-core.js";
 import { resolveVoiceConnection, VoiceConnectionError } from "../../voice/connection.js";
 import { resolveWebToolConnection } from "../../web-search/connection.js";
 import type { AuthProfileStore, VirtualAccountCredential } from "../auth-profiles/types.js";
+import { sandboxedAccountRef } from "../tools/sandboxed-profile-ids.js";
+import { runForSandboxedReader, runInTurnUseScope } from "../turn-use-scope.js";
 import {
   clearVirtualAccountFailureTracesForTests,
   createOutboundTransportStreamWrapper,
@@ -886,5 +888,71 @@ describe("outbound-transport choke-point", () => {
       message: "model not found",
     });
     expect(classified.kind).toBe("model_not_found");
+  });
+
+  it("words virtual transport refusals with stand-in ids and router kind inside a sandboxed reader", () => {
+    const personalAccount = "openai:via:cliproxy:sam@example.com";
+    const personalConn = "cliproxy:sams-router";
+    const store = makeStore({
+      [personalAccount]: makeVirtualProfile({
+        provider: "openai",
+        accountKind: "api",
+        servedModels: ["gpt-6-luna"],
+        servedKinds: ["embedding"],
+        via: makeVia({
+          prefix: "sam@example.com",
+          connectionProfileId: personalConn,
+          label: "Sam's Office Router",
+        }),
+      }),
+    });
+
+    const inSandbox = runInTurnUseScope({ outside: false, unattended: true }, () =>
+      runForSandboxedReader(() =>
+        resolveOutboundTransport(store, personalAccount, "openai/gpt-6-luna", "chat", {
+          baseUrl: ROUTER_BASE_URL,
+          clientToken: CLIENT_KEY,
+        }),
+      ),
+    );
+    expect(inSandbox.ok).toBe(false);
+    if (inSandbox.ok) {
+      throw new Error("expected kind_not_served failure");
+    }
+    expect(inSandbox.reason).toBe("kind_not_served");
+    expect(inSandbox.message).toMatch(/openai:acct-[0-9a-f]{10}/);
+    expect(inSandbox.message).toContain("over cliproxy.");
+    expect(inSandbox.message).not.toContain("sam@example.com");
+    expect(inSandbox.message).not.toContain("Sam's Office Router");
+
+    const noEndpoint = runInTurnUseScope({ outside: false, unattended: true }, () =>
+      runForSandboxedReader(() =>
+        resolveOutboundTransport(store, personalAccount, "openai/gpt-6-luna", "embedding", {
+          clientToken: CLIENT_KEY,
+        }),
+      ),
+    );
+    expect(noEndpoint.ok).toBe(false);
+    if (noEndpoint.ok) {
+      throw new Error("expected missing_connection_endpoint failure");
+    }
+    expect(noEndpoint.reason).toBe("missing_connection_endpoint");
+    expect(noEndpoint.message).toMatch(/cliproxy:acct-[0-9a-f]{10}/);
+    expect(noEndpoint.message).not.toContain("sams-router");
+  });
+
+  it("shows a sandboxed reader the stand-in its tools take, and never the id when the scope has none to give", () => {
+    const account = "openai:via:cliproxy:sam@example.com";
+    const refusalUnder = (accountRef?: typeof sandboxedAccountRef) => {
+      const answer = runForSandboxedReader(
+        () => resolveOutboundTransport(makeStore({}), account, "openai/gpt-6-luna", "chat"),
+        accountRef,
+      );
+      return answer.ok ? "" : answer.message;
+    };
+    expect(refusalUnder(sandboxedAccountRef)).toContain(`The router account ${sandboxedAccountRef(account)} isn't`);
+    const unlinked = refusalUnder();
+    expect(unlinked).toMatch(/The router account openai:acct-[0-9a-f]{10} isn't/u);
+    expect(unlinked).not.toContain("sam@example.com");
   });
 });

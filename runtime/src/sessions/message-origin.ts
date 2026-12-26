@@ -11,6 +11,8 @@
  * - `cron`: a scheduled job.
  * - `api`: an app or client on the API that is not the operator.
  * - `remote`: a person or an agent on another instance.
+ * - `trusted`: a person the operator trusts to write to a chat of theirs, whose message the runtime passed into it
+ *   (`agents/team-chat/trusted-contact.ts`). Outside like every other person, with fewer tools than most.
  *
  * A turn's origin is the stamp of the message that started it, and a message
  * one session sends another carries the stamp of the turn that sent it. So a
@@ -57,6 +59,7 @@ export const MESSAGE_ORIGINS = [
   "cron",
   "api",
   "remote",
+  "trusted",
 ] as const;
 
 export type MessageOrigin = (typeof MESSAGE_ORIGINS)[number];
@@ -70,9 +73,11 @@ export function originStamp(origin: MessageOrigin | undefined): { origin?: Messa
   return origin ? { origin } : {};
 }
 
-/** A person outside who wrote on a channel or called, of any kind (`MESSAGE_ORIGINS`). */
+/** A person outside who wrote on a channel or called, of any kind (`MESSAGE_ORIGINS`), a trusted one included. */
 export function isContactOrigin(origin: MessageOrigin | undefined): boolean {
-  return origin === "contact" || origin === "direct" || origin === "group" || origin === "phone";
+  return (
+    origin === "contact" || origin === "direct" || origin === "group" || origin === "phone" || origin === "trusted"
+  );
 }
 
 /** A turn from inside this installation: the operator's, and nothing else. An unstamped turn is outside. */
@@ -245,6 +250,8 @@ export type TurnOrigin = {
    * judge this turn, and nothing it sends, starts or records carries them on (`scheduledJobsStamp`; A-1125-28).
    */
   receivedScheduledJobs?: readonly string[];
+  /** An agent in another session wrote the message that started the turn (`isOtherAgentsMessage`). Never passed on. */
+  fromOtherAgent?: true;
   /** The session or job record would not read, so nothing can show the turn is inside. */
   unreadable?: true;
   /**
@@ -273,6 +280,13 @@ export type TurnOrigin = {
    */
   ownerPhoneTurn?: true;
   /**
+   * Owner authority is withheld for this turn even if its session carries `ownerAuthority: true` (e.g. a waking
+   * harness notice `acp-progress`, or a timer/scheduled job created from such a turn). The turn stays inside for
+   * ordinary inside tools while never granting owner-only rights. Never copied by `turnProvenanceStamp`; kept by
+   * `narrowStatedOrigin`.
+   */
+  ownerAuthorityWithheld?: true;
+  /**
    * Producer-stamped webhook endpoint ID (`whk_...`) or `hooks.mappings` ID for
    * a `hook` ingress turn (T-1210). Checked alongside the stored ingress row
    * against per-agent `trustedRelayHooks`. Never copied by `turnProvenanceStamp`.
@@ -287,8 +301,9 @@ export type TurnOrigin = {
  * sending turn spreads this, so none is dropped on the way.
  *
  * A turn the inside rule refuses for its marks (`unreadable`, `doorDefault`, `unverifiedReason`), or whose session may
- * not pass an inside origin on (`sessionRefused`), passes on no inside origin: the message
- * carries none, which is outside, so an unknown turn never becomes inside one hop on. An outside origin is kept.
+ * not pass an inside origin on (`sessionRefused`), passes on no inside or scheduled (`cron`) origin: the message
+ * carries none, which is outside, so an unknown or session-refused turn never becomes inside one hop on. Any other
+ * outside origin is kept.
  */
 export function turnProvenanceStamp(turn: TurnOrigin | undefined): { origin?: MessageOrigin } & ScheduledJobsStamp {
   const unproven =
@@ -296,7 +311,7 @@ export function turnProvenanceStamp(turn: TurnOrigin | undefined): { origin?: Me
     turn?.doorDefault === true ||
     turn?.sessionRefused === true ||
     turn?.unverifiedReason !== undefined;
-  const origin = unproven && isInsideOrigin(turn?.origin) ? undefined : turn?.origin;
+  const origin = unproven && (isInsideOrigin(turn?.origin) || turn?.origin === "cron") ? undefined : turn?.origin;
   return { ...originStamp(origin), ...scheduledJobsStamp(turn) };
 }
 
@@ -395,10 +410,12 @@ const OUTSIDE_RANK: Record<MessageOrigin, number> = {
   group: 4,
   contact: 5,
   phone: 6,
+  // Furthest out: its turns run the shortest tool list (`outside-turn-gate.ts`), so a merge keeps that list.
+  trusted: 7,
 };
 
 function outsideRank(origin: MessageOrigin | undefined): number {
-  return origin === undefined ? 7 : OUTSIDE_RANK[origin];
+  return origin === undefined ? 8 : OUTSIDE_RANK[origin];
 }
 
 /**
@@ -447,6 +464,7 @@ export function narrowStatedOrigin(stated: TurnOrigin, held: TurnOrigin): TurnOr
     ...(stated.doorDefault || held.doorDefault ? { doorDefault: true as const } : {}),
     ...(stated.sessionRefused || held.sessionRefused ? { sessionRefused: true as const } : {}),
     ...(stated.unreadable || held.unreadable ? { unreadable: true as const } : {}),
+    ...(stated.ownerAuthorityWithheld || held.ownerAuthorityWithheld ? { ownerAuthorityWithheld: true as const } : {}),
     ...((held.unverifiedReason ?? stated.unverifiedReason)
       ? { unverifiedReason: held.unverifiedReason ?? stated.unverifiedReason }
       : {}),
@@ -504,6 +522,60 @@ export function isSelfOriginatingSystemEntry(entry: unknown): boolean {
   ) {
     const data = (entry as { data?: unknown }).data;
     return typeof data === "object" && data !== null && (data as { originRecorded?: unknown }).originRecorded === true;
+  }
+  return false;
+}
+
+/**
+ * Pure. Whether a system entry tells a chat of a coding harness's own work, so even an inside stamp never lets it join
+ * a running turn: a harness notice (`acp-progress`), a `wait-ended` notice for a harness's turn end
+ * (`gateway/wait-wakes.ts`), or an `open-wait` notice carrying a harness's wait (`gateway/open-wait-check.ts`,
+ * `gateway/stale-wait-sweep.ts`), which their senders mark with `ownerAuthorityWithheld: true`. Any other `wait-ended`
+ * or `open-wait` notice, and a marked timer callback, joins as before.
+ */
+export function isHarnessWorkNotice(entry: { type?: unknown; data?: unknown } | undefined): boolean {
+  if (entry?.type === "acp-progress") {
+    return true;
+  }
+  return (
+    (entry?.type === "wait-ended" || entry?.type === "open-wait") &&
+    (entry.data as { ownerAuthorityWithheld?: unknown } | null | undefined)?.ownerAuthorityWithheld === true
+  );
+}
+
+/**
+ * Pure. Whether a system turn must withhold owner authority even when the receiving session carries `ownerAuthority`:
+ * true for waking harness notices (`acp-progress`) and for any system entry marked `data.ownerAuthorityWithheld: true`
+ * (such as a timer callback set from a harness-notice turn, a wait that ended on a harness's turn end, or an
+ * `open-wait` notice carrying a harness's wait). Session-end notices stay unaffected.
+ */
+export function isOwnerAuthorityWithheldSystemInput(params: {
+  inputProvenance?: { kind?: unknown; sourceTool?: unknown };
+  inputSystemEntry?: unknown;
+  inputSystemEntries?: readonly unknown[];
+}): boolean {
+  if (params.inputProvenance?.kind === "internal_system" && params.inputProvenance.sourceTool === "acp-progress") {
+    return true;
+  }
+  const entries = [
+    ...(params.inputSystemEntry !== undefined ? [params.inputSystemEntry] : []),
+    ...(params.inputSystemEntries ?? []),
+  ];
+  for (const entry of entries) {
+    if (typeof entry !== "object" || entry === null) {
+      continue;
+    }
+    const record = entry as { type?: unknown; data?: unknown };
+    if (record.type === "acp-progress") {
+      return true;
+    }
+    if (
+      typeof record.data === "object" &&
+      record.data !== null &&
+      (record.data as { ownerAuthorityWithheld?: unknown }).ownerAuthorityWithheld === true
+    ) {
+      return true;
+    }
   }
   return false;
 }

@@ -1,4 +1,5 @@
 import type {
+  AdapterAccountListing,
   VirtualAccountDisplay,
   VirtualAccountDisplayStatus,
   VirtualAccountModelEffort,
@@ -340,6 +341,16 @@ function parseModelCooldowns(
     }
   }
   return Object.keys(out).length > 0 ? out : undefined;
+}
+
+/** Every account the router listed, before the cap and the checks that decide which of them Arc can use. */
+export function cliProxyAccountListing(credentials: unknown): AdapterAccountListing {
+  const files = isRecord(credentials) && Array.isArray(credentials.files) ? credentials.files : undefined;
+  if (!files) {
+    return { refs: [], complete: false };
+  }
+  const refs = files.flatMap((entry) => (isRecord(entry) ? (text(entry.auth_index) ?? []) : []));
+  return { refs, complete: files.length <= MAX_ACCOUNTS && refs.length === files.length };
 }
 
 /**

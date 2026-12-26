@@ -700,8 +700,10 @@ describe("chat-turn pool payer fence", () => {
       expect(route.reason).toMatch(/could not read/i);
     }
 
-    const auto = autoProvidersInRoutingOrder({}, { poolId: "pool-2" });
+    const auto = autoProvidersInRoutingOrder({}, { resolvedPool: { poolId: "pool-2", source: "session_explicit" } });
     expect(auto.providers).toEqual([]);
+    // An unreadable named pool answers as unreadable, never as Default Pool.
+    expect(auto.pool?.id).toBe(poolsStore.UNREADABLE_ACCOUNT_POOL_ID);
   });
 
   it("does not blank no-kind callers when chat is turned off in Default Pool (Fable P2)", () => {
@@ -1293,7 +1295,7 @@ describe("chat-turn pool payer fence", () => {
     }
   });
 
-  it("helper pool scope & resolveModelForJob: fences named pool and fails closed on missing named pool", () => {
+  it("helper pool scope & resolveModelForJob: fences named pool and fails closed on missing named pool", async () => {
     seedDefaultAndPool2();
     poolsStore.writeAgentPool("agent-pool-2", "pool-2");
 
@@ -1301,13 +1303,33 @@ describe("chat-turn pool payer fence", () => {
     expect(resolveHelperPoolScope({ agentId: "main", poolId: "pool-2" })).toEqual({ poolId: "pool-2" });
     expect(resolveHelperPoolScope({ agentId: "main" })).toEqual({});
 
-    const missingPoolJob = resolveModelForJob({
-      cfg: {},
-      agentId: "main",
-      need: "fast",
-      poolId: "pool-missing",
-    });
-    expect(missingPoolJob).toBeUndefined();
+    const authTempDir = await fs.mkdtemp(path.join(os.tmpdir(), "p1-missing-pool-job-auth-"));
+    const prevAgentDir = process.env.PLAYER_ONE_AGENT_DIR;
+    await fs.writeFile(path.join(authTempDir, "auth-profiles.json"), JSON.stringify(makeTwoAccountStore()));
+    process.env.PLAYER_ONE_AGENT_DIR = authTempDir;
+    clearRuntimeAuthProfileStoreSnapshots();
+    try {
+      const job = {
+        cfg: {},
+        agentId: "main",
+        need: "fast" as const,
+        account: { provider: "anthropic", model: "claude-sonnet-4-6" },
+        attended: true,
+      };
+      // Default Pool has a model for this job, so no answer can only come from the missing pool.
+      expect(resolveModelForJob(job)).toMatchObject({ ref: { provider: "anthropic" } });
+      expect(
+        resolveModelForJob({ ...job, resolvedPool: { poolId: "pool-missing", source: "session_explicit" } }),
+      ).toBeUndefined();
+    } finally {
+      if (prevAgentDir === undefined) {
+        delete process.env.PLAYER_ONE_AGENT_DIR;
+      } else {
+        process.env.PLAYER_ONE_AGENT_DIR = prevAgentDir;
+      }
+      clearRuntimeAuthProfileStoreSnapshots();
+      await fs.rm(authTempDir, { recursive: true, force: true });
+    }
   });
 
   it("key lookup and auth-profile rotation refusals use the pool display name in plain words and never leak raw pool ids", async () => {

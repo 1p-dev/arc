@@ -20,6 +20,7 @@ const buildSessionLookup = (
   },
   canonicalKey: sessionKey,
   legacyKey: undefined,
+  requestedKey: sessionKey,
 });
 
 const ingressAgentCommandMock = vi.hoisted(() => vi.fn().mockResolvedValue(undefined));

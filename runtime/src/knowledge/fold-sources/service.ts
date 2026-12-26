@@ -84,6 +84,8 @@ export type FoldSourcesServiceDependencies = {
   projectChangeRefusal(agentId: string, projectId: string): Awaitable<string | undefined>;
   listManualSources(input: ManualFoldSourcePageRequest): Awaitable<ManualFoldSourcePageResult>;
   getManualSource(id: string): Awaitable<ManualFoldSourceRecord | null>;
+  /** Why a source whose Fold project is gone stays, when it is a Workspace's or Memory Space's index. */
+  keptMissingSourceNote?(id: string): Awaitable<string | undefined>;
   findSourceByIdentity(endpointUrl: string, foldProjectId: string): Awaitable<ManualFoldSourceRecord | null>;
   createOrPromoteManualSource(source: ManualFoldSourceWrite, linkProjectId?: string): Awaitable<void>;
   upsertManualSource(source: ManualFoldSourceWrite): Awaitable<void>;
@@ -273,7 +275,7 @@ export function createFoldSourcesService(deps: FoldSourcesServiceDependencies): 
     } catch {
       throw new FoldSourcesError(
         "fold_project_unavailable",
-        "Player One could not open that Fold project. Check the endpoint, project ID and API key.",
+        "Arc could not open that Fold project. Check the endpoint, project ID and API key.",
       );
     }
     if (foldProject.id !== input.foldProjectId) {
@@ -339,7 +341,7 @@ export function createFoldSourcesService(deps: FoldSourcesServiceDependencies): 
     } catch {
       throw new FoldSourcesError(
         "fold_project_unavailable",
-        "Player One could not open that Fold project. Check the endpoint, project ID and API key.",
+        "Arc could not open that Fold project. Check the endpoint, project ID and API key.",
       );
     }
     if (!foldProject) {
@@ -788,6 +790,10 @@ export function createFoldSourcesService(deps: FoldSourcesServiceDependencies): 
     const id = cleanSourceId(input.id);
     const source = await deps.getManualSource(id);
     if (!source) {
+      const kept = await deps.keptMissingSourceNote?.(id);
+      if (kept) {
+        throw new FoldSourcesError("source_kept", kept);
+      }
       throw new FoldSourcesError("source_not_found", "The Fold Source was not found.");
     }
     requireNotAccountMemory(source, context);

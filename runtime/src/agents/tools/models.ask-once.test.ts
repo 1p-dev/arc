@@ -65,6 +65,10 @@ vi.mock("../routing/kind-sources.js", async (importOriginal) => ({
   }),
 }));
 
+// Whether the accounts behind a row can bill; undefined, no account tells.
+const billing = vi.hoisted(() => ({ canBill: undefined as boolean | undefined }));
+vi.mock("../availability/known-can-bill.js", () => ({ knownCanBill: () => billing.canBill }));
+
 vi.mock("../../config/config.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../config/config.js")>()),
   loadConfig: () => ({ agents: { list: [{ id: "main", default: true }, { id: "helper" }] } }),
@@ -106,6 +110,7 @@ function ask(params: Record<string, unknown>): Promise<ToolResult> {
 }
 
 beforeEach(() => {
+  billing.canBill = undefined;
   setRoutingDbPathForTests(":memory:");
   setAgentsMayAskOutsideRouting(true);
   resetPermissionRequestsForTests();
@@ -179,6 +184,19 @@ describe("models ask_pin for one call of a kind", () => {
     expect(String(result.message)).toContain("Routing & Models → Other Uses → Images");
     expect(String(result.message)).not.toContain("model picker");
     expect(listPermissionRequests()).toEqual([]);
+  });
+
+  it("warns of a bill unless no account behind the row can add to one", async () => {
+    expect(String((await ask({ model: OUT })).warning)).toContain("it may bill per use");
+    billing.canBill = false;
+    const inPlan = await ask({ model: OUT });
+    expect(String(inPlan.warning)).not.toMatch(/bill/);
+    expect(String(inPlan.question)).toContain("although it is used only when picked");
+    expect(String(inPlan.question)).not.toMatch(/bill/);
+    setAgentsMayAskOutsideRouting(false);
+    const refused = await ask({ model: OUT });
+    expect(refused).toMatchObject({ error: "outside_routing_off" });
+    expect(String(refused.message)).not.toMatch(/bill/);
   });
 
   // The re-review of 16 Nov: the gate judged a model no row lists by its provider's account and told the agent to ask,

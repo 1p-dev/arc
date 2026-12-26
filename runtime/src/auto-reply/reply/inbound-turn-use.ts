@@ -13,6 +13,7 @@ import { readTurnUseContextOfRun } from "../../agents/turn-use-context-of-run.js
 import { runInTurnUseScope } from "../../agents/turn-use-scope.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import type { TurnUseContext } from "../../sessions/turn-use-context.js";
+import { isInternalMessageChannel } from "../../utils/message-channel.js";
 import { resolveCommandAuthorization } from "../command-auth.js";
 import type { MsgContext } from "../templating.js";
 import { resolveOriginMessageProvider } from "./origin-routing.js";
@@ -64,6 +65,18 @@ export function inboundTurnUseContext(params: InboundTurnUseParams): TurnUseCont
     ownerAuthoritySource: auth.ownerAuthoritySource,
     trigger: params.trigger ?? "user",
   });
+}
+
+/** Whether an outside contact reads the answer to this message on a channel. A message nobody can place counts as theirs. */
+export function inboundReaderIsContact(params: InboundTurnUseParams): boolean {
+  try {
+    return (
+      !isInternalMessageChannel(messageOriginFacts(params.ctx, params.sessionCtx).messageProvider) &&
+      inboundTurnUseContext(params).outside
+    );
+  } catch {
+    return true;
+  }
 }
 
 /** Runs `fn` as the turn an inbound message starts: every key asked for in it is judged by that turn. */

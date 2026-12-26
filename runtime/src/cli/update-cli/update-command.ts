@@ -809,7 +809,7 @@ export async function updateCommand(opts: UpdateCommandOptions): Promise<void> {
 
   const showProgress = !opts.json && process.stdout.isTTY;
   if (!opts.json) {
-    defaultRuntime.log(theme.heading("Updating Player One..."));
+    defaultRuntime.log(theme.heading("Updating Arc..."));
     defaultRuntime.log("");
   }
 
@@ -870,7 +870,7 @@ export async function updateCommand(opts: UpdateCommandOptions): Promise<void> {
     if (result.reason === "not-git-install") {
       defaultRuntime.log(
         theme.warn(
-          `Skipped: this Player One install isn't a git checkout, and the package manager couldn't be detected. Update via your package manager, then run \`${replaceCliName(formatCliCommand("1p gateway restart"), CLI_NAME)}\`.`,
+          `Skipped: this Arc install isn't a git checkout, and the package manager couldn't be detected. Update via your package manager, then run \`${replaceCliName(formatCliCommand("1p gateway restart"), CLI_NAME)}\`.`,
         ),
       );
       defaultRuntime.log(

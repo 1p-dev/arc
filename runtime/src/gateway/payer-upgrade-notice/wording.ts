@@ -6,9 +6,18 @@ import type { HelperChange, OtherProjectHelperChange, PoolChange } from "./pool-
 export type EntryText = {
   question: string;
   context: string;
+  /** What to do about it, said once in an entry of several parts. */
+  step?: string;
   /** Nothing changed that could be read; the entry only names what couldn't be. */
   onlyUnread?: true;
+  /** Something couldn't be read. */
+  unread?: true;
+  /** Who can pay after the changes; left out where no other account pays. */
+  payers?: Payers;
 };
+
+/** The accounts among them that can add to a bill, by id, and coding harnesses' own account lists by name. */
+export type Payers = { billing: string[]; ownLists?: string[] };
 
 export type PayerChanges = {
   pools: PoolChange[];
@@ -26,6 +35,16 @@ export type PayerNames = {
 };
 
 export const SHOWN = 5;
+
+/** The day of an update, as the entry writes it: `22 Dec 2026`. */
+export function dayText(iso: string): string {
+  return new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+}
+
+export function names(values: string[]): string {
+  const all = [...new Set(values)];
+  return all.slice(0, SHOWN).join(", ") + (all.length > SHOWN ? ` and ${all.length - SHOWN} more` : "");
+}
 
 export function bullets(lines: string[], shown = SHOWN): string {
   const more = lines.length - shown;
@@ -56,7 +75,7 @@ function helperLine(change: HelperChange, since: string, say: PayerNames): strin
   );
 }
 
-function pickDefault(poolId: string, say: PayerNames): string {
+export function pickDefault(poolId: string, say: Pick<PayerNames, "pool">): string {
   return poolId === DEFAULT_ACCOUNT_POOL_ID
     ? `Under Default pool, choose **${say.pool(poolId)}** itself in the list, not **Inherit**`
     : `Set Default pool to **${say.pool(poolId)}**`;
@@ -109,11 +128,11 @@ export function payerUpgradeText(
   const unreadBlock = unread.length > 0 ? `\n\nCouldn't check:\n\n${bullets(unread, unread.length)}` : "";
   if (lines.length === 0) {
     const context = `**Couldn't check who pays**\n\n${bullets(unread, unread.length)}`;
-    return { question: "An update couldn't check who pays", context, onlyUnread: true };
+    return { question: "An update couldn't check who pays", context, onlyUnread: true, unread: true };
   }
   const stepsBlock = steps.size > 0 ? `\n\nTo change it:\n\n${bullets([...steps], steps.size)}` : "";
   const context = `**Another pool pays**\n\n${bullets(lines)}${stepsBlock}${unreadBlock}`;
-  return { question: "An update changed who pays", context };
+  return { question: "An update changed who pays", context, ...(unread.length > 0 ? { unread: true as const } : {}) };
 }
 
 function passedOnText(change: OtherProjectHelperChange, say: PayerNames): string {
@@ -130,11 +149,11 @@ function passedOnText(change: OtherProjectHelperChange, say: PayerNames): string
     : "a chat with no other pool to pass on";
 }
 
-function otherProjectLine(change: OtherProjectHelperChange, say: PayerNames): string {
+function otherProjectLine(change: OtherProjectHelperChange, since: string, say: PayerNames): string {
   const agent = say.agent(change.agentId);
   return (
     `New ${change.harness ? "coding-harness " : ""}helper chats of **${agent}** in project **${say.project(change.projectId)}**, ` +
-    `started from another project by ${passedOnText(change, say)}: since this update, they pay from ` +
+    `started from another project by ${passedOnText(change, say)}: since the update on ${since}, they pay from ` +
     `${change.ownPool ? `${agent}'s own pool, ` : ""}**${say.pool(change.now)}**. Before, they paid from **${say.pool(change.before)}**.`
   );
 }
@@ -164,13 +183,16 @@ function otherProjectStep(change: OtherProjectHelperChange, say: PayerNames): st
 /** The part on helpers started from a chat in another project. */
 export function otherProjectHelpersText(
   changes: OtherProjectHelperChange[],
+  since: string,
   unread: string[],
   say: PayerNames,
 ): EntryText | undefined {
   const notRead = unread.length > 0 ? ["**Couldn't check helpers' pools**", bullets(unread, unread.length)] : [];
   if (changes.length === 0) {
     const context = notRead.join("\n\n");
-    return context ? { question: "An update couldn't check who pays", context, onlyUnread: true } : undefined;
+    return context
+      ? { question: "An update couldn't check who pays", context, onlyUnread: true, unread: true }
+      : undefined;
   }
   const oneHelper =
     "For one helper chat that isn't a coding-harness chat: open its Account pool, choose the pool it should pay from, and confirm if asked.";
@@ -180,10 +202,10 @@ export function otherProjectHelpersText(
   ];
   const context = [
     "**Helpers started from another project**",
-    bullets(changes.map((change) => otherProjectLine(change, say))),
+    bullets(changes.map((change) => otherProjectLine(change, since, say))),
     "To change it:",
     bullets(steps, steps.length),
     ...notRead,
   ].join("\n\n");
-  return { question: "An update changed who pays", context };
+  return { question: "An update changed who pays", context, ...(unread.length > 0 ? { unread: true as const } : {}) };
 }

@@ -1,4 +1,5 @@
 import { Type } from "@sinclair/typebox";
+import { SessionOverridesSchema } from "./agent.js";
 import { ChatSendSessionKeyString, InputProvenanceSchema, NonEmptyString, UiResponseSchema } from "./primitives.js";
 
 export const LogsTailParamsSchema = Type.Object(
@@ -134,6 +135,8 @@ export const ChatSendParamsSchema = Type.Object(
     extraSystemPrompt: Type.Optional(Type.String()),
     /** Start-time-only harness selection for a new chat (`arc`, `claude`, `codex`, `antigravity`, ... or `"auto"`). */
     runOn: Type.Optional(NonEmptyString),
+    /** The message's picks for its chat, as the `agent` request carries them, under the same checks. */
+    sessionOverrides: Type.Optional(SessionOverridesSchema),
   },
   { additionalProperties: false },
 );

@@ -254,6 +254,13 @@ describe("a place stored, switched, cascaded and confirmed, against a real crede
     expect(readAccountPlace(store, KEY, "spoken-replies")).toBe("not_routable");
   });
 
+  it("leaves the models allowed one by one when the step of an account just added is answered with Chat off", async () => {
+    await addKey({ hold: true });
+    setModelSwitch("chat", "openai/gpt-6-mini", "always");
+    await confirmAccountPlaces({ profileId: KEY, places: { chat: "not_routable" }, via: "add", agentDir });
+    expect([...readAllowedModelKeys("chat")]).toEqual(["openai/gpt-6-mini"]);
+  });
+
   it("confirms the switches the person set, and only those", async () => {
     await addKey({ hold: true });
     const result = await confirmAccountPlaces({
@@ -272,6 +279,27 @@ describe("a place stored, switched, cascaded and confirmed, against a real crede
     expect(await confirmAccountPlaces({ profileId: "missing:one", places: {}, via: "add", agentDir })).toMatchObject({
       found: false,
     });
+  });
+
+  it("closes the open step when the operator switches a use on from the page, and keeps the other held uses off", async () => {
+    await addKey({ hold: true });
+    const kind = "spoken-replies" as const;
+    const stepOpen = () => isPlaceStepOpen(ensureAuthProfileStore(agentDir), KEY);
+
+    // A use switched off, one placed with no yes of the operator's, and one placed through a grant leave it open.
+    await placeAccountForKind({ profileId: KEY, kind, place: "not_routable", agentDir });
+    expect(stepOpen()).toBe(true);
+    await placeAccountForKind({ profileId: KEY, kind, place: "routable", agentDir });
+    expect(stepOpen()).toBe(true);
+    await placeAccountForKind({ profileId: KEY, kind, place: "routable", yes: { via: "grant" }, agentDir });
+    expect(stepOpen()).toBe(true);
+
+    await placeAccountForKind({ profileId: KEY, kind, place: "routable", yes: { via: "page" }, agentDir });
+    expect(stepOpen()).toBe(false);
+    const store = ensureAuthProfileStore(agentDir);
+    expect(readAccountPlace(store, KEY, kind)).toBe("routable");
+    expect(readAccountPlace(store, KEY, "transcription")).toBe("not_routable");
+    expect(readAccountPlace(store, KEY, "chat")).toBe("not_routable");
   });
 
   it("switches off the models allowed one by one when the provider's last account goes off for the kind", async () => {

@@ -25,6 +25,8 @@ export interface ProviderDisplay {
   /** Product / subscription title as shown on the providers settings page,
    *  e.g. "Claude Code", "ChatGPT Subscription". */
   productTitle?: string;
+  /** An account is named by `productTitle`: another provider has the same `name` (Ollama on the operator's computer). */
+  accountsByTitle?: true;
 }
 
 const DISPLAY: Record<string, Omit<ProviderDisplay, "provider">> = {
@@ -37,7 +39,7 @@ const DISPLAY: Record<string, Omit<ProviderDisplay, "provider">> = {
   "google-antigravity": { name: "Google Antigravity", vendor: "Google", productTitle: "Google Antigravity" },
   xai: { name: "Grok", vendor: "xAI", productTitle: "Grok (xAI)" },
   ollama: { name: "Ollama", vendor: "Ollama" },
-  "cloud-ollama": { name: "Ollama", vendor: "Ollama", productTitle: "Ollama Cloud" },
+  "cloud-ollama": { name: "Ollama", vendor: "Ollama", productTitle: "Ollama Cloud", accountsByTitle: true },
   openrouter: { name: "OpenRouter", vendor: "OpenRouter" },
   deepseek: { name: "DeepSeek", vendor: "DeepSeek" },
   groq: { name: "Groq", vendor: "Groq" },
@@ -45,6 +47,7 @@ const DISPLAY: Record<string, Omit<ProviderDisplay, "provider">> = {
   cohere: { name: "Cohere", vendor: "Cohere" },
   together: { name: "Together", vendor: "Together" },
   "amazon-bedrock": { name: "Amazon Bedrock", vendor: "Amazon Web Services" },
+  cliproxy: { name: "CLIProxyAPI" },
   "player-one-provider": { name: "Player One", vendor: "Player One", productTitle: "Player One Provider" },
   // Dev fixture (only present when PLAYER_ONE_DEV_FAKE_PROVIDER=1).
   "player-one-dev-fake": { name: "Player One Development", vendor: "Player One" },

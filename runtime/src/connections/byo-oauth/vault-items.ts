@@ -204,7 +204,7 @@ export function assertClientSource(descriptor: ByoOAuthProviderDescriptor, item:
   }
   // The capture's own provenance is the proof; tags are an agent's to choose (exec vaultImport once could set them).
   if (!hasUserPromptCaptureSource(item.metadata)) {
-    throw new Error("credentialRef must come from Player One secure browser capture");
+    throw new Error("credentialRef must come from Arc secure browser capture");
   }
   return "captured-secret";
 }

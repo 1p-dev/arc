@@ -41,6 +41,11 @@ export type PanelUrlSource = {
   url: string;
   /** The workspace behind a hosted site, so the tab live-reloads when its files change. */
   workspaceId?: string;
+  /**
+   * The hosted site's folder in that workspace ("" for its root), so the page can tell which files the tab shows.
+   * Never stored: `panels.get` adds it for the owner's own page (`hosted-folders.ts`).
+   */
+  folder?: string;
   /** Set when the site refuses to be framed; the tab shows an "open in a new tab" card instead. */
   blocked?: { reason: "x-frame-options" | "csp-frame-ancestors"; header?: string };
 };

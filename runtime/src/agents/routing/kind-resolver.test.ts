@@ -479,14 +479,16 @@ describe("a row an agent names that waits for the operator's OK", () => {
     expect(needsOkRefusal("judgement", "b/1")).toContain("providers(action=use_for, the account");
   });
 
-  it("maps every listed kind page to current Routing & Models → Other Uses paths", () => {
+  it("maps every listed kind to the page that draws it: Other Uses, and the Voice page for the voice kinds", () => {
     for (const [kind, page] of Object.entries(LISTED_KIND_PAGES)) {
-      expect(page, kind).toMatch(/^Routing & Models → Other Uses → /);
+      expect(page, kind).toMatch(/^(Routing & Models → Other Uses|Voice → Services) → /);
     }
     expect(LISTED_KIND_PAGES["image-generation"]).toBe("Routing & Models → Other Uses → Images");
     expect(LISTED_KIND_PAGES["image-description"]).toBe("Routing & Models → Other Uses → Vision & PDFs → Images");
-    expect(LISTED_KIND_PAGES["spoken-replies"]).toBe("Routing & Models → Other Uses → Voice & Audio → Speech");
-    expect(LISTED_KIND_PAGES.transcription).toBe("Routing & Models → Other Uses → Voice & Audio → Transcription");
+    expect(LISTED_KIND_PAGES["spoken-replies"]).toBe("Voice → Services → What speaks → Change");
+    expect(LISTED_KIND_PAGES.transcription).toBe(
+      "Voice → Services → What turns speech into text → Change → Voice notes",
+    );
     expect(LISTED_KIND_PAGES.judgement).toBe("Routing & Models → Other Uses → Decisions");
     expect(LISTED_KIND_PAGES["web-search"]).toBe("Routing & Models → Other Uses → Web Search");
     expect(LISTED_KIND_PAGES.embedding).toBe("Routing & Models → Other Uses → Memory search");
@@ -498,5 +500,34 @@ describe("a row an agent names that waits for the operator's OK", () => {
     expect(refusal).toContain('providers(action=use_for, provider="b", kinds=["image-generation"])');
     expect(refusal).toContain("ask_pin does not lift it");
     expect(refusal).not.toContain("they chose to use it automatically");
+  });
+});
+
+describe("a default the provider refused for the kind", () => {
+  const rows = [row("a/new"), row("b/1"), row("a/dear", { offeredOnly: true }), row("a/before", { offeredOnly: true })];
+  const order = (stored: { routable: string[]; notRoutable: string[] }, cheaper: readonly string[]) =>
+    keys(
+      resolveKindOrder({
+        kind: "image-description",
+        rows,
+        stored,
+        facts: facts({
+          providerOrder: ["a", "b"],
+          modelRefused: (entry) => entry.key === "a/new",
+          noDearer: (entry) => cheaper.includes(entry.key),
+        }),
+      }).routable,
+    );
+
+  it("gives way to its provider's next row that costs no more, and stays behind it", () => {
+    expect(order(none, ["a/before"])).toEqual(["a/before", "a/new", "b/1"]);
+  });
+
+  it("gives way to nothing when every other row of its provider costs more", () => {
+    expect(order(none, [])).toEqual(["a/new", "b/1"]);
+  });
+
+  it("stays where the operator placed it", () => {
+    expect(order({ routable: ["a/new", "b/1"], notRoutable: [] }, ["a/before"])).toEqual(["a/new", "b/1"]);
   });
 });

@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   recordNodeProcessStreamObservedLimit,
   resetNodeProcessStreamsForTests,
@@ -6,6 +6,7 @@ import {
 } from "../infra/node-process-streams.js";
 import { harnessComputerDeps } from "./harness-computer-deps.js";
 import { teardownNodeConnection } from "./node-connection-teardown.js";
+import { NODE_RUN_ASK_DELAY_MS, NODE_RUN_RETURN_WAIT_MS } from "./node-invoke-resume.js";
 import { NodeRegistry } from "./node-registry.js";
 import type { GatewayWsClient } from "./server/ws-types.js";
 
@@ -70,6 +71,120 @@ describe("NodeRegistry reconnect window", () => {
     expect(registry.unregister("conn-old")).toBeNull();
     expect(registry.unregister("conn-new")).toBeNull();
     expect(registry.get("workstation1")?.connId).toBe("conn-newer");
+  });
+
+  it("ends a call sent on the superseded connection when the computer reconnects", async () => {
+    // The late close of the old socket ends nothing, so without this the call
+    // waits for its own timeout: half an hour for a command.
+    const registry = new NodeRegistry();
+    registry.register(nodeClient({ connId: "conn-old", deviceId: "workstation1" }), {});
+    registry.register(nodeClient({ connId: "conn-other", deviceId: "laptop" }), {});
+    const onOld = registry.invoke({ nodeId: "workstation1", command: "shell.run", timeoutMs: 60_000 });
+    let otherSettled = false;
+    const onOther = registry.invoke({ nodeId: "laptop", command: "shell.run", timeoutMs: 60_000 }).finally(() => {
+      otherSettled = true;
+    });
+    onOther.catch(() => {});
+
+    registry.register(nodeClient({ connId: "conn-new", deviceId: "workstation1" }), {});
+
+    await expect(onOld).rejects.toThrow("node disconnected (shell.run)");
+    expect(otherSettled).toBe(false);
+    registry.unregister("conn-other");
+    await expect(onOther).rejects.toThrow("node disconnected (shell.run)");
+  });
+
+  it("keeps a call sent on the new connection through the old one's late close", async () => {
+    const sent: string[] = [];
+    const registry = new NodeRegistry();
+    registry.register(nodeClient({ connId: "conn-old", deviceId: "workstation1" }), {});
+    const fresh = nodeClient({ connId: "conn-new", deviceId: "workstation1" });
+    fresh.socket = { send: (frame: string) => sent.push(frame) } as never;
+    registry.register(fresh, {});
+    const onNew = registry.invoke({ nodeId: "workstation1", command: "shell.run", timeoutMs: 60_000 });
+
+    registry.unregister("conn-old");
+    const { id } = (JSON.parse(sent[0]) as { payload: { id: string } }).payload;
+    expect(registry.handleInvokeResult({ id, nodeId: "workstation1", ok: true, payload: { exitCode: 0 } })).toBe(true);
+
+    await expect(onNew).resolves.toMatchObject({ ok: true, payload: { exitCode: 0 } });
+  });
+
+  describe("a command that waits for its result", () => {
+    const RUN = { runId: "run-1", shellSessionKey: "agent:main:chat", command: "make", mode: "run" };
+    type Sent = { id: string; command: string; paramsJSON: string };
+
+    function computer() {
+      const registry = new NodeRegistry();
+      const sent: Sent[] = [];
+      const connect = (connId: string) => {
+        const client = nodeClient({ connId, deviceId: "workstation1" });
+        client.socket = {
+          send: (frame: string) => sent.push((JSON.parse(frame) as { payload: Sent }).payload),
+        } as never;
+        registry.register(client, {});
+      };
+      const answer = (id: string, payload: unknown) =>
+        registry.handleInvokeResult({ id, nodeId: "workstation1", ok: true, payload });
+      connect("conn-1");
+      const call = registry.invoke({ nodeId: "workstation1", command: "shell.run", params: RUN, timeoutMs: 1_800_000 });
+      return { registry, sent, connect, answer, call };
+    }
+
+    beforeEach(() => {
+      vi.useFakeTimers();
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it("is still answered on a later connection while the computer says it is running", async () => {
+      const { sent, connect, answer, call } = computer();
+      for (const connId of ["conn-2", "conn-3"]) {
+        connect(connId);
+        await vi.advanceTimersByTimeAsync(NODE_RUN_ASK_DELAY_MS);
+        const question = sent.at(-1);
+        expect(JSON.parse(question?.paramsJSON ?? "")).toMatchObject({
+          command: "cd .",
+          shellSessionKey: RUN.shellSessionKey,
+        });
+        answer(question?.id ?? "", { ok: false, error: { code: "SIDEKICK_SHELL_BUSY", details: { runId: "run-1" } } });
+        await vi.advanceTimersByTimeAsync(120_000);
+      }
+
+      expect(sent).toHaveLength(3);
+      expect(answer(sent[0].id, { exitCode: 0 })).toBe(true);
+      await expect(call).resolves.toMatchObject({ ok: true, payload: { exitCode: 0 } });
+    });
+
+    it("ends within seconds when the computer is back and is not running it", async () => {
+      const { sent, connect, answer, call } = computer();
+      connect("conn-2");
+      await vi.advanceTimersByTimeAsync(NODE_RUN_ASK_DELAY_MS);
+      answer(sent[1].id, { ok: true, exitCode: 0 });
+      await expect(call).resolves.toMatchObject({ ok: false, error: { code: "NODE_RUN_GONE" } });
+    });
+
+    it("waits a minute for a computer that went away, and then ends", async () => {
+      const { registry, call } = computer();
+      let ended = false;
+      void call.then(() => {
+        ended = true;
+      });
+      registry.unregister("conn-1");
+      await vi.advanceTimersByTimeAsync(NODE_RUN_RETURN_WAIT_MS - 1);
+      expect(ended).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      await expect(call).resolves.toMatchObject({ ok: false, error: { code: "NODE_RUN_LEFT" } });
+    });
+
+    it("keeps waiting when an older companion holds the question behind the running command", async () => {
+      const { sent, connect, answer, call } = computer();
+      connect("conn-2");
+      await vi.advanceTimersByTimeAsync(NODE_RUN_ASK_DELAY_MS + 60_000);
+      expect(answer(sent[0].id, { exitCode: 0 })).toBe(true);
+      await expect(call).resolves.toMatchObject({ ok: true });
+    });
   });
 
   it("does not touch another computer's session", () => {

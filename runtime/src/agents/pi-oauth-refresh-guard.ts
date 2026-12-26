@@ -43,7 +43,7 @@ export class PiOAuthRefreshRefusedError extends Error {
   readonly provider: string;
 
   constructor(provider: string) {
-    super(`pi may not refresh ${provider} OAuth credentials; Player One owns that exchange`);
+    super(`pi may not refresh ${provider} OAuth credentials; Arc owns that exchange`);
     this.name = "PiOAuthRefreshRefusedError";
     this.provider = provider;
   }

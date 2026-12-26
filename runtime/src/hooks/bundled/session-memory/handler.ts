@@ -10,7 +10,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { resolveAgentIdByWorkspacePath, resolveAgentWorkspaceDir } from "../../../agents/agent-scope.js";
-import { rowPoolKeptForOwnRuns } from "../../../agents/routing/session-pool-rule.js";
+import type { SessionRowPoolFields } from "../../../agents/routing/session-pool-rule.js";
 import type { PlayerOneConfig } from "../../../config/config.js";
 import { resolveStateDir } from "../../../config/paths.js";
 import { writeFileWithinRoot } from "../../../infra/fs-safe.js";
@@ -143,25 +143,13 @@ const saveSessionToMemory: HookHandler = async (event) => {
 
       if (sessionContent && cfg && allowLlmSlug) {
         log.debug("Calling generateSlugViaLLM...");
-        const sessionPoolId =
-          typeof sessionEntry.poolId === "string" && sessionEntry.poolId.trim()
-            ? sessionEntry.poolId.trim()
-            : undefined;
-        const sessionPoolAssignedBy =
-          sessionEntry.poolAssignedBy === "operator" ||
-          sessionEntry.poolAssignedBy === "agent" ||
-          sessionEntry.poolAssignedBy === "inherited"
-            ? sessionEntry.poolAssignedBy
-            : undefined;
         // Use LLM to generate a descriptive slug
         slug = await generateSlugViaLLM({
           sessionContent,
           cfg,
           agentId,
           ...(event.sessionKey ? { sessionKey: event.sessionKey } : {}),
-          ...(sessionPoolId ? { poolId: sessionPoolId } : {}),
-          ...(sessionPoolAssignedBy ? { poolAssignedBy: sessionPoolAssignedBy } : {}),
-          ...(sessionPoolId && rowPoolKeptForOwnRuns(sessionEntry) ? { poolInheritedFromOperator: true as const } : {}),
+          sessionRow: sessionEntry as SessionRowPoolFields,
         });
         log.debug("Generated slug", { slug });
       }

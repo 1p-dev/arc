@@ -155,7 +155,8 @@ describe("legacy migrate the retired memory index settings", () => {
   // Inert fixture values, never real keys.
   const STALE_KEY = "fixture-stale-memory-key"; // secret-scan-ok: inert fixture
   const VAULT_REF = { source: "vault", provider: "player-one", id: "fixture-item" } as const;
-  const NOTE = "the per-agent memory index was removed; the embedding models are ordered on Admin > Embedding Models";
+  const NOTE =
+    "the per-agent memory index was removed; the embedding models are ordered on Admin > Routing & Models > Other Uses > Memory search";
 
   it("removes memorySearch whole, from the defaults, each agent and the top level, and the memory backend, by name", () => {
     const res = migrateLegacyConfig({

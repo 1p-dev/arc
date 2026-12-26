@@ -54,6 +54,8 @@ afterEach(() => {
   flushRouterCaches();
 });
 
+type RunFallbackParams = Parameters<typeof resolveRunModelFallbacksOverride>[0];
+
 describe("resolveAgentConfig", () => {
   it("does not let malformed or noncanonical legacy ids establish agents", () => {
     const cfg = {
@@ -256,6 +258,68 @@ describe("resolveAgentConfig", () => {
         sessionKey: "agent:general:subagent:f1ed31b2-8157-4abd-823f-8e03d6b161c5",
       }),
     ).toEqual([]);
+  });
+
+  it("reads a rule for a channel, also one with a project or a pool beside it, by what no session key says", () => {
+    const cfg = withConnected({ agents: { list: [{ id: "main" }] } }, "openai", "google-antigravity");
+    const first = "openai/gpt-6";
+    const next = "google-antigravity/gemini-4-carbon";
+    const fallbacks = (when: Array<{ provider: string; value: string }>, params: Partial<RunFallbackParams> = {}) => {
+      seedRoutingStore({
+        default: { models: [first, "openai/gpt-5.5"] },
+        rules: [{ id: "telegram", when, use: { models: [first, next] } }],
+      });
+      return resolveRunModelFallbacksOverride({
+        cfg,
+        agentId: "main",
+        sessionKey: "agent:main:telegram:direct:7",
+        ...params,
+      });
+    };
+    const channel = { provider: "channel", value: "telegram" };
+    const routedAs = { messageChannel: "telegram", surface: "messaging", projectId: "shop" };
+
+    expect(fallbacks([channel])).toEqual(["openai/gpt-5.5"]);
+    expect(fallbacks([channel], { routedAs })).toEqual([next]);
+    expect(fallbacks([channel, { provider: "project", value: "shop" }], { routedAs })).toEqual([next]);
+    expect(
+      fallbacks([channel, { provider: "pool", value: "default" }], {
+        routedAs,
+        resolvedPool: { poolId: "default", source: "session_explicit" },
+      }),
+    ).toEqual([next]);
+    // A pool the chat doesn't carry itself is none the rule was written for.
+    expect(
+      fallbacks([channel, { provider: "pool", value: "default" }], {
+        routedAs,
+        resolvedPool: { poolId: "default", source: "agent" },
+      }),
+    ).toEqual(["openai/gpt-5.5"]);
+  });
+
+  it("follows the rule Auto chose the run's pin from, not another rule that matches the chat", () => {
+    const cfg = withConnected({ agents: { list: [{ id: "main" }] } }, "openai", "google-antigravity");
+    const when = [{ provider: "agent", value: "main" }];
+    const [first, own, others] = ["openai/gpt-6", "google-antigravity/gemini-4-carbon", "openai/gpt-5.5"];
+    seedRoutingStore({
+      rules: [
+        { id: "earlier", when, use: { models: [first, others] } },
+        { id: "chosen-from", when, use: { auto: true, models: [own, first] } },
+      ],
+    });
+    const fallbacks = (ruleId?: string) =>
+      resolveRunModelFallbacksOverride({
+        cfg,
+        agentId: "main",
+        sessionKey: "agent:main:main",
+        provider: "openai",
+        model: "gpt-6",
+        pickedByAuto: { via: "auto", ...(ruleId ? { ruleId } : {}) },
+      });
+    // The rule's first model too, which the pin is not.
+    expect(fallbacks("chosen-from")).toEqual([own, first]);
+    expect(fallbacks()).toEqual([others]);
+    expect(fallbacks("deleted")).toEqual([others]);
   });
 
   it("prepends route.primary@primaryProfileId ahead of fallbacks when a session pin overrides the route primary", () => {

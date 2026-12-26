@@ -1,4 +1,4 @@
-import { CALLER_TURN_CONTEXT } from "player-one/plugin-sdk/speech-runtime";
+import { callerTurnContext, runInPhoneLineTurn } from "player-one/plugin-sdk/speech-runtime";
 import type { VoiceCallTtsConfig } from "./config.js";
 import type { CoreConfig } from "./core-bridge.js";
 import { deepMergeDefined } from "./deep-merge.js";
@@ -10,7 +10,7 @@ export type TelephonyTtsRuntime = {
     cfg: CoreConfig;
     prefsPath?: string;
     /** The turn the speech is for: a caller's, always outside (T-1207). */
-    turnContext?: { unattended: boolean; outside: boolean };
+    turnContext?: { unattended: boolean; outside: boolean; poolId?: string };
   }) => Promise<{
     success: boolean;
     audioBuffer?: Buffer;
@@ -21,26 +21,33 @@ export type TelephonyTtsRuntime = {
 };
 
 export type TelephonyTtsProvider = {
-  synthesizeForTelephony: (text: string) => Promise<Buffer>;
+  /** Speech for one call, paid by the pool that call was settled on. */
+  synthesizeForTelephony: (text: string, providerCallId: string) => Promise<Buffer>;
 };
 
 export function createTelephonyTtsProvider(params: {
   coreConfig: CoreConfig;
   ttsOverride?: VoiceCallTtsConfig;
   runtime: TelephonyTtsRuntime;
+  /** The account pool a call was settled on; none is the Default Pool. Throws when it can't be told. */
+  poolOfCall: (providerCallId: string) => Promise<string | undefined>;
 }): TelephonyTtsProvider {
-  const { coreConfig, ttsOverride, runtime } = params;
+  const { coreConfig, ttsOverride, runtime, poolOfCall } = params;
   const mergedConfig = applyTtsOverride(coreConfig, ttsOverride);
 
   return {
-    synthesizeForTelephony: async (text: string) => {
-      const result = await runtime.textToSpeechTelephony({
-        text,
-        cfg: mergedConfig,
-        // A caller's turn, whatever number calls (Mai, D-1206): a voice whose account is off for other people never
-        // speaks on a call, and the next one on the Spoken replies list that may does.
-        turnContext: CALLER_TURN_CONTEXT,
-      });
+    synthesizeForTelephony: async (text: string, providerCallId: string) => {
+      const poolId = await poolOfCall(providerCallId);
+      const say = () =>
+        runtime.textToSpeechTelephony({
+          text,
+          cfg: mergedConfig,
+          // A caller's turn, whatever number calls (Mai, D-1206): a voice whose account is off for other people never
+          // speaks on a call, and the next one on the Spoken replies list that may does.
+          turnContext: callerTurnContext(poolId),
+        });
+      // An agent may speak on the call from its own run: the call's pool pays, not that agent's chat's.
+      const result = await runInPhoneLineTurn(poolId, say);
 
       if (!result.success || !result.audioBuffer || !result.sampleRate) {
         throw new Error(result.error ?? "TTS conversion failed");

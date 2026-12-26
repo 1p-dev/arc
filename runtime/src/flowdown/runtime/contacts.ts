@@ -1642,6 +1642,9 @@ export function updateChannel(id: string, patch: UpdateChannelInput): ContactCha
     }
     throw err;
   }
+  if (!finalVerified || verifiedBy !== OPERATOR_VERIFIER || destinationChanged) {
+    getDb().prepare("DELETE FROM contact_trust WHERE channelId = ?").run(id);
+  }
   emitContactsChanged([current.contactId]);
   return getChannel(id);
 }
@@ -1666,6 +1669,7 @@ export function deleteChannel(id: string): boolean {
   const result = getDb().prepare("DELETE FROM contact_channels WHERE id = ?").run(id);
   const removed = Number(result.changes) > 0;
   if (removed) {
+    getDb().prepare("DELETE FROM contact_trust WHERE channelId = ?").run(id);
     emitContactsChanged([textFromUnknown(held?.contactId ?? "")]);
   }
   return removed;

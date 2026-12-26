@@ -13,11 +13,11 @@ metadata:
 
 ## Anything that can be a config, IS a config
 
-Operators must be able to change runtime behaviour without going back
-through compile. Hard-coded business values (timeouts, recipient
+Operators must be able to change runtime behaviour without a code
+change. Hard-coded business values (timeouts, recipient
 names, prompt wording, urgency level, API URLs, thresholds) in the
 artifact body are a smell — they should all live in `defaultConfig`
-and be editable post-compile via `/manage/flows → Configs`.
+and be editable via `/manage/flows → Configs`.
 
 The runtime resolves the path automatically (see `flowdown-tools`):
 
@@ -28,13 +28,14 @@ The runtime resolves the path automatically (see `flowdown-tools`):
 
 …and exposes the absolute path via `FLOWDOWN_FLOW_CONFIG_PATH`. The
 template's `loadConfig()` helper reads that file and merges it over
-`defaultConfig`. Operator edits take effect on the next run, no
-recompile.
+`defaultConfig`. A run of an accepted build reads that build's own copy
+of the file, so an operator's edit takes effect only once a new build is
+accepted.
 
 ## What goes in `defaultConfig`
 
 Everything except secrets. The rule of thumb: if it's a value the
-operator might ever want to change without rebuilding, it's config.
+operator might ever want to change, it's config.
 
 - All timeouts (idle, hard, agent, webhook, batch interval)
 - All URLs (API base, callback formats, third-party endpoints)

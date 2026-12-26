@@ -559,6 +559,22 @@ describe("the forms models send", () => {
   });
 });
 
+describe("a write the gateway did not confirm", () => {
+  it("says the settings may be saved and what to do, never that nothing was changed", async () => {
+    callGatewayMock.mockImplementation(async (request: GatewayRequest) => {
+      await realGateway(request);
+      throw new Error("gateway timeout after 10000ms");
+    });
+    const result = await call(MAIN, { action: "set", triggerPercent: 35 });
+    expect(result.status).toBe("error");
+    expect(result.error).toContain("may or may not be saved");
+    expect(result.error).toContain("action=read");
+    expect(result.error).not.toContain("Nothing was changed");
+    // The case it is for: the write had landed.
+    expect(row(MAIN)?.compaction).toBeDefined();
+  });
+});
+
 describe("the tool's place and size", () => {
   // Every session that loads the tool pays for this text on every call, so it stays short:
   // 1,472 characters with three nested fields, and 1,737 with the six flat fields models fill

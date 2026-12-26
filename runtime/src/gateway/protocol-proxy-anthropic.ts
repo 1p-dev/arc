@@ -16,6 +16,7 @@ import {
 import { apiKeyModelRefusal, resolveProxyCallerPolicy } from "./harness-pool/api-key-policy.js";
 import { proxyRequestTurnUseContext } from "./harness-pool/key-turn-context.js";
 import { qualifyHarnessModel } from "./harness-pool/model-id.js";
+import { poolStopError } from "./harness-pool/no-account-why.js";
 import type { HarnessPool } from "./harness-pool/pool.js";
 import { resolveHarnessRequestModel } from "./harness-pool/request-model.js";
 import { servedFromHarnessList } from "./harness-pool/translated.js";
@@ -271,8 +272,11 @@ export async function handleProtocolProxyAnthropicMessagesRequest(
     // its routing profile or one the endpoint does not serve is served as its session's model
     // (`harness-pool/model-id.ts`, `harness-pool/request-model.ts`). Claude Code on a model it does not describe still
     // names its own release's models now and then.
-    const policy = resolveProxyCallerPolicy({ apiKeyId: opts.apiKey?.id, cfg: opts.cfg });
+    const policy = resolveProxyCallerPolicy({ apiKeyId: opts.apiKey?.id, cfg: opts.cfg, modelRequest: true });
     const caller = policy.caller;
+    if (policy.unreadable && policy.poolStop && caller) {
+      throw poolStopError({ stop: policy.poolStop, wire: "anthropic", caller, ...(opts.cfg ? { cfg: opts.cfg } : {}) });
+    }
     if (policy.unreadable) {
       throw new ProtocolRequestError(
         503,
@@ -299,11 +303,16 @@ export async function handleProtocolProxyAnthropicMessagesRequest(
     if (policy.inferenceBlockReason) {
       throw new ProtocolRequestError(503, policy.inferenceBlockReason);
     }
+    if (policy.poolStop && caller) {
+      throw poolStopError({ stop: policy.poolStop, wire: "anthropic", caller, ...(opts.cfg ? { cfg: opts.cfg } : {}) });
+    }
     resolved = await resolveHarnessRequestModel({
       request: body,
       caller,
       keyId: opts.apiKey?.id,
       cfg: opts.cfg,
+      wire: "anthropic",
+      ...(policy.effectivePool ? { effectivePool: policy.effectivePool } : {}),
       resolve: async (request) => await resolveRequestModel(request, opts.cfg, undefined, harness),
     });
     // A harness's key is served from its harness's own list of accounts, holding its session/conversation pin, and falls
@@ -313,6 +322,8 @@ export async function handleProtocolProxyAnthropicMessagesRequest(
       apiKeyId: opts.apiKey?.id,
       cfg: opts.cfg,
       ...(caller ? { caller } : {}),
+      wire: "anthropic",
+      ...(policy.effectivePool ? { effectivePool: policy.effectivePool } : {}),
       request: { headers: req.headers, body },
       onPool: (chosen) => {
         servingPool = chosen;
@@ -440,8 +451,7 @@ export async function handleProtocolProxyAnthropicMessagesRequest(
     }
     const status = error instanceof ProtocolRequestError ? error.status : providerFailureStatus(error);
     const message = error instanceof ProtocolRequestError ? error.message : providerFailureMessage(status);
-    const retryAfterHeader =
-      !(error instanceof ProtocolRequestError) && status === 429 ? providerFailureRetryAfterHeader(error) : undefined;
+    const retryAfterHeader = status === 429 ? providerFailureRetryAfterHeader(error) : undefined;
     if (!(error instanceof ProtocolRequestError) && resolved) {
       log.warn(`anthropic proxy inference failed for ${resolved.id} (status ${status})`);
     }

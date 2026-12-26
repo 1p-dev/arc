@@ -90,6 +90,7 @@ export async function harnessTeammateStartRefusal(
     runId: string | undefined;
     cfg: PlayerOneConfig;
     agentId?: string;
+    redactLocations?: boolean;
     /** Optional lazy project resolver run only after who-may-start checks pass. */
     resolveProject?: () =>
       | { ok: true; projectId?: string }
@@ -136,6 +137,7 @@ export async function harnessTeammateStartRefusal(
         agentId: params.agentId,
         starterSessionKey: params.starterKey,
         ...(projectId ? { projectId } : {}),
+        ...(params.redactLocations ? { redactLocations: true } : {}),
         origin: { passedOn: true },
       },
       ...(deps.agentUse ? [deps.agentUse] : []),

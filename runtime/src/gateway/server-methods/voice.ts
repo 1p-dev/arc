@@ -1,3 +1,5 @@
+import { describeNotInPool } from "../../agents/providers/provider-access-message.js";
+import { runInTurnUseScope } from "../../agents/turn-use-scope.js";
 import { resolvePlayerOneStateDir } from "../../canon/paths.js";
 import {
   VOICE_CALL_PROVIDERS,
@@ -62,19 +64,32 @@ import {
   connectedVoiceProviders,
   resolveVoiceCallConnections,
   resolveVoiceConnection,
+  VoiceConnectionError,
   voiceConnectionStatuses,
+  type VoiceConnectionStatus,
 } from "../../voice/connection.js";
 import { getSpeakBackMode, setSpeakBackMode, SPEAK_BACK_MODE } from "../../voice/conversation-modes.js";
 import { voiceLanguageTag } from "../../voice/language-tag.js";
+import {
+  voiceCallNotInPoolMessage,
+  voiceCallOwnVoiceNotInPoolMessage,
+  voicePoolLackOf,
+} from "../../voice/not-in-pool-refusal.js";
 import { followVoiceLists, hasOwnSpeakingVoice, staleOnProviderChange } from "../../voice/own-voice.js";
 import { listProviderVoices } from "../../voice/provider-voices.js";
 import { resolveRealtimeVoiceSession } from "../../voice/realtime-mode.js";
-import { chainedCallProvider, inferredOwnSpeechProvider, resolveCallRoute } from "../../voice/resolver/call.js";
+import {
+  type CallRouteQuestion,
+  chainedCallProvider,
+  inferredOwnSpeechProvider,
+  resolveCallRoute,
+} from "../../voice/resolver/call.js";
 import { logCallRoute, VOICE_ROUTE_EVENT } from "../../voice/resolver/log.js";
 import { realtimeCallChoice, realtimeWithOptions } from "../../voice/resolver/realtime.js";
 import {
   armVoiceSessionPreparationLease,
   browserVoiceSession,
+  buildVoiceSessionKey,
   endVoiceSession,
   getVoiceSession,
   primeVoiceCall,
@@ -87,8 +102,15 @@ import { VOICE_TUNNEL_CAPABILITY_PREPARATION_ACK } from "../../voice/tunnel.js";
 import { callTurnEndSilenceMs } from "../../voice/turn-end.js";
 import { liveCallSpeechForVoiceBot } from "../../voice/voice-models.js";
 import { checkElevenLabsVoicePlan } from "../../voice/voice-plan-check.js";
+import { isOwnerVisibilityClient } from "../owner-failure-visibility.js";
 import { appendSystemEntry } from "../system-entry.js";
-import type { GatewayRequestHandlers } from "./types.js";
+import {
+  isInternalGatewayRuntimeCaller,
+  isInternalLoopbackToolCaller,
+  isOwnerOperatorCaller,
+} from "./agent-config-writer.js";
+import { resolveNewCallPoolId, resolveNewChatPoolId } from "./new-chat-pool.js";
+import type { GatewayRequestHandlerOptions, GatewayRequestHandlers } from "./types.js";
 import { resolveCallerTurnUseContext, resolveDictationTurnUseContext } from "./voice-dictation.js";
 
 const logVoice = createSubsystemLogger("voice");
@@ -185,10 +207,9 @@ export function voiceModelCatalogue(): {
  */
 async function readVoiceRoute(agentId: string, config: AgentVoiceConfig, turnContext: TurnUseContext) {
   try {
-    return (await import("../../voice/resolver/explain.js")).explainAgentVoice(agentId, {
-      agentVoice: config,
-      turnContext,
-    });
+    const { explainAgentVoice } = await import("../../voice/resolver/explain.js");
+    // In the turn it is read for, so every list is the one that turn's account pool gives.
+    return runInTurnUseScope(turnContext, () => explainAgentVoice(agentId, { agentVoice: config, turnContext }));
   } catch (error) {
     logVoice.warn(
       `voice.config.get: no route for agent=${agentId}: ${error instanceof Error ? error.message : String(error)}`,
@@ -204,11 +225,13 @@ async function readVoiceRoute(agentId: string, config: AgentVoiceConfig, turnCon
  */
 function readRealtimeWithOptions(agentVoice: AgentVoiceConfig, turnContext: TurnUseContext) {
   try {
-    return realtimeWithOptions(
-      loadConfig(),
-      agentVoice,
-      connectedVoiceProviders({ turnContext }),
-      connectedVoiceBotSupports,
+    return runInTurnUseScope(turnContext, () =>
+      realtimeWithOptions(
+        loadConfig(),
+        agentVoice,
+        connectedVoiceProviders({ turnContext }),
+        connectedVoiceBotSupports,
+      ),
     );
   } catch (error) {
     logVoice.warn(
@@ -230,7 +253,9 @@ async function readAgentVoicePlan(
 ): Promise<{ refused: false } | { refused: true; voiceId: string; message: string } | undefined> {
   try {
     const voiceId = config.ttsVoiceId?.trim();
-    const provider = chainedCallProvider(config, connectedVoiceProviders({ turnContext }));
+    const provider = runInTurnUseScope(turnContext, () =>
+      chainedCallProvider(config, connectedVoiceProviders({ turnContext })),
+    );
     // A call that runs realtime speaks with the Realtime voice; one whose mode is realtime with no row that can serve
     // runs chained on this voice, so its plan is checked.
     if (
@@ -242,6 +267,7 @@ async function readAgentVoicePlan(
         connectedVoiceProviders({ turnContext }),
         undefined,
         connectedVoiceBotSupports,
+        turnContext,
       )
     ) {
       return undefined;
@@ -404,6 +430,42 @@ function voiceSessionLookup(params: unknown): { sessionKey?: string; callId?: st
   };
 }
 
+/**
+ * The turn a call from this connection is, in the chat it names, or in the new chat it opens when it names none: that
+ * chat is not stored yet, so its account pool is read from what it will be made with (the picked pool, the project it is
+ * filed under, its agent). The call button's check and the call's start both ask this, so they agree.
+ */
+function callTurnUseContext(params: {
+  client: GatewayRequestHandlerOptions["client"];
+  request: Record<string, unknown> | undefined;
+  agentId: string;
+}): TurnUseContext {
+  const { client, request, agentId } = params;
+  const sessionKey = trimmed(readVoiceParam(request, "sessionKey", "session_key")) || undefined;
+  const poolId = trimmed(readVoiceParam(request, "poolId", "pool_id")) || undefined;
+  const projectId = trimmed(readVoiceParam(request, "projectId", "project_id")) || undefined;
+  const config = loadConfig();
+  if (sessionKey) {
+    // A pool picked for a chat with a key of its own is stored by its first message, not by a call: only its project counts.
+    const newChatPoolId = resolveNewChatPoolId({ client, sessionKey, poolId: undefined, projectId, config });
+    return resolveDictationTurnUseContext({ client, sessionKey, agentId, newChatPoolId });
+  }
+  const turn = resolveDictationTurnUseContext({ client, agentId });
+  if (turn.poolId) {
+    return turn;
+  }
+  const callId = trimmed(readVoiceParam(request, "callId", "call_id"));
+  const newCallPoolId = resolveNewCallPoolId({
+    client,
+    agentId,
+    ...(callId ? { sessionKey: buildVoiceSessionKey(agentId, callId) } : {}),
+    poolId,
+    projectId,
+    config,
+  });
+  return newCallPoolId ? { ...turn, poolId: newCallPoolId } : turn;
+}
+
 export const voiceHandlers: GatewayRequestHandlers = {
   "chat.mode": async ({ params, respond }) => {
     try {
@@ -462,16 +524,21 @@ export const voiceHandlers: GatewayRequestHandlers = {
       const requestAgentId = (readVoiceParam(params, "agentId", "agent_id") as string | undefined) || "main";
       // A start against a sessionKey the registry already holds is a
       // reconnect of the live call, not a new one -- no call-started entry.
-      const requestedSessionKey = readVoiceParam(params, "sessionKey", "session_key") as string | undefined;
-      const preexistingCall = requestedSessionKey ? getVoiceSession({ sessionKey: requestedSessionKey }) : undefined;
+      // One that names only the call's id reconnects that call when it is in its own voice chat; the registry refuses
+      // it for a call in any other chat.
+      const namedSessionKey = readVoiceParam(params, "sessionKey", "session_key") as string | undefined;
+      const namedCallId = readVoiceParam(params, "callId", "call_id") as string | undefined;
+      const preexistingCall = namedSessionKey
+        ? getVoiceSession({ sessionKey: namedSessionKey })
+        : namedCallId
+          ? getVoiceSession({ callId: namedCallId })
+          : undefined;
+      const requestedSessionKey = namedSessionKey || preexistingCall?.sessionKey;
       const agentVoice = getAgentVoiceConfig(requestAgentId, stateDir);
       // The turn the call is, for the accounts it may use (T-1207): this connection's, in the chat it names, the
       // chat-path reader dictation uses (#1033); a reconnect never widens the registered call's (`voiceCallTurnContext`).
-      const callerTurn = resolveDictationTurnUseContext({
-        client,
-        sessionKey: requestedSessionKey,
-        agentId: requestAgentId,
-      });
+      // A call that opens a new chat is judged by that chat's account pool.
+      const callerTurn = callTurnUseContext({ client, request: params, agentId: requestAgentId });
       const callTurn = preexistingCall
         ? stricterTurnUseContext(callerTurn, voiceCallTurnContext(preexistingCall))
         : callerTurn;
@@ -507,11 +574,16 @@ export const voiceHandlers: GatewayRequestHandlers = {
         callLanguage: sttLanguage,
         // Which providers' realtime models the voice bot runs (OpenAI's, and xAI's when it announces realtime-xai-v1).
         supports: connectedVoiceBotSupports,
+        turnContext: callTurn,
         // A call started in a chat that has turns is given its recent part.
         ...(requestedSessionKey
           ? {
               readRecentChat: async () =>
-                (await import("../voice-recent-chat.js")).readRecentChatForVoice(requestedSessionKey),
+                (await import("../voice-recent-chat.js")).readRecentChatForVoice(requestedSessionKey, {
+                  ownerVisibility: isTelephonyCall
+                    ? preexistingCall.metadata?.ownerAuthority === true
+                    : isOwnerVisibilityClient(client),
+                }),
             }
           : {}),
       });
@@ -522,37 +594,36 @@ export const voiceHandlers: GatewayRequestHandlers = {
 
       // What the call listens, speaks and converses with, the models and the voice, and the account use of each
       // direction: the voice resolver's answer (voice/resolver/call.ts). A reconnect stays on the providers its call
-      // started on: the list is read for a new call only.
-      const route = resolveCallRoute(
-        {
-          agentId: requestAgentId,
-          request: {
-            sttProvider: readVoiceParam(params, "sttProvider", "stt_provider") as string | undefined,
-            ttsProvider: readVoiceParam(params, "ttsProvider", "tts_provider") as string | undefined,
-            sttModel: readVoiceParam(params, "sttModel", "stt_model") as string | undefined,
-            ttsModel: readVoiceParam(params, "ttsModel", "tts_model") as string | undefined,
-            ttsVoiceId: readVoiceParam(params, "ttsVoiceId", "tts_voice_id", "voiceId", "voice_id") as
-              | string
-              | undefined,
-            sttCredentialId: readVoiceParam(params, "sttCredentialId", "stt_credential_id") as string | undefined,
-            ttsCredentialId: readVoiceParam(params, "ttsCredentialId", "tts_credential_id") as string | undefined,
-          },
-          call: preexistingCall,
-          ...(realtime
-            ? {
-                realtime: {
-                  provider: realtime.provider,
-                  model: realtime.model,
-                  voice: realtime.voice,
-                  decidedBy: realtime.decidedBy,
-                  ...(realtime.passedBy ? { passedBy: realtime.passedBy } : {}),
-                },
-              }
-            : {}),
-          agentVoice,
-          connected,
+      // started on: the list is read for a new call only. Read in the call's turn, so its chat's account pool orders and
+      // judges the providers.
+      const routeQuestion: CallRouteQuestion = {
+        agentId: requestAgentId,
+        request: {
+          sttProvider: readVoiceParam(params, "sttProvider", "stt_provider") as string | undefined,
+          ttsProvider: readVoiceParam(params, "ttsProvider", "tts_provider") as string | undefined,
+          sttModel: readVoiceParam(params, "sttModel", "stt_model") as string | undefined,
+          ttsModel: readVoiceParam(params, "ttsModel", "tts_model") as string | undefined,
+          ttsVoiceId: readVoiceParam(params, "ttsVoiceId", "tts_voice_id", "voiceId", "voice_id") as string | undefined,
+          sttCredentialId: readVoiceParam(params, "sttCredentialId", "stt_credential_id") as string | undefined,
+          ttsCredentialId: readVoiceParam(params, "ttsCredentialId", "tts_credential_id") as string | undefined,
         },
-        { cfg: loadConfig(), supports: connectedVoiceBotSupports },
+        call: preexistingCall,
+        ...(realtime
+          ? {
+              realtime: {
+                provider: realtime.provider,
+                model: realtime.model,
+                voice: realtime.voice,
+                decidedBy: realtime.decidedBy,
+                ...(realtime.passedBy ? { passedBy: realtime.passedBy } : {}),
+              },
+            }
+          : {}),
+        agentVoice,
+        connected,
+      };
+      const route = runInTurnUseScope(callTurn, () =>
+        resolveCallRoute(routeQuestion, { cfg: loadConfig(), supports: connectedVoiceBotSupports }),
       );
       const resolvedTtsProvider = route.chosen.tts.provider;
       const resolvedSttProvider = route.chosen.stt.provider;
@@ -587,6 +658,65 @@ export const voiceHandlers: GatewayRequestHandlers = {
         sttCredentialId: route.sttCredentialId,
         ttsCredentialId: route.ttsCredentialId,
         turnContext: callTurn,
+      }).catch((error: unknown) => {
+        if (error instanceof VoiceConnectionError) {
+          const findInPoolReason = (statuses: readonly VoiceConnectionStatus[]) =>
+            statuses.find(
+              (status): status is Extract<VoiceConnectionStatus, { connected: false }> =>
+                !status.connected &&
+                status.reason !== "not-connected" &&
+                (status.reason !== "not-in-pool" || Boolean(status.lacksKind)),
+            );
+          if (error.reason === "not-in-pool") {
+            if (error.lacksKind) {
+              throw new Error(
+                describeNotInPool({
+                  provider: error.provider,
+                  ...(error.poolName ? { poolName: error.poolName } : {}),
+                  outside: callTurn.outside,
+                  lacksKind: true,
+                }),
+              );
+            }
+            const isOwnVoiceProvider =
+              (route.chosen.tts.decidedBy === "agent" && error.provider === resolvedTtsProvider) ||
+              (route.chosen.stt.decidedBy === "agent" && error.provider === resolvedSttProvider);
+            if (connected.length > 0) {
+              throw new Error(
+                isOwnVoiceProvider
+                  ? voiceCallOwnVoiceNotInPoolMessage(error.provider, error.poolName)
+                  : describeNotInPool({
+                      provider: error.provider,
+                      ...(error.poolName ? { poolName: error.poolName } : {}),
+                      outside: callTurn.outside,
+                    }),
+              );
+            }
+            const inPoolReason = findInPoolReason(voiceConnectionStatuses({ turnContext: callTurn }));
+            if (inPoolReason) {
+              throw new Error(
+                isOwnVoiceProvider
+                  ? voiceCallOwnVoiceNotInPoolMessage(error.provider, error.poolName)
+                  : inPoolReason.message,
+              );
+            }
+            throw new Error(voiceCallNotInPoolMessage(error.poolName));
+          }
+          // With no voice provider able to serve, the lists still name their first row, which may have no account at all
+          // while another provider's accounts sit outside the chat's pool or rest in it: give that reason.
+          if (connected.length === 0 && error.reason === "not-connected") {
+            const statuses = voiceConnectionStatuses({ turnContext: callTurn });
+            const poolLack = voicePoolLackOf(statuses);
+            if (poolLack) {
+              throw new Error(voiceCallNotInPoolMessage(poolLack.poolName));
+            }
+            const inPoolReason = findInPoolReason(statuses);
+            if (inPoolReason) {
+              throw new Error(inPoolReason.message);
+            }
+          }
+        }
+        throw error;
       });
 
       // The resolver's voice; a fast-voice call's own cues speak in the Realtime voice.
@@ -676,6 +806,8 @@ export const voiceHandlers: GatewayRequestHandlers = {
           params?.metadata && typeof params.metadata === "object" && !Array.isArray(params.metadata)
             ? (params.metadata as Record<string, unknown>)
             : undefined,
+        // The phone fields are the phone code's: the registry keeps the live call's own at the write.
+        fromClient: true,
       });
       // Check whether the resolved `:voice:` row is brand-new BEFORE returning the key to the client (and before
       // `assignInitialSessionProject` or `primeVoiceCall`): VoiceOrb patches pending settings before
@@ -886,7 +1018,13 @@ export const voiceHandlers: GatewayRequestHandlers = {
    * is another origin, as on every Kubernetes tenant (#903). The body is built
    * here from the registry, so the browser names only the call.
    */
-  "voice.bot.start": async ({ params, respond }) => {
+  "voice.bot.start": async ({ params, respond, client }) => {
+    if (client && !isOwnerOperatorCaller(client)) {
+      return respond(false, undefined, {
+        code: "owner_only",
+        message: "Only an owner connection may start a voice-bot call.",
+      });
+    }
     const lookup = voiceSessionLookup(params);
     if (!lookup.sessionKey && !lookup.callId) {
       return respond(false, undefined, {
@@ -942,7 +1080,13 @@ export const voiceHandlers: GatewayRequestHandlers = {
    * `endGatewaySession: false` only the voice-bot's attempt is discarded, so a
    * reconnect does not end the call it is recovering.
    */
-  "voice.bot.end": async ({ params, respond }) => {
+  "voice.bot.end": async ({ params, respond, client }) => {
+    if (client && !isOwnerOperatorCaller(client)) {
+      return respond(false, undefined, {
+        code: "owner_only",
+        message: "Only an owner connection may end a voice-bot call.",
+      });
+    }
     const lookup = voiceSessionLookup(params);
     const sessionId = trimmed(readVoiceParam(params, "sessionId", "session_id"));
     if (!sessionId && !lookup.sessionKey && !lookup.callId) {
@@ -970,7 +1114,13 @@ export const voiceHandlers: GatewayRequestHandlers = {
   },
 
   /** The voice-bot's view of a call, for the Voice Harness page's status panel (#903). */
-  "voice.bot.call": async ({ params, respond }) => {
+  "voice.bot.call": async ({ params, respond, client }) => {
+    if (client && !isOwnerOperatorCaller(client)) {
+      return respond(false, undefined, {
+        code: "owner_only",
+        message: "Only an owner connection may inspect a voice-bot call.",
+      });
+    }
     const callId = trimmed(readVoiceParam(params, "callId", "call_id"));
     if (!callId) {
       return respond(false, undefined, { code: "voice_session_missing_locator", message: "Provide callId." });
@@ -991,7 +1141,13 @@ export const voiceHandlers: GatewayRequestHandlers = {
     }
   },
 
-  "voice.event": async ({ params, respond }) => {
+  "voice.event": async ({ params, respond, client }) => {
+    if (client && !isOwnerOperatorCaller(client) && !isInternalGatewayRuntimeCaller(client)) {
+      return respond(false, undefined, {
+        code: "owner_only",
+        message: "Only an owner connection or internal runtime caller may record voice events.",
+      });
+    }
     try {
       const sessionKey = readVoiceParam(params, "sessionKey", "session_key") as string | undefined;
       const event = readVoiceParam(params, "event") as string | undefined;
@@ -1061,11 +1217,20 @@ export const voiceHandlers: GatewayRequestHandlers = {
    * sentence naming the Accounts page. A provider is connected there, once, for
    * every kind of model it offers.
    */
-  "voice.connections": async ({ respond, client }) => {
+  "voice.connections": async ({ params, respond, client }) => {
     try {
-      // What this connection's turn may use (T-1207): the operator's own page sees its accounts as they serve it.
+      // What this connection's turn may use: the operator's own page sees its accounts as they serve it. A call button
+      // names its chat (`sessionKey`), or the agent of the new chat the call opens (`agentId`, with the pool and project
+      // picked for it), so the answer is that chat's pool's, as the call's start reads it.
+      const sessionKey = trimmed(readVoiceParam(params, "sessionKey", "session_key"));
+      const agentId = trimmed(readVoiceParam(params, "agentId", "agent_id"));
       respond(true, {
-        providers: voiceConnectionStatuses({ turnContext: resolveDictationTurnUseContext({ client }) }),
+        providers: voiceConnectionStatuses({
+          turnContext:
+            !sessionKey && agentId
+              ? callTurnUseContext({ client, request: params, agentId })
+              : resolveDictationTurnUseContext({ client, ...(sessionKey ? { sessionKey } : {}) }),
+        }),
       });
     } catch (error) {
       respond(false, undefined, {
@@ -1138,7 +1303,13 @@ export const voiceHandlers: GatewayRequestHandlers = {
     respond(true, voiceTunnelClient.status());
   },
 
-  "voice.tunnel.ping": async ({ params: _params, respond }) => {
+  "voice.tunnel.ping": async ({ params: _params, respond, client }) => {
+    if (client && !isOwnerOperatorCaller(client)) {
+      return respond(false, undefined, {
+        code: "owner_only",
+        message: "Only an owner connection may ping the voice tunnel.",
+      });
+    }
     const voiceTunnelClient = getVoiceTunnelClient();
     if (!voiceTunnelClient) {
       respond(false, undefined, { code: "tunnel_not_configured", message: "VOICE_BOT_URL not set" });
@@ -1160,6 +1331,12 @@ export const voiceHandlers: GatewayRequestHandlers = {
   },
 
   "voice.config.set": async ({ params, respond, client }) => {
+    if (client && !isOwnerOperatorCaller(client) && !isInternalLoopbackToolCaller(client)) {
+      return respond(false, undefined, {
+        code: "owner_only",
+        message: "Only an owner connection may update voice configuration.",
+      });
+    }
     // The plugin passed this in; `api.runtime.state.resolveStateDir` IS this
     // call, re-exported through `config/paths.ts`, so the value is unchanged.
     const stateDir = resolvePlayerOneStateDir();

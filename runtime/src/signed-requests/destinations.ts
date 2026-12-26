@@ -44,7 +44,7 @@ export type SignedRequestRefusalReason =
 export const SIGNED_REQUEST_REFUSAL_MESSAGES: Record<SignedRequestRefusalReason, string> = {
   unknown_destination: "No signed-request destination has that id. The operator adds destinations; an agent cannot.",
   destination_disabled: "That signed-request destination is disabled. The operator can enable it.",
-  unknown_profile: "That destination names a signature profile this version of Player One does not know.",
+  unknown_profile: "That destination names a signature profile this version of Arc does not know.",
   wrong_origin: "The request is not addressed to the destination's origin.",
   path_not_allowed: "The request path is outside the paths this destination may be signed for.",
   invalid_request: "The request is not one this facility will sign.",

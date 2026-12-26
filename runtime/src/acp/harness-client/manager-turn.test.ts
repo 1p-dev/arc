@@ -230,6 +230,37 @@ describe("a harness agent's session through the manager on Arc's client", () => 
     expect(meta()?.state).toBe("idle");
   });
 
+  it("runs a first turn on the harness's own default when it refuses the agent's, says so first, and records it", async () => {
+    const home = path.join(dir, "robin");
+    fs.mkdirSync(home);
+    const command = `${process.execPath} ${FAKE_AGENT} --log ${logPath} --refuse-unknown-models`;
+    const definition: HarnessDefinition = { ...KIMI_HARNESS, acp: { ...KIMI_HARNESS.acp, command } };
+    runtime = new ArcHarnessRuntime({
+      definitionOf: (agent) => (agent === "kimi" ? definition : undefined),
+      sharedProcessCwd: () => dir,
+    });
+    const { manager, meta } = managerOn({ cwd: home, additionalDirectories: [], readOnly: false });
+    await manager.initializeSession({
+      cfg,
+      sessionKey: KEY,
+      agent: "kimi",
+      mode: "persistent",
+      model: "kimi/not-on-its-list",
+    });
+    const events = await runTurn(manager, "hello");
+    expect(events[0]).toMatchObject({ type: "status", modelNotice: true });
+    expect(events[0]).toHaveProperty(
+      "text",
+      expect.stringMatching(/not-on-its-list, this agent's default model; used its own default, default\.$/),
+    );
+    // The turn goes on and is answered.
+    expect(events).toContainEqual(expect.objectContaining({ type: "text_delta", stream: "output" }));
+    expect(meta()?.currentModel).toBe("default");
+    // Said once: the next turn on the open session asks for nothing again.
+    const next = await runTurn(manager, "again");
+    expect(next.filter((event) => event.type === "status" && event.modelNotice)).toEqual([]);
+  });
+
   it("leads the first turn after a resume with the hand-over when it changed since the session started, once", async () => {
     const home = path.join(dir, "robin");
     fs.mkdirSync(home);

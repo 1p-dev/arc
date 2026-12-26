@@ -1,4 +1,5 @@
 import type { AgentEvent } from "@earendil-works/pi-agent-core";
+import { toolCallOnlyReads } from "../canon/tool-call-only-reads.js";
 import { resolveGenericPluginHookRunner } from "../engram/runtime-policy.js";
 import { appendSystemEntry } from "../gateway/system-entry.js";
 import { emitAgentEvent } from "../infra/agent-events.js";
@@ -13,6 +14,8 @@ import {
 } from "../infra/exec-approval-reply.js";
 import { getGlobalHookRunner } from "../plugins/hook-runner-global.js";
 import type { PluginHookAfterToolCallEvent } from "../plugins/types.js";
+import { outputWithoutHiddenTodos } from "./hidden-todo-output.js";
+import { noteTurnActed } from "./no-answer/turn-acted.js";
 import { normalizeTextForComparison } from "./pi-embedded-helpers.js";
 import { isMessagingTool, isMessagingToolSendAction } from "./pi-embedded-messaging.js";
 import { abortEmbeddedPiRun } from "./pi-embedded-runner/runs.js";
@@ -260,12 +263,13 @@ function readExecApprovalUnavailableDetails(result: unknown): {
 async function emitToolResultOutput(params: {
   ctx: ToolHandlerContext;
   toolName: string;
+  args: unknown;
   meta?: string;
   isToolError: boolean;
   result: unknown;
   sanitizedResult: unknown;
 }) {
-  const { ctx, toolName, meta, isToolError, result, sanitizedResult } = params;
+  const { ctx, toolName, args, meta, isToolError, result, sanitizedResult } = params;
   const hasStructuredMedia =
     result &&
     typeof result === "object" &&
@@ -338,8 +342,9 @@ async function emitToolResultOutput(params: {
 
   if (ctx.shouldEmitToolOutput()) {
     const outputText = extractToolResultText(sanitizedResult);
-    if (outputText) {
-      ctx.emitToolOutput(toolName, meta, outputText, result);
+    const shownText = outputText && outputWithoutHiddenTodos({ toolName, args, result, outputText });
+    if (shownText) {
+      ctx.emitToolOutput(toolName, meta, shownText, result);
     }
     if (!hasStructuredMedia) {
       return;
@@ -373,6 +378,7 @@ export async function handleToolExecutionStart(
   ctx: ToolHandlerContext,
   evt: AgentEvent & { toolName: string; toolCallId: string; args: unknown },
 ) {
+  noteTurnActed(ctx.params.runId);
   // Flush pending block replies to preserve message boundaries before tool execution.
   ctx.flushBlockReplyBuffer();
   if (ctx.params.onBlockReplyFlush) {
@@ -417,9 +423,10 @@ export async function handleToolExecutionStart(
     },
   });
   // Best-effort typing signal; do not block tool summaries on slow emitters.
+  // Whether this call only reads: a one-time scheduled job that has made any other call is not run again on a failure.
   void ctx.params.onAgentEvent?.({
     stream: "tool",
-    data: { phase: "start", name: toolName, toolCallId },
+    data: { phase: "start", name: toolName, toolCallId, onlyReads: toolCallOnlyReads(toolName, args) },
   });
 
   if (ctx.params.onToolResult && shouldEmitToolEvents && !ctx.state.toolSummaryById.has(toolCallId)) {
@@ -688,6 +695,7 @@ export async function handleToolExecutionEnd(
   await emitToolResultOutput({
     ctx,
     toolName,
+    args: startArgs,
     meta,
     isToolError,
     result: observableRawResult,

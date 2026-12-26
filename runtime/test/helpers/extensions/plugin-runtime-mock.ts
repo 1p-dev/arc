@@ -52,6 +52,9 @@ export function createPluginRuntimeMock(overrides: DeepPartial<PluginRuntime> = 
     agent: {
       // No model routed in the mock: plugins under test get none unless they set one.
       resolveDefaultModelRef: vi.fn(() => undefined) as unknown as PluginRuntime["agent"]["resolveDefaultModelRef"],
+      defaultModelAfterRefusal: vi
+        .fn()
+        .mockResolvedValue(undefined) as unknown as PluginRuntime["agent"]["defaultModelAfterRefusal"],
       resolveAgentDir: vi.fn(() => "/tmp/agent") as unknown as PluginRuntime["agent"]["resolveAgentDir"],
       resolveAgentWorkspaceDir: vi.fn(
         () => "/tmp/workspace",

@@ -280,6 +280,20 @@ describe("runCronIsolatedAgentTurn — skill filter", () => {
       expect(caller.signal.aborted).toBe(false);
     });
 
+    it("hands the command-line runner the fields its embedded run reads its turn from", async () => {
+      getCliSessionIdMock.mockReturnValue(undefined);
+      isCliProviderMock.mockReturnValue(true);
+      runCliAgentMock.mockResolvedValue({ payloads: [{ text: "output" }], meta: { agentMeta: {} } });
+      mockCliFallbackInvocation();
+
+      await runCronIsolatedAgentTurn(makeSkillParams());
+
+      const passed = runCliAgentMock.mock.calls[0]?.[0] as { turn?: { run?: Record<string, unknown> } } | undefined;
+      expect(passed?.turn?.run).toMatchObject({ trigger: "cron", inputProvenance: { kind: "internal_system" } });
+      expect(typeof passed?.turn?.run?.messageOrigin).toBe("string");
+      expect(Object.keys(passed?.turn?.run ?? {})).toEqual(expect.arrayContaining(["scheduledJobs", "senderIsOwner"]));
+    });
+
     it("does not pass stored cliSessionId on fresh isolated runs (isNewSession=true)", async () => {
       // Simulate a persisted CLI session ID from a previous run.
       getCliSessionIdMock.mockReturnValue("prev-cli-session-abc");

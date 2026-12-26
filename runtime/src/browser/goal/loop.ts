@@ -218,7 +218,7 @@ export async function runGoalLoop(request: GoalRequest, deps: GoalDeps): Promise
     if (kind === "cut-off") {
       out.recoveries += 1;
       if (out.recoveries > GOAL_CAPS.recoveries) {
-        return { stop: "refused", detail: "the browser cut Player One off again and again" };
+        return { stop: "refused", detail: "the browser cut Arc off again and again" };
       }
       note(`${what} cut off by the browser, page read again`);
     } else if (kind === "stale") {

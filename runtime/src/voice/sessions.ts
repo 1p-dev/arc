@@ -30,6 +30,7 @@ import {
   remoteLiveVoiceOf,
   remoteVoiceModelName,
 } from "./remote-live-voice.js";
+import { clientStartMetadata } from "./telephony/call-metadata-keys.js";
 import {
   buildTelephonyCallEntryData,
   buildTelephonyCallInstructions,
@@ -182,6 +183,11 @@ export type VoiceSessionStartInput = {
   voiceResume?: boolean;
   connectionCues?: string[];
   turnEndSilenceMs?: number;
+  /**
+   * A client's start (`voice.session.start`), not the phone code's: a live call keeps its agent and the
+   * phone fields of its metadata (`clientStartMetadata`), and no new phone call starts this way.
+   */
+  fromClient?: boolean;
   metadata?: Record<string, unknown>;
   /**
    * Who started the call, as the gateway's door judged its client (`voice.session.start`): the operator's own
@@ -446,9 +452,11 @@ function buildRecord(
   // An empty list is a start's own answer (a reconnect says nothing), so it replaces the call's; none keeps it, and
   // the voice-bot's own start (control.start) never names one.
   const connectionCues = Array.isArray(input.connectionCues) ? input.connectionCues : existing?.connectionCues;
-  const transport = cleanString(input.transport) ?? existing?.transport ?? DEFAULT_TRANSPORT;
+  const live = input.fromClient ? existing : undefined;
+  // A call never changes how it is carried: a phone call stays one whatever a client or the voice bot names.
+  const transport = existing?.transport ?? cleanString(input.transport) ?? DEFAULT_TRANSPORT;
   return {
-    agentId: cleanString(input.agentId) ?? existing?.agentId ?? "main",
+    agentId: live?.agentId ?? cleanString(input.agentId) ?? existing?.agentId ?? "main",
     callId,
     sessionKey,
     transport,
@@ -481,7 +489,9 @@ function buildRecord(
     ...(connectionCues === undefined
       ? {}
       : { connectionCues, ...(realtime.realtimeMode ? { realtimeCues: connectionCues } : {}) }),
-    metadata: cleanMetadata(input.metadata) ?? existing?.metadata,
+    metadata: input.fromClient
+      ? clientStartMetadata(cleanMetadata(input.metadata), existing?.metadata)
+      : (cleanMetadata(input.metadata) ?? existing?.metadata),
     ...startedByFieldsFor(input, existing, transport),
     ...(existing?.startedOnNewRow === true ? { startedOnNewRow: true } : {}),
   };
@@ -677,8 +687,11 @@ export function startVoiceSession(input: VoiceSessionStartInput): VoiceSessionRe
   const requestedSessionKey = cleanString(input.sessionKey);
 
   const agentId = cleanString(input.agentId) ?? "main";
-  const existing = requestedSessionKey ? sessionsBySessionKey.get(requestedSessionKey) : undefined;
   const requestedCallId = cleanString(input.callId);
+  // A start that names only its call means the chat that call's key is built from, which may already be live.
+  const lookupKey =
+    requestedSessionKey ?? (requestedCallId ? buildVoiceSessionKey(agentId, requestedCallId) : undefined);
+  const existing = lookupKey ? sessionsBySessionKey.get(lookupKey) : undefined;
   const requestedInstanceId = cleanString(input.instanceId);
   if (
     existing &&
@@ -693,6 +706,15 @@ export function startVoiceSession(input: VoiceSessionStartInput): VoiceSessionRe
     (requestedSessionKey ? deriveCallIdFromSessionKey(requestedSessionKey) : undefined) ??
     randomUUID();
   const sessionKey = requestedSessionKey ?? buildVoiceSessionKey(agentId, callId);
+  // A call has one record. A start that arrives after the call moved to another chat would make a second one, and
+  // point the call's id at it.
+  const liveIn = sessionKeyByCallId.get(callId);
+  if (liveIn && liveIn !== sessionKey && sessionsBySessionKey.has(liveIn)) {
+    throw new Error("That call is live in another chat.");
+  }
+  if (input.fromClient && !existing && cleanString(input.transport) === TELEPHONY_TRANSPORT) {
+    throw new Error("A phone call starts on its phone line, not from a client.");
+  }
   const record = buildRecord(existing, input, sessionKey, callId);
   return storeVoiceSession(record, existing?.callId);
 }

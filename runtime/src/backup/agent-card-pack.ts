@@ -15,11 +15,15 @@
 // else `identity.name`; `identity.emoji`), and the picture its workspace
 // carried (`identity.avatar`, else `avatar.webp`), read from the pack itself.
 //
-// When the same apply restores the Main contact list, the card is the list's:
-// it travels there whole, with its picture (`contact-list-pictures.ts`), and
-// the list's applier replaces the list's contacts after this one runs.
+// When a full restore brings the Main contact list, the card is the list's: it
+// travels there whole, with its picture (`contact-list-pictures.ts`), and the
+// list's applier replaces the list's contacts. An import into an instance in
+// use writes the card here even then: the list may be from before agents had
+// cards, and its applier replaces this card only with one of its own
+// (`contact-list-kept-agent-cards.ts`).
 
 import { join, relative, resolve } from "node:path";
+import { removeA2aSharedAvatar } from "../a2a/profile/avatar-store.js";
 import { importedAgentPictureSlot, storeImportedAgentPicture } from "../a2a/profile/imported-agent-picture.js";
 import { encodeA2aSharedPicture } from "../a2a/profile/picture-encode.js";
 import { isImportedAgentEntry } from "../agents/agent-name.js";
@@ -180,7 +184,7 @@ export async function applyAgentCardFromPack(
   ctx: ApplyContext,
   params: { sourceId: string; targetId: string; registration: Record<string, unknown> },
 ): Promise<void> {
-  if (ctx.applying?.has(`contactList:${MAIN_CONTACT_LIST_ID}`)) {
+  if (ctx.hold && ctx.applying?.has(`contactList:${MAIN_CONTACT_LIST_ID}`)) {
     return;
   }
   const stagingRoot = resolve(ctx.stagingDir);
@@ -215,8 +219,16 @@ export async function applyAgentCardFromPack(
   }
   let picture: "none" | "filed" | "refused" = "none";
   if (face.picture) {
-    await rememberStoredPictureForUndo(ctx, contactAvatarKey(card.id));
+    const pictureKey = contactAvatarKey(card.id);
+    await rememberStoredPictureForUndo(ctx, pictureKey);
     picture = await importCardPicture({ agentId: params.targetId, kind, picture: face.picture });
+    // The Main list's own card may take this one's place later in the import:
+    // the picture filed for a card that is gone goes too.
+    ctx.fsCleanup?.push(async () => {
+      if (!getContact(card.id)) {
+        await removeA2aSharedAvatar(pictureKey);
+      }
+    });
   }
   const fields = { evt: "agent-card-imported", agent: params.targetId, format: face.format, picture };
   if (picture === "refused") {

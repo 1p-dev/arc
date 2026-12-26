@@ -5,6 +5,7 @@ import { browserSnapshot, browserTabs } from "../../browser/client.js";
 import { resolveBrowserConfig, resolveProfile } from "../../browser/config.js";
 import { DEFAULT_AI_SNAPSHOT_MAX_CHARS } from "../../browser/constants.js";
 import { describeOpenTabs } from "../../browser/errors.js";
+import { maskKeyShapes, maskNodeKeyShapes } from "../../browser/key-shapes.js";
 import { getBrowserProfileCapabilities } from "../../browser/profile-capabilities.js";
 import { maskSecretValues, type SecretFieldProbe } from "../../browser/secret-fields.js";
 import { resolveBrowserActionTransportTimeoutMs } from "../../browser/timeouts.js";
@@ -255,6 +256,7 @@ export async function executeSnapshotAction(params: {
     const extractedText = params.secretProbe
       ? (await maskSecretValues(snapshot.snapshot ?? "", params.secretProbe, snapshot.targetId || targetId)).snapshot
       : (snapshot.snapshot ?? "");
+    const safeUrl = params.secretProbe && snapshot.url ? maskKeyShapes(snapshot.url) : snapshot.url;
     const wrappedSnapshot = wrapExternalContent(extractedText, {
       source: "browser",
       includeWarning: true,
@@ -263,7 +265,7 @@ export async function executeSnapshotAction(params: {
       ok: true,
       format: snapshot.format,
       targetId: snapshot.targetId,
-      url: snapshot.url,
+      url: safeUrl,
       truncated: snapshot.truncated,
       stats: snapshot.stats,
       refs: snapshot.refs ? Object.keys(snapshot.refs).length : undefined,
@@ -301,12 +303,14 @@ export async function executeSnapshotAction(params: {
   }
   {
     const { browserRelaunched, ...rest } = snapshot;
+    const safeUrl = params.secretProbe && rest.url ? maskKeyShapes(rest.url) : rest.url;
     // The raw accessibility nodes carry a field's value and have no actionable ref to ask the page about, so
     // where the browser does not mask its own snapshot every value-role node's value is masked.
     const payload = params.secretProbe
       ? {
           ...rest,
-          nodes: maskAriaNodesFallback(rest.nodes),
+          ...(safeUrl !== undefined ? { url: safeUrl } : {}),
+          nodes: maskNodeKeyShapes(maskAriaNodesFallback(rest.nodes)),
         }
       : rest;
     const wrapped = wrapBrowserExternalJson({
@@ -320,7 +324,7 @@ export async function executeSnapshotAction(params: {
           ...wrapped.safeDetails,
           format: "aria",
           targetId: snapshot.targetId,
-          url: snapshot.url,
+          url: safeUrl,
           nodeCount: snapshot.nodes.length,
           externalContent: {
             untrusted: true,

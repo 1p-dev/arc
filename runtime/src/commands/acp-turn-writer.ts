@@ -10,6 +10,7 @@ import fs from "node:fs/promises";
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import { SessionManager } from "@earendil-works/pi-coding-agent/core/session-manager";
 import { harnessSessionSecrets } from "../acp/harness-client/session-secrets.js";
+import { ignoredRuleModelLine, takeIgnoredRuleModel } from "../agents/harness-chat-model/ignored-rule-model.js";
 import {
   flushSessionManagerWithoutAssistant,
   prepareSessionManagerForRun,
@@ -37,6 +38,9 @@ import { createAcpTurnTranscript } from "./acp-turn-transcript.js";
 import type { AgentCommandOpts } from "./agent/types.js";
 
 const log = createSubsystemLogger("commands/agent");
+
+/** The `harness-model` line that the harness runs its own default in place of the model it was to run. */
+const MODEL_NOT_USED_SOURCE = "model-not-used";
 
 /**
  * An ACP turn's live transcript (acp-turn-transcript.ts) over the session's
@@ -123,6 +127,62 @@ export function createAcpTurnTranscriptWriter(
     turnModel ??= (params.turnModel?.() ?? Promise.resolve(undefined)).catch(() => undefined);
     return turnModel;
   };
+  /**
+   * One of Arc's lines about the model a harness chat runs, through a guard of its own: the turn's would stamp it with
+   * the person's message id.
+   */
+  const appendModelLine = async (
+    file: string,
+    line: { text: string; source: string; oncePerText?: boolean },
+  ): Promise<void> => {
+    refuseTranscriptLink(file);
+    const row = buildSystemEntryMessage({
+      type: "harness-model",
+      text: line.text,
+      data: { source: line.source },
+      idempotencyKey: `${params.runId}:${line.source}`,
+    }) as unknown as Record<string, unknown>;
+    const manager = SessionManager.open(file);
+    if (line.oncePerText && lastModelLine(manager, line.source) === row.content) {
+      return;
+    }
+    const guard = { agentId: params.sessionAgentId, sessionKey: params.sessionKey, allowSyntheticToolResults: false };
+    await new GuardedTranscriptAppender(file, guardSessionManager(manager, guard), guard).append(row);
+    wroteAny = true;
+  };
+  /**
+   * The line that the harness kept its own default model (`modelNotice`), as soon as the turn knows it, so a turn that
+   * then fails has said it too. The controls are applied again after a restart, and the same line is not said twice.
+   */
+  const writeModelNotice = (text: string) => {
+    chain = chain
+      .then(async () => {
+        const file = opened?.sessionFile;
+        if (file && !writeFailed) {
+          await appendModelLine(file, { text, source: MODEL_NOT_USED_SOURCE, oncePerText: true });
+        }
+      })
+      // Not `fail`: a line that cannot be written costs the chat that line, never the turn's own rows.
+      .catch((error: unknown) => {
+        log.warn(
+          `ACP transcript model line failed for ${params.sessionKey}: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      });
+  };
+  /** The line for a routing rule's model the chat did not start on, once, before its first reply. */
+  const writeIgnoredRuleModelLine = async (answering: { provider: string; model: string }) => {
+    const { storePath, sessionKey } = params;
+    const file = opened?.sessionFile;
+    if (!file || !storePath || !(opened?.sessionEntry ?? params.sessionEntry)?.ignoredRuleModel) {
+      return;
+    }
+    const ignored = await takeIgnoredRuleModel({ storePath, sessionKey });
+    const text = ignored && ignoredRuleModelLine(ignored, `${answering.provider}/${answering.model}`);
+    if (!text) {
+      return;
+    }
+    await appendModelLine(file, { text, source: "ignored-rule-model" });
+  };
   let snapshotsWritten = false;
   const appendNow = async (row: Record<string, unknown>) => {
     if (!appender || writeFailed) {
@@ -142,6 +202,11 @@ export function createAcpTurnTranscriptWriter(
             `ACP transcript divider failed for ${params.sessionKey}: ${error instanceof Error ? error.message : String(error)}`,
           );
         });
+      await writeIgnoredRuleModelLine(model).catch((error: unknown) => {
+        log.warn(
+          `ACP transcript rule model line failed for ${params.sessionKey}: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      });
     }
     await appender.append(model ? { ...row, provider: model.provider, model: model.model } : row);
     wroteAny = true;
@@ -243,6 +308,11 @@ export function createAcpTurnTranscriptWriter(
       }
     },
     onEvent: (event: Parameters<typeof writer.onEvent>[0]) => {
+      if (event.type === "status" && event.modelNotice) {
+        // Said before the prompt goes, so it is no sign that the harness has a system turn's rows.
+        writeModelNotice(event.text);
+        return;
+      }
       writeSystemRows();
       if (event.type === "done" && event.usage) {
         reportedUsage = event.usage;
@@ -374,6 +444,18 @@ export class GuardedTranscriptAppender {
       await lock.release();
     }
   }
+}
+
+/** The text of the transcript's last `harness-model` line from `source`. */
+function lastModelLine(manager: SessionManager, source: string): unknown {
+  const entry = manager.getEntries().findLast((candidate) => {
+    const system =
+      candidate.type === "message"
+        ? (candidate.message as { playerOneSystem?: { type?: unknown; data?: { source?: unknown } } }).playerOneSystem
+        : undefined;
+    return system?.type === "harness-model" && system.data?.source === source;
+  });
+  return entry?.type === "message" ? (entry.message as { content?: unknown }).content : undefined;
 }
 
 /** The number of the turn whose user message this run wrote (keyed by its run id), when the transcript has one. */

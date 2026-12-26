@@ -74,6 +74,8 @@ export async function createLoopbackGatewaySubagentBackend(
     url,
     token,
     requestTimeoutMs: params.requestTimeoutMs ?? 30_000,
+    // Least privilege: `agent`, `agent.wait`, and `sessions.get` need read/write only, never `operator.admin`.
+    scopes: ["operator.read", "operator.write"],
   });
 
   return {

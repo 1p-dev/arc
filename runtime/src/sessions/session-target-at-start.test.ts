@@ -16,6 +16,10 @@ import { buildHarnessHandOver, harnessAgentFirstPromptBrief } from "../agents/ag
 import { openHarnessAgentChat } from "../agents/agent-harness/open-chat.js";
 import { resolveHarnessAgentTarget } from "../agents/agent-harness/start-target.js";
 import { defaultAgentHarnessRow, setAgentHarness } from "../agents/agent-harness/store.js";
+import {
+  clearRuntimeAuthProfileStoreSnapshots,
+  updateAuthProfileStoreWithLock,
+} from "../agents/auth-profiles/store.js";
 import { readHarnessPoolValue, setRoutingDbPathForTests, writeHarnessPoolValue } from "../agents/routing/store.js";
 import { machineSignInProfileId } from "../canon/machine-sign-in.js";
 import type { PlayerOneConfig } from "../config/config.js";
@@ -311,6 +315,23 @@ describe("recording sessionTarget once on each kind of harness start", () => {
     }
   });
 
+  it("records what chose the harness with the target, and keeps the first answer", async () => {
+    const sessionKey = "agent:claude-local:acp:11111111-2222-3333-4444-0000000000c1";
+    const manager = makeManager(makeFakeRuntime().runtime);
+    const start = (harnessChosenBy?: { by: "you" } | { by: "auto" }) =>
+      manager.initializeSession({
+        cfg: BASE_CFG,
+        sessionKey,
+        agent: "claude",
+        mode: "persistent",
+        backendId: TEST_BACKEND_ID,
+        ...(harnessChosenBy ? { harnessChosenBy } : {}),
+      });
+    await start({ by: "you" });
+    await start({ by: "auto" });
+    expect(getSessionEntry(storePathFor("claude-local"), sessionKey)?.harnessChosenBy).toEqual({ by: "you" });
+  });
+
   it("records sidekick target without signIn for a Mode 1 harness on a paired computer", async () => {
     const sessionKey = "agent:codex-remote:acp:11111111-2222-3333-4444-000000000003";
     const { runtime } = makeFakeRuntime();
@@ -395,6 +416,38 @@ describe("recording sessionTarget once on each kind of harness start", () => {
           home: "work-home",
         },
       },
+    });
+  });
+
+  it("records the sign-in's identity anchor on a Mode 2 start, so a resume on another account is refused", async () => {
+    const key = "agent:agy-default-home:acp:11111111-2222-3333-4444-000000000006";
+    await updateAuthProfileStoreWithLock({
+      updater: (store) => {
+        store.profiles[machineSignInProfileId("node-work", "google-antigravity")] = {
+          type: "machine",
+          provider: "google-antigravity",
+          nodeId: "node-work",
+          status: "signed-in",
+          statusAt: 1,
+          email: "coder@example.test", // pii-ok
+          metadata: { seenEmail: "coder@example.test" }, // pii-ok
+        };
+        return true;
+      },
+    });
+    clearRuntimeAuthProfileStoreSnapshots();
+    const { runtime } = makeFakeRuntime();
+    await makeManager(runtime).initializeSession({
+      cfg: BASE_CFG,
+      sessionKey: key,
+      agent: "antigravity",
+      mode: "persistent",
+      backendId: TEST_BACKEND_ID,
+    });
+    const target = readStoredSessionTarget({ sessionKey: key, cfg: BASE_CFG });
+    expect(target).toMatchObject({
+      status: "valid",
+      target: { signIn: { expectedEmail: "coder@example.test" } }, // pii-ok
     });
   });
 

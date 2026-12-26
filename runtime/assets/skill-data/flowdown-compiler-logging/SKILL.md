@@ -61,7 +61,7 @@ Pick one per flow; document it in `compilation-notes.md`.
 ## Operator-tunable log level
 
 Expose `defaultConfig.logLevel` (default `"info"`) so the operator
-can crank up to `"debug"` for a noisy run without recompiling. The
+can crank up to `"debug"` without a code change. The
 runtime doesn't gate by level itself — your artifact reads
 `config.logLevel` and skips `rt.debug` calls when level is `"info"`
 or above. Pattern:

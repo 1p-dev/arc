@@ -56,10 +56,7 @@ function b64url(obj: Record<string, unknown>) {
 describe("projectCodexCliFile", () => {
   it("creates ~/.codex/auth.json with the tokens shape (0600 file, 0700 dir)", () => {
     const h = home();
-    const result = projectCodexCliFile(
-      { access: "acc", refresh: "ref", accountId: "acct-1", idToken: "idt" },
-      makeFileCtx(h),
-    );
+    const result = projectCodexCliFile({ access: "acc", accountId: "acct-1", idToken: "idt" }, makeFileCtx(h));
     expect(result.provisioned).toBe(true);
     if (!result.provisioned) {
       return;
@@ -69,7 +66,7 @@ describe("projectCodexCliFile", () => {
     expect(result.path.endsWith(path.join(".codex", "auth.json"))).toBe(true);
     const data = JSON.parse(fs.readFileSync(authPath, "utf8"));
     expect(data.tokens.access_token).toBe("acc");
-    expect(data.tokens.refresh_token).toBe("ref");
+    expect(data.tokens.refresh_token).toBe("");
     expect(data.tokens.account_id).toBe("acct-1");
     expect(data.tokens.id_token).toBe("idt");
     expect(typeof data.last_refresh).toBe("string");
@@ -84,16 +81,35 @@ describe("projectCodexCliFile", () => {
     fs.mkdirSync(dir, { recursive: true });
     fs.writeFileSync(
       path.join(dir, "auth.json"),
-      JSON.stringify({ OPENAI_API_KEY: "sk-x", tokens: { id_token: "stale", custom: "keep" } }),
+      JSON.stringify({
+        OPENAI_API_KEY: "sk-x",
+        tokens: { id_token: "stale", refresh_token: "earlier", custom: "keep" },
+      }),
     );
-    const result = projectCodexCliFile({ access: "acc", refresh: "ref" }, makeFileCtx(h));
+    const result = projectCodexCliFile({ access: "acc" }, makeFileCtx(h));
     expect(result.provisioned).toBe(true);
     const data = JSON.parse(fs.readFileSync(path.join(dir, "auth.json"), "utf8"));
     expect(data.OPENAI_API_KEY).toBe("sk-x");
     expect(data.tokens.custom).toBe("keep");
     expect(data.tokens.id_token).toBe("acc");
     expect(data.tokens.access_token).toBe("acc");
-    expect(data.tokens.refresh_token).toBe("ref");
+    expect(data.tokens.refresh_token).toBe("");
+  });
+
+  it("never writes Arc's refresh token, so only Arc can refresh the sign-in", () => {
+    const h = home();
+    const result = codexCliProjection.projectCredential({
+      ...makeFileCtx(h),
+      credential: {
+        type: "oauth",
+        provider: "openai-codex",
+        access: "acc",
+        refresh: "arc-refresh",
+        expires: Date.now() + 60_000,
+      },
+    });
+    expect(result.provisioned).toBe(true);
+    expect(fs.readFileSync(path.join(h, ".codex", "auth.json"), "utf8")).not.toContain("arc-refresh");
   });
 
   it("derives account_id from the access-token JWT when not passed", () => {
@@ -101,15 +117,15 @@ describe("projectCodexCliFile", () => {
     const access = `${b64url({ alg: "none" })}.${b64url({
       "https://api.openai.com/auth": { chatgpt_account_id: "acct-from-jwt" },
     })}.sig`;
-    const result = projectCodexCliFile({ access, refresh: "ref" }, makeFileCtx(h));
+    const result = projectCodexCliFile({ access }, makeFileCtx(h));
     expect(result.provisioned).toBe(true);
     const data = JSON.parse(fs.readFileSync(path.join(h, ".codex", "auth.json"), "utf8"));
     expect(data.tokens.account_id).toBe("acct-from-jwt");
   });
 
-  it("refuses when tokens are missing", () => {
+  it("refuses when the access token is missing", () => {
     const h = home();
-    const result = projectCodexCliFile({ access: "", refresh: "ref" }, makeFileCtx(h));
+    const result = projectCodexCliFile({ access: "" }, makeFileCtx(h));
     expect(result).toEqual({ provisioned: false, reason: "missing_tokens" });
     expect(fs.existsSync(path.join(h, ".codex", "auth.json"))).toBe(false);
   });

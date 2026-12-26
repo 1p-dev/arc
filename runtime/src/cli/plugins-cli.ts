@@ -192,7 +192,7 @@ function formatInstallLines(install: PluginInstallRecord | undefined): string[] 
 }
 
 export function registerPluginsCli(program: Command) {
-  const plugins = program.command("plugins").description("Manage Player One plugins and extensions");
+  const plugins = program.command("plugins").description("Manage Arc plugins and extensions");
 
   plugins
     .command("list")

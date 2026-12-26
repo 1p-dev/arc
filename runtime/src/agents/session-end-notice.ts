@@ -19,7 +19,9 @@ import type { PendingReason } from "./session-pending-work.js";
  * comes next, and a close is the operator's own act. A session whose last
  * model call spent its whole output allowance on thinking, also after the run
  * continued it at a lower effort, wakes it whatever it said before: it stopped
- * mid-task, and nothing but its manager sends it on (#87).
+ * mid-task, and nothing but its manager sends it on (#87). So does a run that
+ * an overloaded provider ended before it answered the manager's own message:
+ * whatever it reported before, the manager still waits for that answer.
  *
  * Who is told is the session's lead as its row says now (`leadKeyOf`), so a
  * session moved under another manager tells the new one. Nobody is told twice:
@@ -95,8 +97,10 @@ export type SessionEndRow = Partial<
  * Who started the run that ended: someone outside the tree speaking in that
  * chat (the operator, a contact, an app, another installation's agent), or
  * another session. Absent for a timer, a callback or a restart's resume.
+ * `unanswered`: that session's message, which an overloaded provider kept the
+ * run from answering.
  */
-export type RunStarter = { outside: true } | { sessionKey: string };
+export type RunStarter = { outside: true } | { sessionKey: string; unanswered?: true };
 
 export type SessionEndFacts = {
   sessionKey: string;
@@ -239,13 +243,20 @@ export function decideSessionEndNotice(input: {
   // So does a session that ran out of output on thinking: it stopped mid-task
   // whatever it said before, and only its manager can send it on (#87).
   const spentOnThinking = facts.outcome === "died" && facts.died === "output-spent-on-thinking";
+  // And one that an overload kept from answering the manager's own message (`session-input/sender-notice.ts` tells any
+  // other sender, and this one too, under the same key: whichever is first wakes it).
+  const starter = facts.startedBy && "sessionKey" in facts.startedBy ? facts.startedBy : undefined;
+  const leadUnanswered = facts.outcome === "died" && starter?.unanswered === true && starter.sessionKey === leadKey;
   return {
     tell: true,
     leadKey,
     // A death found more than a day late is a line, not a turn: the manager
     // has moved on, and a first beat may find many (`gateway/harness-heartbeat.ts`).
     wake:
-      operatorCut || spentOnThinking || (outcomeWaitsOnWork(facts.outcome) && !reported && facts.died !== "too-old"),
+      operatorCut ||
+      spentOnThinking ||
+      leadUnanswered ||
+      (outcomeWaitsOnWork(facts.outcome) && !reported && facts.died !== "too-old"),
     ...(operatorCut ? { interrupt: true as const } : {}),
     text: buildSessionEndText({
       sessionKey: facts.sessionKey,
@@ -272,6 +283,8 @@ export function decideSessionEndNotice(input: {
       ...(facts.resumed ? { resumed: facts.resumed } : {}),
       ...(facts.waitingUntil !== undefined ? { waitingUntil: facts.waitingUntil } : {}),
       ...(cut ? { cut } : {}),
+      // Its turn may wait the overload out, as the notice it stands in for may (`waitsOutRouterRest`).
+      ...(leadUnanswered ? { unanswered: true } : {}),
       reported,
     },
   };
@@ -298,7 +311,7 @@ const DEATHS: Record<SessionDeath, string> = {
   "not-resumed": "its run was cut off, and it could not be resumed",
   "too-old": "its run was cut off more than a day ago, which is too long ago to resume it",
   "output-spent-on-thinking":
-    "its last model call spent its whole output allowance on thinking and wrote no reply and no tool call, after Player One had continued it once at a lower effort where the model offers one. It keeps its context, and a message from you sends it on at its own effort: send it a narrower step, or start a helper at a lower effort for the rest",
+    "its last model call spent its whole output allowance on thinking and wrote no reply and no tool call, after Arc had continued it once at a lower effort where the model offers one. It keeps its context, and a message from you sends it on at its own effort: send it a narrower step, or start a helper at a lower effort for the rest",
 };
 
 /**
@@ -327,8 +340,8 @@ export function buildSessionEndText(params: {
   const name = label ? `${quoteSessionName(label)} (${params.sessionKey})` : params.sessionKey;
   const resumed =
     params.resumed === "reset"
-      ? `waited for an account limit to reset until ${at}. Player One sent it a continue turn, and it carries on from where it stopped.`
-      : `was marked as running since ${at}, but nothing was running for it: its process had gone, by a crash, a kill or a restart. Player One resumed it once, and it carries on from where it stopped.`;
+      ? `waited for an account limit to reset until ${at}. Arc sent it a continue turn, and it carries on from where it stopped.`
+      : `was marked as running since ${at}, but nothing was running for it: its process had gone, by a crash, a kill or a restart. Arc resumed it once, and it carries on from where it stopped.`;
   const stopper = params.stopper ?? "someone";
   const stopped =
     params.cut === "stop"

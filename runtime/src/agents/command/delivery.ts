@@ -1,7 +1,9 @@
+import { recordContactFailure, withContactReplies } from "../../auto-reply/reply/failure-reply.js";
 import { getChannelPlugin, normalizeChannelId } from "../../channels/plugins/index.js";
 import { createOutboundSendDeps, type CliDeps } from "../../cli/outbound-send-deps.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import type { SessionEntry } from "../../config/sessions.js";
+import { isCronTargetOwner } from "../../cron/creator-owner.js";
 import { resolveAgentDeliveryPlan, resolveAgentOutboundTarget } from "../../infra/outbound/agent-delivery.js";
 import { resolveMessageChannelSelection } from "../../infra/outbound/channel-selection.js";
 import { deliverOutboundPayloads } from "../../infra/outbound/deliver.js";
@@ -13,12 +15,40 @@ import {
   normalizeOutboundPayloadsForJson,
 } from "../../infra/outbound/payloads.js";
 import type { OutboundSessionContext } from "../../infra/outbound/session-context.js";
+import { generateSecureUuid } from "../../infra/secure-random.js";
 import type { RuntimeEnv } from "../../runtime.js";
 import { buildRepinNoticePayload } from "../../sessions/repin-notice-delivery.js";
 import { isInternalMessageChannel } from "../../utils/message-channel.js";
+import { didAgentRunAnswerSuccessfully } from "../pi-embedded-helpers.js";
+import { readTurnUseContextOfRun } from "../turn-use-context-of-run.js";
 import type { AgentCommandOpts } from "./types.js";
 
 type RunResult = Awaited<ReturnType<(typeof import("../pi-embedded.js"))["runEmbeddedPiAgent"]>>;
+
+/**
+ * Whether somebody other than the owner gets the reply: a channel it is sent to or spoken in for an outside turn, or an
+ * outside caller it is returned to. A caller that states no owner verdict is the local one (`AgentCommandOpts.senderIsOwner`).
+ */
+function replyReaderIsOutside(opts: AgentCommandOpts, sessionKey: string | undefined): boolean {
+  const senderIsOwner = opts.senderIsOwner !== false;
+  if (senderIsOwner && opts.deliver !== true && opts.replyIsSpoken !== true) {
+    return false;
+  }
+  try {
+    return readTurnUseContextOfRun({
+      sessionKey,
+      inputProvenance: opts.inputProvenance,
+      inputSystemEntry: opts.inputSystemEntry,
+      inputSystemEntries: opts.inputSystemEntries,
+      trigger: "user",
+      senderIsOwner,
+      ownerAuthoritySource: opts.ownerAuthoritySource ?? (senderIsOwner ? "connection" : "none"),
+      messageChannel: opts.runContext?.messageChannel ?? opts.messageChannel,
+    }).outside;
+  } catch {
+    return true;
+  }
+}
 
 export async function deliverAgentCommandResult(params: {
   cfg: PlayerOneConfig;
@@ -34,18 +64,17 @@ export async function deliverAgentCommandResult(params: {
   sessionKey?: string;
 }) {
   const { cfg, deps, runtime, opts, outboundSession, sessionEntry, result } = params;
-  // A repinned chat says so once, ahead of its next reply (`sessions/repin-notice-delivery.ts`).
-  const repinNotice =
-    params.payloads && params.payloads.length > 0
+  const effectiveSessionKey = outboundSession?.key ?? opts.sessionKey;
+  // A repinned chat says so once, ahead of the owner's next reply (`sessions/repin-notice-delivery.ts`).
+  const pendingNotice =
+    params.payloads && params.payloads.length > 0 && opts.replyIsSpoken !== true
       ? buildRepinNoticePayload({
           entry: sessionEntry,
           storePath: params.storePath,
           sessionKey: params.sessionKey,
         })
       : undefined;
-  const payloads = repinNotice ? [{ text: repinNotice.text }, ...(params.payloads ?? [])] : params.payloads;
   let repinNoticeSent = false;
-  const effectiveSessionKey = outboundSession?.key ?? opts.sessionKey;
   const deliver = opts.deliver === true;
   const bestEffortDeliver = opts.bestEffortDeliver === true;
   const turnSourceChannel = opts.runContext?.messageChannel ?? opts.messageChannel;
@@ -143,6 +172,38 @@ export async function deliverAgentCommandResult(params: {
       logDeliveryError(resolvedTarget.error);
     }
   }
+
+  const reachesChannel = deliver || opts.replyIsSpoken === true;
+  const saysError = reachesChannel && params.payloads?.some((payload) => payload.isError) === true;
+  const targetIsOutside =
+    deliver &&
+    Boolean(deliveryChannel) &&
+    !isInternalMessageChannel(deliveryChannel) &&
+    (!deliveryTarget ||
+      !isCronTargetOwner(cfg, {
+        channel: deliveryChannel,
+        to: deliveryTarget,
+        accountId: resolvedAccountId,
+      }));
+  const outside =
+    (pendingNotice !== undefined || saysError) &&
+    (replyReaderIsOutside(opts, params.sessionKey ?? effectiveSessionKey) || targetIsOutside);
+  const repinNotice = outside ? undefined : pendingNotice;
+  if (saysError && outside) {
+    const rawReason =
+      params.payloads?.find((payload) => payload.isError && payload.text?.trim())?.text?.trim() ?? "Agent run failed.";
+    recordContactFailure({
+      sessionKey: params.sessionKey ?? effectiveSessionKey,
+      runId: opts.runId ?? generateSecureUuid(),
+      error: result.meta?.error,
+      message: rawReason,
+    });
+  }
+  const replies =
+    saysError && outside
+      ? withContactReplies({ payloads: params.payloads }, didAgentRunAnswerSuccessfully(result)).payloads
+      : params.payloads;
+  const payloads = repinNotice ? [{ text: repinNotice.text }, ...(replies ?? [])] : replies;
 
   // The reply is printed only for a caller that asked to see it: the CLI's `agent` command. Every other
   // caller runs inside the gateway, whose stdout is the tenant log, so a reply printed there is chat text

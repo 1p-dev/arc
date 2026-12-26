@@ -43,7 +43,8 @@ import { Transform, type Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { resolveA2aExpectedOrigin } from "../a2a/http/request-url.js";
 import { isPlatformOwnedProfile } from "../agents/auth-profiles/credential-state.js";
-import type { AuthProfileCredential } from "../agents/auth-profiles/types.js";
+import type { AuthProfileCredential, MachineSignInCredential } from "../agents/auth-profiles/types.js";
+import { markIdentityRecheckDue } from "../agents/harnesses/machine-sign-in-identity.js";
 import { keepTargetProviderMetaKey } from "../agents/providers/store.js";
 import { shouldAutostart, type AutostartCandidate } from "../agents/tools/host-app/reconciler.js";
 import { PLAYER_ONE_PLAN_MARKER_PROVIDER_ID, PLAYER_ONE_PLAN_META_KEY } from "../canon/player-one-plans.js";
@@ -349,6 +350,29 @@ export function keepTargetPlatformProfiles(staged: unknown, live: unknown): unkn
   return { ...(staged as Record<string, unknown>), profiles };
 }
 
+/**
+ * The restored auth store with every sign-in held on a computer marked for an identity recheck
+ * (`identityRecheckDue`): it was copied from elsewhere, so who is signed in there is read again on this installation
+ * before a session starts on it. Only `machine` entries are touched; their secrets are none.
+ */
+export function markRestoredMachineSignIns(store: unknown): unknown {
+  if (!store || typeof store !== "object" || Array.isArray(store)) {
+    return store;
+  }
+  const raw = (store as { profiles?: unknown }).profiles;
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    return store;
+  }
+  const profiles: Record<string, unknown> = {};
+  for (const [id, credential] of Object.entries(raw as Record<string, unknown>)) {
+    profiles[id] =
+      credential && typeof credential === "object" && (credential as { type?: unknown }).type === "machine"
+        ? markIdentityRecheckDue(credential as MachineSignInCredential)
+        : credential;
+  }
+  return { ...(store as Record<string, unknown>), profiles };
+}
+
 function readJsonOrNull(path: string): unknown {
   try {
     return JSON.parse(readFileSync(path, "utf-8")) as unknown;
@@ -447,7 +471,9 @@ export const instanceApplier: EntityApplier = {
         // sidecar when moving this staged store into place, so restoring an older
         // pre-`arcFormat` backup never grafts the target's old sidecar onto it.
         const live = readJsonOrNull(resolveUnderRoot(dir, AUTH_PROFILES_PATH));
-        const merged = keepTargetPlatformProfiles(JSON.parse(readFileSync(staged, "utf-8")) as unknown, live);
+        const merged = markRestoredMachineSignIns(
+          keepTargetPlatformProfiles(JSON.parse(readFileSync(staged, "utf-8")) as unknown, live),
+        );
         writeStagedFile(dir, staged, `${JSON.stringify(merged, null, 2)}\n`);
       }
       if (file.mode !== null) {

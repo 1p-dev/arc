@@ -383,6 +383,48 @@ describe("acceptUiResponse", () => {
     expect(store.lockInfo(UI_ID)?.pressKey).toBe("p2");
   });
 
+  describe("a press that waits in the chat's queue", () => {
+    it("passes the lock it holds itself, by its key, and no other press does", () => {
+      expect(accept(input(press(), { queue: "entering" }))).toMatchObject({ ok: true, final: true });
+      const other = accept(input(press({ idempotencyKey: "p2" }), { queue: "leaving" }));
+      expect(other).toMatchObject({ ok: false, reason: "not_open" });
+      // The same key without the queue's word is a repeat at the door.
+      expect(accept(input(press()))).toMatchObject({ ok: false, reason: "not_open" });
+      expect(accept(input(press(), { queue: "leaving" }))).toMatchObject({ ok: true, final: true });
+      expect(store.get(UI_ID)?.state).toBe("pending");
+    });
+
+    it("keeps its lock when a try is given up, so that the next try finds it", () => {
+      accept(input(press(), { queue: "entering" }));
+      const sent = accept(input(press(), { queue: "leaving" }));
+      expect(sent.ok).toBe(true);
+      if (sent.ok) {
+        sent.release();
+      }
+      expect(store.lockInfo(UI_ID)?.pressKey).toBe("press-1");
+      expect(store.get(UI_ID)?.state).toBe("pending");
+    });
+
+    it("goes on once more after its own row has answered the card, and only that press does", () => {
+      accept(input(press(), { queue: "entering" }));
+      store.transition(UI_ID, "pending", "answered", { answeredEntryId: "e1", pendingSince: null });
+      expect(accept(input(press({ idempotencyKey: "p2" }), { queue: "leaving" }))).toMatchObject({ ok: false });
+      expect(accept(input(press(), { queue: "leaving" })).ok).toBe(true);
+      expect(store.get(UI_ID)).toMatchObject({ state: "answered", answeredEntryId: "e1" });
+    });
+
+    it("leaves the card as it is for a dismiss and a reopen until they are sent on", () => {
+      const dismiss = press({ action: "dismiss", values: {} });
+      expect(accept(input(dismiss, { queue: "entering" })).ok).toBe(true);
+      expect(store.get(UI_ID)?.state).toBe("open");
+      store.transition(UI_ID, "open", "answered", { answeredEntryId: "e1" });
+      const reopen = press({ action: "reopen", values: {} });
+      expect(accept(input(reopen, { queue: "entering" })).ok).toBe(true);
+      expect(store.get(UI_ID)).toMatchObject({ state: "answered", round: 1 });
+      expect(accept(input(reopen, { queue: "leaving" }))).toMatchObject({ ok: true, reopened: true });
+    });
+  });
+
   it("settles every stale pending press in one sweep", () => {
     store.create(card({ uiId: "ui_bbbbbbbbbbbbbbbbbbbb" }));
     accept(input(press()));

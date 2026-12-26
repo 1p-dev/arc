@@ -1,6 +1,6 @@
 ---
 name: llm-stepped-flow-router
-description: "Routes work on llm-stepped flows, where the LLM does each step but the flow_step harness forces the order: shape, authoring, driving with flow_step, escalating to state-machine. Applies once flow-select chose llm-stepped, including starting such a flow. Other shapes use flow-router or agent-flow-router."
+description: "What to do when the operator has an llm-stepped flow or asks for one by name: run it if you have the flow_step tool, otherwise say you can't run this kind and offer another shape. Also holds the shape's own routing (authoring, driving with flow_step, escalating to state-machine). Other shapes use flow-router or agent-flow-router."
 color: violet
 emoji: "▶️"
 vibe: The middle-ground shape's router — the LLM does each step, a harness keeps it on rails and in order.
@@ -15,9 +15,27 @@ disable-model-invocation: true
 
 # Llm-stepped flow router
 
-Read this after `flow-select` picks the **llm-stepped** shape — the middle
+Read this for an **llm-stepped** flow — the middle
 ground: the LLM does the work of each step, but a harness forces it to declare
 and complete each step in order (the `scope` anti-drift). This skill only routes.
+
+## First: do you have `flow_step`?
+
+These flows are driven with `flow_step`, inline or through the conductor. Agents
+don't have it by default, but the operator may have added it to you. So when the
+operator has such a flow, or asks for one by name, load `flow_step` by name first,
+unless it is already attached.
+
+**If you have it,** go on as described below.
+
+**If the load is refused:**
+
+- Tell the operator plainly that you can't run this kind of flow.
+- Offer to write it as another shape: `state-machine` when the order is fixed, with
+  an agent step wherever a step needs judgement, or `agent` when it is an open
+  conversation (`flow-select`).
+- Don't do its steps by hand, and don't ask the operator to add the tool, even
+  though the refusal suggests it.
 
 ## Before building (operator is present)
 
@@ -32,23 +50,15 @@ and reports the outcome with one `flow_step` call. The harness resolves the next
 step. It runs **inline** in the session (via the `flow_step` tool), not as a
 spawned run — so `flow_runs_start` redirects llm-stepped flows here.
 
-## Starting an llm-stepped flow — the tools + the two-turn pattern
+## Starting an llm-stepped flow
 
-The driving tools (`flow_step`, `flow_response`) live in the **`flow-runs`**
-toolset. When the operator says "start the flow X" / "run X now" and X is
-llm-stepped:
-
-1. **Turn 1**: reach for the `flow-runs` toolset. Its schemas attach at the
-   start of the next turn (platform invariant — see [[nano-tool-naming]]); you
-   can't call `flow_step` the same turn, and you don't need to reply `NO_REPLY`
-   or do anything.
-2. **Turn 2 (next operator message OR a continue nudge)**: call
-   `flow_step({action:"start", flowName:"X"})` IMMEDIATELY — first tool of
-   the turn, before anything else. Do NOT freelance through the FLOW.md
-   steps yourself; the harness's StepBriefing is what keeps the LLM on
-   rails (the `scope` anti-drift). An llm-stepped flow without a
-   `flow_runs` row is the agent ignoring the harness and risking step-skip
-   / step-merge / loss-of-durability.
+When the operator says "start the flow X" / "run X now" and X is llm-stepped:
+with `flow_step` loaded, call `flow_step({action:"start", flowName:"X"})`
+straight away, before anything else. Do NOT freelance through the FLOW.md
+steps yourself; the harness's StepBriefing is what keeps the LLM on
+rails (the `scope` anti-drift). An llm-stepped flow without a
+`flow_runs` row is the agent ignoring the harness and risking step-skip
+/ step-merge / loss-of-durability.
 
 Then loop: do the step, call `flow_step({action:"complete", runId, result})`,
 receive the next briefing, repeat. See [[flowdown-executor]] for the strict

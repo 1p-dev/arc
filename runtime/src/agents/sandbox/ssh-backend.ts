@@ -14,6 +14,7 @@ import type {
 } from "./backend.js";
 import { resolveSandboxConfigForAgent } from "./config.js";
 import { createRemoteShellSandboxFsBridge, type RemoteShellSandboxHandle } from "./remote-fs-bridge.js";
+import { sanitizeSandboxContainerEnv } from "./sanitize-env-vars.js";
 import {
   buildExecRemoteCommand,
   buildRemoteCommand,
@@ -134,7 +135,9 @@ class SshSandboxBackendImpl {
       runtimeId: this.params.runtimePaths.runtimeId,
       runtimeLabel: this.params.runtimePaths.runtimeId,
       workdir: this.params.runtimePaths.remoteWorkspaceDir,
-      env: this.params.createParams.cfg.docker.env,
+      env: this.params.createParams.cfg.docker.env
+        ? sanitizeSandboxContainerEnv(this.params.createParams.cfg.docker.env).allowed
+        : undefined,
       configLabel: this.params.target,
       configLabelKind: "Target",
       remoteWorkspaceDir: this.params.runtimePaths.remoteWorkspaceDir,

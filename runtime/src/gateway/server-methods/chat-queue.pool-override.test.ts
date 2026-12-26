@@ -392,6 +392,9 @@ describe("chat.appendMessage's parse still refuses a pool", () => {
       ok: false,
       message: "sessionOverrides contains an unsupported field: poolCoversChildren",
     });
-    expect(parseChatSessionOverrides({ ...POOL_PICK }, { allowPool: true })).toEqual({ ok: true, value: POOL_PICK });
+    expect(parseChatSessionOverrides({ ...POOL_PICK }, { composerQueue: true })).toEqual({
+      ok: true,
+      value: POOL_PICK,
+    });
   });
 });

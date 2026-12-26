@@ -59,18 +59,18 @@ describe("the expiry sweep's decision", () => {
   it("expires owned and held shares past their expiry and asks left unanswered past the window", () => {
     const decision = decideExpiry(
       [
-        { localId: "owned", role: "owner", state: "active", expiresAt: NOW - 1, createdAt: 0 },
-        { localId: "held", role: "member", state: "active", expiresAt: NOW - 1, createdAt: 0 },
-        { localId: "fresh", role: "owner", state: "active", expiresAt: NOW + 1, createdAt: 0 },
+        { localId: "owned", role: "owner", state: "active", expiresAt: NOW - 1, updatedAt: 0 },
+        { localId: "held", role: "member", state: "active", expiresAt: NOW - 1, updatedAt: 0 },
+        { localId: "fresh", role: "owner", state: "active", expiresAt: NOW + 1, updatedAt: 0 },
         {
           localId: "old-ask",
           role: "member",
           state: "asked",
           expiresAt: null,
-          createdAt: NOW - SHARE_ASK_LOCAL_EXPIRY_MS,
+          updatedAt: NOW - SHARE_ASK_LOCAL_EXPIRY_MS,
         },
-        { localId: "new-ask", role: "member", state: "asked", expiresAt: null, createdAt: NOW - 1 },
-        { localId: "ended", role: "owner", state: "ended", expiresAt: NOW - 1, createdAt: 0 },
+        { localId: "new-ask", role: "member", state: "asked", expiresAt: null, updatedAt: NOW - 1 },
+        { localId: "ended", role: "owner", state: "ended", expiresAt: NOW - 1, updatedAt: 0 },
       ],
       NOW,
     );
@@ -79,7 +79,7 @@ describe("the expiry sweep's decision", () => {
 
   it("decides nothing on a clock that is not a number", () => {
     expect(
-      decideExpiry([{ localId: "x", role: "owner", state: "active", expiresAt: 0, createdAt: 0 }], Number.NaN),
+      decideExpiry([{ localId: "x", role: "owner", state: "active", expiresAt: 0, updatedAt: 0 }], Number.NaN),
     ).toEqual({ expireOwned: [], expireMember: [], expireAsked: [] });
   });
 });

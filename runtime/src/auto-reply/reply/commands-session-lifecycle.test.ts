@@ -103,6 +103,7 @@ function createDiscordCommandParams(commandBody: string, overrides?: Record<stri
     OriginatingTo: "channel:thread-1",
     AccountId: "default",
     MessageThreadId: "thread-1",
+    SessionOwnerAuthority: true,
     ...overrides,
   });
 }
@@ -115,6 +116,7 @@ function createTelegramCommandParams(commandBody: string, overrides?: Record<str
     OriginatingTo: "-100200300:topic:77",
     AccountId: "default",
     MessageThreadId: "77",
+    SessionOwnerAuthority: true,
     ...overrides,
   });
 }
@@ -127,6 +129,7 @@ function createMatrixThreadCommandParams(commandBody: string, overrides?: Record
     OriginatingTo: "room:!room:example.org",
     AccountId: "default",
     MessageThreadId: "$thread-1",
+    SessionOwnerAuthority: true,
     ...overrides,
   });
 }
@@ -138,6 +141,7 @@ function createMatrixRoomCommandParams(commandBody: string, overrides?: Record<s
     OriginatingChannel: "matrix",
     OriginatingTo: "room:!room:example.org",
     AccountId: "default",
+    SessionOwnerAuthority: true,
     ...overrides,
   });
 }
@@ -420,7 +424,7 @@ describe("/session idle and /session max-age", () => {
   });
 
   it("is unavailable outside discord and telegram", async () => {
-    const params = buildCommandTestParams("/session idle 2h", baseCfg);
+    const params = buildCommandTestParams("/session idle 2h", baseCfg, { SessionOwnerAuthority: true });
     const result = await handleSessionCommand(params, true);
     expect(result?.reply?.text).toContain("currently available for Discord, Matrix, and Telegram bound sessions");
   });

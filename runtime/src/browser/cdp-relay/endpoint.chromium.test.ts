@@ -121,6 +121,21 @@ describe.skipIf(!hasChromiumHeadlessShell())("a person's browser, reached throug
     await expect(browser.contexts()[0].cookies()).rejects.toThrow(/not served by the Sidekick browser relay/);
   }, 60_000);
 
+  it("runs scripts in the open page for a client that connects after another", async () => {
+    await browser.contexts()[0].pages()[0].goto(fixtureUrl, { waitUntil: "load" });
+    await browser.close();
+    await expect.poll(() => endpoint.clientConnected).toBe(false);
+
+    browser = await chromium.connectOverCDP(endpoint.cdpUrl, {
+      ...endpoint.playwrightConnectOptions,
+      timeout: 30_000,
+    });
+    // No navigation first: that makes new contexts, which are announced anyway.
+    const page = browser.contexts()[0].pages()[0];
+    expect(await page.evaluate(() => document.title)).toBe("Relay fixture");
+    await page.click("#go", { timeout: 5000 });
+  }, 60_000);
+
   it("fails the Playwright connection when the browser detaches underneath it", async () => {
     const page = browser.contexts()[0].pages()[0];
     await page.goto(fixtureUrl, { waitUntil: "load" });

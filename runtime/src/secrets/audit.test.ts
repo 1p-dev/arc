@@ -164,6 +164,21 @@ describe("secrets audit", () => {
     expect(hasFinding(report, (entry) => entry.code === "PLAINTEXT_FOUND")).toBe(true);
   });
 
+  it("does not flag a local server's stand-in key in an auth profile as plaintext", async () => {
+    await writeJsonFile(fixture.authStorePath, {
+      version: 1,
+      profiles: {
+        "ollama:default": { type: "api_key", provider: "ollama", key: "ollama-local" },
+        "ollama:second": { type: "api_key", provider: "ollama", key: "ollama-fixture-key" },
+      },
+    });
+    const report = await runSecretsAudit({ env: fixture.env });
+    const flagged = (id: string) =>
+      hasFinding(report, (entry) => entry.code === "PLAINTEXT_FOUND" && entry.jsonPath === `profiles.${id}.key`);
+    expect(flagged("ollama:default")).toBe(false);
+    expect(flagged("ollama:second")).toBe(true);
+  });
+
   it("does not mutate legacy auth.json during audit", async () => {
     await fs.rm(fixture.authStorePath, { force: true });
     await writeJsonFile(fixture.authJsonPath, {

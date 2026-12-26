@@ -6,9 +6,10 @@
  *
  * ACL note: `writePrivateFile` idempotently tightens `%USERPROFILE%\.player-one` and the target folder with
  * `icacls.exe` (`/inheritance:r /grant:r *<SID>:(OI)(CI)F`) before creating the draft file, so the draft is written
- * into an already-tightened folder and then explicitly granted `*<SID>:(F)` before atomic rename. SYSTEM and
- * Administrators can still read, as root can on POSIX. Agent work folders (`agents\<id>`) created first by
- * `remote-home.ts` keep the user profile's inherited ACL until `.player-one` is tightened.
+ * into an already-tightened folder and then explicitly granted `*<SID>:(F)` before atomic rename. `ensureAgentHome`
+ * likewise tightens `.player-one` and `agents\<id>` under `%LOCALAPPDATA%` (or `%USERPROFILE%` when the agent's folder
+ * already lives there alone) with `/inheritance:r /grant:r *<SID>:(OI)(CI)F`. SYSTEM and Administrators can still read
+ * via OS privileges, as root can on POSIX.
  */
 
 import path from "node:path";
@@ -19,7 +20,7 @@ import { AcpRuntimeError } from "../../runtime/errors.js";
 import { isComputerSpawnFailure } from "../computer-cli.js";
 import { removeRemoteHarnessAgentHomes } from "../remote-agent-homes.js";
 import { REMOTE_HARNESSES_FOLDER } from "../remote-folder.js";
-import { ensureRemoteAgentHome } from "../remote-home.js";
+import { ensureRemoteAgentHome, REMOTE_AGENTS_FOLDER } from "../remote-home.js";
 import { registerRemoteKeyFileSink, type RemoteKeyFileSink } from "../remote-key-files.js";
 import { HarnessRequestError } from "../request-error.js";
 import type { AcpChannel, AcpLaunch, AcpTransport } from "../transport.js";
@@ -50,7 +51,8 @@ import {
  */
 export const WINDOWS_WHERE_EXE = "C:\\Windows\\System32\\where.exe";
 
-const HOME_SCRIPT = "process.stdout.write(require('node:os').homedir());";
+/** The real path, as every script that makes a folder here answers: Arc compares the two. */
+const HOME_SCRIPT = "process.stdout.write(require('node:fs').realpathSync(require('node:os').homedir()));";
 const HOME_ANSWER_BYTES = 4096;
 const LOOK_TIMEOUT_MS = 20_000;
 const NOT_FOUND_CODE = 3;
@@ -102,8 +104,8 @@ const WINDOWS_PRIVATE_PREAMBLE = [
   'const sidMatch = who.match(/,"(S-[0-9-]+)"$/);',
   "if (!sidMatch) throw new Error('could not read user SID');",
   "const sid = '*' + sidMatch[1];",
-  "function ensureDir(parts) {",
-  "  let at = home;",
+  "function ensureDirUnder(root, parts) {",
+  "  let at = root;",
   "  const all = ['.player-one', ...parts];",
   "  for (let i = 0; i < all.length; i += 1) {",
   "    const part = all[i];",
@@ -118,6 +120,7 @@ const WINDOWS_PRIVATE_PREAMBLE = [
   "  }",
   "  return at;",
   "}",
+  "function ensureDir(parts) { return ensureDirUnder(home, parts); }",
 ];
 
 /**
@@ -157,6 +160,27 @@ export const WINDOWS_WRITE_PRIVATE_FILE_SCRIPT = [
 const WINDOWS_ENSURE_PRIVATE_FOLDER_SCRIPT = [
   ...WINDOWS_PRIVATE_PREAMBLE,
   "const at = ensureDir(process.argv.slice(1));",
+  "process.stdout.write(fs.realpathSync(at));",
+].join("\n");
+
+/**
+ * Ensures `<root>\.player-one\agents\<id>` on Windows with owner-only ACLs (`icacls.exe`,
+ * `/inheritance:r /grant:r *<SID>:(OI)(CI)F`): uses `%LOCALAPPDATA%` for new agents and whenever a `%LOCALAPPDATA%`
+ * folder already exists, keeping `%USERPROFILE%` when only the home folder exists.
+ */
+export const WINDOWS_ENSURE_AGENT_HOME_SCRIPT = [
+  ...WINDOWS_PRIVATE_PREAMBLE,
+  "const agentId = process.argv[1];",
+  "if (!agentId) throw new Error('missing agent id');",
+  `const parts = [${REMOTE_AGENTS_FOLDER.slice(1)
+    .map((part) => JSON.stringify(part))
+    .join(", ")}, agentId];`,
+  "const under = (root) => path.win32.join(root, '.player-one', ...parts);",
+  "const inHome = under(home);",
+  "const local = process.env.LOCALAPPDATA;",
+  "const inLocal = local && /^[A-Za-z]:\\\\/.test(local) && fs.existsSync(local) ? under(local) : undefined;",
+  "const root = inLocal && (fs.existsSync(inLocal) || !fs.existsSync(inHome)) ? local : home;",
+  "const at = ensureDirUnder(root, parts);",
   "process.stdout.write(fs.realpathSync(at));",
 ].join("\n");
 
@@ -429,6 +453,7 @@ export class SidekickWindowsPlace implements HarnessPlace {
       place: this,
       nodeId: this.computer.nodeId,
       agentId,
+      script: WINDOWS_ENSURE_AGENT_HOME_SCRIPT,
     });
   }
 

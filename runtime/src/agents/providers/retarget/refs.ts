@@ -193,12 +193,13 @@ export function retargetHarnessPool(ids: RetargetIds, value: unknown): unknown {
   const next: Record<string, unknown> = { ...(value as Record<string, unknown>) };
   // An account taken out of a harness list depends on nothing: removing it leaves the list as the owner set it.
   if (Array.isArray(record.out) && !ids.accountsOnly) {
-    const out: string[] = [];
+    const out: unknown[] = [];
     for (const id of record.out) {
       if (typeof id === "string" && namesProfile(ids, id)) {
         changed = true;
         out.push(...ids.targetProfiles);
-      } else if (typeof id === "string") {
+      } else {
+        // One that is no id is kept, so a damaged list still reads as damaged (`harnessPoolRecordOfValue`).
         out.push(id);
       }
     }

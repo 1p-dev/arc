@@ -3,6 +3,8 @@ import { currentTurnUseScope, runInTurnUseScope } from "../../agents/turn-use-sc
 import type { EmbeddingBinding } from "../../embeddings/binding.js";
 import type { KindEmbedder, KindEmbedderResult } from "../../embeddings/kind-embedder.js";
 import { embeddingModelKey } from "../../embeddings/model-key.js";
+import { EmbeddingModelTurnedOffError } from "../../embeddings/turned-off-error.js";
+import type { EmbeddingModelOff } from "../../embeddings/turned-off.js";
 import { BACKFILL_BATCH, BACKFILL_BATCHES_PER_ROUND, runChatMeaningRound } from "./backfill.js";
 import { chatMeaningStatus, rebuildChatMeaning, setChatMeaning } from "./control.js";
 import type { ChatMeaningDeps } from "./deps.js";
@@ -34,6 +36,8 @@ function world() {
     first: OPENAI as EmbeddingBinding | null,
     /** Models that cannot serve now, by `provider/model`. */
     down: new Set<string>(),
+    /** Models turned off for Memory search, ignored, or both, by `provider/model`. */
+    off: new Map<string, EmbeddingModelOff>(),
     pending: [] as VectorUnit[],
     stored: new Map<string, { model: string; vector: number[]; textKey?: string }>(),
     embedded: [] as string[][],
@@ -42,6 +46,8 @@ function world() {
     indexerLastEmbeddedAt: undefined as string | undefined,
     indexer: true,
     clock: 0,
+    /** The accounts, providers and lists as they stand; undefined while just written. */
+    stamp: "same" as string | undefined,
     get state() {
       return state;
     },
@@ -50,6 +56,15 @@ function world() {
     const target = binding ?? w.first;
     if (!target) {
       return { ok: false, reason: "No embedding provider is connected." };
+    }
+    const cause = w.off.get(`${target.provider}/${target.model}`);
+    if (cause) {
+      const { provider, model } = target;
+      return {
+        ok: false,
+        reason: `${model} is turned off for Memory search.`,
+        unavailable: { reason: "index-bound", provider, model, cause },
+      };
     }
     if (w.down.has(`${target.provider}/${target.model}`)) {
       return { ok: false, reason: `The index is built on ${target.model}, and it cannot serve.` };
@@ -95,6 +110,7 @@ function world() {
     },
     embedQuery: async () => [0, 1],
     now: () => new Date(Date.UTC(2026, 10, 15, 12, 0, w.clock++)),
+    accountsStamp: () => w.stamp,
   };
   return { w, deps };
 }
@@ -414,6 +430,28 @@ describe("the query's vector", () => {
   });
 });
 
+describe("the opened embedder and the accounts it was judged by", () => {
+  it("is opened again by the next search once an account, a provider or a list has changed", async () => {
+    const { w, deps } = world();
+    await setChatMeaning(true, deps);
+    expect(await chatMeaningQueryVector("trip", deps)).toMatchObject({ ok: true });
+    // Kept while nothing changes, so the refusal is not seen yet.
+    w.down.add("openai/text-embedding-3-small");
+    expect(await chatMeaningQueryVector("trip", deps)).toMatchObject({ ok: true });
+    w.stamp = "switched off";
+    expect(await chatMeaningQueryVector("trip", deps)).toEqual({ ok: false, why: "cannot-serve" });
+  });
+
+  it("is not reused while the accounts have just been written", async () => {
+    const { w, deps } = world();
+    await setChatMeaning(true, deps);
+    w.stamp = undefined;
+    expect(await chatMeaningQueryVector("trip", deps)).toMatchObject({ ok: true });
+    w.down.add("openai/text-embedding-3-small");
+    expect(await chatMeaningQueryVector("trip", deps)).toEqual({ ok: false, why: "cannot-serve" });
+  });
+});
+
 describe("the opened embedder is kept per pool", () => {
   it.each([
     ["g1", "default"],
@@ -435,6 +473,97 @@ describe("the opened embedder is kept per pool", () => {
     await runInTurnUseScope(turn(second), () => chatMeaningQueryVector("trip", poolAware));
     await runInTurnUseScope(turn(second), () => chatMeaningQueryVector("trip", poolAware));
     expect(opens).toEqual([first, second]);
+  });
+});
+
+describe("the bound model turned off for Memory search", () => {
+  const OPENAI_KEY = "openai/text-embedding-3-small";
+
+  it("pauses the searches and the back-fill, keeps the model and the vectors, and offers the rebuild", async () => {
+    const { w, deps } = world();
+    await setChatMeaning(true, deps);
+    w.pending = units(3);
+    await runChatMeaningRound(deps);
+    const stored = new Map(w.stored);
+    w.embedded = [];
+    w.pending = units(5);
+
+    w.off.set(OPENAI_KEY, "turned-off");
+    w.first = GEMINI;
+    expect(await runChatMeaningRound(deps)).toEqual({ ran: false, why: "cannot-serve" });
+    expect(await chatMeaningQueryVector("trip", deps)).toEqual({ ok: false, why: "cannot-serve" });
+    expect(w.embedded).toEqual([]);
+    expect(w.stored).toEqual(stored);
+    expect(w.state).toMatchObject({ on: true, binding: OPENAI });
+    const status = await chatMeaningStatus(deps);
+    expect(status).toMatchObject({
+      on: true,
+      serving: false,
+      modelOff: "turned-off",
+      rebuildTo: { key: embeddingModelKey(GEMINI) },
+    });
+    // Paused by the operator, not failed: the page says it from the switch.
+    expect(status.problem).toBeUndefined();
+  });
+
+  it("goes on where it stopped once the model is turned back on: only what is new is embedded", async () => {
+    const { w, deps } = world();
+    await setChatMeaning(true, deps);
+    w.pending = units(3);
+    await runChatMeaningRound(deps);
+    w.off.set(OPENAI_KEY, "turned-off");
+    w.pending = units(5);
+    await runChatMeaningRound(deps);
+    w.embedded = [];
+
+    w.off.delete(OPENAI_KEY);
+    await runChatMeaningRound(deps);
+    expect(w.embedded).toEqual([["Chat 3", "Chat 4"]]);
+    expect((await chatMeaningStatus(deps)).modelOff).toBeUndefined();
+  });
+
+  it.each(["ignored", "turned-off-and-ignored"] as const)(
+    "pauses the same way when it is %s, and says which",
+    async (off) => {
+      const { w, deps } = world();
+      await setChatMeaning(true, deps);
+      w.pending = units(3);
+      w.off.set(OPENAI_KEY, off);
+      expect(await runChatMeaningRound(deps)).toEqual({ ran: false, why: "cannot-serve" });
+      expect(await chatMeaningQueryVector("trip", deps)).toEqual({ ok: false, why: "cannot-serve" });
+      expect(w.embedded).toEqual([]);
+      expect(w.state.binding).toEqual(OPENAI);
+      const status = await chatMeaningStatus(deps);
+      expect(status).toMatchObject({ serving: false, modelOff: off });
+      expect(status.problem).toBeUndefined();
+    },
+  );
+
+  it("stops a back-fill it is turned off during, with no failure on the page", async () => {
+    const { w, deps } = world();
+    await setChatMeaning(true, deps);
+    w.pending = units(3);
+    const during: ChatMeaningDeps = {
+      ...deps,
+      embedDocuments: async () => {
+        throw new EmbeddingModelTurnedOffError(OPENAI.model);
+      },
+    };
+    expect(await runChatMeaningRound(during)).toEqual({ ran: false, why: "cannot-serve" });
+    expect(w.stored.size).toBe(0);
+    expect((await chatMeaningStatus(deps)).problem).toBeUndefined();
+  });
+
+  it("leaves a search to words when its kept embedder's model is turned off", async () => {
+    const { deps } = world();
+    await setChatMeaning(true, deps);
+    const during: ChatMeaningDeps = {
+      ...deps,
+      embedQuery: async () => {
+        throw new EmbeddingModelTurnedOffError(OPENAI.model);
+      },
+    };
+    expect(await chatMeaningQueryVector("trip", during)).toEqual({ ok: false, why: "failed" });
   });
 });
 

@@ -10,6 +10,10 @@
  */
 const NON_OPERATOR_INBOUND_CHANNELS: ReadonlySet<string> = new Set(["email", "irc", "internet-relay-chat"]);
 
+/**
+ * Whether a message arrived on one of those channels, read from its ingress (`Provider`, `Surface`) and never from where
+ * a reply goes, so the operator's own turn that only delivers to one of them stays the operator's.
+ */
 export function arrivedWithoutOperatorAuthority(ingress: {
   provider?: string | null;
   surface?: string | null;

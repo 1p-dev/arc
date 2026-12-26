@@ -5,9 +5,12 @@ import path from "node:path";
 import type { AssistantMessage } from "@earendil-works/pi-ai";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createCliProxyVirtualAccountAdapter } from "../../../extensions/cliproxy/src/virtual-account-adapter.js";
+import { clearModelAccountRefusals, noteModelRefusedByAccount } from "../../canon/model-account-refusal.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { onAgentEvent } from "../../infra/agent-events.js";
 import { closePlayerOneDb } from "../../player-one-db/database.js";
+import { prepareProviderRuntimeAuth } from "../../plugins/provider-runtime.js";
+import { FailoverError } from "../failover-error.js";
 import { isModelFallbackFailureError, resolveCooldownWaitResetAt } from "../model-fallback-failure.js";
 import { runWithModelFallback } from "../model-fallback.js";
 import type { EmbeddedRunAttemptResult } from "../pi-embedded-runner/run/types.js";
@@ -392,6 +395,7 @@ describe("T-1210 pinned session in-pool failover and cooldown wait", () => {
       expect(text).toContain("D1 G1");
       expect(text).toContain("in the same pool");
       expect(text).toContain("Your pin stays on D2 G1 · via CLIProxyAPI.");
+      expect(text).toContain("The account serving now bills per use.");
       expect(typeof failoverEvents[0]?.resetUntil).toBe("number");
     } finally {
       stopEvents();
@@ -436,6 +440,98 @@ describe("T-1210 pinned session in-pool failover and cooldown wait", () => {
     });
     expect(attemptedProfiles).toEqual([A2_VIA]);
   });
+
+  it.each([
+    ["a sandboxed session", "agent:local-dev:subagent:a2a-sandboxed"],
+    ["a sandboxed run with no session key", undefined],
+  ])(
+    "%s: the failover notice names no account by its name, and carries the operator's sentence apart",
+    async (_, sessionKey) => {
+      // The account it moves to has an old-style id that holds an email, and no name of its own.
+      const EMAIL_ID = "anthropic:jane.doe@example.com";
+      poolsStore.writeAccountPool({
+        id: "g1",
+        name: "G1",
+        isDefault: false,
+        accountOrder: [A2_VIA, EMAIL_ID],
+        strategy: { kind: "inherit" },
+      });
+      const base = makeLocalStore();
+      const store = makeLocalStore({
+        profiles: {
+          ...base.profiles,
+          [EMAIL_ID]: { type: "api_key", provider: "anthropic", key: "email-account-key" }, // secret-scan-ok: inert fixture
+        },
+        accountPlace: { ...base.accountPlace, [EMAIL_ID]: "routable" },
+        arcUse: { ...base.arcUse, [EMAIL_ID]: { allowed: true, by: "operator", at: "2026-12-10T18:54:00Z" } },
+      });
+      await writeAuthStore(store);
+      const sandboxedCfg = {
+        ...cfg,
+        agents: { ...cfg.agents, defaults: { ...cfg.agents?.defaults, sandbox: { mode: "all" } } },
+      } as typeof cfg;
+      const failoverEvents: Array<Record<string, unknown>> = [];
+      const stopEvents = onAgentEvent((evt) => {
+        if (evt.stream === "lifecycle" && evt.data?.phase === "account_failover") {
+          failoverEvents.push(evt.data);
+        }
+      });
+      runEmbeddedAttemptMock.mockImplementation(async (rawParams) => {
+        const pid = (rawParams as { authProfileId?: string }).authProfileId;
+        return makeAttemptResult(pid === A2_VIA ? makeErrorAssistant(CLIPROXY_429_BODY) : makeOkAssistant());
+      });
+      try {
+        await runWithModelFallback({
+          cfg: sandboxedCfg,
+          provider: "anthropic",
+          model: MODEL,
+          pickedModel: true,
+          agentDir: tmpDir,
+          poolId: "g1",
+          namedProfileId: A2_VIA,
+          primaryAllowedProfileIds: [A2_VIA, EMAIL_ID],
+          fallbacksOverride: [],
+          runId: "run-sandboxed-g1-move",
+          run: (provider, model, runOptions) =>
+            runEmbeddedPiAgent({
+              sessionId: "sess-sandboxed-worker",
+              ...(sessionKey ? { sessionKey } : {}),
+              sessionFile,
+              workspaceDir,
+              agentDir: tmpDir,
+              config: sandboxedCfg,
+              prompt: "finish Acme.Tokens",
+              provider,
+              model,
+              authProfileId: A2_VIA,
+              authProfileIdSource: "user",
+              poolId: "g1",
+              ...(runOptions?.allowedProfileIds !== undefined
+                ? { allowedProfileIds: runOptions.allowedProfileIds }
+                : {}),
+              timeoutMs: 10_000,
+              runId: "run-sandboxed-g1-move",
+            }),
+        });
+        expect(failoverEvents).toHaveLength(1);
+        const event = failoverEvents[0] ?? {};
+        const agentSide = JSON.stringify({
+          text: event.text,
+          fromLabel: event.fromLabel,
+          toLabel: event.toLabel,
+          fromProfileId: event.fromProfileId,
+          toProfileId: event.toProfileId,
+        });
+        expect(agentSide).not.toContain("D2 G1");
+        expect(agentSide).not.toContain("jane");
+        expect(String(event.text)).toMatch(/^Your pinned .*account \(/u);
+        expect(String(event.operatorText)).toContain("D2 G1 · via CLIProxyAPI");
+        expect(String(event.operatorText)).toContain("jane");
+      } finally {
+        stopEvents();
+      }
+    },
+  );
 
   it("every account in g1 cooling: never leaves pool g1 (ignores healthy Default Pool, only-when-picked, and off accounts) and emits cooldownResetAt", async () => {
     const now = Date.now();
@@ -641,6 +737,119 @@ describe("T-1210 pinned session in-pool failover and cooldown wait", () => {
     }
   });
 
+  it("tells the chat of each account that takes over in one turn, and that the last one bills", async () => {
+    poolsStore.writeAccountPool({
+      id: "g1",
+      name: "G1",
+      isDefault: false,
+      accountOrder: [A2_VIA, A3_VIA, DIRECT_D1],
+      strategy: { kind: "inherit" },
+      placement: "fill",
+    });
+    const base = makeLocalStore();
+    const store = makeLocalStore({
+      profiles: { ...base.profiles, [A3_VIA]: routerCopy("a3", "D3 G1") },
+      accountPlace: { ...base.accountPlace, [A3_VIA]: "routable" },
+    });
+    await writeAuthStore(store);
+    const attempted: string[] = [];
+    runEmbeddedAttemptMock.mockImplementation(async (rawParams) => {
+      const profileId = (rawParams as { authProfileId?: string }).authProfileId ?? "unknown";
+      attempted.push(profileId);
+      return makeAttemptResult(profileId === DIRECT_D1 ? makeOkAssistant() : makeErrorAssistant(CLIPROXY_429_BODY));
+    });
+    const told: Array<Record<string, unknown>> = [];
+    const stopEvents = onAgentEvent((evt) => {
+      if (evt.stream === "lifecycle" && evt.data?.phase === "account_failover") {
+        told.push(evt.data);
+      }
+    });
+    try {
+      await runEmbeddedPiAgent({
+        sessionId: "sess-two-moves",
+        sessionKey: "agent:local-dev:subagent:two-moves",
+        sessionFile,
+        workspaceDir,
+        agentDir: tmpDir,
+        config: cfg,
+        prompt: "go on",
+        provider: "anthropic",
+        model: MODEL,
+        authProfileId: A2_VIA,
+        authProfileIdSource: "user",
+        poolId: "g1",
+        allowedProfileIds: [A2_VIA, A3_VIA, DIRECT_D1],
+        timeoutMs: 10_000,
+        runId: "run-two-moves",
+      });
+    } finally {
+      stopEvents();
+    }
+    expect(attempted).toEqual([A2_VIA, A3_VIA, DIRECT_D1]);
+    expect(told.map(({ fromProfileId, toProfileId }) => [fromProfileId, toProfileId])).toEqual([
+      [A2_VIA, A3_VIA],
+      [A2_VIA, DIRECT_D1],
+    ]);
+    expect(told[0]?.text).not.toContain("bills per use");
+    expect(told[1]?.text).toContain("moved this turn to D1 G1");
+    expect(told[1]?.text).toContain("The account serving now bills per use.");
+  });
+
+  it.each(["refused the model", "gives no key", "is paused in its router"] as const)(
+    "tells the chat, naming no limit, when the named account %s and one that bills serves",
+    async (why) => {
+      poolsStore.writeAccountPool({
+        id: "g1",
+        name: "G1",
+        isDefault: false,
+        accountOrder: [A2_VIA, DIRECT_D1],
+        strategy: { kind: "inherit" },
+      });
+      const base = makeLocalStore();
+      const paused = { ...base.profiles, [A2_VIA]: routerCopy("a2", "D2 G1", "disabled_upstream") };
+      await writeAuthStore(why === "is paused in its router" ? makeLocalStore({ profiles: paused }) : base);
+      if (why === "refused the model") {
+        noteModelRefusedByAccount({ provider: "anthropic", modelId: MODEL, profileId: A2_VIA });
+      }
+      if (why === "gives no key") {
+        vi.mocked(prepareProviderRuntimeAuth).mockImplementation(async ({ context }) => {
+          if (context.profileId === A2_VIA) {
+            throw new FailoverError("The sign-in was refused.", {
+              reason: "auth",
+              provider: "anthropic",
+              profileId: A2_VIA,
+            });
+          }
+          return undefined;
+        });
+      }
+      const told: Array<Record<string, unknown>> = [];
+      const stopEvents = onAgentEvent((evt) => {
+        if (evt.stream === "lifecycle" && evt.data?.phase === "account_failover") {
+          told.push(evt.data);
+        }
+      });
+      try {
+        const attempted = await runPinnedTurn({
+          allowed: [A2_VIA, DIRECT_D1],
+          runId: `run-first-pick-${why.replaceAll(" ", "-")}`,
+          failOn: [],
+        });
+        expect(attempted).toEqual([DIRECT_D1]);
+      } finally {
+        stopEvents();
+        clearModelAccountRefusals();
+        vi.mocked(prepareProviderRuntimeAuth).mockImplementation(async () => undefined);
+      }
+      expect(told).toHaveLength(1);
+      expect(told[0]).toMatchObject({ fromProfileId: A2_VIA, toProfileId: DIRECT_D1 });
+      expect(told[0]?.text).toContain("is unavailable right now; moved this turn to D1 G1");
+      expect(told[0]?.text).toContain("The account serving now bills per use.");
+      expect(told[0]?.text).not.toMatch(/limit|cooling/);
+      expect(told[0]?.resetUntil).toBeUndefined();
+    },
+  );
+
   it("pool-less install: keeps payer-affinity unchanged (same-connection :via: siblings only, never direct)", () => {
     // No pools written -> isPoolListFenced(undefined) is false.
     expect(poolsStore.isPoolListFenced(undefined)).toBe(false);
@@ -752,6 +961,103 @@ describe("T-1210 pinned session in-pool failover and cooldown wait", () => {
     expect(notice.text).toBe(
       "D2 G1 · via CLIProxyAPI hit its limit (resets 18:20 UTC); moved this turn to D1 G1 in the same pool. Your pin stays on D2 G1 · via CLIProxyAPI.",
     );
+  });
+
+  it("formatPinYieldNotice says a resting pin's provider is overloaded, after a real reset or a missing account", () => {
+    const now = Date.parse("2026-12-10T16:52:00Z");
+    const resetAt = Date.parse("2026-12-10T18:20:00Z");
+    const textOf = (store: AuthProfileStore, more: { overloaded?: boolean; unavailable?: boolean }) =>
+      formatPinYieldNotice({ store, pinnedProfileId: A2_VIA, servedProfileId: DIRECT_D1, modelId: MODEL, now, ...more })
+        .text;
+    const moved = "; moved this turn to D1 G1. Your pin stays on D2 G1 · via CLIProxyAPI.";
+
+    const resting = textOf(makeLocalStore(), { overloaded: true });
+    expect(resting).toBe(`D2 G1 · via CLIProxyAPI's provider is overloaded${moved}`);
+    expect(resting).not.toMatch(/cooling|limit/i);
+
+    const atItsLimit = makeLocalStore({
+      usageStats: {
+        [A2_VIA]: { errorCount: 1, modelCooldowns: { [MODEL]: { until: resetAt, reason: "model_cooldown" } } },
+      },
+    });
+    expect(textOf(atItsLimit, { overloaded: true })).toBe(
+      `D2 G1 · via CLIProxyAPI hit its limit (resets 18:20 UTC)${moved}`,
+    );
+    expect(textOf(makeLocalStore(), { overloaded: true, unavailable: true })).toBe(
+      `D2 G1 · via CLIProxyAPI is unavailable right now${moved}`,
+    );
+    expect(textOf(makeLocalStore(), {})).toBe(`D2 G1 · via CLIProxyAPI is cooling down${moved}`);
+  });
+
+  it("for a sandboxed session, names the accounts by their stand-ins and keeps the operator's sentence apart", () => {
+    const now = Date.parse("2026-12-10T16:52:00Z");
+    const resetAt = Date.parse("2026-12-10T18:20:00Z");
+    const store = makeLocalStore({
+      usageStats: {
+        [A2_VIA]: { errorCount: 1, modelCooldowns: { [MODEL]: { until: resetAt, reason: "model_cooldown" } } },
+      },
+    });
+    const notice = formatPinYieldNotice({
+      store,
+      pinnedProfileId: A2_VIA,
+      servedProfileId: DIRECT_D1,
+      modelId: MODEL,
+      inPool: true,
+      now,
+      standIns: { from: "anthropic:acct-1a2b3c4d5e", to: "anthropic:acct-5e4d3c2b1a", providerLabel: "Claude" },
+    });
+    expect(notice.text).toBe(
+      "Your pinned Claude account (anthropic:acct-1a2b3c4d5e) hit its limit (resets 18:20 UTC); moved this turn to another Claude account (anthropic:acct-5e4d3c2b1a) in the same pool. Your pin stays on anthropic:acct-1a2b3c4d5e.",
+    );
+    expect(notice.text).not.toContain("D2 G1");
+    expect(notice).toMatchObject({ fromLabel: "anthropic:acct-1a2b3c4d5e", toLabel: "anthropic:acct-5e4d3c2b1a" });
+    expect(notice.operatorText).toBe(
+      "D2 G1 · via CLIProxyAPI hit its limit (resets 18:20 UTC); moved this turn to D1 G1 in the same pool. Your pin stays on D2 G1 · via CLIProxyAPI.",
+    );
+  });
+
+  it("for a sandboxed session, a busy pinned account is named by its stand-in too, with no limit or reset", () => {
+    const now = Date.parse("2026-12-10T16:52:00Z");
+    const resetAt = Date.parse("2026-12-10T18:20:00Z");
+    const notice = formatPinYieldNotice({
+      store: makeLocalStore({
+        usageStats: {
+          [A2_VIA]: { errorCount: 1, modelCooldowns: { [MODEL]: { until: resetAt, reason: "model_cooldown" } } },
+        },
+      }),
+      pinnedProfileId: A2_VIA,
+      servedProfileId: DIRECT_D1,
+      busy: true,
+      modelId: MODEL,
+      inPool: true,
+      now,
+      standIns: { from: "anthropic:acct-1a2b3c4d5e", to: "anthropic:acct-5e4d3c2b1a", providerLabel: "Claude" },
+    });
+    expect(notice).toEqual({
+      text: "Your pinned Claude account (anthropic:acct-1a2b3c4d5e) is busy with other requests; moved this turn to another Claude account (anthropic:acct-5e4d3c2b1a) in the same pool. Your pin stays on anthropic:acct-1a2b3c4d5e.",
+      operatorText:
+        "D2 G1 · via CLIProxyAPI is busy with other requests; moved this turn to D1 G1 in the same pool. Your pin stays on D2 G1 · via CLIProxyAPI.",
+      fromLabel: "anthropic:acct-1a2b3c4d5e",
+      toLabel: "anthropic:acct-5e4d3c2b1a",
+    });
+  });
+
+  it("for a sandboxed session, says its pinned account's provider is overloaded without the account's name", () => {
+    const notice = formatPinYieldNotice({
+      store: makeLocalStore(),
+      pinnedProfileId: A2_VIA,
+      servedProfileId: DIRECT_D1,
+      overloaded: true,
+      modelId: MODEL,
+      standIns: { from: "anthropic:acct-1a2b3c4d5e", to: "anthropic:acct-5e4d3c2b1a", providerLabel: "Claude" },
+    });
+    expect(notice).toEqual({
+      text: "Your pinned Claude account (anthropic:acct-1a2b3c4d5e) can't answer because its provider is overloaded; moved this turn to another Claude account (anthropic:acct-5e4d3c2b1a). Your pin stays on anthropic:acct-1a2b3c4d5e.",
+      operatorText:
+        "D2 G1 · via CLIProxyAPI's provider is overloaded; moved this turn to D1 G1. Your pin stays on D2 G1 · via CLIProxyAPI.",
+      fromLabel: "anthropic:acct-1a2b3c4d5e",
+      toLabel: "anthropic:acct-5e4d3c2b1a",
+    });
   });
 
   // Local, 10 Dec 2026: g1 = [a2 (D2), D1, a8 (D3, a second router copy, added 18:54)]; a writer pinned to a2 was on a8

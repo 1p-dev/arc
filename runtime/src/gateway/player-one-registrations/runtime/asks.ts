@@ -27,6 +27,7 @@ import {
 import { getLatestSuccessfulFlowBuild } from "../../../flowdown/builds/registry.js";
 import type { FlowShape } from "../../../flowdown/lib/types.js";
 import { startArtifactRun } from "../../../flowdown/runtime/artifact-runner.js";
+import { carryOutsideTextToParent } from "../../../flowdown/runtime/email-run.js";
 import { publishEvent } from "../../../flowdown/runtime/event-bus.js";
 import {
   createAsk,
@@ -135,6 +136,9 @@ async function askAgent(api: PlayerOnePluginApi, params: Record<string, unknown>
     hardTimeoutMs,
     metadata,
     skills,
+    // The local bridge proved the call came from the run it names (`registerRuntimeMethod`); only then may the run's
+    // question count as the owner's for a model that runs as a program here (`flow-cli-door.ts`).
+    provedRun: params.__grantValidated === true,
   }).catch((err) => {
     markFailed(ask.correlationId, "system_error", { error: String(err) });
     publishEvent({
@@ -159,6 +163,7 @@ async function runAgentCall(
     hardTimeoutMs: number;
     metadata: Record<string, unknown> | null;
     skills: string[];
+    provedRun: boolean;
   },
 ): Promise<void> {
   // callAgent runs the prompt against the requested agent via the
@@ -172,16 +177,20 @@ async function runAgentCall(
   // maxValidationAttempts, timeoutMs, skills? }. Returns { status, text,
   // data, timedOut, validation? }. When `skills` is non-empty the
   // runtime resolves bodies and auto-prepends them to the prompt.
-  const result = await invokeCallAgent(api, {
-    runId: call.ownerRunId,
-    agentId: call.agent,
-    prompt: call.prompt,
-    timeoutMs: call.hardTimeoutMs,
-    responseFormat: { type: "json_schema", name: "askAgentSchema", schema: call.schema },
-    maxValidationAttempts: 2,
-    metadata: call.metadata,
-    ...(call.skills.length > 0 ? { skills: call.skills } : {}),
-  });
+  const result = await invokeCallAgent(
+    api,
+    {
+      runId: call.ownerRunId,
+      agentId: call.agent,
+      prompt: call.prompt,
+      timeoutMs: call.hardTimeoutMs,
+      responseFormat: { type: "json_schema", name: "askAgentSchema", schema: call.schema },
+      maxValidationAttempts: 2,
+      metadata: call.metadata,
+      ...(call.skills.length > 0 ? { skills: call.skills } : {}),
+    },
+    call.provedRun,
+  );
 
   // Map v3 result → ask outcome.
   if (result.status === "completed" && result.data != null) {
@@ -232,6 +241,7 @@ async function runAgentCall(
 async function invokeCallAgent(
   api: PlayerOnePluginApi,
   args: Record<string, unknown>,
+  provedRun: boolean,
 ): Promise<{
   status: string;
   text?: string | null;
@@ -243,7 +253,7 @@ async function invokeCallAgent(
   // and runs the prompt against the requested agent via the existing
   // subagent backend (plugin-runtime or loopback-gateway), with JSON-
   // schema validation + retry for structured responses.
-  return (await callAgent(api, args)) as {
+  return (await callAgent(api, args, { ownerFlowAsk: provedRun })) as {
     status: string;
     text?: string | null;
     data?: unknown;
@@ -456,7 +466,7 @@ async function startSubFlow(params: {
   // A future refinement subscribes to the child run's transition events
   // for instant resume. For now polling is fine — child runs end with
   // a clean rt.result call which writes the run record quickly.
-  pollChildToCompletion(params.correlationId, childRun.id, params.metadata).catch((err) => {
+  pollChildToCompletion(params.correlationId, childRun.id, params.parentRunId, params.metadata).catch((err) => {
     markFailed(params.correlationId, "system_error", { error: String(err) });
     publishEvent({
       type: "ask.failed",
@@ -470,6 +480,7 @@ async function startSubFlow(params: {
 async function pollChildToCompletion(
   correlationId: string,
   childRunId: string,
+  parentRunId: string,
   metadata: Record<string, unknown> | null,
 ): Promise<void> {
   const { getRun } = await import("../../../flowdown/store/runs.js");
@@ -487,6 +498,7 @@ async function pollChildToCompletion(
     }
     const status = child.status;
     if (status === "completed") {
+      carryOutsideTextToParent(child, parentRunId);
       const data = (child as any).result ?? null;
       const payload: Record<string, unknown> = isPlainObject(data) ? { ...data, metadata } : { result: data, metadata };
       markCompleted(correlationId, payload);
@@ -499,6 +511,8 @@ async function pollChildToCompletion(
       return;
     }
     if (status === "failed" || status === "stopped" || status === "cancelled") {
+      // The reason can quote what the child read, as an answer can.
+      carryOutsideTextToParent(child, parentRunId);
       markFailed(correlationId, `child_${status}`, { childRunId, reason: child.terminalReason });
       publishEvent({
         type: "ask.failed",
@@ -514,6 +528,8 @@ async function pollChildToCompletion(
     await new Promise((resolve) => setTimeout(resolve, 500));
   }
 }
+
+export const __asksTesting = { pollChildToCompletion };
 
 interface RunBrief {
   workspaceId: string;

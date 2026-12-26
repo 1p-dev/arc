@@ -12,6 +12,8 @@
  * SAFETY & NO ORPHANS.
  * - `gemini-cli-pool` is deleted only if nothing else references it (no `agent_pools` row,
  *   no project `allowedPools`/`defaultPoolId`, and no other `harnessPool:*` binding).
+ * - While another harness's stored settings can't be read, they may name the pool: the whole clean-up waits for a later
+ *   boot, unmarked.
  * - Before deleting `gemini-cli-pool`, any account in it that belongs to no other pool is
  *   moved into `Default Pool` so deleting the pool never leaves an account orphaned.
  * - Stored `gemini` agents in `agent_harness` stay untouched here; `getAgentHarnessOrUnavailable`
@@ -20,6 +22,7 @@
  */
 
 import { clearAccountAddTargetForPool } from "../agents/routing/pool-membership.js";
+import { listHarnessBindingsForPoolStrict } from "../agents/routing/pool-users.js";
 import {
   DEFAULT_ACCOUNT_POOL_ID,
   DEFAULT_ACCOUNT_POOL_NAME,
@@ -31,7 +34,6 @@ import {
   writeAccountPool,
 } from "../agents/routing/pools-store.js";
 import {
-  listHarnessPoolValues,
   readHarnessPoolValueStrict,
   readRoutingTable,
   writeHarnessPoolValue,
@@ -89,42 +91,38 @@ function stripGeminiScopeFromRules(rules: readonly RoutingRule[]): { rules: Rout
   return { rules: nextRules, changed };
 }
 
-function isGeminiCliPoolReferencedElsewhere(): boolean {
-  for (const poolId of Object.values(listAgentPools())) {
-    if (poolId === GEMINI_CLI_POOL_ID) {
-      return true;
-    }
-  }
-  for (const [harness, value] of Object.entries(listHarnessPoolValues())) {
-    if (harness === GEMINI_HARNESS_ID) {
-      continue;
-    }
-    if (
-      value &&
-      typeof value === "object" &&
-      !Array.isArray(value) &&
-      (value as { poolId?: unknown }).poolId === GEMINI_CLI_POOL_ID
-    ) {
-      return true;
-    }
+/** `unknown`: nothing readable uses the pool, but a harness whose stored settings can't be read may. */
+function geminiCliPoolUse(): "used" | "unused" | "unknown" {
+  if (Object.values(listAgentPools()).includes(GEMINI_CLI_POOL_ID)) {
+    return "used";
   }
   try {
     for (const project of listProjects()) {
       if (project.defaultPoolId === GEMINI_CLI_POOL_ID || project.allowedPools?.includes(GEMINI_CLI_POOL_ID)) {
-        return true;
+        return "used";
       }
     }
   } catch {
     // Fail-safe: if project rows cannot be read, keep the pool rather than breaking a reference.
-    return true;
+    return "used";
   }
-  return false;
+  try {
+    // Gemini CLI's own settings are removed here, so they neither hold the pool nor have to be readable.
+    return listHarnessBindingsForPoolStrict(GEMINI_CLI_POOL_ID, GEMINI_HARNESS_ID).length > 0 ? "used" : "unused";
+  } catch {
+    return "unknown";
+  }
 }
 
 export const migration: PlayerOneMigration = {
   id: REMOVE_GEMINI_CLI_HARNESS_ID,
   introducedIn: "4.0.55",
   kind: "boot-once",
+  // Marked now, the pool would stay for good: the next boot asks again, until those settings can be read or are reset.
+  deferral: () =>
+    readAccountPool(GEMINI_CLI_POOL_ID) && geminiCliPoolUse() === "unknown"
+      ? "another harness's stored settings can't be read, and they may use Gemini CLI Pool"
+      : undefined,
   run: ({ log }) => {
     let removedHarnessSetting = false;
     const setting = readHarnessPoolValueStrict(GEMINI_HARNESS_ID);
@@ -147,7 +145,7 @@ export const migration: PlayerOneMigration = {
     let movedOrphans = 0;
     const geminiPool = readAccountPool(GEMINI_CLI_POOL_ID);
     if (geminiPool) {
-      if (isGeminiCliPoolReferencedElsewhere()) {
+      if (geminiCliPoolUse() !== "unused") {
         poolOutcome = "kept-referenced";
       } else {
         const coveredByOtherPools = new Set<string>();
@@ -198,7 +196,7 @@ export const migration: PlayerOneMigration = {
       return false;
     }
     const geminiPool = readAccountPool(GEMINI_CLI_POOL_ID);
-    if (geminiPool && !isGeminiCliPoolReferencedElsewhere()) {
+    if (geminiPool && geminiCliPoolUse() !== "used") {
       return false;
     }
     return true;

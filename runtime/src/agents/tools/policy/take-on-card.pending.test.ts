@@ -263,7 +263,7 @@ describe("a take-on card that does not hold the turn", () => {
     }
     await r.answer(raised.approvalId, true);
     expect(r.woken[0]?.input.text).toMatch(/failed/);
-    expect(r.woken[0]?.input.data).toMatchObject({ event: "denied" });
+    expect(r.woken[0]?.input.data).toMatchObject({ event: "failed" });
   });
 
   it("raises nothing for a turn with no session", async () => {

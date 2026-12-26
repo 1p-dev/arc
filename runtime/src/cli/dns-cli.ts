@@ -4,6 +4,7 @@ import path from "node:path";
 import type { Command } from "commander";
 import { loadConfig } from "../config/config.js";
 import { pickPrimaryTailnetIPv4, pickPrimaryTailnetIPv6 } from "../infra/tailnet.js";
+import { decodeUtf8ForEdit } from "../infra/utf8-text-edit.js";
 import { getWideAreaZonePath, resolveWideAreaDiscoveryDomain } from "../infra/widearea-dns.js";
 import { defaultRuntime } from "../runtime.js";
 import { getTerminalTableWidth, renderTable } from "../terminal/table.js";
@@ -87,7 +88,7 @@ function detectBrewPrefix(): string {
 }
 
 function ensureImportLine(corefilePath: string, importGlob: string): boolean {
-  const existing = fs.readFileSync(corefilePath, "utf-8");
+  const existing = decodeUtf8ForEdit(fs.readFileSync(corefilePath), corefilePath);
   if (existing.includes(importGlob)) {
     return false;
   }

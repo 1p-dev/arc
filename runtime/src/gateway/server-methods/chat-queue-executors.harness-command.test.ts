@@ -22,6 +22,7 @@ const state = vi.hoisted(() => ({
   btw: vi.fn(),
   compact: vi.fn(),
   spawn: vi.fn(),
+  harness: vi.fn(),
   appendUser: vi.fn(),
   appendAssistant: vi.fn(),
 }));
@@ -30,6 +31,18 @@ vi.mock("../../config/config.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../config/config.js")>()),
   loadConfig: () => state.cfg,
 }));
+
+vi.mock("../../acp/control-plane/manager.js", async (importOriginal) => {
+  const original = await importOriginal<typeof import("../../acp/control-plane/manager.js")>();
+  return {
+    ...original,
+    getAcpSessionManager: () => {
+      const manager = original.getAcpSessionManager();
+      manager.runTurn = state.harness;
+      return manager;
+    },
+  };
+});
 
 vi.mock("../../agents/btw.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../agents/btw.js")>()),
@@ -116,6 +129,7 @@ async function runQueuedCommand(params: {
     },
   ) as unknown as PlayerOneConfig;
   mockEmbeddedTextResult("model answer");
+  state.harness.mockReset().mockResolvedValue(undefined);
   state.btw.mockReset().mockResolvedValue({ text: "side answer" });
   state.compact.mockReset().mockResolvedValue({ status: "joined", episodeId: "episode-1" });
   state.spawn.mockReset().mockResolvedValue({ status: "accepted", childSessionKey: "agent:main:x", runId: "run-1" });
@@ -141,7 +155,7 @@ async function runQueuedCommand(params: {
   } as unknown as QueuedSessionInput;
 
   const onDispatchStart = vi.fn();
-  const runner = createComposerCommandRunner();
+  const runner = createComposerCommandRunner({ loadGatewayModelCatalog: async () => [] });
   await runner(item, new AbortController().signal, onDispatchStart);
   const replies = state.appendAssistant.mock.calls.map((call) => String(call[0]?.message ?? ""));
   return { replies, onDispatchStart, storePath };
@@ -160,6 +174,19 @@ describe("createComposerCommandRunner on a harness chat", () => {
 
       expect(state.btw).toHaveBeenCalledOnce();
       expect(replies).toEqual(["side answer"]);
+    });
+  });
+
+  it("keeps the owner's queued command with a message in the chat, and answers what to send", async () => {
+    await withTempHome(async (home) => {
+      const text = "/think high\nwhat is the plan?";
+      const { replies } = await runQueuedCommand({ home, text, steerProvenance: OWNER_STEER_PROVENANCE });
+
+      expect(state.appendUser).toHaveBeenCalledOnce();
+      expect(state.appendUser.mock.calls[0]?.[0]?.message).toBe(text);
+      expect(replies).toEqual([expect.stringContaining("send the command first, then your message")]);
+      expect(runEmbeddedPiAgentMock).not.toHaveBeenCalled();
+      expect(state.harness).not.toHaveBeenCalled();
     });
   });
 
@@ -267,8 +294,9 @@ describe("createComposerCommandRunner on a harness chat", () => {
         } else if (label === "/compact") {
           expect(state.compact).toHaveBeenCalledOnce();
         } else if (label === "/skill") {
-          expect(runEmbeddedPiAgentMock).toHaveBeenCalledOnce();
-          expect(runEmbeddedPiAgentMock.mock.calls[0]?.[0]?.prompt).toContain('Use the "demo-skill" skill');
+          expect(runEmbeddedPiAgentMock).not.toHaveBeenCalled();
+          expect(state.harness).toHaveBeenCalledOnce();
+          expect(state.harness.mock.calls[0]?.[0]?.text).toContain('Use the "demo-skill" skill');
         } else {
           expect(state.spawn).toHaveBeenCalledOnce();
         }
@@ -296,12 +324,13 @@ describe("createComposerCommandRunner on a harness chat", () => {
           const plain = await runQueuedCommand({
             home,
             sessionKey: PLAIN_CHAT,
-            text: "/btw what is the plan?",
+            text: "/exec host=node",
             steerProvenance,
             commands: OWNER_ALLOW_FROM,
           });
-          expect(state.btw).not.toHaveBeenCalled();
-          expect(plain.replies).toEqual([]);
+          expect(SessionStore.get(plain.storePath, PLAIN_CHAT)?.execHost).toBeUndefined();
+          expect(SessionStore.get(plain.storePath, PLAIN_CHAT)?.ownerAuthority).toBeUndefined();
+          expect(plain.replies).toEqual([expect.stringContaining("operator.admin")]);
         });
       },
     );

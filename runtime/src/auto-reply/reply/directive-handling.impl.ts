@@ -1,24 +1,40 @@
 import { resolveAgentConfig, resolveAgentDir, resolveSessionAgentId } from "../../agents/agent-scope.js";
+import { ensureAuthProfileStore } from "../../agents/auth-profiles.js";
 import { resolveContextTokensForModel } from "../../agents/context.js";
+import { fastModeOnAnswer } from "../../agents/fast-mode-cost.js";
 import { resolveFastModeState } from "../../agents/fast-mode.js";
+import { harnessChatModelRef } from "../../agents/harness-chat-model/chat-model-check.js";
+import { harnessChatModels } from "../../agents/harness-chat-model/chat-models.js";
 import { resolveSandboxRuntimeStatus } from "../../agents/sandbox.js";
+import { REFUSAL_STAYS_SENTENCE } from "../../canon/displacement.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { type SessionEntry, upsertSessionStoreEntry } from "../../config/sessions.js";
-import { appendModelFitRefusalSystemEntry } from "../../gateway/system-entry.js";
+import { setChatFastMode } from "../../config/sessions/fast-mode-account.js";
 import type { ExecAsk, ExecHost, ExecSecurity } from "../../infra/exec-approvals.js";
 import { enqueueSystemEvent } from "../../infra/system-events.js";
 import { applyVerboseOverride } from "../../sessions/level-overrides.js";
 import { assertSessionFitsCandidateModel, formatModelFitRefusal } from "../../sessions/model-fit-check.js";
 import { applyModelOverrideToSessionEntry } from "../../sessions/model-overrides.js";
+import {
+  modelPoolRefusalForOthers,
+  resolveModelPoolRefusal,
+  resolvePoolOfSessionRow,
+} from "../../sessions/model-pool-refusal.js";
 import { isInternalMessageChannel } from "../../utils/message-channel.js";
+import { shouldHideAccount } from "../account-visibility.js";
+import { ownerAllowFromConfigured } from "../owner-allow-from.js";
 import { formatThinkingLevels, reconcileThinkLevel } from "../thinking.js";
 import type { ReplyPayload } from "../types.js";
+import { buildChannelOwnerRefusalText } from "./command-gates.js";
 import { maybeHandleHarnessModelDirective } from "./directive-handling.harness-model.js";
 import { resolveModelSelectionFromDirective } from "./directive-handling.model-selection.js";
 import { maybeHandleModelDirectiveInfo } from "./directive-handling.model.js";
 import type { HandleDirectiveOnlyParams } from "./directive-handling.params.js";
 import { maybeHandleQueueDirective } from "./directive-handling.queue-validation.js";
+import { answerRefusedPick, refusedPinAnswer } from "./directive-handling.refused-pick.js";
 import {
+  canChannelSenderEnableFastMode,
+  canChannelSenderPickModel,
   canPersistInternalExecDirective,
   formatDirectiveAck,
   formatElevatedRuntimeHint,
@@ -98,15 +114,55 @@ export async function handleDirectiveOnly(params: HandleDirectiveOnlyParams): Pr
     senderIsOwner: params.senderIsOwner,
   });
 
+  const isExternalNonOwner = !isInternalMessageChannel(params.surface) && params.senderIsOwner !== true;
+  const ownerRefusalReply = (label: string): ReplyPayload | undefined =>
+    params.isGroup ? undefined : { text: buildChannelOwnerRefusalText(label, params.surface) };
+
   // A chat on a coding harness: its model is its harness's, checked against its own list and handed to its session,
   // as the picker's change is (directive-handling.harness-model.ts); Arc's routing below is for chats Arc runs.
+  let harnessDirectives = directives;
+  if (sessionEntry?.acp && directives.hasModelDirective) {
+    const rawHarnessModel = directives.rawModelDirective?.trim() ?? "";
+    const rawHarnessLower = rawHarnessModel.toLowerCase();
+    const isReadOnlyHarnessQuery =
+      !directives.rawModelProfile?.trim() &&
+      (rawHarnessLower === "" || rawHarnessLower === "status" || rawHarnessLower === "list");
+    if (isReadOnlyHarnessQuery) {
+      harnessDirectives = { ...directives, rawModelDirective: undefined };
+    } else if (isExternalNonOwner) {
+      if (directives.rawModelProfile?.trim() || ownerAllowFromConfigured(params.cfg.commands?.ownerAllowFrom)) {
+        return ownerRefusalReply("/model");
+      }
+      const models = await harnessChatModels({ cfg: params.cfg, sessionKey, entry: sessionEntry });
+      const resolvedRef = models ? harnessChatModelRef(models, rawHarnessModel) : "";
+      const slash = resolvedRef.indexOf("/");
+      const allowedPick =
+        slash > 0 &&
+        slash < resolvedRef.length - 1 &&
+        canChannelSenderPickModel({
+          cfg: params.cfg,
+          surface: params.surface,
+          senderIsOwner: params.senderIsOwner,
+          agentDir,
+          provider: resolvedRef.slice(0, slash),
+          model: resolvedRef.slice(slash + 1),
+          hasNamedAccount: false,
+          defaultProvider,
+        });
+      if (!allowedPick) {
+        return ownerRefusalReply("/model");
+      }
+      harnessDirectives = { ...directives, rawModelDirective: resolvedRef };
+    }
+  }
   const harnessModel = await maybeHandleHarnessModelDirective({
     cfg: params.cfg,
     sessionKey,
     sessionEntry,
     sessionStore,
     ...(storePath ? { storePath } : {}),
-    directives,
+    directives: harnessDirectives,
+    ...(params.fromOperator ? { fromOperator: true } : {}),
   });
   if (harnessModel) {
     return harnessModel;
@@ -132,6 +188,14 @@ export async function handleDirectiveOnly(params: HandleDirectiveOnlyParams): Pr
     return modelInfo;
   }
 
+  if (
+    directives.hasModelDirective &&
+    isExternalNonOwner &&
+    (ownerAllowFromConfigured(params.cfg.commands?.ownerAllowFrom) || Boolean(directives.rawModelProfile?.trim()))
+  ) {
+    return ownerRefusalReply("/model");
+  }
+
   const modelResolution = resolveModelSelectionFromDirective({
     directives,
     cfg: params.cfg,
@@ -146,8 +210,60 @@ export async function handleDirectiveOnly(params: HandleDirectiveOnlyParams): Pr
   if (modelResolution.errorText) {
     return { text: modelResolution.errorText };
   }
+  if (modelResolution.refusal) {
+    return await answerRefusedPick({
+      ...refusedPinAnswer(modelResolution.refusal, params.accountChat),
+      chat: params,
+      agentId: activeAgentId,
+    });
+  }
   const modelSelection = modelResolution.modelSelection;
   const profileOverride = modelResolution.profileOverride;
+
+  if (
+    isExternalNonOwner &&
+    (Boolean(profileOverride) ||
+      (modelSelection &&
+        !canChannelSenderPickModel({
+          cfg: params.cfg,
+          surface: params.surface,
+          senderIsOwner: params.senderIsOwner,
+          agentDir,
+          provider: modelSelection.provider,
+          model: modelSelection.model,
+          hasNamedAccount: Boolean(profileOverride),
+          defaultProvider,
+        })))
+  ) {
+    return ownerRefusalReply("/model");
+  }
+
+  // Back to the default names no model of its own: routing picks one the pool can run.
+  if (modelSelection && !modelSelection.isDefault) {
+    const poolRefusal = resolveModelPoolRefusal({
+      cfg: params.cfg,
+      entry: sessionEntry,
+      sessionKey,
+      store: ensureAuthProfileStore(agentDir, { allowKeychainPrompt: false }),
+      pool: resolvePoolOfSessionRow({ entry: sessionEntry, sessionKey, agentId: activeAgentId }),
+      pick: {
+        provider: modelSelection.provider,
+        model: modelSelection.model,
+        ...(profileOverride ? { profileId: profileOverride } : {}),
+      },
+    });
+    if (poolRefusal) {
+      // The pool and its accounts are the owner's business: anyone else, or a group, reads that it can't run, not why.
+      const hidden = !params.accountChat || shouldHideAccount(params.accountChat);
+      const text = hidden ? modelPoolRefusalForOthers(poolRefusal.candidate) : poolRefusal.message;
+      return await answerRefusedPick({
+        refusal: poolRefusal,
+        text: `${text} ${REFUSAL_STAYS_SENTENCE}`,
+        chat: params,
+        agentId: activeAgentId,
+      });
+    }
+  }
 
   if (modelSelection) {
     const fitCheck = assertSessionFitsCandidateModel({
@@ -168,22 +284,12 @@ export async function handleDirectiveOnly(params: HandleDirectiveOnlyParams): Pr
       }),
     });
     if (!fitCheck.ok) {
-      const appended = await appendModelFitRefusalSystemEntry({
-        sessionKey,
+      return await answerRefusedPick({
         refusal: fitCheck.refusal,
-        ...(params.modelRefusalRequestId
-          ? {
-              idempotencyKey: `${params.modelRefusalRequestId}:model-refused:${fitCheck.refusal.candidate}`,
-            }
-          : {}),
-        sessionEntry,
-        ...(storePath ? { storePath } : {}),
+        text: formatModelFitRefusal(fitCheck.refusal),
+        chat: params,
         agentId: activeAgentId,
       });
-      if (!appended.ok) {
-        throw new Error(`Failed to persist model refusal: ${appended.error}`);
-      }
-      return params.surface === "webchat" ? undefined : { text: formatModelFitRefusal(fitCheck.refusal) };
     }
   }
 
@@ -245,16 +351,26 @@ export async function handleDirectiveOnly(params: HandleDirectiveOnlyParams): Pr
       text: `Unrecognized reasoning level "${directives.rawReasoningLevel}". Valid levels: on, off, stream.`,
     };
   }
+  if (directives.hasElevatedDirective && isExternalNonOwner) {
+    return ownerRefusalReply("/elevated");
+  }
+  const hideElevatedDiagnostics =
+    params.isGroup === true ||
+    (!isInternalMessageChannel(params.surface) && !params.senderIsOwner) ||
+    (params.accountChat !== undefined && shouldHideAccount(params.accountChat));
+  const elevatedUnavailableReply = () => ({
+    text: hideElevatedDiagnostics
+      ? "Elevated mode is not available here."
+      : formatElevatedUnavailableText({
+          runtimeSandboxed: runtimeIsSandboxed,
+          failures: params.elevatedFailures,
+          sessionKey: params.sessionKey,
+        }),
+  });
   if (directives.hasElevatedDirective && !directives.elevatedLevel) {
     if (!directives.rawElevatedLevel) {
       if (!elevatedEnabled || !elevatedAllowed) {
-        return {
-          text: formatElevatedUnavailableText({
-            runtimeSandboxed: runtimeIsSandboxed,
-            failures: params.elevatedFailures,
-            sessionKey: params.sessionKey,
-          }),
-        };
+        return elevatedUnavailableReply();
       }
       const level = currentElevatedLevel ?? "off";
       return {
@@ -271,13 +387,7 @@ export async function handleDirectiveOnly(params: HandleDirectiveOnlyParams): Pr
     };
   }
   if (directives.hasElevatedDirective && (!elevatedEnabled || !elevatedAllowed)) {
-    return {
-      text: formatElevatedUnavailableText({
-        runtimeSandboxed: runtimeIsSandboxed,
-        failures: params.elevatedFailures,
-        sessionKey: params.sessionKey,
-      }),
-    };
+    return elevatedUnavailableReply();
   }
   if (directives.hasExecDirective) {
     if (!isInternalMessageChannel(params.surface) && !allowInternalExecPersistence) {
@@ -389,15 +499,34 @@ export async function handleDirectiveOnly(params: HandleDirectiveOnlyParams): Pr
     Boolean(modelSelection) ||
     directives.hasQueueDirective ||
     shouldReconcileInheritedThink;
-  const fastModeChanged =
-    directives.hasFastDirective && directives.fastMode !== undefined && directives.fastMode !== currentFastMode;
+  if (
+    directives.hasFastDirective &&
+    directives.fastMode === true &&
+    !canChannelSenderEnableFastMode({
+      surface: params.surface,
+      senderIsOwner: params.senderIsOwner,
+      provider: resolvedProvider,
+      model: resolvedModel,
+      sessionEntry,
+    })
+  ) {
+    return ownerRefusalReply("/fast on");
+  }
+
+  const turnedOnFast =
+    directives.hasFastDirective && directives.fastMode === true
+      ? fastModeOnAnswer({ provider: resolvedProvider, model: resolvedModel, sessionEntry })
+      : undefined;
+  const savesFastMode =
+    directives.hasFastDirective && directives.fastMode !== undefined && turnedOnFast?.hasEffect !== false;
+  const fastModeChanged = savesFastMode && directives.fastMode !== currentFastMode;
   let reasoningChanged = directives.hasReasoningDirective && directives.reasoningLevel !== undefined;
   if (shouldPersistSessionEntry) {
     if (directives.hasThinkDirective && directives.thinkLevel) {
       sessionEntry.thinkingLevel = directives.thinkLevel;
     }
-    if (directives.hasFastDirective && directives.fastMode !== undefined) {
-      sessionEntry.fastMode = directives.fastMode;
+    if (savesFastMode) {
+      setChatFastMode(sessionEntry, directives.fastMode);
     }
     if (shouldReconcileInheritedThink && inheritedThinkReconcile) {
       sessionEntry.thinkingLevel = inheritedThinkReconcile.level;
@@ -441,6 +570,19 @@ export async function handleDirectiveOnly(params: HandleDirectiveOnlyParams): Pr
         selection: modelSelection,
         profileOverride,
       });
+      if (
+        isExternalNonOwner &&
+        sessionEntry.fastMode === true &&
+        !canChannelSenderEnableFastMode({
+          surface: params.surface,
+          senderIsOwner: params.senderIsOwner,
+          provider: modelSelection.provider,
+          model: modelSelection.model,
+          sessionEntry,
+        })
+      ) {
+        setChatFastMode(sessionEntry, false);
+      }
     }
     if (directives.hasQueueDirective && directives.queueReset) {
       delete sessionEntry.queueMode;
@@ -496,9 +638,7 @@ export async function handleDirectiveOnly(params: HandleDirectiveOnlyParams): Pr
     parts.push(thinkClampedFrom ? `${base} (${thinkClampedFrom} is not supported on this model).` : `${base}.`);
   }
   if (directives.hasFastDirective && directives.fastMode !== undefined) {
-    parts.push(
-      directives.fastMode ? formatDirectiveAck("Fast mode enabled.") : formatDirectiveAck("Fast mode disabled."),
-    );
+    parts.push(formatDirectiveAck(turnedOnFast?.text ?? "Fast mode disabled."));
   }
   if (directives.hasVerboseDirective && directives.verboseLevel) {
     parts.push(

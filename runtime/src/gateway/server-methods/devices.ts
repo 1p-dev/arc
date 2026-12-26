@@ -1,7 +1,15 @@
+import { loadConfig } from "../../config/config.js";
+import { resolveStateDir } from "../../config/paths.js";
 import {
-  PLAYER_ONE_INTERNAL_NETWORK_DEVICE_NAME,
   resolveCanonicalGatewayDeviceIdentity,
+  PLAYER_ONE_INTERNAL_NETWORK_DEVICE_NAME,
 } from "../../infra/canonical-gateway-device.js";
+import {
+  listSessionExecOverrides,
+  listStoredThreadBindings,
+  unbindStoredThreadBinding,
+  type StoredThreadBindingChannel,
+} from "../../infra/channel-state-review.js";
 import {
   approveDevicePairing,
   forgetStaleDevices,
@@ -19,12 +27,14 @@ import {
   rotateDeviceToken,
   summarizeDeviceTokens,
 } from "../../infra/device-pairing.js";
+import { disarmPhoneControlState, readPhoneControlPublicStatus } from "../../infra/phone-control-state.js";
 import { peekProcessPushService } from "../../push/process.js";
 import type { DevicePushStatus } from "../../push/service.js";
 import { normalizeDeviceAuthScopes } from "../../shared/device-auth.js";
 import { resolveShownDeviceName } from "../../shared/device-name.js";
 import { resolveMissingRequestedScope } from "../../shared/operator-scope-compat.js";
 import { revokeAuthSessionForRemovedDevice, revokeCompanionKeysForRemovedDevice } from "../device-companion-keys.js";
+import { isDirectOperatorChatConnection } from "../operator-chat-connection.js";
 import {
   ErrorCodes,
   errorShape,
@@ -70,7 +80,7 @@ function redactPairedDevice(
   reservedDeviceId: string,
   live?: PairedDeviceLiveFlags,
 ) {
-  const { tokens, approvedScopes: _approvedScopes, ...rest } = device;
+  const { tokens, approvedScopes: _approvedScopes, signedInUserId: _signedInUserId, ...rest } = device;
   const reserved = isReservedGatewayDevice(device.deviceId, reservedDeviceId);
   if (reserved) {
     const {
@@ -157,6 +167,7 @@ export const deviceHandlers: GatewayRequestHandlers = {
         // Push status is advisory; never fail device listing if push state cannot be read.
       }
     }
+    const phoneControl = await readPhoneControlPublicStatus(resolveStateDir(), now).catch(() => undefined);
     respond(
       true,
       {
@@ -183,6 +194,7 @@ export const deviceHandlers: GatewayRequestHandlers = {
             ...(pushStatus ? { pushStatus } : {}),
           });
         }),
+        ...(phoneControl ? { phoneControl } : {}),
       },
       undefined,
     );
@@ -562,5 +574,82 @@ export const deviceHandlers: GatewayRequestHandlers = {
     // [patch:g1] Cut off the revoked device's live socket immediately.
     context.closeDeviceConnections(deviceId, 1008, "device token revoked");
     respond(true, { deviceId, role: entry.role, revokedAtMs: entry.revokedAtMs ?? Date.now() }, undefined);
+  },
+  "device.phoneControl.lock": async ({ respond, client }) => {
+    const scopes = client?.connect?.scopes ?? [];
+    if (!isDirectOperatorChatConnection(client) || !scopes.includes("operator.admin")) {
+      respond(
+        false,
+        undefined,
+        errorShape(ErrorCodes.INVALID_REQUEST, "Only an operator admin connection can lock phone controls."),
+      );
+      return;
+    }
+    const res = await disarmPhoneControlState(resolveStateDir());
+    respond(true, { ok: true, ...res }, undefined);
+  },
+  "sessions.bindings.list": async ({ respond, client }) => {
+    const scopes = client?.connect?.scopes ?? [];
+    if (!isDirectOperatorChatConnection(client) || !scopes.includes("operator.admin")) {
+      respond(
+        false,
+        undefined,
+        errorShape(ErrorCodes.INVALID_REQUEST, "Only an operator admin connection can inspect channel bindings."),
+      );
+      return;
+    }
+    const bindings = listStoredThreadBindings({
+      stateDir: resolveStateDir(),
+      cfg: loadConfig(),
+    });
+    respond(true, { bindings }, undefined);
+  },
+  "sessions.bindings.unbind": async ({ params, respond, client }) => {
+    const scopes = client?.connect?.scopes ?? [];
+    if (!isDirectOperatorChatConnection(client) || !scopes.includes("operator.admin")) {
+      respond(
+        false,
+        undefined,
+        errorShape(ErrorCodes.INVALID_REQUEST, "Only an operator admin connection can unbind channel bindings."),
+      );
+      return;
+    }
+    const input = (params && typeof params === "object" ? params : {}) as {
+      channel?: unknown;
+      accountId?: unknown;
+      conversationId?: unknown;
+    };
+    const channel = typeof input.channel === "string" ? input.channel.trim().toLowerCase() : "";
+    const conversationId = typeof input.conversationId === "string" ? input.conversationId.trim() : "";
+    const accountId =
+      typeof input.accountId === "string" && input.accountId.trim() ? input.accountId.trim() : undefined;
+    if ((channel !== "telegram" && channel !== "discord" && channel !== "matrix") || !conversationId) {
+      respond(
+        false,
+        undefined,
+        errorShape(ErrorCodes.INVALID_REQUEST, "channel (telegram|discord|matrix) and conversationId are required."),
+      );
+      return;
+    }
+    const res = await unbindStoredThreadBinding({
+      stateDir: resolveStateDir(),
+      channel: channel as StoredThreadBindingChannel,
+      accountId,
+      conversationId,
+    });
+    respond(true, { ok: true, ...res }, undefined);
+  },
+  "sessions.execOverrides.list": async ({ respond, client }) => {
+    const scopes = client?.connect?.scopes ?? [];
+    if (!isDirectOperatorChatConnection(client) || !scopes.includes("operator.admin")) {
+      respond(
+        false,
+        undefined,
+        errorShape(ErrorCodes.INVALID_REQUEST, "Only an operator admin connection can inspect session exec overrides."),
+      );
+      return;
+    }
+    const overrides = listSessionExecOverrides({ stateDir: resolveStateDir() });
+    respond(true, { overrides }, undefined);
   },
 };

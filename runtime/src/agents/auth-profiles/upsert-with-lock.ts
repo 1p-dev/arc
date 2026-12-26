@@ -91,7 +91,7 @@ export async function upsertAuthProfileWithLock(params: {
   const authPath = resolveAuthStorePath(params.agentDir);
 
   try {
-    return await withAuthProfileStoreLock({
+    const updated = await withAuthProfileStoreLock({
       agentDir: params.agentDir,
       task: async () => {
         const read = readAuthStoreFileStrict(authPath);
@@ -132,6 +132,15 @@ export async function upsertAuthProfileWithLock(params: {
         return saved;
       },
     });
+    if (updated) {
+      try {
+        const { forgetRemovedAccounts } = await import("../routing/removed-accounts.js");
+        forgetRemovedAccounts([params.profileId]);
+      } catch {
+        // Best-effort clear; run-time readers also verify the id is absent from store.profiles.
+      }
+    }
+    return updated;
   } catch {
     return null;
   }

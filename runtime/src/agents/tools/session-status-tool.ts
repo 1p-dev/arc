@@ -34,6 +34,7 @@ import { normalizeProviderId, resolveDefaultModelForAgent } from "../model-selec
 import { operatorTimeZoneForTurn } from "../prompt/operator-section.js";
 import type { AnyAgentTool } from "./common.js";
 import { readStringParam } from "./common.js";
+import { unknownSandboxedAccount, withSandboxedProfileIds } from "./sandboxed-profile-ids.js";
 import {
   createSessionVisibilityGuard,
   shouldResolveSessionIdInput,
@@ -158,7 +159,7 @@ export function createSessionStatusTool(opts?: {
   /** Read for a call with no run (a skill command's), whose turn nothing else tells. */
   senderIsOwner?: boolean;
 }): AnyAgentTool {
-  return {
+  const tool: AnyAgentTool = {
     label: "Session Status",
     name: "session_status",
     description:
@@ -561,4 +562,6 @@ export function createSessionStatusTool(opts?: {
       };
     },
   };
+  // A sandboxed caller sees stand-ins for account ids that may name the person; it sends none.
+  return withSandboxedProfileIds(tool, opts?.sandboxed === true, {}, unknownSandboxedAccount);
 }

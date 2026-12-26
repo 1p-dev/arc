@@ -13,13 +13,15 @@
  * Only when a tracked session finishes a visible assistant reply (`onChatReplyFinal`)
  * whose `runId` matches the entry's recorded `replyTurnRunId` (so an unrelated run
  * finishing ahead of our queued follow-up turn never prematurely flips the state)
- * does it stamp `agentRepliedAt` in `operator_requests` and drop the entry from memory.
+ * does it stamp `agentRepliedAt` in `operator_requests`, make a waiting entry unread again,
+ * and drop the entry from memory.
  *
  * On boot (`loadOpenOperatorReplyTurns`), one indexed query over the partial index
  * `idx_operator_requests_reply_waiting` hydrates any open reply turns that survived a restart.
  */
 
 import { emitArcChanged } from "../../arc-live/events.js";
+import { getPrimaryContact, MAIN_LIST_ID } from "../../flowdown/runtime/contacts.js";
 import { getOrchestrationDb, sqlParams } from "../../player-one-db/orchestration-store.js";
 import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
 import { INBOX_NO_REPLY_YET_MS, type InboxConversationState } from "./entry-fields.js";
@@ -200,6 +202,37 @@ export function observeOperatorReplyRunProgress(event: { type: string; chatId: s
   }
 }
 
+/** The primary operator's contact id, or null without one. A failed lookup never costs the reply its stamp. */
+function primaryOperatorContactId(): string | null {
+  try {
+    return getPrimaryContact({ listId: MAIN_LIST_ID }, "operator")?.id ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Stamps the agent's reply and, in the same write, makes the entry unread again, so its dot and the Inbox's badge
+ * come back. Only an entry that still waits for the primary operator turns unread: `noticeUnread` alone keeps a
+ * settled row in the Waiting list, so setting it there would bring the row back. A row with no recipient is the
+ * primary operator's (`resolveAskRecipient` in registry.ts).
+ */
+const STAMP_AGENT_REPLY_SQL = `UPDATE operator_requests
+  SET agentRepliedAt = ?,
+      noticeUnread = CASE
+        WHEN status = 'pending'
+          AND heldUntil IS NULL
+          AND pendingDismissAt IS NULL
+          AND (deadline IS NULL OR deadline > ?)
+          AND (recipientContactId IS NULL OR recipientContactId = ?)
+        THEN 1
+        ELSE noticeUnread
+      END
+  WHERE id = ?
+    AND replyTurnAt IS NOT NULL
+    AND agentRepliedAt IS NULL
+    AND replyTurnAt <= ?`;
+
 /**
  * Bounded assistant-output hook wired into `createAgentEventHandler.onChatReplyFinal`.
  *
@@ -247,16 +280,10 @@ export function observeOperatorReplyAssistantOutput(params: {
   let stamped = 0;
   try {
     const db = getOrchestrationDb();
-    const stmt = db.prepare(
-      `UPDATE operator_requests
-       SET agentRepliedAt = ?
-       WHERE id = ?
-         AND replyTurnAt IS NOT NULL
-         AND agentRepliedAt IS NULL
-         AND replyTurnAt <= ?`,
-    );
+    const stmt = db.prepare(STAMP_AGENT_REPLY_SQL);
+    const operatorContactId = primaryOperatorContactId();
     for (const id of matchingIds) {
-      const changes = Number(stmt.run(...sqlParams(repliedAt, id, repliedAt)).changes);
+      const changes = Number(stmt.run(...sqlParams(repliedAt, repliedAt, operatorContactId, id, repliedAt)).changes);
       if (changes > 0) {
         stamped += 1;
       }

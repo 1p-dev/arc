@@ -19,7 +19,10 @@ type Broadcast = { event: string; payload: { request?: Record<string, unknown> }
 const TEAMMATE = "agent:general:subagent:a2a-0f1e2d3c";
 const LEAD = "agent:mai:main";
 
-async function driveApproval(request: Record<string, unknown>) {
+async function driveApproval(
+  request: Record<string, unknown>,
+  sandboxed: readonly string[] | ((sessionKey: string) => boolean) = [],
+) {
   const manager = new ExecApprovalManager();
   const entries: Entry[] = [];
   const broadcasts: Broadcast[] = [];
@@ -28,6 +31,7 @@ async function driveApproval(request: Record<string, unknown>) {
       entries.push(params as Entry);
       return { ok: true };
     }) as never,
+    sessionSandboxed: typeof sandboxed === "function" ? sandboxed : (sessionKey) => sandboxed.includes(sessionKey),
   });
   const context = {
     broadcast: (event: string, payload: Broadcast["payload"]) => broadcasts.push({ event, payload }),
@@ -104,5 +108,25 @@ describe("a teammate's card in the operator's chat", () => {
 
     expect(entries.map((entry) => entry.sessionKey)).toEqual([LEAD, LEAD]);
     expect(snapshot?.request.askSessionKey).toBeUndefined();
+  });
+
+  it("keeps a sandboxed session's card entries for the card alone: the agent never reads the card's line", async () => {
+    const line = 'Turn on "Use in Arc" for jane.doe@example.com?';
+    const { entries } = await driveApproval({ command: line, sessionKey: TEAMMATE }, [TEAMMATE]);
+    const requested = entries.find((entry) => entry.data?.event === "requested");
+    const resolved = entries.find((entry) => entry.data?.event === "resolved");
+    expect(requested?.sessionKey).toBe(TEAMMATE);
+    expect(requested?.data?.cardOnly).toBe(true);
+    expect(resolved?.data?.cardOnly).toBe(true);
+    // The operator's card still draws the real line.
+    expect(requested?.data?.command).toContain(line);
+  });
+
+  it("keeps the card's entries for the card alone when whether the session is sandboxed cannot be told", async () => {
+    const { entries } = await driveApproval({ sessionKey: TEAMMATE }, () => {
+      throw new Error("config unreadable");
+    });
+    expect(entries.find((entry) => entry.data?.event === "requested")?.data?.cardOnly).toBe(true);
+    expect(entries.find((entry) => entry.data?.event === "resolved")?.data?.cardOnly).toBe(true);
   });
 });

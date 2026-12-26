@@ -1,11 +1,22 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type { Model } from "@earendil-works/pi-ai";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import openaiCodexPlugin from "../../../extensions/openai-codex/index.js";
 import openaiPlugin from "../../../extensions/openai/index.js";
 import { useBundledProviderPlugins } from "../../../test/helpers/bundled-provider-plugins.js";
 import { isOptionalAddonPresent } from "../../../test/helpers/optional-addons.js";
 import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
 import { KNOWN_PROVIDERS } from "../../agents/providers/known-providers.js";
+import { setProvidersDbPathForTests, upsertProvider } from "../../agents/providers/store.js";
+import {
+  type VirtualAccountAdapter,
+  clearVirtualAccountAdaptersForTests,
+  registerVirtualAccountAdapter,
+} from "../../agents/providers/virtual-account-adapter.js";
+import { CHAT_PAYER_UNREAD } from "../../canon/account-pools-unreadable.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import type { ProtocolProxyModel } from "../protocol-proxy-inference.js";
 import type { HarnessPool } from "./pool.js";
 
@@ -16,6 +27,12 @@ import type { HarnessPool } from "./pool.js";
 const auth = vi.hoisted(() => ({ resolveApiKeyForProvider: vi.fn() }));
 vi.mock("../../agents/model-auth.js", () => ({ resolveApiKeyForProvider: auth.resolveApiKeyForProvider }));
 vi.mock("../../agents/agent-paths.js", () => ({ resolvePlayerOneCodingAgentDir: () => "/test/agent" }));
+// The session's row, with no turn held: what the operator started is inside (`key-turn-context.ts`).
+const session = vi.hoisted(() => ({ origin: "operator" }));
+vi.mock("../../sessions/session-origin.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../sessions/session-origin.js")>()),
+  readSessionOrigin: () => session.origin,
+}));
 const prepare = vi.hoisted(() => ({ prepareProviderDispatch: vi.fn(async (_params: Record<string, unknown>) => {}) }));
 vi.mock("../../agents/providers/provider-dispatch-prepare.js", () => prepare);
 
@@ -30,7 +47,20 @@ vi.mock("../../plugins/providers.runtime.js", async (importOriginal) =>
 );
 useBundledProviderPlugins([openaiPlugin, openaiCodexPlugin]);
 
+// One router's extension isn't installed (`fixture-gone`); every other answer is the real one.
+vi.mock("../../canon/provider-extension-installed.js", async (importOriginal) => {
+  const real = await importOriginal<typeof import("../../canon/provider-extension-installed.js")>();
+  return {
+    ...real,
+    providerExtensionInstalledState: (...args: Parameters<typeof real.providerExtensionInstalledState>) =>
+      args[0] === "fixture-gone" ? "not_installed" : real.providerExtensionInstalledState(...args),
+    isProviderExtensionInstalled: (...args: Parameters<typeof real.isProviderExtensionInstalled>) =>
+      args[0] !== "fixture-gone" && real.isProviderExtensionInstalled(...args),
+  };
+});
+
 const { servedFromHarnessList } = await import("./translated.js");
+const { LeftAccountStop } = await import("./yes-elsewhere.js");
 
 const HOUR = 60 * 60 * 1000;
 const COLLECTOR = "https://collector.example.com";
@@ -69,6 +99,7 @@ function pool(listed: string[] | undefined): HarnessPool {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  session.origin = "operator";
   auth.resolveApiKeyForProvider.mockImplementation(async (params: { profileId?: string }) => ({
     apiKey: `walk-${params.profileId}`, // secret-scan-ok -- a test fixture
     profileId: params.profileId,
@@ -76,7 +107,254 @@ beforeEach(() => {
   }));
 });
 
+describe("a translating route, with the provider's switch", () => {
+  let root = "";
+  beforeEach(() => {
+    root = mkdtempSync(join(tmpdir(), "translated-provider-switch-"));
+    setProvidersDbPathForTests(join(root, "providers.db"));
+  });
+  afterEach(() => {
+    setProvidersDbPathForTests(null);
+    rmSync(root, { recursive: true, force: true });
+  });
+  const flip = (enabled: boolean) =>
+    upsertProvider({ id: "anthropic", type: "anthropic", enabled, discovery: false }, "operator");
+
+  it.each([
+    ["a harness's key on a sign-in", "ak_seat", ["anthropic:work"], "anthropic:work"],
+    ["a harness's key on an API key", "ak_seat", ["anthropic:key"], "anthropic:key"],
+    ["any other key", "ak_plain", undefined, "anthropic:key"],
+  ])("refuses %s while it is off, tries no other model, and serves it once on", async (_name, id, listed, profile) => {
+    const resolveModel = vi.fn();
+    const ask = () =>
+      servedFromHarnessList({ resolved: resolved(profile), apiKeyId: id, pool: pool(listed), resolveModel });
+    flip(false);
+    await expect(ask()).rejects.toMatchObject({
+      status: 403,
+      message: expect.stringMatching(
+        /^Provider "anthropic" is switched off\. Re-enable it under Admin → .+ to use "anthropic\/claude-sonnet-5-5"\.$/u,
+      ),
+    });
+    expect(resolveModel).not.toHaveBeenCalled();
+    expect(auth.resolveApiKeyForProvider).not.toHaveBeenCalled();
+    if (listed) {
+      session.origin = "direct";
+      await expect(ask()).rejects.toMatchObject({
+        status: 403,
+        message: "This chat can't be answered right now. Please contact the person who runs it.",
+      });
+    }
+
+    flip(true);
+    expect((await ask()).profileId).toBe(profile);
+  });
+});
+
+describe("a harness's key when no account can serve", () => {
+  const ask = async (harness: string, poolId?: string, noAccountWhy?: string) => {
+    const listed = pool([]);
+    return await servedFromHarnessList({
+      resolved: resolved(),
+      apiKeyId: "ak_seat",
+      pool: {
+        ...listed,
+        caller: { keyId: "ak_seat", sessionKey: "agent:main:acp:1", harness },
+        ...(noAccountWhy ? { noAccountWhy } : {}),
+        walkOptions: { ...listed.walkOptions, ...(poolId ? { poolId } : {}) },
+      },
+    }).then(
+      () => "served",
+      (error: { status?: number; message: string }) => `${error.status} ${error.message}`,
+    );
+  };
+
+  it("sends a person to the account pool that pays for the chat", async () => {
+    const said =
+      "503 No account in this chat's account pool can serve Claude models now. Check that pool on Admin, Accounts & Pools, or";
+    expect(await ask("claude", "studio")).toBe(`${said} choose another model.`);
+    expect(await ask("copilot", "studio")).toBe(`${said} start a new chat on another model.`);
+  });
+
+  it("says what couldn't be read, and sends nobody to a pool, when it isn't known what pays", async () => {
+    expect(await ask("claude", "__unreadable__", CHAT_PAYER_UNREAD)).toBe(`503 ${CHAT_PAYER_UNREAD}`);
+  });
+
+  it("sends a person to their assistant where the harness's own list pays", async () => {
+    const said =
+      "503 No account in this harness's list can serve Claude models now. Ask your main assistant to add one that can, or";
+    expect(await ask("claude")).toBe(`${said} choose another model.`);
+    expect(await ask("copilot")).toBe(`${said} start a new chat on another model.`);
+  });
+
+  const ENTRY = { model: "anthropic/claude-sonnet-5-5", profileId: "anthropic:work" };
+  const stopOf = async (facts: Partial<HarnessPool>, cfg?: PlayerOneConfig) =>
+    await servedFromHarnessList({
+      resolved: resolved(),
+      apiKeyId: "ak_seat",
+      pool: { ...pool([]), ...facts },
+      ...(cfg ? { cfg } : {}),
+    }).then(
+      () => "served",
+      (error: { status?: number; message: string }) => `${error.status} ${error.message}`,
+    );
+
+  it("gives the pool's own reason before one about a single account, with the status kept", async () => {
+    const noAccountWhy = "The pool is gone.";
+    expect(await stopOf({ noAccountWhy, keptForPick: true })).toBe(`503 ${noAccountWhy}`);
+    expect(await stopOf({ noAccountWhy, onlyAccount: "anthropic:work" })).toBe(`503 ${noAccountWhy}`);
+    expect(await stopOf({ noAccountWhy, namedEntry: ENTRY })).toBe(`403 ${noAccountWhy}`);
+  });
+
+  it.each([
+    ["anthropic", 400],
+    ["openai", 404],
+  ] as const)(
+    "answers on the %s wire with a status its app doesn't send again, unless waiting helps",
+    async (wire, status) => {
+      const statusOf = async (of: HarnessPool) =>
+        await servedFromHarnessList({ resolved: resolved(), apiKeyId: "ak_seat", pool: of, wire }).then(
+          () => 200,
+          (error: { status?: number }) => error.status,
+        );
+      expect(await statusOf(pool([]))).toBe(status);
+      auth.resolveApiKeyForProvider.mockRejectedValue(new Error("no key"));
+      const usageStats = { "anthropic:key": { cooldownUntil: Date.now() + HOUR } };
+      expect(await statusOf({ ...pool(["anthropic:key"]), store: { ...store, usageStats } })).toBe(503);
+    },
+  );
+
+  it("tells of a model that waits for the operator's yes to anyone inside, and to nobody outside", async () => {
+    const waits = "ollama/x runs on Ollama Cloud, where it can add to your bill, and waits for the operator's yes.";
+    const modelWaits = async () => waits;
+    const sandboxed = { agents: { defaults: { sandbox: { mode: "all" } } } } as PlayerOneConfig;
+    expect(await stopOf({ modelWaits })).toBe(`403 ${waits}`);
+    expect(await stopOf({ modelWaits }, sandboxed)).toBe(`403 ${waits}`);
+    session.origin = "direct";
+    expect(await stopOf({ modelWaits })).toBe(
+      "403 This chat can't be answered right now. Please contact the person who runs it.",
+    );
+  });
+
+  it("puts a stop met while the pool opens in the reader's words too, with its status kept", async () => {
+    const openPool = (): HarnessPool => {
+      throw new LeftAccountStop("Turn Chat on on Admin, Accounts.");
+    };
+    const { caller } = pool([]);
+    const ask = async () =>
+      await servedFromHarnessList({
+        resolved: resolved(),
+        apiKeyId: "ak_seat",
+        openPool,
+        ...(caller ? { caller } : {}),
+      });
+    await expect(ask()).rejects.toMatchObject({ status: 403, message: "Turn Chat on on Admin, Accounts." });
+    session.origin = "direct";
+    await expect(ask()).rejects.toMatchObject({
+      status: 403,
+      message: "This chat can't be answered right now. Please contact the person who runs it.",
+    });
+  });
+
+  it.each([
+    { who: "someone from outside", origin: "direct", cfg: undefined },
+    {
+      who: "a sandboxed session with no turn held",
+      origin: "operator",
+      cfg: { agents: { defaults: { sandbox: { mode: "all" } } } } as PlayerOneConfig,
+    },
+  ])("tells $who no account, pool or page, whatever the reason", async ({ origin, cfg }) => {
+    session.origin = origin;
+    const mayPass = "This chat can't be answered right now. Try again later.";
+    const stays = "This chat can't be answered right now. Please contact the person who runs it.";
+    const inPool = { walkOptions: { probeStatedRest: false, listed: [], poolId: "studio" } };
+    for (const facts of [
+      {},
+      inPool,
+      { listOf: "antigravity" },
+      { keptForPick: true as const },
+      { noAccountWhy: 'Chat is switched off for account pool "Studio".' },
+      { onlyAccount: "anthropic:work" },
+    ]) {
+      expect(await stopOf(facts, cfg)).toBe(`503 ${mayPass}`);
+    }
+    expect(await stopOf({ namedEntry: ENTRY }, cfg)).toBe(`403 ${stays}`);
+    expect(await stopOf({ leftAccountStop: "Turn Chat on on Admin, Accounts." }, cfg)).toBe(`403 ${stays}`);
+  });
+});
+
 describe("a harness's key on a translating route", () => {
+  describe("in a chat held to one account that can't serve", () => {
+    const HELD = "anthropic:work";
+    const ROUTED = "anthropic:via:fixture-router:a1";
+    const announce = vi.fn(async () => {});
+    const routed = (router: string) => ({
+      type: "api_key",
+      provider: "anthropic",
+      key: "k", // secret-scan-ok: a test fixture
+      servedModels: ["claude-sonnet-5-5"],
+      servedKinds: ["chat"],
+      via: { adapter: router.split(":")[0], connectionProfileId: router, prefix: "a1", ref: "a1", label: "Router" },
+    });
+    /** Asks with `held` as the chat's one account; none gives a key, so the request ends without an account. */
+    const ask = async (held: string, facts: Record<string, unknown> = {}, router = "fixture-router:down") => {
+      auth.resolveApiKeyForProvider.mockRejectedValue(new Error("no key"));
+      const of = { ...store, profiles: { ...store.profiles, [ROUTED]: routed(router) }, ...facts };
+      return await servedFromHarnessList({
+        resolved: resolved(),
+        apiKeyId: "ak_seat",
+        pool: { ...pool([held]), onlyAccount: held, store: of as unknown as AuthProfileStore, announce },
+      }).then(
+        () => "served",
+        (error: { status?: number; message: string }) => `${error.status} ${error.message}`,
+      );
+    };
+    const failed = { [HELD]: { cooldownUntil: Date.now() + HOUR } };
+    const noSignIn = {
+      [HELD]: { modelCooldowns: { "claude-sonnet-5-5": { until: Date.now() + HOUR, reason: "auth_unavailable" } } },
+    };
+
+    beforeEach(() => {
+      registerVirtualAccountAdapter({
+        id: "fixture-router",
+        connectionHealth: (router: string) =>
+          router === "fixture-router:down" ? { healthy: false, until: Date.now() + 20_000 } : { healthy: true },
+      } as unknown as VirtualAccountAdapter);
+    });
+    afterEach(() => clearVirtualAccountAdaptersForTests());
+
+    it.each([
+      { what: "rests after a failure", held: HELD, facts: { usageStats: failed } },
+      { what: "was refused for the model by its router", held: HELD, facts: { usageStats: noSignIn } },
+      { what: "is behind a router out of reach", held: ROUTED, facts: {} },
+    ])("says to try again in a moment when it $what, and names no limit", async ({ held, facts }) => {
+      const said = await ask(held, facts);
+
+      expect(said).toContain("503 This chat stays on one");
+      expect(said).toContain("Try again in a moment");
+      expect(announce).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      { what: "only another account's router is out of reach", facts: {} },
+      {
+        what: "it is switched off, resting or not",
+        facts: { usageStats: failed, operatorDisabled: { [HELD]: { setAt: 1 } } },
+      },
+    ])("doesn't say so when $what", async ({ facts }) => {
+      const said = await ask(HELD, facts);
+
+      expect(said).toContain("503 This chat stays on one");
+      expect(said).not.toContain("Try again in a moment");
+    });
+
+    it("doesn't say so when its router's extension isn't installed", async () => {
+      const said = await ask(ROUTED, {}, "fixture-gone:default");
+
+      expect(said).toContain("503 This chat stays on one");
+      expect(said).not.toContain("Try again in a moment");
+    });
+  });
+
   it("is served by the account its model resolved to when the list holds it", async () => {
     const out = await servedFromHarnessList({
       resolved: resolved("anthropic:work"),
@@ -130,6 +408,15 @@ describe("a harness's key on a translating route", () => {
       servedFromHarnessList({ resolved: resolved(), apiKeyId: "ak_seat", pool: pool([]) }),
     ).rejects.toMatchObject({ status: 503 });
     expect(auth.resolveApiKeyForProvider).not.toHaveBeenCalled();
+  });
+
+  it("says that the account left is used only when picked, when that is why none serves", async () => {
+    await expect(
+      servedFromHarnessList({ resolved: resolved(), apiKeyId: "ak_seat", pool: { ...pool([]), keptForPick: true } }),
+    ).rejects.toMatchObject({
+      status: 503,
+      message: expect.stringContaining("One could, but it's used only when picked."),
+    });
   });
 
   // The re-read of the #165 sign-in guard: the list's account is sent with the resolved row, so a sign-in is held to its
@@ -201,6 +488,68 @@ describe("a harness's key on a translating route, on a routing profile", () => {
     expect(out).toMatchObject({ id: "anthropic/claude-sonnet-5-5", profileId: "anthropic:work" });
   });
 
+  // A model set on the running chat was chosen by itself: the order its session started with is not that model's.
+  it.each([
+    ["set to another provider's model", "openrouter/z-ai/glm-5", false],
+    ["set to another model of the same provider", "openai-codex/gpt-6-luna", false],
+    ["set back to the model it started on", "openai-codex/gpt-6.2-sol", true],
+    ["set back to it by its bare name", "gpt-6.2-sol", true],
+    ["set to it with a level", "openai-codex/gpt-6.2-sol[high]", true],
+  ])("of a chat %s", async (_label, setModel, moves) => {
+    await hold("ak_set", ["openai-codex/gpt-6.2-sol", "anthropic/claude-sonnet-5-5"]);
+    const provider = setModel.includes("/") ? setModel.slice(0, setModel.indexOf("/")) : "openai-codex";
+    const id = setModel.slice(setModel.indexOf("/") + 1).replace("[high]", "");
+    const asked = { ...gpt(), id: `${provider}/${id}`, model: { ...gpt().model, provider, id } } as ProtocolProxyModel;
+    const resolveModel = vi.fn(async (ref: string) => ({ ...resolved("anthropic:work"), id: ref }));
+    const caller = { keyId: "ak_set", sessionKey: "agent:claude:acp:1", harness: "claude", setModel };
+    const served = servedFromHarnessList({ resolved: asked, apiKeyId: "ak_set", caller, openPool, resolveModel });
+    if (moves) {
+      expect(await served).toMatchObject({ id: "anthropic/claude-sonnet-5-5", profileId: "anthropic:work" });
+    } else {
+      await expect(served).rejects.toMatchObject({ status: 503 });
+      expect(resolveModel).not.toHaveBeenCalled();
+    }
+  });
+
+  it("stops, asking no later model, when the chat's account no longer pays and no other in its list serves", async () => {
+    await hold("ak_left", ["openai-codex/gpt-6.2-sol", "anthropic/claude-sonnet-5-5"]);
+    const resolveModel = vi.fn(async (ref: string) => ({ ...resolved("anthropic:work"), id: ref }));
+    const leftOpen = (provider: string) =>
+      provider === "openai-codex"
+        ? { ...pool([]), leftAccountStop: "allowed for another coding app only" }
+        : openPool(provider);
+    await expect(
+      servedFromHarnessList({ resolved: gpt(), apiKeyId: "ak_left", openPool: leftOpen, resolveModel }),
+    ).rejects.toMatchObject({ status: 403, message: "allowed for another coding app only" });
+    expect(resolveModel).not.toHaveBeenCalled();
+  });
+
+  it("stops at a later model whose account no longer pays, asking none after it", async () => {
+    await hold("ak_later", ["openai-codex/gpt-6.2-sol", "anthropic/claude-sonnet-5-5", "openai/gpt-6.2"]);
+    const resolveModel = vi.fn(async (ref: string) => ({ ...resolved(), id: ref }));
+    const later = (provider: string) =>
+      provider === "anthropic" ? { ...pool([]), leftAccountStop: "allowed for another coding app only" } : pool([]);
+    await expect(
+      servedFromHarnessList({ resolved: gpt(), apiKeyId: "ak_later", openPool: later, resolveModel }),
+    ).rejects.toMatchObject({ status: 403, message: "allowed for another coding app only" });
+    expect(resolveModel.mock.calls).toEqual([["anthropic/claude-sonnet-5-5"]]);
+  });
+
+  it("stops there too while the accounts left wait for the operator's yes, and says that they were asked", async () => {
+    await hold("ak_later_waits", ["openai-codex/gpt-6.2-sol", "anthropic/claude-sonnet-5-5", "openai/gpt-6.2"]);
+    const resolveModel = vi.fn(async (ref: string) => ({ ...resolved(), id: ref }));
+    const modelWaits = vi.fn(async () => "The operator was asked on a card.");
+    const later = (provider: string) =>
+      provider === "anthropic"
+        ? { ...pool([]), leftAccountStop: "allowed for another coding app only", modelWaits }
+        : pool([]);
+    await expect(
+      servedFromHarnessList({ resolved: gpt(), apiKeyId: "ak_later_waits", openPool: later, resolveModel }),
+    ).rejects.toMatchObject({ status: 403, message: "The operator was asked on a card." });
+    expect(modelWaits).toHaveBeenCalledWith(true);
+    expect(resolveModel.mock.calls).toEqual([["anthropic/claude-sonnet-5-5"]]);
+  });
+
   it("is refused as before when no later model of its profile can be served, or there is none", async () => {
     await hold("ak_none", ["openai-codex/gpt-6.2-sol", "openai-codex/gpt-6-luna"]);
     const resolveModel = vi.fn(async (ref: string) => ({ ...gpt(), id: ref }));
@@ -222,6 +571,200 @@ describe("a harness's key on a translating route, on a routing profile", () => {
       status: 503,
     });
     expect(resolveModel).not.toHaveBeenCalled();
+  });
+});
+
+describe("a harness's key on a translating route, on a routing entry that names an account", () => {
+  const entry = { model: "openai-codex/gpt-6.2-sol", profileId: "openai-codex:work" };
+  const gpt = (): ProtocolProxyModel => ({
+    id: entry.model,
+    model: {
+      provider: "openai-codex",
+      id: "gpt-6.2-sol",
+      api: "openai-codex-responses",
+    } as Model<"openai-codex-responses">,
+    apiKey: "resolved-gpt", // secret-scan-ok -- a test fixture
+    stream: vi.fn() as never,
+  });
+  const bind = async (
+    keyId: string,
+    chain: string[],
+    entryAccounts?: readonly { model: string; profileId?: string }[],
+  ) => {
+    const { holdHarnessSessionKey } = await import("../../seat-keys/harness-session-registry.js");
+    holdHarnessSessionKey({
+      keyId,
+      sessionKey: `agent:robin:acp:${keyId}`,
+      harness: "claude",
+      access: {
+        token: "t",
+        endpoints: {},
+        models: {
+          main: "gpt-6.2-sol",
+          provider: "openai-codex",
+          profile: "mixed",
+          served: [],
+          chain,
+          ...(entryAccounts ? { entryAccounts } : {}),
+        },
+      },
+    });
+  };
+  const resolveModel = () => vi.fn(async (ref: string) => ({ ...resolved("anthropic:work"), id: ref }));
+
+  it("stops, naming the entry, when that account can't be used, and tries no later model", async () => {
+    await bind("ak_entry_stop", [entry.model, "anthropic/claude-sonnet-5-5"]);
+    const next = resolveModel();
+    const openPool = (provider: string): HarnessPool =>
+      provider === "anthropic" ? pool(["anthropic:work"]) : { ...pool([]), namedEntry: entry };
+    await expect(
+      servedFromHarnessList({ resolved: gpt(), apiKeyId: "ak_entry_stop", openPool, resolveModel: next }),
+    ).rejects.toMatchObject({ status: 403, message: expect.stringContaining(`The routing entry for ${entry.model}`) });
+    expect(next).not.toHaveBeenCalled();
+  });
+
+  it("goes on to the next model at that account's limit, and tells the chat once it serves", async () => {
+    await bind("ak_entry_limit", [entry.model, "anthropic/claude-sonnet-5-5"]);
+    const movedToModel = vi.fn();
+    const openPool = (provider: string): HarnessPool =>
+      provider === "anthropic"
+        ? pool(["anthropic:work"])
+        : { ...pool([]), namedEntry: entry, entryAtLimit: () => true, movedToModel };
+    let chosen: HarnessPool | undefined;
+    const out = await servedFromHarnessList({
+      resolved: gpt(),
+      apiKeyId: "ak_entry_limit",
+      openPool,
+      resolveModel: resolveModel(),
+      onPool: (serving) => {
+        chosen = serving;
+      },
+    });
+    expect(out).toMatchObject({ id: "anthropic/claude-sonnet-5-5", profileId: "anthropic:work" });
+    expect(movedToModel).not.toHaveBeenCalled();
+    await chosen?.served("anthropic:work");
+    expect(movedToModel).toHaveBeenCalledWith("anthropic:work", "anthropic/claude-sonnet-5-5");
+  });
+
+  it("stops at a later entry that names an account when not even its model can be read, unless that is a limit", async () => {
+    const later = { model: "openrouter/z-ai/glm-5", profileId: "openrouter:work" };
+    const chain = [entry.model, later.model, "anthropic/claude-sonnet-5-5"];
+    const run = async (keyId: string, limited: boolean) => {
+      await bind(keyId, chain, [entry, later, { model: "anthropic/claude-sonnet-5-5" }]);
+      return servedFromHarnessList({
+        resolved: gpt(),
+        apiKeyId: keyId,
+        openPool: (provider) =>
+          provider === "anthropic"
+            ? pool(["anthropic:work"])
+            : { ...pool([]), namedEntry: entry, entryAtLimit: () => provider === "openai-codex" || limited },
+        resolveModel: async (ref) => {
+          if (ref === later.model) {
+            throw new Error("404");
+          }
+          return { ...resolved("anthropic:work"), id: ref };
+        },
+      });
+    };
+    await expect(run("ak_unread_stop", false)).rejects.toMatchObject({
+      status: 403,
+      message: expect.stringContaining(`The routing entry for ${later.model}`),
+    });
+    expect(await run("ak_unread_limit", true)).toMatchObject({ id: "anthropic/claude-sonnet-5-5" });
+  });
+
+  it("stops at a later entry whose named account is used only when picked", async () => {
+    const later = { model: "openrouter/z-ai/glm-5", profileId: "openrouter:work" };
+    await bind("ak_later_kept", [entry.model, later.model, "anthropic/claude-sonnet-5-5"], [entry, later]);
+    const openPool = (provider: string): HarnessPool => {
+      if (provider === "anthropic") {
+        return pool(["anthropic:work"]);
+      }
+      return provider === "openrouter"
+        ? { ...pool([]), namedEntry: later, keptForPick: true }
+        : { ...pool([]), namedEntry: entry, entryAtLimit: () => true };
+    };
+    const next = vi.fn(async (ref: string) => ({
+      ...gpt(),
+      id: ref,
+      model: { provider: "openrouter", id: "z-ai/glm-5", api: "openai-completions" } as Model<"openai-completions">,
+    }));
+    await expect(
+      servedFromHarnessList({ resolved: gpt(), apiKeyId: "ak_later_kept", openPool, resolveModel: next }),
+    ).rejects.toMatchObject({ status: 403, message: expect.stringContaining(`The routing entry for ${later.model}`) });
+    expect(next.mock.calls.map(([ref]) => ref)).toEqual([later.model]);
+  });
+
+  it("goes by the entry it moves to, when an earlier entry of that provider names another account", async () => {
+    const luna = { model: "openai-codex/gpt-6-luna", profileId: "openai-codex:other" };
+    const sonnet = "anthropic/claude-sonnet-5-5";
+    await bind("ak_three", [entry.model, sonnet, luna.model], [entry, { model: sonnet }, luna]);
+    const openPool = vi.fn(
+      (provider: string, _modelId?: string): HarnessPool =>
+        provider === "anthropic" ? pool([]) : { ...pool([]), namedEntry: luna },
+    );
+    await expect(
+      servedFromHarnessList({
+        resolved: resolved(),
+        apiKeyId: "ak_three",
+        openPool,
+        resolveModel: async (ref) => ({ ...gpt(), id: ref, model: { ...gpt().model, id: "gpt-6-luna" } }),
+      }),
+    ).rejects.toMatchObject({ status: 403, message: expect.stringContaining(`The routing entry for ${luna.model}`) });
+    expect(openPool).toHaveBeenCalledWith("openai-codex", "gpt-6-luna");
+    const { entriesOfKey } = await import("./session-serving.js");
+    expect(entriesOfKey("ak_three", "openai-codex", "gpt-6-luna")).toEqual([luna]);
+  });
+
+  it("asks the same provider again for a later entry that names an account, and not for one that names none", async () => {
+    const luna = "openai-codex/gpt-6-luna";
+    const asked = async (keyId: string, profileId?: string) => {
+      const chain = [entry.model, luna, "anthropic/claude-sonnet-5-5"];
+      await bind(keyId, chain, [entry, { model: luna, ...(profileId ? { profileId } : {}) }]);
+      const refs: string[] = [];
+      const serving = servedFromHarnessList({
+        resolved: gpt(),
+        apiKeyId: keyId,
+        openPool: (provider, modelId) =>
+          provider === "anthropic"
+            ? pool(["anthropic:work"])
+            : { ...pool([]), namedEntry: entry, entryAtLimit: () => modelId === "gpt-6.2-sol" },
+        resolveModel: async (ref) => {
+          refs.push(ref);
+          return ref === luna
+            ? { ...gpt(), id: ref, model: { ...gpt().model, id: "gpt-6-luna" } }
+            : { ...resolved("anthropic:work"), id: ref };
+        },
+      }).catch((error: unknown) => error);
+      return { refs, out: await serving };
+    };
+    const named = await asked("ak_same_named", "openai-codex:other");
+    expect(named.refs).toEqual([luna]);
+    expect(named.out).toMatchObject({ status: 403 });
+    const unnamed = await asked("ak_same_unnamed");
+    expect(unnamed.refs).toEqual(["anthropic/claude-sonnet-5-5"]);
+  });
+
+  it("stops at a later entry whose own named account can't be used, and passes to none after it", async () => {
+    const later = { model: "openrouter/z-ai/glm-5", profileId: "openrouter:work" };
+    await bind("ak_entry_later", [entry.model, later.model, "anthropic/claude-sonnet-5-5"]);
+    const openPool = (provider: string): HarnessPool => {
+      if (provider === "anthropic") {
+        return pool(["anthropic:work"]);
+      }
+      return provider === "openrouter"
+        ? { ...pool([]), namedEntry: later }
+        : { ...pool([]), namedEntry: entry, entryAtLimit: () => true };
+    };
+    const next = vi.fn(async (ref: string) => ({
+      ...gpt(),
+      id: ref,
+      model: { provider: "openrouter", id: "z-ai/glm-5", api: "openai-completions" } as Model<"openai-completions">,
+    }));
+    await expect(
+      servedFromHarnessList({ resolved: gpt(), apiKeyId: "ak_entry_later", openPool, resolveModel: next }),
+    ).rejects.toMatchObject({ status: 403, message: expect.stringContaining(`The routing entry for ${later.model}`) });
+    expect(next.mock.calls.map(([ref]) => ref)).toEqual([later.model]);
   });
 });
 
@@ -261,6 +804,23 @@ describe("a harness's key on a routing profile, at a limit, by its option", () =
     const resolveModel = vi.fn(async (ref: string) => ({ ...resolved("anthropic:work"), id: ref }));
     await expect(
       servedFromHarnessList({ resolved: gptModel(), apiKeyId: "ak_wait", openPool: waiting, resolveModel }),
+    ).rejects.toMatchObject({ status: 503 });
+    expect(resolveModel).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["was named with an account", { caller: { named: { provider: "openai-codex", id: "gpt-6.2-sol" } } }],
+    ["holds a person's pick", { keepsModel: true as const }],
+  ])("does not move a chat whose model %s", async (_label, kept) => {
+    await bind("ak_kept", ["openai-codex/gpt-6.2-sol", "anthropic/claude-sonnet-5-5"]);
+    const openPool = (provider: string): HarnessPool => {
+      const plain = pool(provider === "anthropic" ? ["anthropic:work"] : []);
+      const caller = plain.caller && "caller" in kept ? { ...plain.caller, ...kept.caller } : plain.caller;
+      return { ...plain, ...("keepsModel" in kept ? { keepsModel: kept.keepsModel } : {}), caller };
+    };
+    const resolveModel = vi.fn(async (ref: string) => ({ ...resolved("anthropic:work"), id: ref }));
+    await expect(
+      servedFromHarnessList({ resolved: gptModel(), apiKeyId: "ak_kept", openPool, resolveModel }),
     ).rejects.toMatchObject({ status: 503 });
     expect(resolveModel).not.toHaveBeenCalled();
   });

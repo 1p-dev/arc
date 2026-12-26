@@ -1,44 +1,83 @@
+import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import type {
   Api,
   AssistantMessageEvent,
   ThinkingLevel as SimpleThinkingLevel,
   Message,
   Model,
+  UserMessage,
 } from "@earendil-works/pi-ai";
 import { SessionManager } from "@earendil-works/pi-coding-agent/core/session-manager";
+import { createRemoteSpeakerResolver } from "../a2a/conversation/speaker-label.js";
 import type { ReasoningLevel, ThinkLevel } from "../auto-reply/thinking.js";
 import type { GetReplyOptions, ReplyPayload } from "../auto-reply/types.js";
+import { profilesRefusingModel } from "../canon/model-account-refusal.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { resolveSessionFilePath, resolveSessionFilePathOptions, type SessionEntry } from "../config/sessions.js";
 import { diagnosticLogger as diag } from "../logging/diagnostic.js";
 import { readSessionProjectId } from "../projects/pool-read.js";
+import { autoPinOrigin } from "../sessions/auto-model-pin.js";
+import { isCardOnlySystemEntry } from "../sessions/system-entry-reader.js";
 import { refuseTranscriptLink } from "../sessions/transcript-file.js";
-import { resolveSessionAgentId } from "./agent-scope.js";
+import { INBOUND_CONTEXT_CUSTOM_TYPE } from "../sessions/transcript-records.js";
+import { resolveNextRecommendedModel, resolveSessionAgentId, type RunModelChoice } from "./agent-scope.js";
+import { isAccountResting } from "./auth-profiles/account-rest.js";
+import { withoutAgentNamedAccount } from "./auth-profiles/drop-agent-named-account.js";
+import {
+  formatPinnedMissingExtensionRefusal,
+  mayCredentialExtensionServe,
+  pinnedAccountMissingExtension,
+} from "./auth-profiles/extension-ready.js";
+import { leaveOutUnservingPick } from "./auth-profiles/leave-out-unserving-pick.js";
+import { accountOffMessage, namedAccountOff } from "./auth-profiles/named-account-off.js";
 import {
   parsePinnedModelOverride,
   resolvePayerAffinityProfiles,
   resolveStoredSessionPinProfileId,
 } from "./auth-profiles/payer-affinity.js";
+import { pickedAccountOffAlone, pickedAccountToHold } from "./auth-profiles/picked-account-hold.js";
+import { placeMovingSession } from "./auth-profiles/place-moving-session.js";
+import { sessionAccountSource } from "./auth-profiles/place-session-account.js";
+import { planOwnStopMatcher } from "./auth-profiles/plan-own-stop.js";
+import { selectAuthProfile } from "./auth-profiles/select.js";
 import { resolveSessionAuthProfileOverride } from "./auth-profiles/session-override.js";
 import { ensureAuthProfileStore } from "./auth-profiles/store.js";
+import { sideQuestionBillingRefusal } from "./btw-billing-refusal.js";
 import {
+  classifyProviderAccountFailure,
   createDirectProviderAccountFailureReporter,
   isAbortLikeError,
   toDirectProviderError,
 } from "./cooldown/provider-account-failure.js";
-import { getApiKeyForModel, requireApiKeyUnlessAwsSdk } from "./model-auth.js";
+import { accountsWithoutSignIn, getApiKeyForModel, requireApiKeyUnlessAwsSdk } from "./model-auth.js";
+import { recordModelRefusal } from "./model-refusal.js";
 import { ensurePlayerOneModelsJson } from "./models-config.js";
 import { streamSimple } from "./pi-api-registry.js";
 import { EmbeddedBlockChunker, type BlockReplyChunking } from "./pi-embedded-block-chunker.js";
 import { resolveModelWithRegistry } from "./pi-embedded-runner/model.js";
 import { getActiveEmbeddedRunSnapshot } from "./pi-embedded-runner/runs.js";
+import { annotateIncomingTeamChatMessagesForModel } from "./pi-embedded-runner/team-chat-model-context.js";
 import { mapThinkingLevel } from "./pi-embedded-runner/utils.js";
 import { discoverAuthStorage, discoverModels } from "./pi-model-discovery.js";
 import { withStreamAuthProfileId } from "./providers/served-model-capture.js";
 import { resolveActivePoolForContext, sessionRowPoolInput } from "./routing/active-pool.js";
-import { resolveRoute } from "./routing/router.js";
+import { ROUTING_STORE_UNAVAILABLE_POOL_REFUSAL } from "./routing/pool-fence-seen.js";
+import {
+  entryWithoutWaitingPick,
+  formatRemovedPinnedAccountRefusal,
+  removedDirectAccountRecordIfSingleStore,
+  removedDirectSessionPin,
+} from "./routing/removed-account-refusal.js";
+import { routeAccounts } from "./routing/route-accounts.js";
+import { type ResolvedRoute, resolveRoute } from "./routing/router.js";
+import { type ResolvedPoolRef, resolvedPoolOfRoute } from "./routing/session-pool-rule.js";
+import { sessionSandboxedOrUnknown } from "./sandbox/runtime-status.js";
 import { stripToolResultDetails } from "./session-transcript-repair.js";
+import { sideQuestionHarnessModel, sideQuestionHarnessPayer } from "./side-question-payer.js";
 import { prepareModelForSimpleCompletion } from "./simple-completion-transport.js";
+import { finalizeSystemMessagesForModel, prepareSystemMessagesForModel } from "./system-message-context.js";
+import { sandboxedAccountRef, withStandInsInErrors } from "./tools/sandboxed-profile-ids.js";
+import { runForSandboxedReader } from "./turn-use-scope.js";
 
 type SessionManagerLike = {
   getLeafEntry?: () => {
@@ -89,7 +128,8 @@ function buildBtwQuestionPrompt(question: string, inFlightPrompt?: string): stri
       "",
       "Current in-flight main task request for background context only:",
       "<in_flight_main_task>",
-      trimmedPrompt,
+      // Words of its own that spell one of these tags stay words.
+      trimmedPrompt.replace(/<(?=\s*\/?\s*(?:in_flight_main_task|btw_side_question)\b)/gi, "("),
       "</in_flight_main_task>",
       "Do not continue or complete that task while answering the side question.",
     );
@@ -98,15 +138,65 @@ function buildBtwQuestionPrompt(question: string, inFlightPrompt?: string): stri
   return lines.join("\n");
 }
 
-function toSimpleContextMessages(messages: unknown[]): Message[] {
-  const contextMessages = messages.filter((message): message is Message => {
-    if (!message || typeof message !== "object") {
-      return false;
+/**
+ * What the side question's model reads of the chat: its user and assistant messages, an outside sender's or a
+ * teammate's under their label, and the context the runtime wrote in front of a message (when it came, and who wrote it
+ * on a channel), which the transcript keeps as a record of its own. User messages in a row are one message, as a
+ * provider that wants the roles to alternate needs them, each text a paragraph of its own.
+ */
+function toSimpleContextMessages(messages: unknown[], sessionKey: string | undefined): Message[] {
+  const contextMessages = messages.flatMap((message): AgentMessage[] => {
+    const row = message as { role?: unknown; customType?: unknown } | null | undefined;
+    // A card for the owner alone is not for a model.
+    if (row && isCardOnlySystemEntry(row)) {
+      return [];
     }
-    const role = (message as { role?: unknown }).role;
-    return role === "user" || role === "assistant";
+    if (row?.role === "user" || row?.role === "assistant") {
+      return [message as AgentMessage];
+    }
+    const context = row?.role === "custom" && row.customType === INBOUND_CONTEXT_CUSTOM_TYPE;
+    return context ? [{ ...(message as AgentMessage), role: "user" } as AgentMessage] : [];
   });
-  return stripToolResultDetails(contextMessages as Parameters<typeof stripToolResultDetails>[0]) as Message[];
+  const labeled = prepareSystemMessagesForModel(
+    annotateIncomingTeamChatMessagesForModel(contextMessages, createRemoteSpeakerResolver(sessionKey)),
+  );
+  const alternating: AgentMessage[] = [];
+  for (const message of labeled) {
+    const previous = alternating.at(-1);
+    if (message.role === "user" && previous?.role === "user") {
+      alternating[alternating.length - 1] = {
+        role: "user",
+        content: [...contentBlocks(previous.content), ...contentBlocks(message.content)],
+        timestamp: message.timestamp,
+      };
+    } else {
+      alternating.push(message);
+    }
+  }
+  return stripToolResultDetails(finalizeSystemMessagesForModel(alternating)) as Message[];
+}
+
+function contentBlocks(content: UserMessage["content"]): Exclude<UserMessage["content"], string> {
+  return typeof content === "string" ? [{ type: "text", text: content }] : content;
+}
+
+/**
+ * Go back to the last thing the agent said or did, or to a compaction: what was written after it is a message nothing
+ * answered, with the runtime's notes in front of it and behind it, or notices nobody has read yet. Left there, it would
+ * stand right in front of the question and read as the question's.
+ */
+function leaveOutWhatNothingAnswered(sessionManager: SessionManagerLike): void {
+  for (let leaf = sessionManager.getLeafEntry?.(); leaf; leaf = sessionManager.getLeafEntry?.()) {
+    const role = leaf.message?.role;
+    if (role === "assistant" || role === "toolResult" || leaf.type === "compaction") {
+      return;
+    }
+    if (!leaf.parentId || !sessionManager.branch) {
+      sessionManager.resetLeaf?.();
+      return;
+    }
+    sessionManager.branch(leaf.parentId);
+  }
 }
 
 function resolveSimpleThinkingLevel(level?: ThinkLevel): SimpleThinkingLevel | undefined {
@@ -143,8 +233,9 @@ async function resolveRuntimeModel(params: {
   sessionEntry?: SessionEntry;
   sessionStore?: Record<string, SessionEntry>;
   sessionKey?: string;
-  storePath?: string;
   poolId?: string;
+  /** The account the chat's route names beside the model. */
+  routeProfileId?: string;
 }): Promise<{
   model: Model<Api>;
   authProfileId?: string;
@@ -173,8 +264,8 @@ async function resolveRuntimeModel(params: {
     sessionEntry: params.sessionEntry,
     sessionStore: params.sessionStore,
     sessionKey: params.sessionKey,
-    storePath: params.storePath,
     ...(params.poolId ? { poolId: params.poolId } : {}),
+    ...(params.routeProfileId ? { routeProfileId: params.routeProfileId } : {}),
   });
   return {
     model,
@@ -192,6 +283,16 @@ type RunBtwSideQuestionParams = {
   allowedProfileIds?: readonly string[];
   /** Optional active Account Pool ID fencing route and credential resolution. */
   poolId?: string;
+  /** The pool a chat on a coding harness pays from, settled once for the question (`side-question-payer.ts`). */
+  harnessPool?: ResolvedPoolRef;
+  /** The route the asking message was given. Without it the chat's own is read, which no channel's rule reaches. */
+  route?: ResolvedRoute;
+  /** Who chose the message's model. Without it the chat's own row says, which knows no thread's parent and no channel. */
+  modelChoice?: RunModelChoice;
+  /** The picked account the message is refused for, its chat's or a parent's (`ModelSelectionState.waitingPickAlone`). */
+  waitingPickAlone?: string;
+  /** The picked account that can't run, its chat's or a parent's (`ModelSelectionState.missingExtensionPin`). */
+  missingExtensionPin?: ReturnType<typeof pinnedAccountMissingExtension>;
   question: string;
   sessionEntry: SessionEntry;
   sessionStore?: Record<string, SessionEntry>;
@@ -205,7 +306,166 @@ type RunBtwSideQuestionParams = {
   isNewSession: boolean;
 };
 
+/** Answers a side question. In a sandboxed chat a refusal names no account, and an id in an error is its stand-in. */
 export async function runBtwSideQuestion(params: RunBtwSideQuestionParams): Promise<ReplyPayload | undefined> {
+  const sandboxed = sessionSandboxedOrUnknown({
+    cfg: params.cfg,
+    sessionKey: params.sessionKey,
+    sessionId: params.sessionEntry.sessionId,
+  });
+  return sandboxed
+    ? await runForSandboxedReader(
+        () => withStandInsInErrors(() => answerSideQuestion(params), { agentDir: params.agentDir }),
+        sandboxedAccountRef,
+      )
+    : await answerSideQuestion(params);
+}
+
+/** A side question on the chat's model; one nobody picked gives way to its provider's next model when it is refused. */
+async function answerSideQuestion(params: RunBtwSideQuestionParams): Promise<ReplyPayload | undefined> {
+  if (params.missingExtensionPin) {
+    throw new Error(formatPinnedMissingExtensionRefusal(params.missingExtensionPin.credential));
+  }
+  if (params.waitingPickAlone) {
+    const store = ensureAuthProfileStore(params.agentDir, { allowKeychainPrompt: false });
+    const off = namedAccountOff({ store, profileId: params.waitingPickAlone, provider: params.provider });
+    if (off) {
+      throw new Error(accountOffMessage(store, off));
+    }
+  }
+  const paid = params.poolId ? params : withHarnessPayer(await onHarnessModel(params));
+  try {
+    return await askSideQuestion(paid);
+  } catch (error) {
+    if (params.opts?.abortSignal?.aborted || isAbortLikeError(error)) {
+      throw error;
+    }
+    const store = ensureAuthProfileStore(params.agentDir, { allowKeychainPrompt: false });
+    const entry = entryWithoutWaitingPick(params.sessionEntry, (id) => Boolean(store.profiles[id]));
+    const choice: RunModelChoice =
+      paid.modelChoice ??
+      (entry.modelOverride?.trim() ? { pickedModel: true, pickedByAuto: autoPinOrigin(entry) } : {});
+    const ref = { provider: paid.provider, model: parsePinnedModelOverride(paid.model).model };
+    const scope = sideQuestionScope(paid);
+    // Read before the refusal is recorded, which takes the model off the route.
+    const nextModel = resolveNextRecommendedModel({
+      cfg: params.cfg,
+      ...ref,
+      ...choice,
+      sessionKey: params.sessionKey,
+      agentId: scope.sessionAgentId,
+      resolvedPool: scope.resolvedPool,
+    });
+    const refused = recordModelRefusal({ ...ref, error: error instanceof Error && error.cause ? error.cause : error });
+    const next = refused ? nextModel?.() : undefined;
+    if (!next) {
+      throw error;
+    }
+    // The next model leads a route of its own now, on the account the entry names.
+    return await askSideQuestion({ ...paid, route: undefined, provider: next.provider, model: next.model });
+  }
+}
+
+/** In a chat on a harness, the question for the model the chat runs, which is the chat's own: no other stands in for it. */
+async function onHarnessModel(params: RunBtwSideQuestionParams): Promise<RunBtwSideQuestionParams> {
+  const running = await sideQuestionHarnessModel(params);
+  return running && (running.provider !== params.provider || running.model !== params.model)
+    ? { ...params, ...running, modelChoice: { ...params.modelChoice, pickedModel: true, pickedByAuto: undefined } }
+    : params;
+}
+
+/** In a chat on a harness, the question with what pays for the chat, and no route read under another pool. */
+function withHarnessPayer(params: RunBtwSideQuestionParams): RunBtwSideQuestionParams {
+  const payer = sideQuestionHarnessPayer(params);
+  if (!payer) {
+    return params;
+  }
+  if (payer.accounts) {
+    return { ...params, allowedProfileIds: payer.accounts };
+  }
+  const samePool = params.route !== undefined && resolvedPoolOfRoute(params.route).poolId === payer.pool.poolId;
+  return { ...params, harnessPool: payer.pool, route: samePool ? params.route : undefined };
+}
+
+/** The agent, project and pool a side question runs in: its chat's. */
+function sideQuestionScope(params: RunBtwSideQuestionParams) {
+  const sessionAgentId = params.sessionKey
+    ? resolveSessionAgentId({ sessionKey: params.sessionKey, config: params.cfg })
+    : undefined;
+  const sessionProjectId = params.sessionKey ? readSessionProjectId(params.sessionKey) : undefined;
+  const resolvedPool = resolveActivePoolForContext({
+    ...(params.harnessPool ? { resolvedPool: params.harnessPool } : {}),
+    ...(params.poolId
+      ? { sessionPoolId: params.poolId, sessionPoolAssignedBy: "operator" as const }
+      : sessionRowPoolInput(params.sessionEntry)),
+    ...(sessionAgentId ? { agentId: sessionAgentId } : {}),
+    ...(sessionProjectId ? { projectId: sessionProjectId } : {}),
+  });
+  return { sessionAgentId, sessionProjectId, resolvedPool };
+}
+
+/** One question's walk over the accounts its route allows. */
+type SideQuestionAttempt = {
+  /** The accounts already asked. */
+  tried: Set<string>;
+  /** The account this attempt went out on, when the route names one. */
+  account?: string;
+  /** Some of the answer was read, so nobody else is asked. */
+  answering?: boolean;
+};
+
+/**
+ * While the chat's pools can't be read, the Default Pool only stands in for them and must not pay. As for a message in
+ * the chat, an account that needs no sign-in still answers.
+ */
+function heldToNoSignIn(params: RunBtwSideQuestionParams): RunBtwSideQuestionParams {
+  if (!sideQuestionScope(params).resolvedPool.storeUnavailableFenced) {
+    return params;
+  }
+  const accounts = accountsWithoutSignIn({
+    provider: params.provider,
+    profileId: parsePinnedModelOverride(params.model).profileId ?? params.sessionEntry.authProfileOverride,
+    ...(params.allowedProfileIds ? { allowedProfileIds: params.allowedProfileIds } : {}),
+    store: ensureAuthProfileStore(params.agentDir, { allowKeychainPrompt: false }),
+    cfg: params.cfg,
+  });
+  if (!accounts.usable) {
+    throw new Error(ROUTING_STORE_UNAVAILABLE_POOL_REFUSAL);
+  }
+  return { ...params, ...(accounts.allowedProfileIds ? { allowedProfileIds: accounts.allowedProfileIds } : {}) };
+}
+
+/** Asks on the account the route names, then on the pool's others while an account can't take it (a limit, a bad key). */
+async function askSideQuestion(asked: RunBtwSideQuestionParams): Promise<ReplyPayload | undefined> {
+  const params = heldToNoSignIn(asked);
+  const tried = new Set<string>();
+  let failed: unknown;
+  for (;;) {
+    const attempt: SideQuestionAttempt = { tried };
+    try {
+      return await askSideQuestionOnce(params, attempt);
+    } catch (error) {
+      if (params.opts?.abortSignal?.aborted || isAbortLikeError(error)) {
+        throw error;
+      }
+      if (!attempt.account) {
+        // Nobody was left to ask: what the last account answered says more.
+        throw failed ?? error;
+      }
+      const cause = error instanceof Error && error.cause ? error.cause : error;
+      if (attempt.answering || tried.has(attempt.account) || !classifyProviderAccountFailure(cause).shouldRotate) {
+        throw error;
+      }
+      tried.add(attempt.account);
+      failed = error;
+    }
+  }
+}
+
+async function askSideQuestionOnce(
+  params: RunBtwSideQuestionParams,
+  attempt: SideQuestionAttempt,
+): Promise<ReplyPayload | undefined> {
   const sessionId = params.sessionEntry.sessionId?.trim();
   if (!sessionId) {
     throw new Error("No active session context.");
@@ -227,7 +487,7 @@ export async function runBtwSideQuestion(params: RunBtwSideQuestionParams): Prom
   let messages: Message[] = [];
   let inFlightPrompt: string | undefined;
   if (Array.isArray(activeRunSnapshot?.messages) && activeRunSnapshot.messages.length > 0) {
-    messages = toSimpleContextMessages(activeRunSnapshot.messages);
+    messages = toSimpleContextMessages(activeRunSnapshot.messages, params.sessionKey);
     inFlightPrompt = activeRunSnapshot.inFlightPrompt;
   } else if (activeRunSnapshot) {
     inFlightPrompt = activeRunSnapshot.inFlightPrompt;
@@ -244,84 +504,166 @@ export async function runBtwSideQuestion(params: RunBtwSideQuestionParams): Prom
       sessionManager.resetLeaf?.();
     }
   } else {
-    const leafEntry = sessionManager.getLeafEntry?.();
-    if (leafEntry?.type === "message" && leafEntry.message?.role === "user") {
-      if (leafEntry.parentId && sessionManager.branch) {
-        sessionManager.branch(leafEntry.parentId);
-      } else {
-        sessionManager.resetLeaf?.();
-      }
-    }
+    leaveOutWhatNothingAnswered(sessionManager);
   }
   if (messages.length === 0) {
     const sessionContext = sessionManager.buildSessionContext();
-    messages = toSimpleContextMessages(Array.isArray(sessionContext.messages) ? sessionContext.messages : []);
+    messages = toSimpleContextMessages(
+      Array.isArray(sessionContext.messages) ? sessionContext.messages : [],
+      params.sessionKey,
+    );
   }
   if (messages.length === 0 && !inFlightPrompt?.trim()) {
     throw new Error("No active session context.");
   }
 
-  const sessionAgentId = params.sessionKey
-    ? resolveSessionAgentId({ sessionKey: params.sessionKey, config: params.cfg })
-    : undefined;
-  const sessionProjectId = params.sessionKey ? readSessionProjectId(params.sessionKey) : undefined;
-  const resolvedPool = resolveActivePoolForContext({
-    ...(params.poolId
-      ? { sessionPoolId: params.poolId, sessionPoolAssignedBy: "operator" as const }
-      : sessionRowPoolInput(params.sessionEntry)),
-    ...(sessionAgentId ? { agentId: sessionAgentId } : {}),
-    ...(sessionProjectId ? { projectId: sessionProjectId } : {}),
-  });
-  const activePoolId = resolvedPool.source === "default" ? undefined : resolvedPool.poolId;
+  const { sessionAgentId, sessionProjectId, resolvedPool } = sideQuestionScope(params);
+  // Named while the pools can't be read, so that the turn's refusing pool doesn't take the account that needs no sign-in.
+  const activePoolId =
+    resolvedPool.source === "default" && !resolvedPool.storeUnavailableFenced ? undefined : resolvedPool.poolId;
 
+  const btwAuthStore = ensureAuthProfileStore(params.agentDir, { allowKeychainPrompt: false });
+  const hasBtwProfile = (id: string) => Boolean(btwAuthStore.profiles[id]);
+  // A pick whose account may be deleted in its router is left out, as for a message in the chat.
+  const sessionEntry = entryWithoutWaitingPick(params.sessionEntry, hasBtwProfile);
+  const explicitBtwProfileId = parsePinnedModelOverride(params.model).profileId;
+  const explicitBtwRemoved =
+    explicitBtwProfileId && !hasBtwProfile(explicitBtwProfileId)
+      ? removedDirectAccountRecordIfSingleStore(explicitBtwProfileId, hasBtwProfile)
+      : undefined;
+  const sessionBtwRemoved = explicitBtwRemoved
+    ? { profileId: explicitBtwProfileId!, record: explicitBtwRemoved }
+    : removedDirectSessionPin(sessionEntry, hasBtwProfile);
+  if (sessionBtwRemoved) {
+    throw new Error(formatRemovedPinnedAccountRefusal(sessionBtwRemoved.record));
+  }
+  const explicitBtwProfile = explicitBtwProfileId ? btwAuthStore.profiles[explicitBtwProfileId] : undefined;
+  const sessionBtwMissingExt =
+    explicitBtwProfile && !mayCredentialExtensionServe(explicitBtwProfile)
+      ? { profileId: explicitBtwProfileId!, credential: explicitBtwProfile } // secret-scan-ok: stored profile lookup
+      : pinnedAccountMissingExtension(
+          withoutAgentNamedAccount(sessionEntry, () => btwAuthStore, {
+            cfg: params.cfg,
+            modelId: parsePinnedModelOverride(params.model).model,
+            poolId: activePoolId,
+          }),
+          btwAuthStore,
+        );
+  if (sessionBtwMissingExt) {
+    throw new Error(formatPinnedMissingExtensionRefusal(sessionBtwMissingExt.credential));
+  }
+
+  /** The chat's route, when it names an account beside the question's model. Not for a chat with a model of its own. */
+  const namingRoute = (() => {
+    if (sessionEntry.modelOverride?.trim()) {
+      return undefined;
+    }
+    const route =
+      params.route ??
+      resolveRoute({
+        cfg: params.cfg,
+        context: {
+          ...(params.sessionKey ? { sessionId: params.sessionKey } : {}),
+          ...(sessionAgentId ? { agentId: sessionAgentId } : {}),
+          ...(sessionProjectId ? { projectId: sessionProjectId } : {}),
+          ...params.modelChoice?.routedAs,
+          resolvedPool: {
+            poolId: resolvedPool.poolId,
+            source: resolvedPool.source,
+            ...(resolvedPool.storeUnavailableFenced ? { storeUnavailableFenced: true } : {}),
+          },
+        },
+      });
+    const asked = parsePinnedModelOverride(params.model).model || params.model;
+    return route.source !== "none" &&
+      route.primaryProfileId &&
+      route.primary.provider === params.provider &&
+      route.primary.model === asked
+      ? route
+      : undefined;
+  })();
+
+  // A side question settles its account on a copy of the row, by the same rule as a turn, and saves nothing: the
+  // chat keeps the account it has. What follows reads the copy, so an account that can't serve isn't used here either.
+  // A waiting pick is still on it while the account is chosen, so that the same one pays as for a message.
+  const questionEntry: SessionEntry = { ...params.sessionEntry };
+  leaveOutUnservingPick(questionEntry, {
+    cfg: params.cfg,
+    store: btwAuthStore,
+    provider: params.provider,
+    modelId: parsePinnedModelOverride(params.model).model,
+    ...(activePoolId ? { poolId: activePoolId } : {}),
+    ...(resolvedPool.storeUnavailableFenced ? { poolStoreUnreadable: true } : {}),
+  });
   const { model, authProfileId } = await resolveRuntimeModel({
     cfg: params.cfg,
     provider: params.provider,
     model: params.model,
     agentDir: params.agentDir,
-    sessionEntry: params.sessionEntry,
-    sessionStore: params.sessionStore,
-    sessionKey: params.sessionKey,
-    storePath: params.storePath,
+    sessionEntry: questionEntry,
+    ...(params.sessionStore && params.sessionKey
+      ? { sessionStore: { [params.sessionKey]: questionEntry }, sessionKey: params.sessionKey }
+      : {}),
     ...(activePoolId ? { poolId: activePoolId } : {}),
+    ...(namingRoute?.primaryProfileId ? { routeProfileId: namingRoute.primaryProfileId } : {}),
   });
+  // A waiting pick comes back only when no account that is on for Chat may answer in its place.
+  const waitingAlone =
+    authProfileId &&
+    !hasBtwProfile(authProfileId) &&
+    pickedAccountOffAlone(questionEntry, btwAuthStore, {
+      cfg: params.cfg,
+      provider: model.provider,
+      modelId: model.id,
+      ...(activePoolId ? { poolId: activePoolId } : {}),
+    }) === authProfileId
+      ? namedAccountOff({ store: btwAuthStore, profileId: authProfileId, provider: model.provider })
+      : undefined;
+  if (waitingAlone) {
+    throw new Error(accountOffMessage(btwAuthStore, waitingAlone));
+  }
+  const settledEntry = entryWithoutWaitingPick(questionEntry, hasBtwProfile);
+  const onPickedAccount =
+    authProfileId !== undefined &&
+    authProfileId === settledEntry.authProfileOverride?.trim() &&
+    sessionAccountSource(settledEntry) === "user";
+  // The accounts to ask, as for a message in the chat: its own account first, then the ones the route names.
+  const routeOrder =
+    namingRoute && !onPickedAccount
+      ? routeAccounts({
+          cfg: params.cfg,
+          store: btwAuthStore,
+          route: namingRoute,
+          ...(activePoolId ? { poolId: activePoolId } : {}),
+          ...(authProfileId ? { own: authProfileId } : {}),
+        })?.order.filter((id) => !attempt.tried.has(id))
+      : undefined;
+  if (routeOrder?.length === 0) {
+    throw new Error("Every account this question may use was asked.");
+  }
+  const toHold = pickedAccountToHold(settledEntry, btwAuthStore, model.provider, activePoolId, {
+    cfg: params.cfg,
+    modelId: model.id,
+  });
+  const held =
+    toHold && params.allowedProfileIds?.length && !params.allowedProfileIds.includes(toHold) ? undefined : toHold;
   const allowedProfiles = (() => {
+    if (held) {
+      return [held];
+    }
     if (params.allowedProfileIds && params.allowedProfileIds.length > 0) {
       return params.allowedProfileIds;
     }
     const pinnedProfileId =
       parsePinnedModelOverride(params.model).profileId ??
       resolveStoredSessionPinProfileId({
-        modelOverride: params.sessionEntry.modelOverride,
-        authProfileOverride: params.sessionEntry.authProfileOverride,
-        authProfileOverrideSource: params.sessionEntry.authProfileOverrideSource,
+        modelOverride: settledEntry.modelOverride,
+        authProfileOverride: settledEntry.authProfileOverride,
+        authProfileOverrideSource: settledEntry.authProfileOverrideSource,
         store: ensureAuthProfileStore(params.agentDir, { allowKeychainPrompt: false }),
-      }) ??
-      (() => {
-        if (params.sessionEntry.modelOverride?.trim()) {
-          return undefined;
-        }
-        const route = resolveRoute({
-          cfg: params.cfg,
-          context: {
-            ...(params.sessionKey ? { sessionId: params.sessionKey } : {}),
-            ...(sessionAgentId ? { agentId: sessionAgentId } : {}),
-            ...(sessionProjectId ? { projectId: sessionProjectId } : {}),
-            resolvedPool: { poolId: resolvedPool.poolId, source: resolvedPool.source },
-          },
-        });
-        if (
-          route.source !== "none" &&
-          route.primaryProfileId &&
-          route.primary.provider === model.provider &&
-          route.primary.model === model.id
-        ) {
-          return route.primaryProfileId;
-        }
-        return undefined;
-      })();
+      });
     if (!pinnedProfileId) {
-      return undefined;
+      return routeOrder;
     }
     try {
       return resolvePayerAffinityProfiles({
@@ -336,22 +678,77 @@ export async function runBtwSideQuestion(params: RunBtwSideQuestionParams): Prom
       return [pinnedProfileId];
     }
   })();
+  const onRouteAccounts = routeOrder !== undefined && allowedProfiles === routeOrder;
   const scopedAuthProfileId =
-    authProfileId && (!allowedProfiles || allowedProfiles.includes(authProfileId)) ? authProfileId : undefined;
-  const apiKeyInfo = await getApiKeyForModel({
-    model,
-    cfg: params.cfg,
-    ...(activePoolId ? { poolId: activePoolId } : {}),
-    ...(allowedProfiles !== undefined ? { allowedProfiles } : {}),
-    ...(scopedAuthProfileId && (!allowedProfiles || allowedProfiles.length <= 1)
-      ? { profileId: scopedAuthProfileId }
-      : scopedAuthProfileId
-        ? { preferredProfile: scopedAuthProfileId }
-        : {}),
-    agentDir: params.agentDir,
-    routableFor: "chat",
-  });
+    held ??
+    (authProfileId && (!allowedProfiles || allowedProfiles.includes(authProfileId)) ? authProfileId : undefined);
+  // While its router rests the account Arc placed the chat on, another one the chat may use answers, chosen as for a
+  // message: none that refused the model, and the placer again when the chosen one gives no key. The chat keeps its own.
+  const standInKey = async () => {
+    const { cfg, agentDir } = params;
+    const { provider, id: modelId } = model;
+    const store = ensureAuthProfileStore(agentDir, { allowKeychainPrompt: false });
+    const pool = activePoolId ? { poolId: activePoolId } : {};
+    const from = { cfg, agentDir, store, provider, modelId, ...pool };
+    const exclude = new Set(profilesRefusingModel({ provider, modelId, profileIds: Object.keys(store.profiles) }));
+    for (;;) {
+      const { profileId, allInCooldown } = selectAuthProfile({
+        ...from,
+        preferredProfile: scopedAuthProfileId,
+        exclude,
+        routableFor: "chat",
+        isPastPlanStop: planOwnStopMatcher(from),
+        chooseMove: (among) => placeMovingSession({ ...from, among }),
+      });
+      if (!profileId || allInCooldown || profileId === scopedAuthProfileId) {
+        return undefined;
+      }
+      try {
+        const only = { profileId, allowedProfiles: [profileId] };
+        return await getApiKeyForModel({ ...from, ...only, model, routableFor: "chat" });
+      } catch (error) {
+        diag.debug(`btw stand-in account gave no key: ${profileId} err=${String(error)}`);
+        exclude.add(profileId);
+      }
+    }
+  };
+  const rests =
+    !allowedProfiles &&
+    sessionAccountSource(settledEntry) === "auto" &&
+    isAccountResting(scopedAuthProfileId ?? "", model.id);
+  const standIn = rests ? await standInKey() : undefined;
+  const apiKeyInfo =
+    standIn ??
+    (await getApiKeyForModel({
+      model,
+      cfg: params.cfg,
+      ...(activePoolId ? { poolId: activePoolId } : {}),
+      ...(allowedProfiles !== undefined ? { allowedProfiles } : {}),
+      ...(onRouteAccounts
+        ? // In that order. Never as `profileId`, which would count as a hand pick and let in an account kept for those.
+          { preferredProfile: allowedProfiles?.[0], allowedInOrder: true }
+        : scopedAuthProfileId && (!allowedProfiles || allowedProfiles.length <= 1)
+          ? { profileId: scopedAuthProfileId }
+          : scopedAuthProfileId
+            ? { preferredProfile: scopedAuthProfileId }
+            : {}),
+      agentDir: params.agentDir,
+      routableFor: "chat",
+    }));
   const apiKey = requireApiKeyUnlessAwsSdk(apiKeyInfo, model.provider); // secret-scan-ok: resolved credential, no literal
+  // An answer, not an error: an error would be read for a limit or a refused model and could move to another payer.
+  const billingRefusal = sideQuestionBillingRefusal({
+    sessionEntry: params.sessionEntry,
+    agentDir: params.agentDir,
+    model,
+    auth: apiKeyInfo,
+  });
+  if (billingRefusal) {
+    return { text: billingRefusal, isError: true };
+  }
+  if (onRouteAccounts) {
+    attempt.account = apiKeyInfo.profileId;
+  }
   const accountFailureReporter = createDirectProviderAccountFailureReporter({
     provider: model.provider,
     profileId: apiKeyInfo.profileId,
@@ -439,6 +836,7 @@ export async function runBtwSideQuestion(params: RunBtwSideQuestionParams): Prom
 
       if (event.type === "text_delta") {
         sawTextEvent = true;
+        attempt.answering = true;
         answerText += event.delta;
         chunker?.append(event.delta);
         if (chunker && params.resolvedBlockStreamingBreak === "text_end") {
@@ -454,6 +852,7 @@ export async function runBtwSideQuestion(params: RunBtwSideQuestionParams): Prom
 
       if (event.type === "thinking_delta") {
         reasoningText += event.delta;
+        attempt.answering = true;
         if (params.resolvedReasoningLevel !== "off") {
           await params.opts?.onReasoningStream?.({ text: reasoningText, isReasoning: true });
         }
@@ -480,10 +879,11 @@ export async function runBtwSideQuestion(params: RunBtwSideQuestionParams): Prom
     const message = collectTextContent(finalEvent.error.content);
     const isAborted =
       params.opts?.abortSignal?.aborted || finalEvent.reason === "aborted" || finalEvent.error.stopReason === "aborted";
+    const cause = toDirectProviderError(finalEvent.error, message || "BTW failed.");
     if (!isAborted) {
-      await accountFailureReporter?.report(toDirectProviderError(finalEvent.error, message || "BTW failed."));
+      await accountFailureReporter?.report(cause);
     }
-    throw new Error(message || finalEvent.error.errorMessage || "BTW failed.");
+    throw new Error(message || finalEvent.error.errorMessage || "BTW failed.", { cause });
   }
 
   const finalMessage = finalEvent?.type === "done" ? finalEvent.message : undefined;

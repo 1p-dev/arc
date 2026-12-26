@@ -65,7 +65,7 @@ session-bound mediator), do this in the artifact:
 1. **Populate `defaultConfig.skills`** with the array of skill names
    referenced from that step. Two reasons it's config not a code
    constant: the operator can add/remove skills from
-   `/manage/flows → Configs` without a recompile, and skill renames
+   `/manage/flows → Configs` without a code change, and skill renames
    don't require touching artifact code.
 
 2. **Pass `config.skills` to `rt.callAgentText` / `rt.callAgentJson`

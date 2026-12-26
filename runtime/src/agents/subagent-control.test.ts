@@ -1,8 +1,10 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { CONTACT_FAILURE_TEXT } from "../canon/contact-failure.js";
 import type { PlayerOneConfig } from "../config/config.js";
+import { keepRunFailureReason } from "../gateway/run-failure-reason.js";
 import { INTERNAL_MESSAGE_CHANNEL } from "../utils/message-channel.js";
 import {
   __testing as subagentControlTesting,
@@ -17,6 +19,12 @@ import {
   getSubagentRunByChildSessionKey,
   resetSubagentRegistryForTests,
 } from "./subagent-registry.js";
+
+const inside = vi.hoisted(() => ({ keys: new Set<string>() }));
+vi.mock("./tools/policy/inside-session.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./tools/policy/inside-session.js")>()),
+  insideSessionPassesOn: (key: string) => inside.keys.has(key),
+}));
 
 describe("sendControlledSubagentMessage", () => {
   it("rejects runs controlled by another session", async () => {
@@ -119,6 +127,19 @@ describe("a controller's steer and message name it as their sender", () => {
       runId: "run-next",
       queued,
     });
+  });
+
+  it("tells an inside lead why its helper's run failed, and any other chat the neutral sentence", async () => {
+    keepRunFailureReason("run-next", { status: "error", error: "Work hit its weekly limit", ownerFailure: true });
+    subagentControlTesting.setDepsForTest({
+      callGateway: (async (opts: { method?: string }) =>
+        opts.method === "agent" ? { runId: "run-next" } : { status: "error", error: CONTACT_FAILURE_TEXT }) as never,
+    });
+    const send = async () => await sendControlledSubagentMessage({ cfg, controller, entry, message: "go on" });
+    inside.keys.add(LEAD);
+    expect(await send()).toMatchObject({ error: expect.stringContaining("Work hit its weekly limit") });
+    inside.keys.clear();
+    expect(await send()).toMatchObject({ error: CONTACT_FAILURE_TEXT });
   });
 
   it.each(["steer", "send"] as const)("a %s", async (action) => {

@@ -1371,6 +1371,7 @@ export function createGatewayHttpServer(opts: {
               trustedProxies,
               allowRealIpFallback,
               rateLimiter,
+              allowAuthModeNone: false,
             }),
         });
       }

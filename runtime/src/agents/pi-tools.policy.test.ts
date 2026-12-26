@@ -221,6 +221,31 @@ describe("resolveSubagentToolPolicy depth awareness", () => {
     expect(isToolAllowedByPolicyName("subagents", policy)).toBe(false);
   });
 
+  it("a manager at the maximum depth keeps subagents and still cannot spawn", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "player-one-subagent-policy-"));
+    const storePath = path.join(dir, "sessions.json");
+    const row = { updatedAt: Date.now(), spawnDepth: 2 };
+    const stamped = { subagentRole: "leaf", subagentControlScope: "none" };
+    fs.writeFileSync(
+      storePath,
+      JSON.stringify({
+        "agent:main:subagent:lead": { ...row, sessionId: "lead", role: "manager" },
+        "agent:main:subagent:lead-stamped": { ...row, ...stamped, sessionId: "lead-stamped", role: " Manager " },
+        "agent:main:subagent:worker": { ...row, sessionId: "worker", role: "worker" },
+      }),
+      "utf-8",
+    );
+    const cfg = { ...baseCfg, session: { store: storePath } } as unknown as PlayerOneConfig;
+    const allowed = (key: string) =>
+      ["subagents", "sessions_spawn", "agents_list"].filter((tool) =>
+        isToolAllowedByPolicyName(tool, resolveSubagentToolPolicyForSession(cfg, `agent:main:subagent:${key}`)),
+      );
+
+    expect(allowed("lead")).toEqual(["subagents"]);
+    expect(allowed("lead-stamped")).toEqual(["subagents"]);
+    expect(allowed("worker")).toEqual([]);
+  });
+
   it("defaults to leaf behavior when no depth is provided", () => {
     const policy = resolveSubagentToolPolicy(baseCfg);
     // Default depth=1, maxSpawnDepth=2 → orchestrator

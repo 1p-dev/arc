@@ -13,10 +13,15 @@
 import { projectParentParam } from "../../projects/parent-param.js";
 import { projectRefusalAnswer } from "../../projects/project-refusal.js";
 import { createProvisionedProject, errorMessage, readAvatar, required } from "../../projects/setup.js";
+import { isOwnerOperatorCaller } from "./agent-config-writer.js";
 import type { GatewayRequestHandlers } from "./types.js";
 
 export const projectSetupHandlers: GatewayRequestHandlers = {
-  "project.setup.create": async ({ params, respond }) => {
+  "project.setup.create": async ({ params, respond, client }) => {
+    if (client && !isOwnerOperatorCaller(client)) {
+      respond(false, { error: "owner_only", message: "Only an owner connection may create projects." });
+      return;
+    }
     try {
       const input = params ?? {};
       const result = await createProvisionedProject({

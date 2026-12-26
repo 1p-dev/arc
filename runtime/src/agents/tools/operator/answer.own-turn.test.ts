@@ -541,6 +541,73 @@ describe("operator_answer requires an operator-started or operator-joined turn",
     expect(afterClear.payload).toMatchObject({ status: "error", error: "owner_only" });
   });
 
+  it("takes no teammate's message once the operator has joined a turn a teammate started, over a fallback too", async () => {
+    const runId = "run-teammate-start-operator-joins";
+    const sessionId = "sess-teammate-start-operator-joins";
+    const pushed: object[] = [];
+    const ownerHandle = () => ({ ...makeHandle(runId, pushed), ownerTurn: true, ownerBySessionStamp: true });
+    const teammate = (text: string) =>
+      steerIntoActiveRun(sessionId, text, {
+        source: "inter_session",
+        inputProvenance: { kind: "inter_session", sourceSessionKey: "agent:other:main", origin: "operator" },
+      });
+    const start: Partial<RunStartParams> = {
+      sessionId,
+      sessionKey: SESSION_KEY,
+      runId,
+      senderIsOwner: true,
+      ownerAuthoritySource: "session-stamp",
+      inputProvenance: { kind: "inter_session", sourceSessionKey: "agent:lead:main", origin: "operator" },
+    };
+
+    const joined: Record<string, boolean> = {};
+    mockedRunEmbeddedAttempt.mockImplementationOnce(async () => {
+      const handle = ownerHandle();
+      setActiveEmbeddedRun(sessionId, handle, SESSION_KEY, "main");
+      try {
+        joined.before = teammate("First note");
+        joined.operator = steerIntoActiveRun(sessionId, "Go with the first one", {
+          source: "user",
+          inputProvenance: { kind: "external_user", sourceChannel: "webchat", origin: "operator" },
+        });
+        joined.whileQueued = teammate("Second note");
+        notifyMidTurnSteerDrained(pushed.at(-1));
+        joined.afterRead = teammate("Third note");
+      } finally {
+        clearActiveEmbeddedRun(sessionId, handle, SESSION_KEY);
+      }
+      return makeAttemptResult();
+    });
+    await runEmbeddedPiAgent({ ...overflowBaseRunParams, ...start });
+
+    mockedRunEmbeddedAttempt.mockImplementationOnce(async () => {
+      const handle = ownerHandle();
+      setActiveEmbeddedRun(sessionId, handle, SESSION_KEY, "main");
+      try {
+        joined.inFallback = teammate("Fourth note");
+      } finally {
+        clearActiveEmbeddedRun(sessionId, handle, SESSION_KEY);
+      }
+      return makeAttemptResult();
+    });
+    await runEmbeddedPiAgent({ ...overflowBaseRunParams, ...start });
+
+    expect(joined).toEqual({
+      before: true,
+      operator: true,
+      whileQueued: false,
+      afterRead: false,
+      inFallback: false,
+    });
+    // In the turn of its own it then takes, the same message may not answer the operator's question.
+    const own = await runAndAnswer({
+      ...start,
+      runId: "run-second-teammate",
+      inputProvenance: { kind: "inter_session", sourceSessionKey: "agent:other:main", origin: "operator" },
+    });
+    expect(own.payload).toMatchObject({ status: "error", error: "owner_only" });
+  });
+
   it("keeps the gate of a run id that is the chat's session id when an agentCommand turn ends, and clears a turn's own", async () => {
     const sessionId = "sess-shared-run-id";
     const ownRunId = "run-own-id";

@@ -10,6 +10,7 @@ import {
 import { openBoundaryFile, type BoundaryFileOpenResult } from "../infra/boundary-file-read.js";
 import { writeFileWithinRoot } from "../infra/fs-safe.js";
 import { PATH_ALIAS_POLICIES, type PathAliasPolicy } from "../infra/path-alias-guards.js";
+import { decodeUtf8ForEdit } from "../infra/utf8-text-edit.js";
 import { applyUpdateHunk } from "./apply-patch-update.js";
 import { toRelativeSandboxPath, resolvePathFromInput } from "./path-policy.js";
 import { assertSandboxPath } from "./sandbox-paths.js";
@@ -184,7 +185,9 @@ export async function applyPatch(input: string, options: ApplyPatchOptions): Pro
 
     const target = await resolvePatchPath(hunk.path, resolvedOptions);
     const applied = await applyUpdateHunk(target.resolved, hunk.chunks, {
-      readFile: (path) => fileOps.readFile(path, hunk.movePath ? "move" : "patch"),
+      // Decoded here, once for every way a patch reads a file: one that is not UTF-8 is refused, not rewritten.
+      readFile: async (path) =>
+        decodeUtf8ForEdit(await fileOps.readFile(path, hunk.movePath ? "move" : "patch"), target.display),
     });
 
     if (hunk.movePath) {
@@ -237,7 +240,7 @@ function formatSummary(summary: ApplyPatchSummary): string {
 }
 
 type PatchFileOps = {
-  readFile: (filePath: string, operation: AgentFileOperation) => Promise<string>;
+  readFile: (filePath: string, operation: AgentFileOperation) => Promise<Buffer>;
   writeFile: (filePath: string, content: string, operation: AgentFileOperation) => Promise<void>;
   remove: (filePath: string, operation: AgentFileOperation) => Promise<void>;
   mkdirp: (dir: string, operation: AgentFileOperation) => Promise<void>;
@@ -269,8 +272,7 @@ function resolvePatchFileOps(options: ResolvedApplyPatchOptions): PatchFileOps {
     return {
       readFile: async (filePath, operation) => {
         await assertSandboxPatchPathAllowed({ options, filePath, operation });
-        const buf = await bridge.readFile({ filePath, cwd: root });
-        return buf.toString("utf8");
+        return await bridge.readFile({ filePath, cwd: root });
       },
       writeFile: async (filePath, content, operation) => {
         await assertSandboxPatchPathAllowed({ options, filePath, operation });
@@ -290,7 +292,7 @@ function resolvePatchFileOps(options: ResolvedApplyPatchOptions): PatchFileOps {
   return {
     readFile: async (filePath, operation) => {
       if (!workspaceOnly) {
-        return (await options.protectedPathPolicy.readFile({ path: filePath, operation })).toString("utf8");
+        return await options.protectedPathPolicy.readFile({ path: filePath, operation });
       }
       const opened = await openBoundaryFile({
         absolutePath: filePath,
@@ -303,7 +305,7 @@ function resolvePatchFileOps(options: ResolvedApplyPatchOptions): PatchFileOps {
           path: opened.path,
           operation,
         });
-        return syncFs.readFileSync(opened.fd, "utf8");
+        return syncFs.readFileSync(opened.fd);
       } finally {
         syncFs.closeSync(opened.fd);
       }

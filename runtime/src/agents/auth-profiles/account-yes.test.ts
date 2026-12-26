@@ -107,6 +107,18 @@ describe("the yes, kept in the credential store", () => {
     expect(lines).toHaveLength(1);
   });
 
+  it("records no yes for chat where the account belongs out of it and its place could not be saved", async () => {
+    writeStore({ profiles: { [CODEX]: codex, [KEY]: key, "openai:other": key } });
+    await recordYesForAutomaticUses({ agentDir, now: NOW, chatStaysOff: new Set([KEY]) });
+    const after = read();
+    expect(after.accountYesSince).toBe(NOW);
+    expect(readAccountYes(after, KEY, "chat")).toBeUndefined();
+    expect(readAccountPlace(after, KEY, "chat")).toBe("not_routable");
+    // Its other uses, and every other account, are recorded as ever.
+    expect(readAccountYes(after, KEY, "spoken-replies")).toMatchObject({ by: "upgrade" });
+    expect(readAccountYes(after, "openai:other", "chat")).toMatchObject({ by: "upgrade" });
+  });
+
   it("starts keeping the yes on an empty store, so the first account's billing uses ask", () => {
     const empty: AuthProfileStore = { version: 1, profiles: {} };
     expect(recordYesInStore(empty, NOW)).toEqual({ uses: [], since: NOW });

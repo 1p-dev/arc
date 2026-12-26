@@ -20,6 +20,7 @@ import { newAccountPreview } from "../../catalog/new-account-preview.js";
 import { curatedProviderOffers } from "../../catalog/provider-offers.js";
 import { ErrorCodes } from "../protocol/index.js";
 import { connectCardFields, providersHandlers } from "./providers.js";
+import type { GatewayClient } from "./types.js";
 
 /**
  * The generic connect card's data (C3): `providers.available` rows carry the
@@ -176,13 +177,22 @@ const CREDENTIAL_REF = { source: "vault", provider: "player-one", id: "captured-
 
 type RespondCall = [boolean, unknown?, { code: number; message: string }?];
 
-async function call(method: string, params: Record<string, unknown>): Promise<RespondCall> {
+/** The operator's own page, whose connect answers for them. */
+const OPERATOR_PAGE = {
+  connect: { client: { id: "player-one-control-ui", version: "1", platform: "test", mode: "ui" } },
+} as never;
+
+async function call(
+  method: string,
+  params: Record<string, unknown>,
+  client: GatewayClient | null = null,
+): Promise<RespondCall> {
   const respond = vi.fn();
   await providersHandlers[method]({
     params,
     respond: respond as never,
     context: {} as never,
-    client: null,
+    client,
     req: { type: "req", id: "req-1", method },
     isWebchatConnect: () => false,
   });
@@ -459,7 +469,7 @@ describe("providers.available, the connectable list", () => {
 
 describe("providers.connect, answering whether the account is on a plan", () => {
   const connect = (provider: Record<string, unknown>, extra: Record<string, unknown> = {}) =>
-    call("providers.connect", { provider, credentialRef: CREDENTIAL_REF, ...extra });
+    call("providers.connect", { provider, credentialRef: CREDENTIAL_REF, ...extra }, OPERATOR_PAGE);
 
   it("stores the answer on the credential: on, off, or nothing when the connect does not answer", async () => {
     for (const [accountPlan, label, expected] of [
@@ -483,7 +493,16 @@ describe("providers.connect, answering whether the account is on a plan", () => 
       [false, "declined", "off"],
       [true, "kept", "on"],
     ] as const) {
-      const [okay] = await connect({ id: declinable, type: "openai_compat" }, { profileLabel: label, accountPlan });
+      const [okay] = await call(
+        "providers.connect",
+        {
+          provider: { id: declinable, type: "openai_compat" },
+          credentialRef: CREDENTIAL_REF,
+          profileLabel: label,
+          accountPlan,
+        },
+        OPERATOR_PAGE,
+      );
       expect(okay).toBe(true);
       const upsert = state.upserts.find((entry) => entry.profileId === `${declinable}:${label}`);
       expect(upsert?.credential.metadata?.accountPlan).toBe(expected);

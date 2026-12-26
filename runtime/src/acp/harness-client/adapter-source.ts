@@ -102,5 +102,5 @@ export function describeAdapterFetchFailure(params: {
   if (!spec || !failure) {
     return undefined;
   }
-  return `Player One couldn't fetch its ${params.harness} adapter (${spec}): ${failure.reason}`;
+  return `Arc couldn't fetch its ${params.harness} adapter (${spec}): ${failure.reason}`;
 }

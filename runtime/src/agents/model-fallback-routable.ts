@@ -19,9 +19,10 @@ import { authProfileDisplayName } from "../canon/account-name.js";
 import { isOperatorDisableActive } from "../canon/availability.js";
 import type { TraceStep } from "../canon/displacement.js";
 import { rowDropReason } from "../canon/model-routability.js";
-import { describeProviderAccount } from "../canon/provider-account-subject.js";
+import { accountNamingKind, describeProviderAccount } from "../canon/provider-account-subject.js";
 import { curatedBareModelCandidates } from "../catalog/curated-models.js";
 import { accountKindForCredential } from "./account-plan-predicate.js";
+import { type StoredProfileBill, storedProfileBill } from "./auth-profiles/may-bill.js";
 import { resolveProviderAccountRoutability } from "./auth-profiles/routability.js";
 import type { AuthProfileStore } from "./auth-profiles/types.js";
 import { isProfileInCooldown } from "./auth-profiles/usage.js";
@@ -104,14 +105,15 @@ export type KeyThatCouldServe = {
   subject: string;
   /** The model the key would serve, as `provider/model`. */
   ref: string;
+  /** What a use of that model adds to a bill. Left out, it bills. */
+  bill?: StoredProfileBill;
 };
 
 /**
  * Keys that could answer now but were kept out: an eligible account of an
  * attempted provider (or of another provider that serves the same model) that
- * is not routable, is not switched off, and is not itself cooling. Only keys
- * that bill per token are named, since a plan account is never kept out by the
- * default.
+ * is not routable, is not switched off, and is not itself cooling. A plan's
+ * account the operator keeps out is named too, with what is known of its bill.
  */
 export function resolveKeysThatCouldServe(params: {
   store: AuthProfileStore | null;
@@ -152,7 +154,7 @@ export function resolveKeysThatCouldServe(params: {
         const credential = store.profiles[profileId]; // secret-scan-ok -- typed runtime value, not a literal secret
         const viaLabel = isVirtualAccountCredential(credential) ? credential.via.label : undefined;
         const accountKind = credential
-          ? (accountKindForCredential(credential.provider, credential) ?? credential.type)
+          ? accountNamingKind(accountKindForCredential(credential.provider, credential), credential)
           : "api";
         const { subject } = describeProviderAccount({
           provider: credential?.provider ?? provider,
@@ -161,7 +163,13 @@ export function resolveKeysThatCouldServe(params: {
           accountKind,
           ...(viaLabel ? { viaLabel } : {}),
         });
-        found.set(profileId, { provider, profileId, subject, ref: `${provider}/${attempt.model}` });
+        found.set(profileId, {
+          provider,
+          profileId,
+          subject,
+          ref: `${provider}/${attempt.model}`,
+          bill: storedProfileBill(store, profileId, attempt.model, provider),
+        });
       }
     }
   }

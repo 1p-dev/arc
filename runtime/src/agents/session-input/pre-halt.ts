@@ -18,19 +18,17 @@
  * manager or the operator resumes it, `liftsHalt`), unchanged here.
  */
 import { SessionStore } from "../../config/sessions/session-store.js";
-import { isSessionHalted, liftsHalt, resolveTurnSenderSession } from "../../gateway/session-lifecycle-state.js";
+import { isSessionHalted } from "../../gateway/session-lifecycle-state.js";
 import { loadSessionEntry } from "../../gateway/session-utils.js";
 import { fencedSessions } from "../halt-fence.js";
 import { haltedInputOf, keptHaltedInputs } from "../halted-inputs.js";
+import { haltedRowRule } from "./halted-row.js";
 import type { SessionInputPreHaltGuard } from "./service.js";
 
 export function createGatewayPreHaltGuard(): SessionInputPreHaltGuard {
   return {
     heldSessions: () => fencedSessions(),
-    shouldDrop: (item) => {
-      const haltedAt = loadSessionEntry(item.sessionKey).entry?.haltedAt;
-      return typeof haltedAt === "number" && item.createdAt < haltedAt;
-    },
+    shouldDrop: (item) => haltedRowRule(item, loadSessionEntry(item.sessionKey).entry, isSessionHalted) === "drop",
     keep: async (item) => {
       const kept = haltedInputOf({
         idempotencyKey: item.idempotencyKey,
@@ -53,24 +51,8 @@ export function createGatewayPreHaltGuard(): SessionInputPreHaltGuard {
       });
     },
     holdAfterHalt: async (item) => {
-      const input = item.payload.input;
-      // A teammate's own message only. The operator's lifts the halt at its door (`chat.send`), and a timer, a
-      // callback or the runtime's own entry is the session's, as before.
-      if (input?.kind !== "user") {
-        return "run";
-      }
-      const provenance = input.inputProvenance;
-      if (provenance?.kind !== "inter_session" || provenance.sourceTool !== "teammate") {
-        return "run";
-      }
       const loaded = loadSessionEntry(item.sessionKey);
-      const haltedAt = loaded.entry?.haltedAt;
-      if (!loaded.entry || typeof haltedAt !== "number" || item.createdAt < haltedAt) {
-        return "run";
-      }
-      // Its lead's message resumes it, and runs.
-      const from = resolveTurnSenderSession(input);
-      if (from && liftsHalt({ entry: loaded.entry, from: { sessionKey: from }, senderHalted: isSessionHalted(from) })) {
+      if (haltedRowRule(item, loaded.entry, isSessionHalted) !== "hold") {
         return "run";
       }
       const held = haltedInputOf({

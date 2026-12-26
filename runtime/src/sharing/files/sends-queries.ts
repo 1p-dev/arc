@@ -148,6 +148,19 @@ export function unseenEntriesFor(shareLocalId: string, senderParticipantId: stri
   return Number(row?.unseen ?? 0);
 }
 
+/** Landed sends of live shares that wait with no entry written, oldest first: what a restart may owe the chat. */
+export function unwrittenArrivals(): ShareSendRecord[] {
+  const rows = db()
+    .prepare(
+      `SELECT s.* FROM share_sends s JOIN shares h ON h.local_id = s.share_local_id
+        WHERE s.direction = 'received' AND s.state = 'arrived' AND s.waiting = 1 AND s.entry_written = 0
+          AND s.incoming_path IS NOT NULL AND h.state = 'active'
+        ORDER BY s.created_at, s.rowid`,
+    )
+    .all() as Row[];
+  return rows.map(rowToShareSend).filter((send): send is ShareSendRecord => send !== null);
+}
+
 /** Received sends waiting for a turn, per sender and document, in these shares. */
 export function waitingSendCounts(
   shareLocalIds: readonly string[],

@@ -41,8 +41,10 @@ const { createA2aTestEnvironment } = await import("../../a2a/a2a.test-helpers.js
 const { closeChatCatalogDbForTests, getChat, setChatCatalogDbPathForTests } =
   await import("../../chat-catalog/store.js");
 const { closeSessionsDb, setSessionsDbPathForTests } = await import("../../config/sessions/sessions-db.js");
+const { sessionIndexGetSessionId } = await import("../../chat-catalog/session-index.js");
 const { createProject, getSessionProjectId } = await import("../../projects/store.js");
 const { loadSessionEntry } = await import("../session-utils.js");
+const { trashHandlers } = await import("./trash.js");
 
 let env: ReturnType<typeof createA2aTestEnvironment>;
 
@@ -101,6 +103,27 @@ describe("sessions.create with a project", () => {
     expect(answer).toMatchObject({ ok: true, payload: { key } });
     expect(getSessionProjectId(key)).toBe(project.id);
     expect(sent.calls).toEqual([{ sessionKey: key, projectAtSend: project.id }]);
+  });
+
+  it("names the chat's session id in its catalogue row, so it can go to Trash by its key before any turn", async () => {
+    const project = createProject({ name: "Pricing" });
+    const key = "agent:research:aa:harness-unsent";
+
+    const answer = await create({ key, agentId: "research", projectId: project.id });
+
+    expect(answer.ok).toBe(true);
+    const sessionId = loadSessionEntry(key).entry?.sessionId;
+    expect(sessionId).toBeTruthy();
+    expect(sessionIndexGetSessionId(key)).toBe(sessionId);
+
+    let moved: { ok: boolean; payload?: unknown } | undefined;
+    await trashHandlers["trash.move"]({
+      params: { type: "chat", key },
+      respond: (ok: boolean, payload?: unknown) => {
+        moved = { ok, payload };
+      },
+    } as never);
+    expect(moved).toMatchObject({ ok: true, payload: { moved: true, sessionKeys: [key] } });
   });
 
   it("refuses an unknown project before it makes anything", async () => {

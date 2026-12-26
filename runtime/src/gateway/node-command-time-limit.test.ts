@@ -3,6 +3,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import type { ExecuteNodeHostCommandParams } from "../agents/bash-tools.exec-host-node.js";
 import { loadOrCreateDeviceIdentity } from "../infra/device-identity.js";
 import { DEFAULT_EXEC_APPROVAL_TIMEOUT_MS, loadExecApprovals, saveExecApprovals } from "../infra/exec-approvals.js";
+import { resetNodeRunReportsForTests } from "../infra/node-run-reports.js";
 import { captureEnv } from "../test-utils/env.js";
 import { buildSystemRunPreparePayload } from "../test-utils/system-run-prepare-payload.js";
 import { GATEWAY_CLIENT_MODES, GATEWAY_CLIENT_NAMES } from "../utils/message-channel.js";
@@ -12,7 +13,8 @@ import { connectOk, installGatewayTestHooks, rpcReq, startServerWithClient } fro
 
 /**
  * How long a command on a paired computer is waited for (`agents/bash-tools.exec-host-node.ts`): the real exec path,
- * gateway and sockets, with a stand-in computer that answers when the test says. Only `setTimeout` is played.
+ * gateway and sockets, with a stand-in computer that answers when the test says. Only `setTimeout` is played. Also how
+ * often its result is reported: the computer sends an event as well as its answer (`infra/node-run-reports.ts`).
  */
 
 const followups = vi.hoisted(() => ({ send: vi.fn(async (_params: unknown) => {}) }));
@@ -20,6 +22,18 @@ const followups = vi.hoisted(() => ({ send: vi.fn(async (_params: unknown) => {}
 vi.mock("../agents/bash-tools.exec-approval-followup.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../agents/bash-tools.exec-approval-followup.js")>()),
   sendExecApprovalFollowup: followups.send,
+}));
+
+const notices = vi.hoisted(() => ({
+  deliver: vi.fn(async (_params: { input: { type: string; text: string } }) => ({
+    deliveryId: "delivery-1",
+    status: "queued" as const,
+  })),
+}));
+
+vi.mock("../agents/session-input/system-delivery.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../agents/session-input/system-delivery.js")>()),
+  deliverSystemSessionInput: notices.deliver,
 }));
 
 const { executeNodeHostCommand } = await import("../agents/bash-tools.exec-host-node.js");
@@ -95,6 +109,25 @@ async function answer(invoke: Invoke, payload: Record<string, unknown>): Promise
   });
 }
 
+/**
+ * The event a computer sends when a command ends, before its answer; `over` changes what it says. It keeps quiet when
+ * the request asked for that. Resolves once the gateway has taken it.
+ */
+async function tellFinished(invoke: Invoke, over: Record<string, unknown> = {}): Promise<void> {
+  const { runId, sessionKey, suppressNotifyOnExit } = JSON.parse(invoke.paramsJSON ?? "{}") as Record<string, unknown>;
+  const ended = { exitCode: 0, timedOut: false, output: "all built" };
+  await computer.request("node.event", {
+    event: "exec.finished",
+    payloadJSON: JSON.stringify({ sessionKey, runId, suppressNotifyOnExit, host: "node", ...ended, ...over }),
+  });
+}
+
+/** The notices about commands that reached the chat. */
+function commandNotices(): string[] {
+  const inputs = notices.deliver.mock.calls.map(([sent]) => sent.input);
+  return inputs.filter((input) => input.type === "exec-event").map((input) => input.text);
+}
+
 function run(params: Partial<ExecuteNodeHostCommandParams>) {
   return executeNodeHostCommand({
     command: "make all",
@@ -163,6 +196,8 @@ afterAll(async () => {
 beforeEach(() => {
   held = [];
   followups.send.mockClear();
+  notices.deliver.mockClear();
+  resetNodeRunReportsForTests();
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"], shouldAdvanceTime: true });
 });
 
@@ -170,22 +205,23 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+/** Approves the command and returns what the computer was asked once it runs. */
+async function approved(params: Partial<ExecuteNodeHostCommandParams>): Promise<Invoke> {
+  const pending = await run({ ask: "always", ...params });
+  const { approvalId } = pending.details as { approvalId?: string };
+  const resolved = await rpcReq(started.ws, "exec.approval.resolve", { id: approvalId, decision: "allow-once" });
+  expect(resolved.ok).toBe(true);
+  return await asked();
+}
+
+/** The follow-up an approved command's result comes in. */
+async function report(): Promise<string> {
+  await vi.waitFor(() => expect(followups.send).toHaveBeenCalled(), { timeout: REAL_WAIT_MS });
+  expect(followups.send).toHaveBeenCalledOnce();
+  return JSON.stringify(followups.send.mock.calls[0]?.[0]);
+}
+
 describe("an approved command on a paired computer", () => {
-  /** Approves the command and returns what the computer was asked once it runs. */
-  async function approved(params: Partial<ExecuteNodeHostCommandParams>): Promise<Invoke> {
-    const pending = await run({ ask: "always", ...params });
-    const { approvalId } = pending.details as { approvalId?: string };
-    const resolved = await rpcReq(started.ws, "exec.approval.resolve", { id: approvalId, decision: "allow-once" });
-    expect(resolved.ok).toBe(true);
-    return await asked();
-  }
-
-  async function report(): Promise<string> {
-    await vi.waitFor(() => expect(followups.send).toHaveBeenCalled(), { timeout: REAL_WAIT_MS });
-    expect(followups.send).toHaveBeenCalledOnce();
-    return JSON.stringify(followups.send.mock.calls[0]?.[0]);
-  }
-
   it.each([
     ["with no limit of its own", {}],
     ["started in the background", { startRequested: true }],
@@ -265,5 +301,122 @@ describe("a command that needs no approval on a paired computer", () => {
     await vi.advanceTimersByTimeAsync(4 * SECOND);
     await call.settled;
     expect(call.state.error).toContain("node invoke timed out");
+  });
+});
+
+describe("how often a command on a paired computer is reported", () => {
+  it.each([
+    ["before its answer", true],
+    ["after its answer", false],
+  ])("once for a command without approval, with the computer's event %s", async (_name, eventFirst) => {
+    const call = watch(run({}));
+    const invoke = await asked();
+    if (eventFirst) {
+      await tellFinished(invoke);
+    }
+    await answer(invoke, finished);
+    await call.settled;
+    if (!eventFirst) {
+      await tellFinished(invoke);
+    }
+
+    expect(call.state.value?.content).toEqual([{ type: "text", text: "all built" }]);
+    expect(commandNotices()).toEqual([]);
+  });
+
+  it("once for an approved command", async () => {
+    const invoke = await approved({});
+    await tellFinished(invoke);
+    await answer(invoke, finished);
+
+    expect(await report()).toContain("all built");
+    expect(commandNotices()).toEqual([]);
+  });
+
+  it("once for a command the computer refuses to run", async () => {
+    const call = watch(run({}));
+    const invoke = await asked();
+    const { runId, sessionKey } = JSON.parse(invoke.paramsJSON ?? "{}") as Record<string, string>;
+    await computer.request("node.event", {
+      event: "exec.denied",
+      payloadJSON: JSON.stringify({ sessionKey, runId, host: "node", command: "make all", reason: "security=deny" }),
+    });
+    await computer.request("node.invoke.result", {
+      id: invoke.id,
+      nodeId: invoke.nodeId,
+      ok: false,
+      error: { code: "UNAVAILABLE", message: "exec is off on this computer" },
+    });
+    await call.settled;
+
+    expect(call.state.error).toContain("exec is off on this computer");
+    expect(commandNotices()).toEqual([]);
+  });
+
+  it("by the computer's event when the command outlives the wait for its answer", async () => {
+    const call = watch(run({}));
+    const invoke = await asked();
+    await vi.advanceTimersByTimeAsync(32 * SECOND);
+    await call.settled;
+    expect(call.state.error).toContain("node invoke timed out");
+    expect(commandNotices()).toEqual([]);
+
+    await tellFinished(invoke);
+    expect(commandNotices()).toEqual([expect.stringContaining("all built")]);
+  });
+
+  it("by the computer's event, already here, when the answer itself is lost", async () => {
+    const call = watch(run({}));
+    const invoke = await asked();
+    await tellFinished(invoke);
+    expect(commandNotices()).toEqual([]);
+
+    await vi.advanceTimersByTimeAsync(32 * SECOND);
+    await call.settled;
+    await vi.waitFor(() => expect(commandNotices()).toEqual([expect.stringContaining("all built")]));
+  });
+
+  it("by the computer's event when an approved command's answer is lost", async () => {
+    const invoke = await approved({ timeoutSec: 40 });
+    await tellFinished(invoke);
+    expect(commandNotices()).toEqual([]);
+
+    await vi.advanceTimersByTimeAsync(46 * SECOND);
+    expect(await report()).toContain("invoke-failed");
+    await vi.waitFor(() => expect(commandNotices()).toEqual([expect.stringContaining("all built")]));
+  });
+
+  it.each([
+    ["in a chat", {}],
+    ["in no chat", { sessionKey: undefined }],
+  ])("apart from another chat's command with the same run id, for a command %s", async (_name, params) => {
+    const call = watch(run(params));
+    const invoke = await asked();
+    await tellFinished(invoke, { sessionKey: "agent:main:other", output: "the other chat's" });
+    expect(commandNotices()).toEqual([expect.stringContaining("the other chat's")]);
+
+    // A computer that was given no chat says "node" in its event.
+    await tellFinished(invoke, "sessionKey" in params ? { sessionKey: "node" } : {});
+    await answer(invoke, finished);
+    await call.settled;
+    expect(commandNotices()).toHaveLength(1);
+  });
+
+  it("by the computer's event when the turn is stopped while it waits", async () => {
+    const stop = new AbortController();
+    const call = watch(run({ signal: stop.signal }));
+    const invoke = await asked();
+    stop.abort(new Error("stopped by the operator"));
+    await call.settled;
+    expect(call.state.error).toContain("stopped by the operator");
+
+    await tellFinished(invoke);
+    await answer(invoke, finished);
+    expect(commandNotices()).toEqual([expect.stringContaining("all built")]);
+  });
+
+  it("by the computer's event for a run nobody here waits for", async () => {
+    await tellFinished({ id: "i", nodeId: "n", command: "system.run", paramsJSON: '{"runId":"run-from-elsewhere"}' });
+    expect(commandNotices()).toEqual([expect.stringContaining("run-from-elsewhere")]);
   });
 });

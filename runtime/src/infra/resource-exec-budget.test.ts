@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { PlayerOneConfig } from "../config/config.js";
+import { EXEC_SCOPE_MEMORY_BUDGET_HIGH_HEADROOM_BYTES } from "./exec-systemd-scope.js";
 import {
+  EXEC_SMALL_COMMAND_ALLOWANCE_MIB,
   resolveExecScopeAdmissionEnvelope,
   applyExecNodeHeap,
   bindExecMemoryReservation,
@@ -191,13 +193,13 @@ describe("exec memory admission", () => {
     expect(first.allowed && second.allowed).toBe(true);
 
     const refused = reserveExecMemoryBudget(
-      { ...params, requestedMemoryMiB: 128 },
+      { ...params, requestedMemoryMiB: 256 },
       { sessionKey: "agent:main:aa:mine" },
     );
     expect(refused.allowed).toBe(false);
     if (!refused.allowed) {
       expect(refused.reason).toContain("0 MiB remains");
-      expect(refused.reason).toContain("128 MiB command minimum");
+      expect(refused.reason).toContain("256 MiB command minimum");
       expect(refused.reason).toContain("Held now: 2 reservation(s) totalling 3072 MiB");
       expect(refused.reason).toContain("agent main, session agent:main:aa:chat-one");
       expect(refused.reason).toContain("session agent:main:aa:chat-two");
@@ -209,6 +211,39 @@ describe("exec memory admission", () => {
     resetExecMemoryReservationsForTests();
     const memory = reserveExecMemoryBudget({ containerLimitBytes: 4 * GIB, containerWorkingSetBytes: 3.8 * GIB });
     expect(!memory.allowed && memory.reason).not.toContain("Held now");
+  });
+
+  it("admits small commands while larger ones hold the whole pool, up to the allowance", () => {
+    const params = { containerLimitBytes: 8 * GIB, containerWorkingSetBytes: 1 * GIB };
+    // Four 1 GiB commands hold the 4 GiB pool.
+    for (let index = 0; index < 4; index += 1) {
+      expect(reserveExecMemoryBudget({ ...params, requestedMemoryMiB: 1024 }).allowed).toBe(true);
+    }
+    // Anything larger than the lightweight size still waits for the pool.
+    expect(reserveExecMemoryBudget(params).allowed).toBe(false);
+    expect(reserveExecMemoryBudget({ ...params, requestedMemoryMiB: 129 }).allowed).toBe(false);
+
+    const small = { ...params, requestedMemoryMiB: 128 };
+    const first = reserveExecMemoryBudget(small);
+    expect(first.allowed && first.budget?.memoryLimitBytes).toBe(128 * MIB);
+    expect(reserveExecMemoryBudget(small).allowed).toBe(true);
+    // The allowance is spent: the next one waits like any other.
+    const third = reserveExecMemoryBudget(small);
+    expect(!third.allowed && third.constraint).toBe("reservations");
+  });
+
+  it("gives small commands no allowance when measured memory has no room", () => {
+    const refused = decide({
+      containerWorkingSetBytes: 4.5 * GIB,
+      activeReservedBytes: Math.floor(6 * GIB * 0.5),
+      requestedMemoryMiB: 128,
+    });
+    expect(refused.allowed).toBe(false);
+    expect(!refused.allowed && refused.constraint).toBe("measured-memory");
+  });
+
+  it("keeps the allowance within the headroom the exec scope caps leave above the pool", () => {
+    expect(EXEC_SMALL_COMMAND_ALLOWANCE_MIB * MIB).toBeLessThanOrEqual(EXEC_SCOPE_MEMORY_BUDGET_HIGH_HEADROOM_BYTES);
   });
 
   it("admits a second command within the protected pool on a 4 GiB instance", () => {

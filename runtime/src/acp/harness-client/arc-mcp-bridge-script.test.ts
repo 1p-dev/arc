@@ -221,7 +221,7 @@ describe("Arc's MCP bridge", () => {
     ]);
     expect(code).toBe(0);
     expect(answers).toEqual([
-      { jsonrpc: "2.0", id: 7, error: { code: -32000, message: "Player One's MCP could not be reached." } },
+      { jsonrpc: "2.0", id: 7, error: { code: -32000, message: "Arc's MCP could not be reached." } },
     ]);
   });
 

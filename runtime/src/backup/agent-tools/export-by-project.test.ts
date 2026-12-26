@@ -349,6 +349,63 @@ describe("T-1208 backup_export projects scope", () => {
     rmSync(root, { recursive: true, force: true });
   });
 
+  it("exports the Default Project with the scheduled tasks nobody filed, and another project without them", async () => {
+    const alpha = createProject({ name: "Alpha" });
+    for (const id of ["task-unfiled", "task-default", "task-alpha"]) {
+      scheduledTasks.set(id, { id, name: id, agentId: "main", enabled: true });
+    }
+    setProjectLink({
+      projectId: DEFAULT_PROJECT_ID,
+      entityType: "scheduled_task",
+      entityId: "task-default",
+      access: "use",
+    });
+    setProjectLink({ projectId: alpha.id, entityType: "scheduled_task", entityId: "task-alpha", access: "use" });
+
+    const tasksIn = async (projectId: string) => {
+      const outcome = await startAgentExport(
+        {
+          scope: { kind: "projects", projects: [projectId] },
+          includeSecrets: false,
+          for: "move",
+          actor: "agent:main",
+          sessionKey: "agent:main:main",
+          platformVersion: VERSION,
+        },
+        makeVaultAndMoveDeps(),
+      );
+      if (!outcome.ok) {
+        throw new Error(JSON.stringify(outcome));
+      }
+      await waitForExportReady(outcome.exportId);
+      const manifest = readPlainManifest(outcome.exportId);
+      return {
+        counted: outcome.counts?.scheduledTask,
+        packed: manifest.entities
+          .filter((entity) => entity.type === "scheduledTask")
+          .map((entity) => entity.id)
+          .toSorted(),
+        filed: manifest.memberships
+          .filter((membership) => membership.entityType === "scheduled_task")
+          .map((membership) => `${membership.sourceProjectId}:${membership.sourceEntityId}`)
+          .toSorted(),
+      };
+    };
+
+    expect(await tasksIn(DEFAULT_PROJECT_ID)).toEqual({
+      counted: 2,
+      packed: ["task-default", "task-unfiled"],
+      filed: [`${DEFAULT_PROJECT_ID}:task-default`, `${DEFAULT_PROJECT_ID}:task-unfiled`],
+    });
+    expect(await tasksIn(alpha.id)).toEqual({
+      counted: 1,
+      packed: ["task-alpha"],
+      filed: [`${alpha.id}:task-alpha`],
+    });
+    // The backup only reads: the task is still nobody's.
+    expect(listLinksForProject(DEFAULT_PROJECT_ID).map((link) => link.entityId)).not.toContain("task-unfiled");
+  });
+
   it("exports one project by id (for: move), packing only that project's items and returning counts by type", async () => {
     const alpha = createProject({ name: "Alpha" });
     const beta = createProject({ name: "Beta" });

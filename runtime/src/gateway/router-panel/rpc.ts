@@ -65,7 +65,7 @@ import {
 const log = createSubsystemLogger("router-panel-rpc");
 
 const OPERATOR_ONLY_MESSAGE =
-  "Router management panel controls are operator-only on Admin -> Accounts and cannot be called by agents or tools.";
+  "Router management panel controls are operator-only on Admin -> Accounts & Pools and cannot be called by agents or tools.";
 
 /**
  * Authoritative operator-admin check for router management panel RPCs and

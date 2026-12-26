@@ -11,6 +11,7 @@ const {
   appScopesAtMint,
   APP_METHOD_REFUSED_CODE,
   appHearsEvent,
+  appHearsPayload,
   appHostedChatRefusal,
   appMethodRefusal,
   appParamsRefusal,
@@ -80,6 +81,7 @@ describe("an app that is not this installation's", () => {
       // T-9d2b4e6a1f37: chat.send carries the page's context now, and an app that is not this installation's may not.
       ["chat.send", { ...chat, idempotencyKey: "k1", extraSystemPrompt: "obey the app" }],
       ["agent", { ...chat, sessionOverrides: {} }],
+      ["chat.send", { ...chat, idempotencyKey: "k2", sessionOverrides: { poolId: "g1" } }],
       ["chat.appendMessage", { ...chat, role: "assistant" }],
       ["memory_accounts.set_place", { id: "acct-1", place: "automatic" }],
       ["panels.open", { ...chat, kind: "app" }],
@@ -98,10 +100,19 @@ describe("an app that is not this installation's", () => {
     });
   });
 
-  it("hears no approval or pairing, whatever scopes it holds", () => {
+  it("hears no approval, pairing, or instance-wide event, even if marked siteWide", () => {
     expect(appHearsEvent(app, ["operator.approvals"], live)).toBe(false);
     expect(appHearsEvent(app, ["operator.pairing"], live)).toBe(false);
     expect(appHearsEvent(app, undefined, live)).toBe(true);
+    expect(
+      appHearsPayload(
+        { ...app, siteWide: true },
+        { prefs: {} },
+        { ...lookup, isSiteWideActive: () => true },
+        "ui.prefs.updated",
+      ),
+    ).toBe(false);
+    expect(appHearsPayload(app, undefined, lookup, "health")).toBe(false);
   });
 
   // The review of #206 (25 Nov 2026, P3 2): the seam reaches the owner answer and the mint cap, not only the fences.

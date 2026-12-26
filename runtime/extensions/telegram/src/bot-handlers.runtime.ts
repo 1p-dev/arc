@@ -1,7 +1,6 @@
 import type { Message, ReactionTypeEmoji } from "@grammyjs/types";
 import { isEmbeddedPiRunSteerEligible } from "player-one/plugin-sdk/agent-runtime";
 import { resolveAgentDir, resolveDefaultAgentId } from "player-one/plugin-sdk/agent-runtime";
-import { resolveDefaultModelForAgent } from "player-one/plugin-sdk/agent-runtime";
 import { resolveChannelConfigWrites } from "player-one/plugin-sdk/channel-config-helpers";
 import { shouldDebounceTextInbound } from "player-one/plugin-sdk/channel-inbound";
 import { createInboundDebouncer, resolveInboundDebounceMs } from "player-one/plugin-sdk/channel-inbound";
@@ -9,18 +8,18 @@ import {
   buildCommandsMessagePaginated,
   buildCommandsPaginationKeyboard,
   formatModelsAvailableHeader,
-  resolveCommandAuthorization,
+  isChannelOwnerSender,
+  resolveChannelEventOrigin,
   resolveStoredModelOverride,
 } from "player-one/plugin-sdk/command-auth";
 import { writeConfigFile } from "player-one/plugin-sdk/config-runtime";
-import { SessionStore, upsertSessionStoreEntry } from "player-one/plugin-sdk/config-runtime";
+import { SessionStore } from "player-one/plugin-sdk/config-runtime";
 import type { DmPolicy } from "player-one/plugin-sdk/config-runtime";
 import type {
   TelegramDirectConfig,
   TelegramGroupConfig,
   TelegramTopicConfig,
 } from "player-one/plugin-sdk/config-runtime";
-import { applyModelOverrideToSessionEntry } from "player-one/plugin-sdk/config-runtime";
 import {
   buildPluginBindingResolvedText,
   parsePluginBindingApprovalCustomId,
@@ -788,30 +787,14 @@ export const registerTelegramHandlers = ({
     return { allowed: true };
   };
 
-  /** Whether this sender is the owner, by their own Telegram id; false when it cannot be told. */
-  const isOwnerSender = (params: { cfg: typeof cfg; chatId: number; senderId: string }): boolean => {
-    if (!params.senderId) {
-      return false;
-    }
-    try {
-      const auth = resolveCommandAuthorization({
-        ctx: {
-          Provider: "telegram",
-          Surface: "telegram",
-          OriginatingChannel: "telegram",
-          AccountId: accountId,
-          ChatType: "direct",
-          From: `telegram:${params.chatId}`,
-          SenderId: params.senderId,
-        },
-        cfg: params.cfg,
-        commandAuthorized: true,
-      });
-      return auth.senderIsOwner === true && auth.ownerAuthoritySource !== "none";
-    } catch {
-      return false;
-    }
-  };
+  /** The sender of a Telegram event, addressed by the chat they wrote in, as the shared owner check reads it. */
+  const telegramSender = (params: { cfg: typeof cfg; chatId: number; senderId: string }) => ({
+    cfg: params.cfg,
+    channel: "telegram",
+    accountId,
+    senderId: params.senderId,
+    from: `telegram:${params.chatId}`,
+  });
 
   // Handle emoji reactions to messages.
   bot.on("message_reaction", async (ctx) => {
@@ -926,22 +909,11 @@ export const registerTelegramHandlers = ({
         parentPeer,
       });
       const sessionKey = route.sessionKey;
-      let reactionOrigin: "operator" | "contact" | "direct" | "group";
-      if (isGroup) {
-        reactionOrigin = "group";
-      } else {
-        if (isOwnerSender({ cfg: freshCfg, chatId, senderId })) {
-          reactionOrigin = "operator";
-        } else {
-          const tokens = new Set(sessionKey.trim().toLowerCase().split(":").filter(Boolean));
-          reactionOrigin =
-            tokens.has("group") || tokens.has("channel")
-              ? "group"
-              : tokens.has("direct") || tokens.has("dm")
-                ? "direct"
-                : "contact";
-        }
-      }
+      const reactionOrigin = resolveChannelEventOrigin({
+        ...telegramSender({ cfg: freshCfg, chatId, senderId }),
+        chatType: isGroup ? "group" : "direct",
+        sessionKey,
+      });
 
       // Enqueue system event for each added reaction.
       for (const r of addedReactions) {
@@ -984,6 +956,9 @@ export const registerTelegramHandlers = ({
       const threadId = resolvedThreadId ?? dmThreadId;
       const key = `text:${chatId}:${threadId ?? "main"}:${senderId}`;
       const existing = textFragmentBuffer.get(key);
+      // A joined message keeps its first part's fields and joins only the parts' own text. A forwarded part's text is
+      // someone else's, so it joins only a forward, never the sender's own text, nor the sender's own text a forward.
+      const isForward = resolveTelegramDebounceLane(msg) === "forward";
 
       if (existing) {
         const last = existing.messages.at(-1);
@@ -991,7 +966,11 @@ export const registerTelegramHandlers = ({
         const lastReceivedAtMs = last?.receivedAtMs ?? nowMs;
         const idGap = typeof lastMsgId === "number" ? msg.message_id - lastMsgId : Infinity;
         const timeGapMs = nowMs - lastReceivedAtMs;
+        const firstIsForward = existing.messages[0]
+          ? resolveTelegramDebounceLane(existing.messages[0].msg) === "forward"
+          : false;
         const canAppend =
+          isForward === firstIsForward &&
           idGap > 0 &&
           idGap <= TELEGRAM_TEXT_FRAGMENT_MAX_ID_GAP &&
           timeGapMs >= 0 &&
@@ -1298,6 +1277,12 @@ export const registerTelegramHandlers = ({
       const callbackConversationId = messageThreadId != null ? `${chatId}:topic:${messageThreadId}` : String(chatId);
       const pluginBindingApproval = parsePluginBindingApprovalCustomId(data);
       if (pluginBindingApproval) {
+        const approvalCfg = telegramDeps.loadConfig();
+        if (!isChannelOwnerSender(telegramSender({ cfg: approvalCfg, chatId, senderId }))) {
+          logVerbose(`Blocked telegram plugin binding approval from non-owner ${senderId || "unknown"}`);
+          await answerPress("Only the owner can approve bindings.");
+          return;
+        }
         const resolved = await resolvePluginConversationBindingApproval({
           approvalId: pluginBindingApproval.approvalId,
           decision: pluginBindingApproval.decision,
@@ -1397,7 +1382,11 @@ export const registerTelegramHandlers = ({
           return;
         }
 
-        const agentId = paginationMatch[2]?.trim() || resolveDefaultAgentId(runtimeCfg);
+        const requestedAgentId = paginationMatch[2]?.trim();
+        const agentId =
+          requestedAgentId && isChannelOwnerSender(telegramSender({ cfg: runtimeCfg, chatId, senderId }))
+            ? requestedAgentId
+            : resolveDefaultAgentId(runtimeCfg);
         const skillCommands = telegramDeps.listSkillCommandsForAgents({
           cfg: runtimeCfg,
           agentIds: [agentId],
@@ -1512,7 +1501,7 @@ export const registerTelegramHandlers = ({
             agentDir: resolveAgentDir(cfg, currentSessionState.agentId),
             sessionEntry: currentSessionState.sessionEntry,
             accountChat: {
-              forOwner: isOwnerSender({ cfg: runtimeCfg, chatId, senderId }),
+              forOwner: isChannelOwnerSender(telegramSender({ cfg: runtimeCfg, chatId, senderId })),
               // `isGroup` leaves channels out here; the account shows in a private chat alone.
               isGroup: callbackMessage.chat.type !== "private",
             },
@@ -1546,51 +1535,22 @@ export const registerTelegramHandlers = ({
             return;
           }
 
-          // Directly set model override in session
-          try {
-            // Get session store path
-            const storePath = telegramDeps.resolveStorePath(cfg.session?.store, {
-              agentId: sessionState.agentId,
-            });
-
-            const resolvedDefault = resolveDefaultModelForAgent({
-              cfg,
-              agentId: sessionState.agentId,
-            });
-            const isDefaultSelection =
-              selection.provider === resolvedDefault?.provider && selection.model === resolvedDefault?.model;
-
-            // Single-key, so a single-key write (#735). The mutator only ever
-            // touched `store[sessionState.sessionKey]`; reading and rewriting
-            // the whole store to set a model override was the cost of the only
-            // primitive this had when it was written.
-            const sessionKey = sessionState.sessionKey;
-            const overrideEntry = SessionStore.get(storePath, sessionKey) ?? ({} as never);
-            applyModelOverrideToSessionEntry({
-              entry: overrideEntry,
-              selection: {
-                provider: selection.provider,
-                model: selection.model,
-                isDefault: isDefaultSelection,
-              },
-            });
-            await upsertSessionStoreEntry({
-              storePath,
-              sessionKey,
-              entry: overrideEntry,
-            });
-
-            // Update message to show success with visual feedback
-            const actionText = isDefaultSelection
-              ? "reset to default"
-              : `changed to **${selection.provider}/${selection.model}**`;
-            await editMessageWithButtons(
-              `✅ Model ${actionText}\n\nThis model will be used for your next message.`,
-              [], // Empty buttons = remove inline keyboard
-            );
-          } catch (err) {
-            await editMessageWithButtons(`❌ Failed to change model: ${String(err)}`, []);
-          }
+          // Sent as the `/model` command of whoever pressed, as Discord and Mattermost do, so the one check of a typed
+          // `/model` decides and its own answer says what happened. The picker claims nothing itself.
+          const modelRef = `${selection.provider}/${selection.model}`;
+          await editMessageWithButtons(`Picked: ${modelRef}`, []).catch((err: unknown) => {
+            logVerbose(`telegram: model picker edit failed: ${String(err)}`);
+          });
+          const modelCommand = buildSyntheticTextMessage({
+            base: callbackMessage,
+            from: callback.from,
+            text: `/model ${modelRef}`,
+          });
+          await processMessage(buildSyntheticContext(ctx, modelCommand), [], storeAllowFrom, {
+            forceWasMentioned: true,
+            messageIdOverride: callback.id,
+            pressedMessageId: String(callbackMessage.message_id),
+          });
           return;
         }
 

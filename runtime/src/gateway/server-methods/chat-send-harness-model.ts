@@ -1,4 +1,5 @@
 import { ensureAuthProfileStore } from "../../agents/auth-profiles.js";
+import { knownCanBill } from "../../agents/availability/known-can-bill.js";
 import { modelKey } from "../../agents/model-key.js";
 import { readChatRowJudge } from "../../agents/routing/chat-row-routability.js";
 import { hasModelPinGrant, readAgentsMayAskOutsideRouting, redeemModelPinGrant } from "../../agents/routing/store.js";
@@ -12,8 +13,8 @@ import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
 import { isPublicChat } from "../../sessions/public-chat.js";
 import { originOfSessionRow } from "../../sessions/session-origin.js";
 import { resolveLiveApiKeyById } from "../api-keys-store.js";
-import { callGateway } from "../call.js";
 import { harnessOwnsChat } from "../harness-chat-ownership.js";
+import { applyOperatorSessionPatch } from "../operator-session-patch.js";
 import { loadSessionEntry } from "../session-utils.js";
 import { appendSystemEntryInSessionLane } from "../system-entry.js";
 
@@ -170,6 +171,8 @@ export type HarnessModelDeps = {
   providerConnected: (provider: string, model: string) => boolean;
   /** The one rule lets this model run without asking: allowed, or automatic for chat. */
   routable: (provider: string, model: string) => boolean;
+  /** Whether an account behind the model can add to a bill; undefined when none is stored to tell by. */
+  canBill: (provider: string, model: string) => boolean | undefined;
   /** The key carries `mcp.owner` right now: its `/model` is the operator's pick. */
   actsForOperator: (keyId: string) => boolean;
   /** The switch "Agents can ask to use models outside routing". */
@@ -190,12 +193,21 @@ export type HarnessModelDeps = {
 export function createHarnessModelDeps(loadModelCatalog: HarnessModelDeps["loadModelCatalog"]): HarnessModelDeps {
   return {
     loadModelCatalog,
-    patchModel: async (sessionKey, model) =>
-      await callGateway<{ modelRefused?: { message?: string } } | undefined>({
-        method: "sessions.patch",
-        params: { key: sessionKey, model },
-        timeoutMs: 10_000,
-      }),
+    patchModel: async (sessionKey, model) => {
+      const result = await applyOperatorSessionPatch({
+        key: sessionKey,
+        patch: { model },
+        loadGatewayModelCatalog: async () =>
+          (await loadModelCatalog()).map((row) => ({
+            ...row,
+            name: "name" in row && typeof row.name === "string" ? row.name : row.id,
+          })),
+      });
+      if (!result.ok) {
+        throw new Error(result.error.message);
+      }
+      return result.modelRefused ? { modelRefused: result.modelRefused } : {};
+    },
     providerConnected: (provider, model) =>
       resolveAgentProviderConnectedRefusal({
         cfg: loadConfig(),
@@ -204,6 +216,7 @@ export function createHarnessModelDeps(loadModelCatalog: HarnessModelDeps["loadM
         model,
       }) === null,
     routable: (provider, model) => readChatRowJudge()({ provider, model }).routable,
+    canBill: (provider, model) => knownCanBill("chat", { provider, model }),
     actsForOperator: (keyId) =>
       (resolveLiveApiKeyById(keyId)?.scopes as readonly string[] | undefined)?.includes("mcp.owner") === true,
     agentsMayAsk: () => readAgentsMayAskOutsideRouting(),
@@ -273,10 +286,15 @@ export async function runHarnessModelCommand(params: {
     }
     // A model outside routing: the operator's pick when the key speaks for them, else an agent's choice.
     const outsideRouting = !deps.actsForOperator(chat.keyId) && !deps.routable(found.provider, found.id);
+    // Bills are named only when an account can add to one, or when nothing tells.
+    const onlyWhenPicked =
+      outsideRouting && deps.canBill(found.provider, found.id) === false
+        ? "is used only when picked"
+        : "is used only when picked and may bill per use";
     if (outsideRouting) {
       if (!deps.agentsMayAsk()) {
         return refused(
-          `Model not changed: ${ref} is used only when picked and may bill per use, and the operator has not allowed agents to ask for it ("${AGENTS_MAY_ASK_SWITCH_NAME}" is off), so only the operator can pin it, from the model picker.`,
+          `Model not changed: ${ref} ${onlyWhenPicked}, and the operator has not allowed agents to ask for it ("${AGENTS_MAY_ASK_SWITCH_NAME}" is off), so only the operator can pin it, from the model picker.`,
         );
       }
       if (!deps.hasGrant(found.provider, found.id)) {
@@ -288,8 +306,8 @@ export async function runHarnessModelCommand(params: {
         });
         return refused(
           asked.ok
-            ? `Model not changed yet: ${ref} is used only when picked and may bill per use, so the operator was asked on a card in this chat. Send /model ${ref} again once they approve.`
-            : `Model not changed: ${ref} is used only when picked and may bill per use, and the operator could not be asked (${asked.reason}).`,
+            ? `Model not changed yet: ${ref} ${onlyWhenPicked}, so the operator was asked on a card in this chat. Send /model ${ref} again once they approve.`
+            : `Model not changed: ${ref} ${onlyWhenPicked}, and the operator could not be asked (${asked.reason}).`,
         );
       }
     }
@@ -302,7 +320,7 @@ export async function runHarnessModelCommand(params: {
       // The operator's yes was for one pin: this one.
       deps.spendGrant(found.provider, found.id);
       return {
-        notice: `Model set to ${ref} for this chat, as the operator approved. It is used only when picked and may bill per use.`,
+        notice: `Model set to ${ref} for this chat, as the operator approved. It ${onlyWhenPicked}.`,
         changed: true,
         lineDrawn: false,
         inChat,

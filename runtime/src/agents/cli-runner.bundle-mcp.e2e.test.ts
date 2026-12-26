@@ -7,6 +7,9 @@ import type { PlayerOneConfig } from "../config/config.js";
 import { captureEnv } from "../test-utils/env.js";
 import { runCliAgent } from "./cli-runner.js";
 
+/** The owner's own turn: a command-line model may run for it. */
+const OWNER_TURN = { origin: { origin: "operator" as const, passedOn: false } };
+
 const E2E_TIMEOUT_MS = 20_000;
 const require = createRequire(import.meta.url);
 const SDK_SERVER_MCP_PATH = require.resolve("@modelcontextprotocol/sdk/server/mcp.js");
@@ -46,6 +49,7 @@ import fs from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { Client } from ${JSON.stringify(SDK_CLIENT_INDEX_PATH)};
 import { StdioClientTransport } from ${JSON.stringify(SDK_CLIENT_STDIO_PATH)};
+
 
 function readArg(name) {
   const args = process.argv.slice(2);
@@ -183,6 +187,7 @@ describe("runCliAgent bundle MCP e2e", () => {
 
       try {
         const result = await runCliAgent({
+          turn: OWNER_TURN,
           sessionId: "session:test",
           sessionFile,
           workspaceDir,

@@ -20,6 +20,21 @@ vi.mock("../../channels/plugins/pairing.js", async (importOriginal) => ({
   },
 }));
 
+const account = vi.hoisted(() => ({ policy: "pairing", allowFrom: [] as Array<string | number> }));
+vi.mock("../../config/config.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../config/config.js")>()),
+  loadConfig: () => ({}),
+}));
+vi.mock("../../channels/plugins/index.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../channels/plugins/index.js")>()),
+  getChannelPlugin: () => ({
+    config: { listAccountIds: () => ["default"], resolveAccount: () => account },
+    security: {
+      resolveDmPolicy: () => ({ ...account, normalizeEntry: (raw: string) => raw.replace(/^(telegram|tg):/i, "") }),
+    },
+  }),
+}));
+
 describe("who may message a bot, as the page lists and removes them", () => {
   let root: string;
   let saved: string | undefined;
@@ -27,6 +42,7 @@ describe("who may message a bot, as the page lists and removes them", () => {
   beforeEach(() => {
     root = fs.mkdtempSync(path.join(os.tmpdir(), "channel-allow-"));
     saved = process.env.PLAYER_ONE_STATE_DIR;
+    Object.assign(account, { policy: "pairing", allowFrom: [] });
     process.env.PLAYER_ONE_STATE_DIR = root;
   });
 
@@ -53,6 +69,22 @@ describe("who may message a bot, as the page lists and removes them", () => {
     expect(error).toBeUndefined();
     expect(ok).toBe(true);
     expect(payload?.entries).toEqual([{ id: "111", label: "@alex" }, { id: "222" }]);
+  });
+
+  it("lists the settings' own senders, not the pairing store's, while the account takes only its allowlist", async () => {
+    await addChannelAllowFromStoreEntry({ channel: "telegram", entry: "111", accountId: "default" });
+    await addChannelAllowFromStoreEntry({ channel: "telegram", entry: "222", accountId: "default" });
+    await setChannelAllowFromLabel({ channel: "telegram", entry: "111", label: "@alex", accountId: "default" });
+    Object.assign(account, { policy: "allowlist", allowFrom: ["tg:111", 111] });
+    const [, listed] = await call("channel.allow.list", { channel: "telegram", accountId: "default" });
+    expect(listed?.entries).toEqual([{ id: "111", label: "@alex", fromSettings: true }]);
+    expect(listed).not.toHaveProperty("anyone");
+  });
+
+  it("says anyone may message an account whose allowlist holds the wildcard, beside the senders it names", async () => {
+    Object.assign(account, { policy: "allowlist", allowFrom: ["*", 111] });
+    const [, listed] = await call("channel.allow.list", { channel: "telegram", accountId: "default" });
+    expect(listed).toMatchObject({ anyone: true, entries: [{ id: "111", fromSettings: true }] });
   });
 
   it("removes a sender, from the legacy unscoped list too, and forgets their name", async () => {

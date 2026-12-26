@@ -12,10 +12,12 @@ import { getChatCatalogDb } from "../../chat-catalog/store.js";
 import { loadConfig } from "../../config/config.js";
 import { truncateForModel } from "../../infra/truncate-for-model.js";
 import { readRemotePeerAuthor } from "../../sessions/input-provenance.js";
+import { filterTranscriptMessageForNonOwner } from "../../sessions/owner-failure-redaction.js";
 import { mcpHarnessPeerId } from "../../sessions/remote-author.js";
 import { parseAgentSessionKey } from "../../sessions/session-key-utils.js";
 import { resolveCallerIdentity } from "../api-key-caller.js";
 import { harnessChannelChatKey, harnessStartedChat } from "../harness-chat-ownership.js";
+import { isOwnerVisibilityClient } from "../owner-failure-visibility.js";
 import { ErrorCodes, errorShape } from "../protocol/index.js";
 import { loadSessionEntry } from "../session-utils.js";
 import { readChatHistoryPage, readChatHistoryPageAsync, type ChatHistoryPagePayload } from "./chat-history-page.js";
@@ -190,14 +192,28 @@ function reachesInboxFloor(messages: unknown[], floorTs: number): boolean {
 
 function collectChatRowsFromPage(
   page: ChatHistoryPagePayload,
-  params: { chat: string; peerId: string; floorTs: number; waitingOnly: boolean },
+  params: {
+    chat: string;
+    peerId: string;
+    floorTs: number;
+    waitingOnly: boolean;
+    ownerVisibility?: boolean;
+  },
 ): ChatRead {
   const { chat, peerId } = params;
   const { messages, hasMore } = page;
   const agent = parseAgentSessionKey(chat)?.agentId ?? "";
   const order = chatOrderKey(chat);
   const rows: ChatRead["rows"] = [];
-  for (const message of messages) {
+  for (const rawMessage of messages) {
+    let message = rawMessage;
+    if (params.ownerVisibility !== true) {
+      const filtered = filterTranscriptMessageForNonOwner(rawMessage);
+      if (filtered.drop) {
+        continue;
+      }
+      message = filtered.message;
+    }
     const marker = readHistoryMarker(message);
     if (marker?.ts === undefined || marker.ts < params.floorTs) {
       continue;
@@ -209,10 +225,19 @@ function collectChatRowsFromPage(
       }
       continue;
     }
-    if (!isChatHistoryMessage(message, { includeSystem: false, includeTools: false, includeRunRefusals: true })) {
+    if (
+      !isChatHistoryMessage(message, {
+        includeSystem: false,
+        includeTools: false,
+        includeRunRefusals: true,
+      })
+    ) {
       continue;
     }
-    const sanitized = sanitizeHistoryMessage(message, { includeReasoning: false, includeTurnInfo: false });
+    const sanitized = sanitizeHistoryMessage(message, {
+      includeReasoning: false,
+      includeTurnInfo: false,
+    });
     const text = historyMessageText(sanitized.message, false);
     if (sanitized.drop || text === NON_TEXT_HISTORY_MESSAGE || !text.trim()) {
       continue;
@@ -269,6 +294,7 @@ async function readChatRowsAsync(params: {
   peerId: string;
   floorTs: number;
   waitingOnly: boolean;
+  ownerVisibility?: boolean;
 }): Promise<ChatRead | null> {
   const { chat } = params;
   let page = await readChatHistoryPageAsync({
@@ -393,6 +419,7 @@ export async function readHarnessInboxAsync(params: {
   limit?: number;
   maxBytes?: number;
   now?: number;
+  ownerVisibility?: boolean;
 }): Promise<InboxReadResult> {
   const after = params.after === undefined ? undefined : decodeInboxCursor(params.after);
   if (params.after !== undefined && !after) {
@@ -413,7 +440,13 @@ export async function readHarnessInboxAsync(params: {
   const ready: Array<InboxRow & { position: Position }> = [];
   const truncated: string[] = [];
   for (const chat of chats) {
-    const read = await readChatRowsAsync({ chat, peerId, floorTs, waitingOnly: !after });
+    const read = await readChatRowsAsync({
+      chat,
+      peerId,
+      floorTs,
+      waitingOnly: !after,
+      ownerVisibility: params.ownerVisibility,
+    });
     if (!read) {
       continue;
     }
@@ -458,6 +491,7 @@ export const inboxHandlers: GatewayRequestHandlers = {
       ...(p.after !== undefined ? { after: p.after } : {}),
       ...(typeof p.limit === "number" ? { limit: p.limit } : {}),
       ...(typeof p.maxBytes === "number" ? { maxBytes: p.maxBytes } : {}),
+      ownerVisibility: isOwnerVisibilityClient(client),
     });
     if (!result.ok) {
       respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, result.message));

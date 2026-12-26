@@ -11,7 +11,7 @@ import type { GatewayRequestHandlers } from "./types.js";
  */
 
 const OPERATOR_ONLY =
-  "this is the operator's own setting on Admin -> Accounts; an agent sets billing with the providers tool's set_billing, which asks it to confirm";
+  "this is the operator's own setting on Admin -> Accounts & Pools; an agent sets billing with the providers tool's set_billing, which asks it to confirm";
 
 export const providerBillingHandlers: GatewayRequestHandlers = {
   /** Sets or clears the connection-wide default billing mode (and/or clears all model overrides). */

@@ -18,11 +18,11 @@ import {
   resolveAccountUse,
 } from "../../canon/account-use.js";
 import type { AccountUseRefusal, AvailabilityContext } from "../../canon/availability-verdict.js";
-import { providerAccountSubject } from "../../canon/provider-account-subject.js";
+import { accountNamingKind, providerAccountSubject } from "../../canon/provider-account-subject.js";
 import { curatedProviderAccount } from "../../catalog/curated-models.js";
 import { accountKindForCredential } from "../account-plan-predicate.js";
 import { normalizeProviderIdForAuth } from "../provider-id.js";
-import { type TurnContextInput, effectiveTurnUseContext } from "../turn-use-scope.js";
+import { type TurnContextInput, refusalMayNameAccounts } from "../turn-use-scope.js";
 import type { AuthProfileCredential, AuthProfileStore } from "./types.js";
 import { isVirtualAccountCredential } from "./virtual-account-fields.js";
 
@@ -316,7 +316,7 @@ export function accountUseSubject(store: AccountUseStore, profileId: string): st
   const name = authProfileDisplayName(credential);
   const viaLabel = isVirtualAccountCredential(credential) ? credential.via.label : undefined;
   const accountKind = credential
-    ? (accountKindForCredential(credential.provider, credential) ?? credential.type)
+    ? accountNamingKind(accountKindForCredential(credential.provider, credential), credential)
     : undefined;
   return providerAccountSubject({
     profileId,
@@ -330,8 +330,8 @@ export function accountUseSubject(store: AccountUseStore, profileId: string): st
 /**
  * The sentence a refusal gives, the verdict's own (canon `accountUseRefusalSentence`), for whoever reads it: the turn
  * it answers is `turn` joined with the run's scope (`effectiveTurnUseContext`, as the doors judge it). An outsider's
- * turn, or an unknown one, is told the reason only; the operator's own turn, and a call for no turn
- * (`OUTSIDE_ANY_TURN`: a screen, a probe), names the account and its switch.
+ * turn, an unknown one, or a sandboxed session (`refusalMayNameAccounts`) is told the reason only; the operator's own
+ * turn, and a call for no turn (`OUTSIDE_ANY_TURN`: a screen, a probe), names the account and its switch.
  */
 export function accountUseRefusalMessage(
   store: AccountUseStore,
@@ -339,6 +339,7 @@ export function accountUseRefusalMessage(
   refusal: AccountUseRefusal,
   turn?: TurnContextInput,
 ): string {
-  const { outside } = effectiveTurnUseContext(turn);
-  return accountUseRefusalSentence(refusal, accountUseSubject(store, profileId), { outside });
+  return accountUseRefusalSentence(refusal, accountUseSubject(store, profileId), {
+    outside: !refusalMayNameAccounts(turn),
+  });
 }

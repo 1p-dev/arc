@@ -55,7 +55,7 @@ import {
 import { isRoutingProfileId } from "../routing/profile-id.js";
 import { CREATABLE_HARNESSES } from "./creatable.js";
 import { harnessDefaultModelPinRefusal, harnessModelSetBy, spendHarnessDefaultModelPin } from "./default-model-gate.js";
-import { type ProfileChoiceDeps, routingProfileChoice } from "./profile-gate.js";
+import { harnessRoutingProfileSetBy, type ProfileChoiceDeps, routingProfileChoice } from "./profile-gate.js";
 import { type HarnessChangeScope, scopeAsked, scopeOf, settingsOf } from "./scope.js";
 import { type AgentHarnessRow, type AgentHarnessSeat, HARNESS_SEAT_ON_FULL, type HarnessSeatOnFull } from "./store.js";
 
@@ -258,6 +258,7 @@ export function parseHarnessBlock(
   if (!selection.ok) {
     return refuse(selection.unknown.length > 0 ? "unknown_mcp_server" : "refused_mcp_server", selection.error);
   }
+  const routingProfileSetBy = harnessRoutingProfileSetBy(ctx.creator, routingProfile, ctx.current);
   return {
     ok: true,
     row: {
@@ -272,6 +273,7 @@ export function parseHarnessBlock(
       // Who set the default, from who makes the change, never from the block (the ruling of 22 Nov 2026).
       modelSetBy: harnessModelSetBy(ctx.creator, model, ctx.current),
       routingProfile,
+      ...(routingProfileSetBy ? { routingProfileSetBy } : {}),
       seat,
       signInHome,
     },
@@ -745,6 +747,6 @@ async function withArcDefaultModel(
   const name = harnessDefinition(row.harness).displayName;
   return refuse(
     "harness_model_needed",
-    `${name} needs a model, since ${name} brings none of its own, and no account in ${name}'s account list (Admin, Harnesses) can serve one now. Give it one with harness.model, the Model in the agent's settings, or add an account to that list first. Nothing was created.`,
+    `${name} needs a model, since ${name} brings none of its own, and no account it can use can serve one now. Give it one with harness.model or the Model in the agent's settings, or first give ${name} an account that can: in its account pool on Admin, Accounts & Pools, or, with no pool set, in its own list with the harness_pools tool. Nothing was created.`,
   );
 }

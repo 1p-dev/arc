@@ -740,7 +740,7 @@ export async function handleDiscordModelPickerInteraction(params: {
         ...buildDiscordModelPickerNoticePayload(
           persisted
             ? `✅ Model set to ${resolvedModelRef}.`
-            : `⚠️ Tried to set ${resolvedModelRef}, but current model is ${effectiveModelRef}.`,
+            : `⚠️ Tried to set ${resolvedModelRef}, but current model is ${effectiveModelRef}. Send /model ${resolvedModelRef} to see why.`,
         ),
         ephemeral: true,
       }),

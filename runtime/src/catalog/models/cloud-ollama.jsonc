@@ -38,9 +38,19 @@
   // usage credits". Every account is on a plan unless the operator unticks it at connect (operator ruling,
   // 2026-09-25): an older connection, never asked, stays on it, and so does an env key.
   "account": {
-    "billingNote": "Usage is metered per token at each model's rates, drawn first from your plan's monthly included credits and then from credits you buy.",
+    "billingNote": "Usage is metered per token at each model's rates. A paid plan's monthly included credits are used first, then credits you buy.",
     "plan": "always",
     "planUnlessDeclined": true,
+    // The price page calls Pay as you go a plan too, so the question asks about a paid one.
+    "planWords": {
+      "label": "This account has a paid plan, such as Pro, Max or Team",
+      "on": "Use draws on the plan's monthly included credits first, then on credits you buy.",
+      "off": "On Pay as you go, Ollama Cloud charges you for each use.",
+      "fact": "Paid plan",
+      "answeredOn": "on a paid plan",
+      "answeredOff": "no paid plan",
+      "asks": "has a paid plan",
+    },
   },
   // How this provider bills: per token, by plan, or both, as its `account` block says (the publish gate holds the two
   // together).

@@ -66,13 +66,23 @@ import {
   type RankedModelNeed,
 } from "../../catalog/curated-models.js";
 import { loadConfig } from "../../config/config.js";
+import { accountsOnCard } from "../../gateway/harness-pool/model-yes.js";
 import { withLoopbackGateway } from "../../gateway/loopback/client.js";
 import type { ModelPurposesPayload } from "../../gateway/server-methods/model-purposes.js";
 import { getSessionContextUsage } from "../../sessions/context-usage.js";
 import { resolveAgentModelChoice } from "../agent-model-choice.js";
+import { resolvePlayerOneCodingAgentDir } from "../agent-paths.js";
 import { resolveAgentDir, resolveSessionAgentIds } from "../agent-scope.js";
+import {
+  accountGoesOnWithModel,
+  accountsModelYesCovers,
+  type AllowedModel,
+  allowedModelOfRow,
+} from "../auth-profiles/allowed-model-account.js";
 import { checkOnboardStatus } from "../auth-profiles/onboard-status.js";
+import { ensureAuthProfileStore } from "../auth-profiles/store.js";
 import { evaluateAvailability } from "../availability/evaluate.js";
+import { knownCanBill as accountsCanBill } from "../availability/known-can-bill.js";
 import {
   accountKindOfProfile,
   accountKindServed,
@@ -95,6 +105,7 @@ import {
 } from "../routing/kind-resolver.js";
 import { grantModelPin, hasModelPinGrant, redeemModelPinGrant, setModelSwitch } from "../routing/store.js";
 import { modelRefusalFromResolverError, resolveNamedEffortChoice } from "../session-model-authority.js";
+import { poolIdOfCall } from "../turn-use-scope.js";
 import { applyResolvedModelDefault, resolveModelDefault } from "./model-defaults.js";
 import {
   compactGradeTokens,
@@ -111,12 +122,13 @@ import {
   automaticRoutingStatus,
   indexRoutingUnavailable,
   modelRoutingKey,
+  namesUnavailableModel,
   readRoutingUnavailableModels,
   type RoutingUnavailableModel,
   type RoutingUnavailableReason,
 } from "./model-routing-status.js";
 import { executeAskOnce } from "./models-ask-once.js";
-import { executeListKind, isModelListKind, kindListsOf, MODEL_LIST_KINDS } from "./models-kinds.js";
+import { executeListKind, isModelListKind, kindListsOf, MODEL_LIST_KINDS, purposesCaller } from "./models-kinds.js";
 import { executeReorder, executeVoiceRoute } from "./models-voice.js";
 import { askForAccess } from "./permission-request-tool.js";
 import type { OperatorDeviceTurn } from "./policy/operator-devices.js";
@@ -134,6 +146,7 @@ import {
   outsideRoutingWarning,
   ROW_DECISION_LEGEND,
 } from "./routing-row-words.js";
+import { unknownSandboxedAccount, withSandboxedProfileIds } from "./sandboxed-profile-ids.js";
 import { getResolvedSessionEffort } from "./session-effort.js";
 
 /** The kinds one call of an agent's names a model for (ask_pin): never a call's own lists, which no call names. */
@@ -406,9 +419,9 @@ const COMPACT_LEGEND =
   "(agentic:ltd / agentic:no = do NOT route autonomous work here; no agentic flag = " +
   "uncurated, no grades) · tools/code=native tool-use/coding · vision/audio/video=accepted " +
   "inputs · image=GENERATES images. route:ignored=operator ignore; route:quarantined=automatic routing " +
-  "currently skips the model after an availability failure. Both remain manually selectable. " +
+  "currently skips the model after an availability failure. An ignored model can't be picked for one of Arc's own chats. " +
   "off:provider=the operator switched this PROVIDER off (no model of it can be picked, pinned or " +
-  "routed -- you cannot change that; point at Admin → Accounts) · off:account=every account " +
+  "routed -- you cannot change that; point at Admin → Accounts & Pools) · off:account=every account " +
   "of the provider is off · off:model=model unavailable · cooled=temporarily cooling. " +
   ROW_DECISION_LEGEND +
   " A row that is not routable is still selectable and serves when chosen on purpose; routing never picks it or fails " +
@@ -531,7 +544,7 @@ const INSTANCE_WIDE_ALTERNATIVE: Record<string, string> = {
   unignore: "Ask the operator, or the main agent, to put a model back into automatic routing for this instance.",
   block:
     "Ask the operator, or the main agent, to block a model for this instance; models(action=switch) changes only your own session's model.",
-  reorder: "Ask the operator, or the main agent, to reorder the voice list (Admin > Voice Models).",
+  reorder: "Ask the operator, or the main agent, to reorder the voice list (Admin > Voice > Services).",
   set_effort_default:
     "Ask the operator, or the main agent, to change an instance-wide effort default; models(action=switch) sets the level for your own session.",
 };
@@ -575,13 +588,15 @@ export function createModelsTool(registrationCtx?: {
   sessionKey?: string;
   /** The run's own facts, so a card is raised only from the operator's own chats (as permission_request raises one). */
   operatorDeviceTurn?: OperatorDeviceTurn;
+  /** The caller's exec runs in a sandbox: it reads account ids that may name the person as stand-ins. */
+  sandboxed?: boolean;
 }) {
   const registrationSessionKey = typeof registrationCtx?.sessionKey === "string" ? registrationCtx.sessionKey : "";
-  return {
+  const tool = {
     name: "models",
     label: "Models (list / switch / routing availability / effort defaults)",
     description:
-      "Live model catalogue, this session's model switch, automatic-routing availability, and instance effort defaults. Load the `models-providers` skill for billing flags, approval rules, and voice resolution, and `config-routing` for route and effort precedence. Actions: `list` (default) lists connected providers' models paged (any filter searches the full catalogue; `kind` lists another kind; `format='full'` adds full metadata; answer billing and place strictly from the row flags). The `action=list` reply's `current` field (not an action; use `whoami` for live identity) shows this session's model. `switch` changes only this session's model or thinking level inside the running turn (`'default'` clears); leave routing alone unless the operator or your instructions name a model or effort. `levels` returns accepted thinking levels and defaults for one or more models; read it before setting a level. `effort_defaults` reads global and per-model effort defaults; `set_effort_default` (main only) changes them. `recommend` suggests a model and effort for work without switching. `pick` answers what a cheap, fast, or default job gets on this instance. `voice` explains what an agent's transcription, speech, and calls use and why. `ask_pin` requests an operator approval card for one pin or one call on a model used only when picked (for a paying account not allowed for that kind, use `providers` `use_for`, never `ask_pin`). `block`, `ignore`, `unignore`, and `reorder` (Speech, Realtime, or Listening on calls) are instance-wide and main only. `allow` requests or applies automatic use of a model under the operator's outside-routing switch. `set` updates an instance model default (main applies unless putting a pay-per-use model ahead of plan rows; other agents raise an approval card). Safety stop: prefer plan, included, or free models; never choose a pay-per-use or outside-routing model unless the operator asked for it, and never route autonomous tool-using work to a model graded `agentic` limited or unsupported.",
+      "Live model catalogue, this session's model switch, automatic-routing availability, and instance effort defaults. Load the `models-providers` skill for billing flags, approval rules, and voice resolution, and `config-routing` for route and effort precedence. Actions: `list` (default) lists connected providers' models paged (any filter searches the full catalogue; `kind` lists another kind; `format='full'` adds full metadata; answer billing and place strictly from the row flags). The `action=list` reply's `current` field (not an action; use `whoami` for live identity) shows this session's model. `switch` changes only this session's model or thinking level inside the running turn (`'default'` clears); leave routing alone unless the operator or your instructions name a model or effort. `levels` returns accepted thinking levels and defaults for one or more models; read it before setting a level. `effort_defaults` reads global and per-model effort defaults; `set_effort_default` (main only) changes them. `recommend` suggests a model and effort for work without switching. `pick` answers what a cheap, fast, or default job gets on this instance. `voice` explains what an agent's transcription, speech, and calls use and why. `ask_pin` requests an operator approval card for one pin or one call on a model used only when picked (for a paying account not allowed for that kind, use `providers` `use_for`, never `ask_pin`). `block`, `ignore`, `unignore`, and `reorder` (Speech, Transcription, Realtime, or Listening on calls) are instance-wide and main only. `allow` requests or applies automatic use of a model under the operator's outside-routing switch. `set` updates an instance model default (main applies unless putting a pay-per-use model ahead of plan rows; other agents raise an approval card). Safety stop: prefer plan, included, or free models; never choose a pay-per-use or outside-routing model unless the operator asked for it, and never route autonomous tool-using work to a model graded `agentic` limited or unsupported.",
     parameters: {
       type: "object",
       properties: {
@@ -610,13 +625,13 @@ export function createModelsTool(registrationCtx?: {
           type: "string",
           enum: [...new Set<string>([...MODEL_LIST_KINDS, ...ROUTING_KINDS])],
           description:
-            "Kind for list (default chat), reorder (spoken-replies, realtime, call-listening), block (default chat), or ask_pin (any listed kind except chat). List values: chat, image-generation, image-description, video-description, pdf-reading, audio-description, transcription, realtime-transcription, speech, narration, realtime-voice, embedding, web-search, judgement, live-voice (order unused), realtime, call-listening. Block values: chat, judgement, web-search, image-generation, image-description, video-description, pdf-reading, transcription, spoken-replies, live-voice, realtime, call-listening, embedding.",
+            "Kind for list (default chat), reorder (spoken-replies, transcription, realtime, call-listening), block (default chat), or ask_pin (any listed kind except chat). List values: chat, image-generation, image-description, video-description, pdf-reading, audio-description, transcription, realtime-transcription, speech, narration, realtime-voice, embedding, web-search, judgement, live-voice (order unused), realtime, call-listening. Block values: chat, judgement, web-search, image-generation, image-description, video-description, pdf-reading, transcription, spoken-replies, live-voice, realtime, call-listening, embedding.",
         },
         order: {
           type: "array",
           items: { type: "string" },
           description:
-            "reorder only: the list's row keys (provider ids such as microsoft, elevenlabs, openai for Speech; provider/model for Realtime and Listening on calls), first first, as models(action=list, kind=speech|realtime|call-listening) gives them under routable.",
+            "reorder only: the list's row keys (provider ids such as microsoft, elevenlabs, openai for Speech; provider/model for Transcription, Realtime and Listening on calls), first first, as models(action=list, kind=speech|transcription|realtime|call-listening) gives them under routable.",
         },
         agent: {
           type: "string",
@@ -811,12 +826,14 @@ export function createModelsTool(registrationCtx?: {
         if (action === "set_effort_default") {
           return await executeSetEffortDefault(params);
         }
-        return await executeList(sessionKey, params);
+        return await executeList(sessionKey, params, registrationCtx?.operatorDeviceTurn?.runId ?? undefined);
       } catch (e) {
         return err("models_failed", e instanceof Error ? e.message : String(e));
       }
     },
   };
+  // A sandboxed caller sees stand-ins for account ids that may name the person; it sends none.
+  return withSandboxedProfileIds(tool, registrationCtx?.sandboxed === true, {}, unknownSandboxedAccount);
 }
 
 function catalogRef(model: CatalogModel): string {
@@ -856,12 +873,7 @@ function resolveUnavailableModel(
   unavailable: RoutingUnavailableModel[],
   requested: string,
 ): { ref: string } | { error: ReturnType<typeof err> } {
-  const needle = requested.trim().toLowerCase();
-  const matches = unavailable.filter((row) => {
-    const ref = row.modelKey.toLowerCase();
-    const id = ref.includes("/") ? ref.slice(ref.indexOf("/") + 1) : ref;
-    return needle.includes("/") ? ref === needle : id === needle;
-  });
+  const matches = unavailable.filter((row) => namesUnavailableModel(row, requested));
   if (matches.length === 0) {
     return {
       error: err(
@@ -929,7 +941,7 @@ async function gatePinOutsideRouting(params: {
   if (readChatRowJudge()(row).routable) {
     return { go: true };
   }
-  const knownCanBill = availVerdict.accounts.length > 0 ? availVerdict.canBill : undefined;
+  const knownCanBill = accountsCanBill("chat", row);
   const choice = await resolveAgentModelChoice({
     ...row,
     names: params.model.name ? [params.model.name] : [],
@@ -1084,8 +1096,8 @@ async function executeAskPin(
  * `allow`: a model's "always" switch for one kind (canon/model-routability.ts), so Player One uses it by itself
  * there although it is outside routing. An agent's choice outside routing, so it goes through the one gate
  * (agents/agent-model-choice.ts): refused while the operator has not let agents ask; written at once when the
- * operator's recorded instruction names the model; else asked on the `model-allow` card, whose yes writes the
- * switch. The answer carries the billing warning.
+ * operator's recorded instruction names the model, unless the model waits for a yes of its own to bill; else asked on
+ * the `model-allow` card, whose yes writes the switch. The answer carries the billing warning.
  */
 async function executeAllow(
   sessionKey: string,
@@ -1118,7 +1130,9 @@ async function executeAllow(
         routable,
       };
     }
-    const lists = kindListsOf(await client.request<ModelPurposesPayload>("models.purposes", {}), kind);
+    // Judged in the asking chat's own pool, as the call it is for will be.
+    const caller = purposesCaller(sessionKey, operatorDeviceTurn?.runId ?? undefined);
+    const lists = kindListsOf(await client.request<ModelPurposesPayload>("models.purposes", { ...caller }), kind);
     const wanted = requested.toLowerCase();
     // A row turned off for the kind is in neither list: turning it back on is the operator's, on the kind's page.
     const turnedOff = lists?.off.find((row) => row.key.toLowerCase() === wanted);
@@ -1153,13 +1167,20 @@ async function executeAllow(
     caller: { runId: operatorDeviceTurn?.runId ?? undefined, sessionKey },
     instruction,
   });
+  const allowPoolId = poolIdOfCall();
   const allowVerdict = found.model
     ? evaluateAvailability(
-        { kind, modelRef: { provider: found.provider, model: found.model }, caller: "agent" },
+        {
+          kind,
+          modelRef: { provider: found.provider, model: found.model },
+          // The row was judged in the asking chat's pool, and so is what it can bill.
+          ...(kind !== "chat" && allowPoolId ? { poolId: allowPoolId } : {}),
+          caller: "agent",
+        },
         { modelLabel: found.label },
       )
     : undefined;
-  const allowKnownCanBill = allowVerdict && allowVerdict.accounts.length > 0 ? allowVerdict.canBill : undefined;
+  const allowKnownCanBill = accountsCanBill(kind, { provider: found.provider, model: found.model ?? "" });
   if (choice.outcome === "refused") {
     const page = kind === "chat" ? undefined : LISTED_KIND_PAGES[kind];
     return err(
@@ -1177,7 +1198,11 @@ async function executeAllow(
     ...(choice.toldBy ? { toldBy: choice.toldBy } : {}),
     ...(allowKnownCanBill !== undefined ? { canBill: allowKnownCanBill } : {}),
   });
-  if (choice.outcome === "told") {
+  const allowed = allowedModelOfRow(found.provider, kind, found.rowKey);
+  // Words that name the model are not its yes to bill: one that waits for that yes is asked about on the card all the same.
+  const accounts = waitingAccountsForCard(allowed);
+  const told = choice.outcome === "told";
+  if (told && accounts.length === 0) {
     setModelSwitch(kind, found.rowKey, "always");
     return ok({
       allowed: true,
@@ -1187,15 +1212,19 @@ async function executeAllow(
       note: `${found.rowKey} is now used automatically for ${kindWords}, as the operator's instruction says.`,
     });
   }
-  const reason = typeof params.reason === "string" ? params.reason.trim() : "";
+  const given = typeof params.reason === "string" ? params.reason.trim() : "";
+  const reason =
+    given || (told ? "Your own words, or a brief in an arc you approved, name this model or its provider." : "");
   if (!reason) {
     return err("reason_required", "Pass reason: one sentence the operator reads on the card. Nothing was asked.");
   }
   const caller = callerOf(sessionKey);
+  const accountGoesOn = accountGoesOnWithModel(allowed);
   const asked = await askForAccess({
     requesterId: caller.agentId,
     change: {
       kind: "model-allow",
+      ...(accounts.length > 0 ? { accounts, modelSwitch: "always" } : {}),
       routingKind: kind,
       provider: found.provider,
       rowKey: found.rowKey,
@@ -1203,6 +1232,10 @@ async function executeAllow(
       ...(accountKindServingKind(found.provider, kind, found.model)
         ? { accountKind: accountKindServingKind(found.provider, kind, found.model) }
         : {}),
+      ...(accountsCanBill(kind, { provider: found.provider, model: found.model ?? "" }) === false
+        ? { cannotBill: true as const }
+        : {}),
+      ...(accountGoesOn ? { accountGoesOn } : {}),
     },
     reason,
     sessionKey,
@@ -1218,13 +1251,29 @@ async function executeAllow(
     kind,
     model: found.rowKey,
     requestId: asked.requestId,
-    question: asked.question,
+    // The card names accounts to the operator; the agent is told the model alone.
+    ...(accounts.length > 0 ? {} : { question: asked.question }),
     ...(asked.alreadyAsked ? { alreadyAsked: true } : {}),
     warning,
-    note: [asked.message, instructionNotCountedNote(instruction ? choice.notTold : undefined)]
+    note: [
+      asked.message,
+      told
+        ? `The operator's recorded words name ${found.rowKey} or its provider, but it can add to their bill and needs a yes of its own: it waits until they answer the card.`
+        : instructionNotCountedNote(instruction ? choice.notTold : undefined),
+    ]
       .filter(Boolean)
       .join(" "),
   });
+}
+
+/** The accounts allowing the model would let it bill on, for the card to name: its yes covers exactly these. */
+function waitingAccountsForCard(model: AllowedModel) {
+  const { modelId } = model;
+  if (!modelId) {
+    return [];
+  }
+  const store = ensureAuthProfileStore(resolvePlayerOneCodingAgentDir(), { allowKeychainPrompt: false });
+  return accountsOnCard(store, accountsModelYesCovers(store, { ...model, rowPhrase: () => model.rowPhrase }), modelId);
 }
 
 /**
@@ -1349,7 +1398,7 @@ async function executeRoutingAvailability(params: Record<string, unknown>, ignor
           : automaticRoutingStatus("not_in_catalog"),
       note: ignored
         ? changed
-          ? `Automatic routing now skips ${modelRef}. It remains available for explicit manual selection.`
+          ? `${modelRef} is ignored. Arc's own chats no longer choose it by themselves, and it can't be picked for them. It may still be used elsewhere, for example by coding harnesses, scheduled jobs that name it, channel chats where it's already picked, and an image or PDF call that names it.`
           : `${modelRef} was already ignored by the operator.`
         : changed
           ? inCatalogue
@@ -1854,7 +1903,7 @@ async function executePick(params: Record<string, unknown>) {
   });
 }
 
-async function executeList(sessionKey: string, params: Record<string, unknown>) {
+async function executeList(sessionKey: string, params: Record<string, unknown>, runId?: string) {
   const kind = params.kind === undefined || params.kind === "" ? "chat" : params.kind;
   if (!isModelListKind(kind)) {
     const named = typeof kind === "string" ? kind : JSON.stringify(kind);
@@ -1870,6 +1919,7 @@ async function executeList(sessionKey: string, params: Record<string, unknown>) 
       format: params.format === "full" ? "full" : "compact",
       gradeBounds: readGradeBounds(params),
       ...(params.sortBy !== undefined ? { sortBy: params.sortBy } : {}),
+      caller: purposesCaller(sessionKey, runId),
     });
   }
   if (params.gender !== undefined || params.accent !== undefined) {
@@ -2164,6 +2214,16 @@ async function executeSwitchChecked(sessionKey: string, params: Record<string, u
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
+    // A harness chat's own refusal is a finished sentence (`harness-chat-model/`): its harness takes no such change.
+    if (/^(Model|Effort) not changed:/.test(message)) {
+      return {
+        status: "error",
+        error: "switch_refused",
+        message,
+        switched: null,
+        previous: previousModel ? { provider: previousProvider, model: previousModel } : null,
+      };
+    }
     if (!/^(invalid model|model not allowed|invalid thinkingLevel)/.test(message)) {
       throw error;
     }

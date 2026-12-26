@@ -1371,6 +1371,31 @@ describe("strict Anthropic endpoint: ProviderMessagesForward security invariants
     }
   });
 
+  it("logs why a forward failed as a short reason, never the error's own words", async () => {
+    const quoted = "please book the zanzibar trip for my sister";
+    const failures: Array<[Error, string]> = [
+      [
+        Object.assign(new TypeError(`fetch failed: ${quoted}`), { cause: { code: "ECONNREFUSED" } }),
+        "network_error:ECONNREFUSED",
+      ],
+      [Object.assign(new Error(quoted), { name: "ProviderError", code: quoted }), "ProviderError:[redacted]"],
+    ];
+    for (const [error, reason] of failures) {
+      logger.warn.mockClear();
+      vi.stubGlobal("fetch", () => Promise.reject(error));
+      const { res } = await runForward({
+        model: "claude-sonnet-4-6",
+        max_tokens: 64,
+        messages: [{ role: "user", content: quoted }],
+      });
+
+      expect(res.statusCode).toBe(502);
+      const lines = logger.warn.mock.calls.map((call) => String(call[0]));
+      expect(lines).toContain(`anthropic forward failed for anthropic/claude-sonnet-4-6: ${reason}`);
+      expect(lines.join("\n")).not.toContain("zanzibar");
+    }
+  });
+
   it("refuses upstream redirects on direct fetches so credentials stay on the configured origin", async () => {
     const { calls } = stubFetch({ body: MESSAGE_REPLY });
 

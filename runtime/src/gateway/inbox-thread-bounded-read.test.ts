@@ -1,8 +1,9 @@
-import fs, { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import fs, { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import type { DeliverSessionInputParams } from "../agents/session-input/types.js";
 import {
   markInboxWritingSkillConfirmedForTests,
   resetInboxWritingGateForTests,
@@ -19,6 +20,7 @@ import {
   stopOperatorDeadlineTimer,
 } from "../channels/operator/registry.js";
 import { installOperatorChatBridge, isSameAgentSessionKey } from "../channels/operator/request-entries.js";
+import { prepareWorkspaceAttachmentInput } from "../media-understanding/workspace-attachment-preprocessor.js";
 import { clearNotificationChannelsForTests } from "../notifications/index.js";
 import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../player-one-db/database.js";
 import {
@@ -224,6 +226,77 @@ afterEach(() => {
 function makeBridge() {
   return createInboxReplyBridge({ deliverSessionInput: vi.fn(), warn: vi.fn() });
 }
+
+describe("an inbox reply with a picture larger than one history row may be", () => {
+  it("is read back with its answer, by the picture's name", async () => {
+    const workspace = join(stateDir, "alpha-workspace");
+    mkdirSync(workspace);
+    writeFileSync(join(workspace, "shot.png"), Buffer.alloc(200_000, 1));
+    getOrchestrationDb()
+      .prepare(
+        `INSERT INTO workspaces (id, slug, name, description, localPath, isDefault, createdAt, updatedAt, agentId, kind)
+         VALUES ('ws-alpha', 'ws-alpha', 'ws-alpha', NULL, ?, 0, ?, ?, 'alpha', 'agent')`,
+      )
+      .run(workspace, iso(T0), iso(T0));
+    const picture = {
+      workspaceId: "ws-alpha",
+      path: "shot.png",
+      fileName: "shot.png",
+      mimeType: "image/png",
+      size: 200_000,
+    };
+    const queued: DeliverSessionInputParams[] = [];
+    const bridge = createInboxReplyBridge({
+      deliverSessionInput: (params) => {
+        queued.push(params);
+        return { status: "queued", deliveryId: "d-picture" } as never;
+      },
+      warn: vi.fn(),
+    });
+    await bridge.deliverReplyTurn!({
+      sessionKey: SESSION_KEY,
+      idempotencyKey: "msg-op-picture",
+      steerMode: "defer",
+      operatorText: "",
+      entryContextText: "[Inbox Entry req-1]",
+      attachments: [picture],
+      data: { requestId: "req-1", event: "reply", via: "in-app" } as never,
+    });
+    const input = queued[0].input as { text: string; attachments?: (typeof picture)[] };
+
+    // The row the turn stores: what the queue prepares goes into it as bytes.
+    const prepared = await prepareWorkspaceAttachmentInput({
+      deliveryId: "d-picture",
+      sessionKey: SESSION_KEY,
+      message: input.text,
+      attachments: input.attachments ?? [],
+      cfg: { agents: { list: [{ id: "alpha", workspace }] } },
+    });
+    const bytes = prepared.attachments.map(({ content, mimeType }) => ({ type: "image", data: content, mimeType }));
+    const content = [{ type: "text", text: prepared.message }, ...bytes];
+    writeFileSync(
+      join(dir, "sid-picture.jsonl"),
+      line({ type: "session", version: 3, id: "sid-picture", timestamp: iso(T0) }) +
+        line({
+          type: "message",
+          id: "u-picture",
+          timestamp: iso(T0),
+          message: { role: "user", content, clientMessageId: "msg-op-picture", timestamp: T0 },
+        }) +
+        assistantLine("a-picture", "I see it.", T0 + 1),
+    );
+
+    const messages = await bridge.readThreadTurn!({
+      ...pointer("msg-op-picture", "run-picture", T0),
+      sessionId: "sid-picture",
+    });
+    const { size: _size, ...named } = picture;
+    expect(messages).toMatchObject([
+      { role: "operator", parts: [{ type: "image", ...named }] },
+      { role: "agent", parts: [{ type: "text", text: "I see it." }] },
+    ]);
+  });
+});
 
 describe("inbox thread pointer reads on a large transcript", () => {
   it("reads one pointed turn from a warm index without reading the transcript", async () => {

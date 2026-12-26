@@ -116,6 +116,21 @@ describe("1p.db UI preferences store", () => {
     expect(events).toEqual([{ prefs: { first: 1, second: 2 } }, { prefs: { first: 11, third: 3 } }]);
   });
 
+  it("writes without announcing when the writer announces the change itself", () => {
+    const events: unknown[] = [];
+    const unsubscribe = onUiPrefsUpdated((event) => events.push(event));
+    try {
+      updateUiPrefs(() => ({ own: 1 }), db, { emit: false });
+      expect(updateUiPref("single", () => "a", db, { emit: false })).toBe("a");
+      expect(readUiPrefs(db)).toEqual({ own: 1, single: "a" });
+      expect(events).toEqual([]);
+      updateUiPrefs(() => ({ own: 2 }), db);
+      expect(events).toEqual([{ prefs: { own: 2 } }]);
+    } finally {
+      unsubscribe();
+    }
+  });
+
   it("rolls back only the savepoint writes on throw and leaves the outer transaction usable", () => {
     const events: unknown[] = [];
     const unsubscribe = onUiPrefsUpdated((event) => events.push(event));

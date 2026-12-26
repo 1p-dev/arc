@@ -9,26 +9,33 @@ import { isDeepStrictEqual } from "node:util";
 import { settleNewAgentRecord } from "../agents/agent-record/settle.js";
 import { agentProfilePath, readAgentProfile } from "../agents/agent-registry.js";
 import { ENGRAM_AGENT_ID } from "../agents/policy/system-agents.js";
-import { resolvePlayerOneConfigPath as getConfigPath, isSamePath } from "../canon/paths.js";
-import { composeAgentsIntoConfig, mutateConfigFile } from "../config/mutate.js";
+import { isSamePath } from "../canon/paths.js";
+import { mutateConfigFile } from "../config/mutate.js";
 import { withoutRetiredAgentEntryKeys } from "../config/retired-memory-search-keys.js";
+import { resolvePathViaExistingAncestorSync } from "../infra/boundary-path.js";
 import { getOrchestrationDb as getDb, sqlParams } from "../player-one-db/orchestration-store.js";
 import { normalizeAgentId } from "../routing/session-key.js";
 import { applyAgentCardFromPack } from "./agent-card-pack.js";
+import { captureAgentFiles } from "./agent-files-undo.js";
+import { agentFolderHere, agentHereCheck, readPlayerOneConfig } from "./agent-here.js";
 import {
   ensureEmptyDirWithUndo,
   mappedId,
   mergeDirWithUndo,
+  outsideFolders,
   portableWorkspacePath,
   readJsonFromStaging,
   writeFileWithUndo,
 } from "./apply-fs.js";
 import type { ApplyContext, EntityApplier } from "./apply-types.js";
+import { namesInFolder } from "./folder-here.js";
 import {
   disableImportedJobForMerge,
   isOutsideArchiveOrigin,
   resolveImportedAutomationOrigin,
 } from "./import-origin.js";
+import { ownWorkspaceHere } from "./own-workspace.js";
+import { isAgentDefinitionFile } from "./pack-entities.js";
 import { restoreRedacted } from "./redact.js";
 import { heldWorkspacePluginDir, holdWorkspacePlugins } from "./restore-hold.js";
 import { resolveRestoreRoots, resolveUnderRoot } from "./restore-roots.js";
@@ -224,6 +231,15 @@ function keepTargetFoldBinding(
   row.foldSubdir = existing?.foldSubdir ?? null;
 }
 
+/**
+ * The real folder behind a planned one, which can be a link (a mounted volume).
+ * A merge renames the folder aside, and renaming a link would leave the real
+ * folder as it was. What is stored keeps the path as it is written.
+ */
+function folderBehindLinks(ctx: ApplyContext, folder: string): string {
+  return ctx.folder ? resolvePathViaExistingAncestorSync(folder) : folder;
+}
+
 export const workspaceApplier: EntityApplier = {
   type: "workspace",
   exists(id) {
@@ -254,25 +270,36 @@ export const workspaceApplier: EntityApplier = {
       ? incoming
       : (restoreRedacted(incoming, existing ?? null) as Record<string, unknown>);
     meta.id = targetId;
-    meta.agentId = incomingAgentId;
+    // A Workspace that is here keeps its owner: given to an agent that has one,
+    // it would take that one's place at the next start (`ensureAgentWorkspaces`).
+    if (existing || ctx.ownerless) {
+      meta.agentId = existing?.agentId ?? null;
+      meta.kind = existing?.kind ?? "workspace";
+    } else {
+      meta.agentId = incomingAgentId;
+    }
     meta.localPath =
       typeof existing?.localPath === "string" && existing.localPath
         ? existing.localPath
-        : portableWorkspacePath(meta, targetId);
+        : (ctx.folder ?? portableWorkspacePath(meta, targetId));
     meta.isDefault = existing?.isDefault ?? 0;
     keepTargetFoldBinding(ctx, meta, existing);
     upsertRow("workspaces", meta);
 
     // Restore file tree if it was included in the export.
     const filesDir = join(ctx.stagingDir, "workspaces", entity.id, "files");
-    const localPath = meta.localPath as string | undefined;
+    const localPath = ctx.folder ?? (meta.localPath as string | undefined);
     if (localPath && existsSync(filesDir)) {
       if (ctx.hold) {
         // A full restore: the Workspace's own plugins run code at boot, so
         // they wait for Go live like installed ones (restore-hold.ts).
         holdRestoredWorkspacePlugins(ctx, targetId, filesDir);
       }
-      mergeDirWithUndo(ctx, localPath, filesDir);
+      const agentStays = (ctx.agentsStay?.length ?? 0) > 0;
+      const outside = outsideFolders([...(ctx.leaves ?? []), ...(agentStays ? ["skills"] : [])]);
+      const takesFile = (relPath: string) =>
+        !(agentStays && isAgentDefinitionFile(relPath)) && (outside?.(relPath) ?? true);
+      mergeDirWithUndo(ctx, folderBehindLinks(ctx, localPath), filesDir, takesFile);
     } else if (localPath) {
       ensureEmptyDirWithUndo(ctx, localPath);
     }
@@ -303,11 +330,6 @@ export interface PlayerOneAgentEntry {
   [k: string]: unknown;
 }
 
-export function readPlayerOneConfig(): Record<string, unknown> {
-  const raw = readFileSync(getConfigPath(), "utf-8");
-  return composeAgentsIntoConfig(JSON.parse(raw) as Record<string, any>) as Record<string, unknown>;
-}
-
 export function findAgentIndex(
   config: Record<string, unknown>,
   id: string,
@@ -316,6 +338,62 @@ export function findAgentIndex(
   const list = (agents.list as PlayerOneAgentEntry[] | undefined) ?? [];
   const index = Array.isArray(list) ? list.findIndex((a) => a.id === id) : -1;
   return { list: Array.isArray(list) ? list : [], index };
+}
+
+type WorkspaceRowHere = Record<string, unknown> & { agentId: string | null; localPath: string };
+
+function workspaceRowHere(id: string): WorkspaceRowHere | undefined {
+  return getDb()
+    .prepare("SELECT * FROM workspaces WHERE id = ?")
+    .get(...sqlParams(id)) as WorkspaceRowHere | undefined;
+}
+
+/**
+ * The Workspace row an agent's pack is written to. An agent that is here has
+ * its own, and a second one would take its place at the next start. Otherwise
+ * it is where the plan put the backup's Workspace.
+ */
+function agentWorkspaceTarget(ctx: ApplyContext, sourceId: string, agentId: string, isHere: boolean): string {
+  if (!ctx.entityIdMap) {
+    // The oldest format has no plan: its Workspace item follows under this same id.
+    return sourceId;
+  }
+  const own = ownWorkspaceHere(agentId);
+  if (isHere && own) {
+    return own;
+  }
+  return ctx.entityIdMap[`workspace:${sourceId}`] ?? (workspaceRowHere(sourceId) ? sourceId : (own ?? sourceId));
+}
+
+/**
+ * Whether the pack writes the row: never one the import keeps, nor one that is
+ * not the agent's, nor one for a Workspace that comes in without the agent.
+ */
+function packWritesRow(ctx: ApplyContext, id: string, agentId: string, isHere: boolean): boolean {
+  const row = workspaceRowHere(id);
+  if (!row) {
+    return !ctx.workspaceFiles;
+  }
+  // With a plan, a Workspace nobody owns is not made the agent's by the way.
+  return !ctx.workspaceFiles && (row.agentId === agentId || (!row.agentId && !isHere && !ctx.folder));
+}
+
+/** What an agent's pack writes into its folder and into its skills folder, by the plan's rule; undefined takes everything. */
+function packedFilesTaken(
+  rule: ApplyContext["workspaceFiles"],
+  folder: string,
+): { files?: (relPath: string) => boolean; skills?: (relPath: string) => boolean } {
+  if (!rule) {
+    return {};
+  }
+  if (rule === "definition") {
+    return { files: isAgentDefinitionFile };
+  }
+  const skillsHere = new Set(namesInFolder(join(folder, "skills")) ?? []);
+  return {
+    files: (relPath) => isAgentDefinitionFile(relPath) && !existsSync(join(folder, relPath)),
+    skills: (relPath) => !skillsHere.has(relPath.split("/")[0]),
+  };
 }
 
 export const agentApplier: EntityApplier = {
@@ -354,14 +432,12 @@ export const agentApplier: EntityApplier = {
       ? (JSON.parse(readFileSync(wsRowPath, "utf-8")) as Record<string, unknown>)
       : null;
     const sourceWorkspaceId = typeof rawWsRow?.id === "string" ? rawWsRow.id : null;
-    const targetWorkspaceId = sourceWorkspaceId
-      ? (mappedId(ctx, "workspace", sourceWorkspaceId) ?? sourceWorkspaceId)
-      : null;
-    const existingTargetWorkspace = targetWorkspaceId
-      ? (getDb()
-          .prepare("SELECT * FROM workspaces WHERE id = ?")
-          .get(...sqlParams(targetWorkspaceId)) as Record<string, unknown> | undefined)
-      : undefined;
+    // In a merge, an agent the roster does not hold can still be here: damaged,
+    // or main while none is registered. It is replaced, never registered as new.
+    const isHere = ctx.folder ? ctx.agentHere === true : !ctx.hold && agentHereCheck()(targetId);
+    const targetWorkspaceId = sourceWorkspaceId ? agentWorkspaceTarget(ctx, sourceWorkspaceId, targetId, isHere) : null;
+    const existingTargetWorkspace = targetWorkspaceId ? workspaceRowHere(targetWorkspaceId) : undefined;
+    const putBackAgentFiles = isHere ? captureAgentFiles(targetId) : null;
     const portableAgentWorkspace =
       rawWsRow && targetWorkspaceId
         ? portableWorkspacePath(rawWsRow, targetWorkspaceId)
@@ -421,6 +497,9 @@ export const agentApplier: EntityApplier = {
             throw error;
           }
         }
+        if (!restorePrevious) {
+          putBackAgentFiles?.();
+        }
       });
     };
 
@@ -450,9 +529,10 @@ export const agentApplier: EntityApplier = {
           const liveWorkspace =
             existingIdx >= 0 && typeof list[existingIdx]?.workspace === "string" ? list[existingIdx].workspace : null;
           incoming.workspace =
-            typeof existingTargetWorkspace?.localPath === "string"
-              ? existingTargetWorkspace.localPath
-              : (liveWorkspace ?? portableAgentWorkspace);
+            ctx.folder ??
+            (existingIdx >= 0 || isHere
+              ? agentFolderHere(fresh, targetId, liveWorkspace)
+              : (existingTargetWorkspace?.localPath ?? portableAgentWorkspace));
           appliedEntry = structuredClone(incoming);
 
           newlyRegistered.length = 0;
@@ -460,7 +540,9 @@ export const agentApplier: EntityApplier = {
             list[existingIdx] = incoming;
           } else {
             list.push(incoming);
-            newlyRegistered.push(targetId);
+            if (!isHere) {
+              newlyRegistered.push(targetId);
+            }
           }
           return true;
         },
@@ -480,9 +562,19 @@ export const agentApplier: EntityApplier = {
     //    never name a folder that is not there.
     const workspaceSrc = join(ctx.stagingDir, "agents", entity.id, "workspace");
     const workspacePath = incoming.workspace as string | undefined;
+    const taken = workspacePath ? packedFilesTaken(ctx.workspaceFiles, workspacePath) : {};
+    const outside = outsideFolders(ctx.leaves);
+    const takesFile = (relPath: string) => (taken.files?.(relPath) ?? true) && (outside?.(relPath) ?? true);
+    const takesSkill = (relPath: string) =>
+      (taken.skills?.(relPath) ?? true) && (outside?.(`skills/${relPath}`) ?? true);
     if (workspacePath) {
       if (existsSync(workspaceSrc)) {
-        mergeDirWithUndo(ctx, workspacePath, workspaceSrc);
+        mergeDirWithUndo(
+          ctx,
+          folderBehindLinks(ctx, workspacePath),
+          workspaceSrc,
+          taken.files || outside ? takesFile : undefined,
+        );
       } else {
         ensureEmptyDirWithUndo(ctx, workspacePath);
       }
@@ -491,7 +583,7 @@ export const agentApplier: EntityApplier = {
     // 2b. Restore per-agent skills into <workspace>/skills/.
     const skillsSrc = join(ctx.stagingDir, "agents", entity.id, "skills");
     if (workspacePath && existsSync(skillsSrc)) {
-      mergeDirWithUndo(ctx, join(workspacePath, "skills"), skillsSrc);
+      mergeDirWithUndo(ctx, join(folderBehindLinks(ctx, workspacePath), "skills"), skillsSrc, takesSkill);
     }
 
     // 2c. The capability profile, beside the registration under this
@@ -515,7 +607,7 @@ export const agentApplier: EntityApplier = {
     await applyAgentCardFromPack(ctx, { sourceId: entity.id, targetId, registration: incoming });
 
     // 3. Upsert workspaces table row.
-    if (rawWsRow && targetWorkspaceId) {
+    if (rawWsRow && targetWorkspaceId && packWritesRow(ctx, targetWorkspaceId, targetId, isHere)) {
       const db = getDb();
       const existingWs = db.prepare(`SELECT * FROM workspaces WHERE id = ?`).get(...sqlParams(targetWorkspaceId)) as
         | Record<string, unknown>
@@ -525,7 +617,9 @@ export const agentApplier: EntityApplier = {
         : (restoreRedacted(rawWsRow, existingWs ?? null) as Record<string, unknown>);
       wsRow.id = targetWorkspaceId;
       wsRow.agentId = mappedId(ctx, "agent", wsRow.agentId);
-      wsRow.localPath = incoming.workspace;
+      // A Workspace that is here stays in its folder, also when the agent was
+      // moved since: what it holds, such as its flows, is found by this path.
+      wsRow.localPath = (ctx.folder && existingWs?.localPath) || incoming.workspace;
       wsRow.isDefault = existingWs?.isDefault ?? 0;
       keepTargetFoldBinding(ctx, wsRow, existingWs);
       upsertRow("workspaces", wsRow);

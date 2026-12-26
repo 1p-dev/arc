@@ -62,8 +62,9 @@ import {
   parseFreeFormNotificationTags,
   validateUrgentReason,
 } from "../../notifications/index.js";
-import { projectIdForOperatorRequest } from "../../projects/notification-projects.js";
+import { isInstallationWideSource, projectIdForOperatorRequest } from "../../projects/notification-projects.js";
 import { DEFAULT_PROJECT_ID, getProject, getProjectLink } from "../../projects/store.js";
+import { liftAttachmentManifest } from "../../sessions/chat-attachment-manifest-codec.js";
 import { MCP_HARNESS_CHANNEL } from "../../sessions/remote-author.js";
 /**
  * `operator.*` -- the operator inbox's whole API surface: the bell, the reply
@@ -109,8 +110,13 @@ import {
   resolveReaderDeviceIdForClient,
   resolveScopedProjectIdForClient,
 } from "../workspace-sign-url.js";
-import { isOwnerOperatorCaller } from "./agent-config-writer.js";
+import {
+  isInternalGatewayRuntimeCaller,
+  isInternalLoopbackToolCaller,
+  isOwnerOperatorCaller,
+} from "./agent-config-writer.js";
 import { isOperatorDismissCaller, operatorAnswerOrigin, operatorDismissOrigin } from "./operator-answer-origin.js";
+import { resolveRespondToRequestAnswerer } from "./operator-answerer.js";
 import { readRequestParams } from "./request-params.js";
 import type { GatewayRequestHandlerOptions, GatewayRequestHandlers } from "./types.js";
 
@@ -390,10 +396,12 @@ async function handleInboxThread(params: {
     }
     const decorated = forTheInbox(result.request, new Map());
     const taggedProjectId = result.request.tags?.find((tag) => tag.startsWith("project:"))?.slice("project:".length);
+    const installationWide = isInstallationWideSource(result.request.source);
+    // An installation-wide entry names no project, as its list row does, so its action files nothing in one.
     const entryProjectId =
       decorated.projectId && decorated.projectId !== DEFAULT_PROJECT_ID
         ? decorated.projectId
-        : (taggedProjectId ?? decorated.projectId ?? DEFAULT_PROJECT_ID);
+        : (taggedProjectId ?? decorated.projectId ?? (installationWide ? undefined : DEFAULT_PROJECT_ID));
     const entryIsPretend = result.request.pretend === true;
 
     if (scope === "all") {
@@ -403,7 +411,9 @@ async function handleInboxThread(params: {
       }
     } else if (projectId) {
       const callerIsPretend = safeIsPretendProject(projectId);
-      if (entryProjectId !== projectId || callerIsPretend !== entryIsPretend) {
+      // An installation-wide entry is in every real project's list, so it opens from each of them.
+      const inThisList = entryProjectId === projectId || (!callerIsPretend && installationWide);
+      if (!inThisList || callerIsPretend !== entryIsPretend) {
         return respond(false, { error: "not_found" });
       }
     }
@@ -655,8 +665,26 @@ function resolveConfigVerifier(client: GatewayRequestHandlerOptions["client"]): 
   return agentVerifier(client?.connect?.client?.id);
 }
 
+/** The source a caller names for its request. `installationWide` is Arc's own mark, so it is never taken from a caller. */
+function callerRequestSource(raw: unknown): OperatorRequestSource {
+  if (!raw || typeof raw !== "object") {
+    return (raw as OperatorRequestSource | null | undefined) ?? { kind: "agent", agentId: "ui" };
+  }
+  const source = { ...(raw as OperatorRequestSource) };
+  if ("installationWide" in source) {
+    delete source.installationWide;
+  }
+  return source;
+}
+
 export const operatorHandlers: GatewayRequestHandlers = {
-  "operator.ask": async ({ params: raw, respond }) => {
+  "operator.ask": async ({ params: raw, respond, client }) => {
+    if (client && !isOperatorDismissCaller(client) && !isInternalGatewayRuntimeCaller(client)) {
+      return respond(false, {
+        error: "operator_only",
+        message: "Only an owner connection or internal runtime caller may create operator requests.",
+      });
+    }
     const params = readParams(raw);
     if (params?.urgency !== undefined && !isAcceptedNotificationLevel(params.urgency)) {
       return respond(false, {
@@ -688,7 +716,7 @@ export const operatorHandlers: GatewayRequestHandlers = {
       const result = await askOperator({
         question: String(params?.question ?? ""),
         context: params?.context,
-        source: (params?.source as OperatorRequestSource) ?? { kind: "agent", agentId: "ui" },
+        source: callerRequestSource(params?.source),
         urgency,
         ...(reasonCheck.reason ? { reason: reasonCheck.reason } : {}),
         timeoutMs: typeof params?.timeoutMs === "number" ? params.timeoutMs : undefined,
@@ -703,6 +731,18 @@ export const operatorHandlers: GatewayRequestHandlers = {
   },
 
   "operator.respondToRequest": async ({ params: raw, respond, client }) => {
+    if (
+      client &&
+      !isOperatorDismissCaller(client) &&
+      !isInternalLoopbackToolCaller(client) &&
+      !client.internal?.apiKeyCaller
+    ) {
+      return respond(false, {
+        ok: false,
+        error: "operator_only",
+        message: "Only an owner connection may answer operator requests.",
+      });
+    }
     const params = readParams(raw);
     let revision: number | undefined;
     if (params?.revision !== undefined) {
@@ -722,9 +762,10 @@ export const operatorHandlers: GatewayRequestHandlers = {
         token: params?.token,
         answer: String(params?.answer ?? ""),
         ...(revision !== undefined ? { revision } : {}),
-        ...resolveAnswerer(client, params),
+        ...resolveRespondToRequestAnswerer(client, params),
         // The operator's own answer carries the operator's origin into the asking chat; read from the connection only.
         ...operatorAnswerOrigin(client),
+        ...(isOperatorChatConnection(client) ? { overOperatorConnection: true as const } : {}),
       });
       respond(result.ok, {
         ...result,
@@ -740,6 +781,13 @@ export const operatorHandlers: GatewayRequestHandlers = {
   // the minute answers `explained: false`. Where it was pressed is the
   // connection's, as for an answer: an app's press is marked as from that app.
   "operator.explainRequest": async ({ params: raw, respond, client }) => {
+    if (client && !isOperatorDismissCaller(client)) {
+      return respond(false, {
+        ok: false,
+        error: "operator_only",
+        message: "Only an owner connection may request an explanation.",
+      });
+    }
     const params = readRequestParams(raw, EXPLAIN_REQUEST_PARAMS, "operator.explainRequest");
     if (!params.ok) {
       return respond(false, { error: "invalid_params", message: params.message });
@@ -752,6 +800,7 @@ export const operatorHandlers: GatewayRequestHandlers = {
       const result = await explainOperatorRequest({
         requestId: id,
         ...resolveAnswerer(client, {}),
+        ...(isOperatorChatConnection(client) ? {} : { explainOrigin: "api" as const }),
       });
       respond(result.ok, result.ok ? { ok: true, explained: result.explained } : { ok: false, error: result.error });
     } catch (e: unknown) {
@@ -849,14 +898,29 @@ export const operatorHandlers: GatewayRequestHandlers = {
     if (!requestId) {
       return respond(false, { error: "missing_param", message: "requestId is required" });
     }
-    const message = typeof params?.message === "string" ? params.message : "";
-    const attachmentsCheck = validateReplyAttachments(params?.attachments);
+    const beside = validateReplyAttachments(params?.attachments);
+    if (!beside.ok) {
+      return respond(false, { error: beside.error, message: beside.message });
+    }
+    // Files named in the words count as attached, as in a chat, and are held to the same checks.
+    const lifted = liftAttachmentManifest(
+      typeof params?.message === "string" ? params.message : "",
+      beside.attachments,
+    );
+    const message = lifted.text;
+    const attachmentsCheck = validateReplyAttachments(lifted.attachments);
     if (!attachmentsCheck.ok) {
       return respond(false, { error: attachmentsCheck.error, message: attachmentsCheck.message });
     }
     const attachments = attachmentsCheck.attachments;
     if (!message.trim() && (!attachments || attachments.length === 0)) {
       return respond(false, { error: "missing_param", message: "message or attachments is required" });
+    }
+    if (attachments && attachments.length > 0 && !isOwnerOperatorCaller(client)) {
+      return respond(false, {
+        error: "operator_only",
+        message: "Only the operator or an owner-minted Arc app may attach files to an inbox reply.",
+      });
     }
     const attachmentScope = assertReplyAttachmentsAllowedForClient(client, attachments, workspaceBelongsToProject);
     if (!attachmentScope.ok) {
@@ -910,6 +974,13 @@ export const operatorHandlers: GatewayRequestHandlers = {
   },
 
   "operator.cancelRequest": async ({ params: raw, respond, client }) => {
+    if (client && !isOperatorDismissCaller(client)) {
+      return respond(false, {
+        ok: false,
+        error: "operator_only",
+        message: "Only an owner connection may cancel an operator request.",
+      });
+    }
     const params = readParams(raw);
     // An app's cancel is the operator's from that app, its reason the gateway's own, never what the app sent.
     const cancelledInApp = appAnswerer(client);
@@ -926,7 +997,9 @@ export const operatorHandlers: GatewayRequestHandlers = {
           ? `cancelled by the operator from the ${cancelledInApp.from.displayName} app`
           : (params?.reason ?? "cancelled_by_operator"),
         ...resolveAnswerer(client, {}),
-        ...(isOperatorChatConnection(client) ? {} : { cancelOrigin: "api" as const }),
+        ...(isOperatorChatConnection(client)
+          ? { cancelledAsOperator: true as const }
+          : { cancelOrigin: "api" as const }),
       });
       respond(result.ok, result);
     } catch (e: any) {
@@ -934,7 +1007,14 @@ export const operatorHandlers: GatewayRequestHandlers = {
     }
   },
 
-  "operator.claimAction": async ({ params: raw, respond }) => {
+  "operator.claimAction": async ({ params: raw, respond, client }) => {
+    if (client && !isOperatorDismissCaller(client)) {
+      return respond(false, {
+        ok: false,
+        error: "operator_only",
+        message: "Only an owner connection may claim an operator action.",
+      });
+    }
     const params = readParams(raw);
     try {
       const result = claimOperatorRequestAction({
@@ -946,7 +1026,14 @@ export const operatorHandlers: GatewayRequestHandlers = {
     }
   },
 
-  "operator.finaliseAction": async ({ params: raw, respond }) => {
+  "operator.finaliseAction": async ({ params: raw, respond, client }) => {
+    if (client && !isOperatorDismissCaller(client)) {
+      return respond(false, {
+        ok: false,
+        error: "operator_only",
+        message: "Only an owner connection may finalise an operator action.",
+      });
+    }
     const params = readParams(raw);
     try {
       const result = await finaliseOperatorRequestAction({
@@ -959,7 +1046,14 @@ export const operatorHandlers: GatewayRequestHandlers = {
     }
   },
 
-  "operator.releaseAction": async ({ params: raw, respond }) => {
+  "operator.releaseAction": async ({ params: raw, respond, client }) => {
+    if (client && !isOperatorDismissCaller(client)) {
+      return respond(false, {
+        ok: false,
+        error: "operator_only",
+        message: "Only an owner connection may release an operator action.",
+      });
+    }
     const params = readParams(raw);
     try {
       const result = releaseOperatorRequestAction({
@@ -972,7 +1066,19 @@ export const operatorHandlers: GatewayRequestHandlers = {
     }
   },
 
-  "operator.listRequests": async ({ params: raw, respond }) => {
+  "operator.listRequests": async ({ params: raw, respond, client }) => {
+    if (
+      client &&
+      !isOperatorDismissCaller(client) &&
+      !isInternalLoopbackToolCaller(client) &&
+      !client.internal?.apiKeyCaller
+    ) {
+      return respond(false, {
+        ok: false,
+        error: "operator_only",
+        message: "Only an owner connection may read operator requests.",
+      });
+    }
     const params = readParams(raw);
     // `after` is the last request the reader saw (`createdAt` and `id`, both
     // from a row it was given); with it the list reads forward, oldest first.
@@ -1058,7 +1164,8 @@ export const operatorHandlers: GatewayRequestHandlers = {
   },
 
   // Project-scoped inbox list for Live arc and the operator UI: waiting or
-  // history, filtered strictly to one project via indexed `project:<id>` tag.
+  // history, filtered to one project's own entries (indexed `project:<id>` tag)
+  // and the installation-wide ones (`scope:installation`).
   // Pretend rows appear only when querying a pretend project, never in a real
   // project's list. Downloaded apps are refused at the app method fence.
   "operator.inboxList": async ({ params: raw, respond, client }) => {
@@ -1117,7 +1224,19 @@ export const operatorHandlers: GatewayRequestHandlers = {
     }
   },
 
-  "operator.getRequest": async ({ params: raw, respond }) => {
+  "operator.getRequest": async ({ params: raw, respond, client }) => {
+    if (
+      client &&
+      !isOperatorDismissCaller(client) &&
+      !isInternalLoopbackToolCaller(client) &&
+      !client.internal?.apiKeyCaller
+    ) {
+      return respond(false, {
+        ok: false,
+        error: "operator_only",
+        message: "Only an owner connection may read operator requests.",
+      });
+    }
     const params = readParams(raw);
     try {
       const request = getOperatorRequest(params?.requestId);
@@ -1133,7 +1252,13 @@ export const operatorHandlers: GatewayRequestHandlers = {
     }
   },
 
-  "operator.getConfig": async ({ respond }) => {
+  "operator.getConfig": async ({ respond, client }) => {
+    if (client && (!isOwnerOperatorCaller(client) || client.internal?.apiKeyCaller)) {
+      return respond(false, {
+        error: "owner_only",
+        message: "Only the owner's own connection can read operator notification config.",
+      });
+    }
     try {
       const parsed = readOperatorChannelConfig();
       const hold = normalizeStoredInboxHoldSettings(parsed);
@@ -1224,7 +1349,13 @@ export const operatorHandlers: GatewayRequestHandlers = {
   // testChannel sends a throwaway ask to every target on a single channel and
   // returns per-target results. The UI can render one pass/fail per target
   // (tagged `channel[label]` or `channel[#index]`).
-  "operator.testChannel": async ({ params: raw, respond }) => {
+  "operator.testChannel": async ({ params: raw, respond, client }) => {
+    if (client && (!isOwnerOperatorCaller(client) || client.internal?.apiKeyCaller)) {
+      return respond(false, {
+        error: "owner_only",
+        message: "Only the owner's own connection can send test operator notifications.",
+      });
+    }
     const params = readParams(raw);
     try {
       const channel = String(params?.channel ?? "");
@@ -1270,6 +1401,18 @@ export const operatorHandlers: GatewayRequestHandlers = {
   // contact and name, and the text says so on every channel); any other
   // connection is the UI, as `operator.ask` defaults.
   "operator.notify": async ({ params: raw, respond, client }) => {
+    if (
+      client &&
+      !isOperatorDismissCaller(client) &&
+      !isInternalGatewayRuntimeCaller(client) &&
+      !client.internal?.apiKeyCaller
+    ) {
+      return respond(false, {
+        error: "operator_only",
+        message:
+          "Only an owner connection, internal runtime caller, or authorized harness key may notify the operator.",
+      });
+    }
     const params = readParams(raw);
     try {
       const message = typeof params?.message === "string" ? params.message.trim() : "";

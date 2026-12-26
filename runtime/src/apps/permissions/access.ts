@@ -70,6 +70,11 @@ export function appIsTheOperator(client: AppMarkedClient): boolean | undefined {
   return app === undefined ? undefined : appActsAsOwner(app);
 }
 
+/** Whether an approval answer came from an Arc app (directly or typed into a chat) and cannot approve a limit reset or operator-only card. */
+export function appCannotApproveLimitReset(client: AppMarkedClient, viaApp?: boolean): boolean {
+  return viaApp === true || appConnectionOf(client) !== undefined;
+}
+
 /**
  * The scopes an app credential is minted with. This installation's apps hold the scopes of the device that minted
  * them, so an owner's page gives its app admin, approvals and pairing, and a device with only read and write gives

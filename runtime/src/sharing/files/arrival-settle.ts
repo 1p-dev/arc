@@ -19,20 +19,26 @@
 
 import { decodeA2aTransferPublishedRef } from "../../a2a/files/transfer-storage.js";
 import { db, type Row } from "../../a2a/store/rows.js";
+import type { PassiveEntryResult } from "../../agents/session-input/passive-entry.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
+import { isShareLive } from "../decide.js";
+import { SHARE_MEMBER_INPUT } from "../member-input.js";
 import { buildSendDetails } from "../send-details.js";
 import { getShareSend, updateShareSend, type ShareSendRecord } from "../sends.js";
 import { findShareDocumentByName } from "../store-documents.js";
 import { getShareRosterMember } from "../store-roster.js";
 import type { ShareRecord, ShareRosterMember } from "../store-rows.js";
+import { getShareByLocalId } from "../store.js";
 import { noteShareChatArrival } from "../wake.js";
 import { composeShareAnnouncementEntry, type ShareAnnouncementFacts } from "./announcement-entry.js";
-import { reserveShareInjectionRow } from "./budget-store.js";
 import { shareFilesConsumer } from "./consumer-instance.js";
 import { readCopyHash } from "./copy-hash.js";
 import { shareFilesDeps } from "./deps.js";
+import { resolveShareFilesLanding } from "./destination.js";
 import { removeIncomingFolder } from "./incoming-cleanup.js";
 import { onShareJoinSendSettled } from "./join-wake.js";
+import { isNoteUnderway, notesUnderwayFor, noteSettled, noteUnderway } from "./notes-underway.js";
+import { recordShareNoteTurnStart } from "./running-turn.js";
 import { readPlaceForDiff } from "./send-copy.js";
 import {
   findLandedSendWithHash,
@@ -40,6 +46,7 @@ import {
   receivedSendBySet,
   supersededIncoming,
   unseenEntriesFor,
+  unwrittenArrivals,
 } from "./sends-queries.js";
 import { decideShareSync, type ShareSyncWord } from "./sync-check.js";
 import { shareForPurpose } from "./transfer-authority.js";
@@ -51,15 +58,16 @@ export const SHARE_UNSEEN_ENTRIES_MAX = 3;
 
 /** The oldest waiting send of a document from a sender that wrote no entry: the one a summary line names. */
 function firstUnwritten(shareLocalId: string, senderParticipantId: string, filename: string): string | null {
-  const row = db()
+  const rows = db()
     .prepare(
       `SELECT send_id FROM share_sends
         WHERE share_local_id = ? AND sender_participant_id = ? AND filename = ? AND direction = 'received'
           AND waiting = 1 AND entry_written = 0 AND state = 'arrived'
-        ORDER BY created_at, rowid LIMIT 1`,
+        ORDER BY created_at, rowid`,
     )
-    .get(shareLocalId, senderParticipantId, filename) as Row | undefined;
-  return typeof row?.send_id === "string" ? row.send_id : null;
+    .all(shareLocalId, senderParticipantId, filename) as Row[];
+  const ids = rows.map((row) => String(row.send_id));
+  return ids.find((sendId) => !isNoteUnderway({ shareLocalId, senderParticipantId, sendId, filename })) ?? null;
 }
 
 async function receiverDetails(
@@ -123,22 +131,35 @@ function facts(
   };
 }
 
-async function settleArrived(
+/** The note of a landed send is in the chat, or not: a turn that read it has seen the send too. */
+async function settleNote(row: ShareSendRecord, sessionKey: string, result: PassiveEntryResult) {
+  const deps = shareFilesDeps();
+  try {
+    if (result !== "failed") {
+      await updateShareSend(row, { entryWritten: true, ...(result === "read" ? { waiting: false } : {}) }, deps.now());
+    }
+    if (result === "read") {
+      deps.emitChanged({ sessionKey });
+    }
+  } catch (error) {
+    log.warn(`evt=share-note-not-recorded send=${row.sendId}: ${String(error)}`);
+  } finally {
+    noteSettled(row);
+  }
+}
+
+/** Write a landed send's one note into the chat. */
+async function announceArrival(
   share: ShareRecord,
   sender: ShareRosterMember,
   row: ShareSendRecord,
-  publishedRef: string | undefined,
-) {
+  sessionKey: string,
+  incoming: { workspaceId: string; path: string },
+  mayInject: () => Promise<boolean>,
+): Promise<{ steered: boolean; earlierSendId: string | null }> {
   const deps = shareFilesDeps();
   const now = deps.now();
-  const sessionKey = share.localSessionKey;
   const key = { shareLocalId: share.localId, senderParticipantId: row.senderParticipantId, sendId: row.sendId };
-  const incoming = publishedRef ? decodeA2aTransferPublishedRef(publishedRef) : null;
-  if (!incoming || !sessionKey) {
-    await updateShareSend(key, { state: "failed", stateReason: "destination_unavailable" }, now);
-    return;
-  }
-  await updateShareSend(key, { state: "arrived", incomingPath: incoming.path, waiting: true }, now);
   const doc = findShareDocumentByName(share.localId, row.filename);
   const copy = doc ? await readCopyHash(share, doc) : null;
   const sync: ShareSyncWord = decideShareSync({
@@ -163,7 +184,9 @@ async function settleArrived(
   if (computed) {
     await updateShareSend(key, { details: computed }, now);
   }
-  const written = unseenEntriesFor(share.localId, row.senderParticipantId, row.filename);
+  const written =
+    unseenEntriesFor(share.localId, row.senderParticipantId, row.filename) +
+    notesUnderwayFor(share.localId, row.senderParticipantId, row.filename);
   let entry: ReturnType<typeof composeShareAnnouncementEntry> | null = null;
   if (written < SHARE_UNSEEN_ENTRIES_MAX) {
     entry = composeShareAnnouncementEntry(
@@ -192,19 +215,56 @@ async function settleArrived(
   }
   let steered = false;
   if (entry) {
-    const outcome = await deps
-      .deliverPassive({ sessionKey, ...entry }, () =>
-        reserveShareInjectionRow({ sessionKey, senderKey: sender.keyId, now: deps.now() }),
-      )
-      .catch(() => "skipped" as const);
-    steered = outcome === "steered";
-    if (entry.data.event === "arrived" && outcome !== "skipped") {
-      await updateShareSend(key, { entryWritten: true, ...(steered ? { waiting: false } : {}) }, now);
+    const arrived = entry.data.event === "arrived";
+    const settled: Array<Promise<void>> = [];
+    if (arrived) {
+      noteUnderway(row);
     }
+    const outcome = await deps
+      .deliverPassive({ sessionKey, ...entry }, mayInject, {
+        ...SHARE_MEMBER_INPUT,
+        afterWrite: () => recordShareNoteTurnStart(sessionKey),
+        ...(arrived
+          ? { onSettled: (result: PassiveEntryResult) => void settled.push(settleNote(row, sessionKey, result)) }
+          : {}),
+      })
+      .catch(() => {
+        noteSettled(row);
+        return "skipped" as const;
+      });
+    steered = outcome === "steered";
+    await Promise.all(settled);
   }
+  return { steered, earlierSendId: earlier?.sendId ?? null };
+}
+
+async function settleArrived(
+  share: ShareRecord,
+  sender: ShareRosterMember,
+  row: ShareSendRecord,
+  publishedRef: string | undefined,
+) {
+  const deps = shareFilesDeps();
+  const now = deps.now();
+  const sessionKey = share.localSessionKey;
+  const key = { shareLocalId: share.localId, senderParticipantId: row.senderParticipantId, sendId: row.sendId };
+  const incoming = publishedRef ? decodeA2aTransferPublishedRef(publishedRef) : null;
+  if (!incoming || !sessionKey) {
+    await updateShareSend(key, { state: "failed", stateReason: "destination_unavailable" }, now);
+    return;
+  }
+  // A share that is over tells its chat nothing more: the file is where it landed, and nothing waits for a turn.
+  const live = isShareLive(share, now);
+  await updateShareSend(key, { state: "arrived", incomingPath: incoming.path, waiting: live }, now);
+  if (!live) {
+    return;
+  }
+  const { steered, earlierSendId } = await announceArrival(share, sender, row, sessionKey, incoming, () =>
+    deps.reserveJoin(sessionKey, sender.keyId),
+  );
   for (const older of supersededIncoming(share.localId, row.senderParticipantId, row.filename, row.sendId)) {
     if (
-      older.sendId !== earlier?.sendId &&
+      older.sendId !== earlierSendId &&
       older.incomingPath &&
       (await removeIncomingFolder({ workspaceId: incoming.workspaceId, incomingPath: older.incomingPath }))
     ) {
@@ -230,6 +290,23 @@ async function settleArrived(
   });
 }
 
+/**
+ * After a restart: write the note of every landed send that waits without one, once each. A note already in the
+ * transcript is not written again, so these are appended, never steered.
+ */
+export async function announceUnwrittenArrivals(): Promise<void> {
+  const now = shareFilesDeps().now();
+  for (const row of unwrittenArrivals()) {
+    const share = getShareByLocalId(row.shareLocalId);
+    const sender = share ? getShareRosterMember(share.localId, row.senderParticipantId) : null;
+    const landing = share ? resolveShareFilesLanding(share, row.senderParticipantId, row.sendId) : null;
+    if (share && isShareLive(share, now) && sender && landing && row.incomingPath && !isNoteUnderway(row)) {
+      const incoming = { workspaceId: landing.workspaceId, path: row.incomingPath };
+      await announceArrival(share, sender, row, landing.sessionKey, incoming, async () => false);
+    }
+  }
+}
+
 async function settleFailed(
   share: ShareRecord,
   sender: ShareRosterMember | null,
@@ -243,13 +320,17 @@ async function settleFailed(
     { state: "failed", stateReason: reason },
     now,
   );
-  if (!sender || !share.localSessionKey) {
+  const sessionKey = share.localSessionKey;
+  if (!sender || !sessionKey || !isShareLive(share, now)) {
     return;
   }
   const entry = composeShareAnnouncementEntry(facts(share, sender, row, { event: "failed", reason }));
   // As the refusal: steered or recorded, never queued behind a running turn.
   await deps
-    .deliverPassive({ sessionKey: share.localSessionKey, ...entry }, async () => true)
+    .deliverPassive({ sessionKey, ...entry }, () => deps.reserveJoin(sessionKey, sender.keyId), {
+      ...SHARE_MEMBER_INPUT,
+      afterWrite: () => recordShareNoteTurnStart(sessionKey),
+    })
     .catch(() => "skipped" as const);
 }
 

@@ -306,11 +306,20 @@ describe.skipIf(!linux)("the exec gate under a permission mode", () => {
       `cp /dev/null ${approvalsFile}`,
       `sed -i s/everything/x/ ${approvalsFile}`,
       "1p config set tools.exec.security full",
+      `1p gateway call config.patch --params '{"raw":"{}"}'`,
+      `1p gateway call cron.add --params '{"name":"daily"}'`,
     ]) {
       const asked = await run(command);
       expect(asked.status, command).toBe("confirm-required");
       expect(asked.details, command).toMatchObject({ class: "permission-file-write" });
       expect(asked.requests, command).toHaveLength(0);
+      // One lead line, then the facts as JSON to the end, as a recursive forced delete is answered.
+      const leadEnd = asked.text.indexOf("\n");
+      expect(asked.text.slice(0, leadEnd), command).toContain(
+        `This is a ${String(asked.details?.classLabel)}, so it did not run and nobody was asked.`,
+      );
+      expect(JSON.parse(asked.text.slice(leadEnd + 1)), command).toEqual(asked.details);
+      expect(asked.details, command).toMatchObject({ command });
     }
 
     // Confirming once lets the direct write run.
@@ -329,7 +338,28 @@ describe.skipIf(!linux)("the exec gate under a permission mode", () => {
       workdir: process.env.HOME ?? "",
     });
     expect(first.details.status).toBe("confirm-required");
-    const issued = (first.details as { status: "confirm-required"; confirm?: { token?: string } }).confirm?.token;
+    const firstIssued = (first.details as { status: "confirm-required"; confirm?: { token?: string } }).confirm?.token;
+    expect(typeof firstIssued).toBe("string");
+
+    // A token shown for one write is not taken for another: that one asks again and says why.
+    const other = await tool.execute("call-pm-confirm-other", {
+      command: `echo '{"other":true}' > ${targetConfig}`,
+      workdir: process.env.HOME ?? "",
+      confirm: firstIssued,
+      reason: "test another write",
+    });
+    expect(other.details).toMatchObject({
+      status: "confirm-required",
+      tokenNotAccepted: "that token was issued for a different call",
+    });
+    expect(await fs.readFile(targetConfig, "utf8")).toContain('"before":true');
+
+    // It was spent by that, so the first write is asked about afresh.
+    const again = await tool.execute("call-pm-confirm-again", {
+      command: writeCmd,
+      workdir: process.env.HOME ?? "",
+    });
+    const issued = (again.details as { status: "confirm-required"; confirm?: { token?: string } }).confirm?.token;
     expect(typeof issued).toBe("string");
 
     const confirmed = await tool.execute("call-pm-confirm-2", {

@@ -381,13 +381,15 @@ describe("applyAuthChoice", () => {
       setDefaultModel: false,
     });
 
-    expect(result.config.auth?.profiles?.["openai-codex:user@example.com"]).toMatchObject({
+    // The provider proposes an id with the email in it; the stored id must not carry it.
+    expect(result.config.auth?.profiles?.["openai-codex:default"]).toMatchObject({
       provider: "openai-codex",
       mode: "oauth",
     });
-    expect(result.config.auth?.profiles?.["openai-codex:default"]).toBeUndefined();
+    expect(Object.keys(result.config.auth?.profiles ?? {})).toEqual(["openai-codex:default"]);
+    expect(await readAuthProfile("openai-codex:user@example.com")).toBeUndefined();
     expect(
-      await resolveStoredOAuth("openai-codex:user@example.com", await readAuthProfile("openai-codex:user@example.com")),
+      await resolveStoredOAuth("openai-codex:default", await readAuthProfile("openai-codex:default")),
     ).toMatchObject({
       type: "oauth",
       provider: "openai-codex",
@@ -1500,12 +1502,15 @@ describe("applyAuthChoice", () => {
         message: expect.stringContaining("Paste the redirect URL"),
       }),
     );
-    expect(result.config.auth?.profiles?.["chutes:remote-user"]).toMatchObject({
+    // The provider proposes an id with the username in it; the stored id must not carry it.
+    expect(result.config.auth?.profiles?.["chutes:default"]).toMatchObject({
       provider: "chutes",
       mode: "oauth",
     });
+    expect(Object.keys(result.config.auth?.profiles ?? {})).toEqual(["chutes:default"]);
+    expect(await readAuthProfile("chutes:remote-user")).toBeUndefined();
 
-    expect(await resolveStoredOAuth("chutes:remote-user", await readAuthProfile("chutes:remote-user"))).toMatchObject({
+    expect(await resolveStoredOAuth("chutes:default", await readAuthProfile("chutes:default"))).toMatchObject({
       provider: "chutes",
       access: "at_test",
       refresh: "rt_test",

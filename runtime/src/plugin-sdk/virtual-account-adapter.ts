@@ -18,6 +18,7 @@ export {
   unregisterVirtualAccountAdapter,
   VIRTUAL_ACCOUNT_DISPLAY_STATUSES,
   virtualAccountProfileId,
+  type AdapterAccountListing,
   type AdapterConnectionContext,
   type AdapterConnectionHealth,
   type ClassifiedProviderError,

@@ -6,7 +6,9 @@
 
 import { deliverPassiveRemoteInput } from "../agents/session-input/passive-remote-input.js";
 import { shareFilesHooks } from "./files-hooks.js";
+import { keepShareMessage } from "./kept-messages.js";
 import { shareMemberProvenance } from "./labels.js";
+import { SHARE_MEMBER_INPUT } from "./member-input.js";
 import { receiveShareLeave } from "./membership.js";
 import { noteShareTouched, receiveSharePresence } from "./presence.js";
 import { answerRosterPull } from "./roster-push.js";
@@ -96,13 +98,18 @@ export async function handleMessageVerb(
   if (!admitted.ok) {
     return { ok: false, status: 429, reason: "busy" };
   }
-  const outcome = await deliverPassiveRemoteInput({
+  const words = {
     sessionKey,
     text: message.text,
     provenance: shareMemberProvenance(share.shareId, sender),
     idempotencyKey: `share-message:${share.shareId}:${sender.participantId}:${message.messageId}`,
+  };
+  const outcome = await deliverPassiveRemoteInput({
+    ...words,
+    kept: keepShareMessage({ ...words, shareLocalId: share.localId }, Date.now()),
     principal: "share",
     mayInject: () => shareFilesHooks().reserveShareInjection({ sessionKey, senderKey: sender.keyId }),
+    shareMember: SHARE_MEMBER_INPUT.shareMember,
   });
   if (outcome === "steered") {
     noteShareTouched({ sessionKey, shareLocalId: share.localId });

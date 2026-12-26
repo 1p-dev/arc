@@ -199,6 +199,8 @@ describe("/model status: who sees the accounts", () => {
     for (const { line, ...asked } of HIDDEN) {
       const text = await modelStatus(asked);
       expectNoAccount(text, line);
+      expect(text).not.toContain("Auth file:");
+      expect(text).not.toContain("endpoint:");
       if (PLAN) {
         expect(text).toMatch(/\[anthropic\].* auth: .*OAuth/);
       }

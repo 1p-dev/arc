@@ -1,6 +1,7 @@
 import os from "node:os";
 import path from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { CONTACT_FAILURE_TEXT } from "../canon/contact-failure.js";
 import type { CliDeps } from "../cli/deps.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { SsrFBlockedError } from "../infra/net/ssrf.js";
@@ -11,7 +12,9 @@ const {
   loadConfigMock,
   fetchWithSsrFGuardMock,
   runCronIsolatedAgentTurnMock,
+  deliverOutboundPayloadsMock,
 } = vi.hoisted(() => ({
+  deliverOutboundPayloadsMock: vi.fn(async (_params: { to: string; payloads: Array<{ text?: string }> }) => []),
   enqueueSystemEventMock: vi.fn(),
   requestHeartbeatNowMock: vi.fn(),
   loadConfigMock: vi.fn(),
@@ -51,8 +54,25 @@ vi.mock("../cron/isolated-agent.js", () => ({
   runCronIsolatedAgentTurn: runCronIsolatedAgentTurnMock,
 }));
 
+vi.mock("../infra/outbound/deliver.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../infra/outbound/deliver.js")>()),
+  deliverOutboundPayloads: deliverOutboundPayloadsMock,
+}));
+
+vi.mock("../cron/isolated-agent/delivery-target.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../cron/isolated-agent/delivery-target.js")>()),
+  resolveDeliveryTarget: async (_cfg: unknown, _agentId: string, asked: { to?: string }) => ({
+    ok: true,
+    channel: "telegram",
+    to: asked.to ?? "123",
+    mode: "explicit",
+  }),
+}));
+
 import { configureScheduledTaskAdapter, getScheduledTaskAdapter } from "../backup/scheduled-task-adapter.js";
+import { setActivePluginRegistry } from "../plugins/runtime.js";
 import { clearGatewaySessionInputRuntime, setGatewaySessionInputRuntime } from "../plugins/runtime/index.js";
+import { createOutboundTestPlugin, createTestRegistry } from "../test-utils/channel-plugins.js";
 import { buildGatewayCronService } from "./server-cron.js";
 
 function createCronConfig(name: string): PlayerOneConfig {
@@ -208,6 +228,163 @@ describe("buildGatewayCronService", () => {
       await runMainJob({ makerSessionKey: "agent:main:main" });
       expect(runCronIsolatedAgentTurnMock).not.toHaveBeenCalled();
       expect(enqueueSystemEventMock).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe("what a failed job's message says, by where it goes", () => {
+    const recipient = { mode: "announce" as const, channel: "telegram" as const, to: "123" };
+    const said = async (fields: Record<string, unknown>, error = "upstream failed", ownerAllowFrom?: string[]) => {
+      deliverOutboundPayloadsMock.mockClear();
+      runCronIsolatedAgentTurnMock.mockResolvedValueOnce({ status: "error", error } as never);
+      const cfg: PlayerOneConfig = {
+        ...createCronConfig("server-cron-failure-words"),
+        ...(ownerAllowFrom ? { commands: { ownerAllowFrom } } : {}),
+      };
+      loadConfigMock.mockReturnValue(cfg);
+      const state = buildGatewayCronService({ cfg, deps: {} as CliDeps, broadcast: () => {} });
+      try {
+        const job = await state.cron.add({
+          name: "nightly report",
+          enabled: true,
+          schedule: { kind: "every", everyMs: 3_600_000 },
+          sessionTarget: "isolated",
+          wakeMode: "next-sentry",
+          writtenBy: "operator",
+          payload: { kind: "agentTurn", message: "write the report" },
+          ...fields,
+        });
+        await state.cron.run(job.id, "force");
+        await vi.waitFor(() => expect(deliverOutboundPayloadsMock).toHaveBeenCalledTimes(1));
+      } finally {
+        state.cron.stop();
+      }
+      const sent = deliverOutboundPayloadsMock.mock.calls[0]?.[0];
+      return { to: sent?.to, text: sent?.payloads[0]?.text };
+    };
+
+    it.each([
+      ["an alert", { delivery: recipient, failureAlert: { after: 1, to: "-100200" } }],
+      [
+        "an alert to a different topic of the same group",
+        {
+          delivery: { mode: "announce", channel: "telegram", to: "-100200:topic:1" },
+          failureAlert: { after: 1, to: "-100200:topic:2" },
+        },
+      ],
+      [
+        "an alert when delivery mode is none",
+        { delivery: { mode: "none" }, failureAlert: { after: 1, to: "-100200" } },
+      ],
+      [
+        "an alert when delivery mode is chat",
+        { delivery: { mode: "chat" }, failureAlert: { after: 1, to: "-100200" } },
+      ],
+      [
+        "a failure destination",
+        { delivery: { ...recipient, failureDestination: { to: "-100200" } }, failureAlert: false },
+      ],
+      [
+        "a failure destination to a different topic of the same group",
+        {
+          delivery: {
+            mode: "announce",
+            channel: "telegram",
+            to: "-100200:topic:1",
+            failureDestination: { channel: "telegram", to: "-100200:topic:2" },
+          },
+          failureAlert: false,
+        },
+      ],
+      [
+        "a failure destination when delivery mode is none",
+        {
+          delivery: { mode: "none", failureDestination: { channel: "telegram", to: "-100200" } },
+          failureAlert: false,
+        },
+      ],
+      [
+        "a failure destination when delivery mode is chat",
+        {
+          delivery: { mode: "chat", failureDestination: { channel: "telegram", to: "-100200" } },
+          failureAlert: false,
+        },
+      ],
+    ])("names the job and the reason in a place chosen for it: %s", async (_name, fields) => {
+      const { to, text } = await said(fields);
+      expect(to).toMatch(/^-100200/);
+      expect(text).toContain("nightly report");
+      expect(text).toContain("upstream failed");
+    });
+
+    it.each([
+      ["an alert with no place of its own", { delivery: recipient, failureAlert: { after: 1 } }],
+      ["an alert that names the job's recipient", { delivery: recipient, failureAlert: { after: 1, to: "123" } }],
+      [
+        "an alert that names the job's recipient with channel prefix",
+        { delivery: recipient, failureAlert: { after: 1, to: "telegram:123" } },
+      ],
+      [
+        "an alert that names the job's recipient with user prefix",
+        { delivery: recipient, failureAlert: { after: 1, to: "user:123" } },
+      ],
+      [
+        "an alert that names the job's same topic",
+        {
+          delivery: { mode: "announce", channel: "telegram", to: "-100200:topic:1" },
+          failureAlert: { after: 1, to: "telegram:-100200:topic:1" },
+        },
+      ],
+      [
+        "an alert that names the job's resolved implicit recipient",
+        { delivery: { mode: "announce", channel: "telegram" }, failureAlert: { after: 1, to: "123" } },
+      ],
+      [
+        "a failure destination that names only a channel",
+        { delivery: { mode: "none", failureDestination: { channel: "telegram" } }, failureAlert: false },
+      ],
+    ])("is one fixed sentence for the job's own recipient: %s", async (_name, fields) => {
+      const sent = await said(fields);
+      expect(sent.text).toBe(CONTACT_FAILURE_TEXT);
+    });
+
+    describe("when no model answered", () => {
+      const walk = "ModelFallbackFailureError: All models failed (1): openai-codex/gpt-6.3-astra: Work rate limited";
+      const toOwnRecipient = [
+        ["an alert", { delivery: recipient, failureAlert: { after: 1 } }],
+        [
+          "a failure destination",
+          { delivery: { mode: "none", failureDestination: { channel: "telegram", to: "123" } }, failureAlert: false },
+        ],
+      ] as const;
+
+      beforeEach(() => {
+        const plugin = createOutboundTestPlugin({ id: "telegram", outbound: { deliveryMode: "direct" } });
+        setActivePluginRegistry(createTestRegistry([{ pluginId: "telegram", plugin, source: "test" }]));
+      });
+
+      it.each(toOwnRecipient)("the owner's own chat reads the whole reason: %s", async (_name, fields) => {
+        const { text } = await said(fields, walk, ["telegram:123"]);
+        expect(text).toContain("nightly report");
+        expect(text).toContain("Work rate limited");
+      });
+
+      it.each([
+        ["an alert", { delivery: recipient, failureAlert: { after: 1, to: "-100200" } }],
+        [
+          "a failure destination",
+          { delivery: { ...recipient, failureDestination: { to: "-100200" } }, failureAlert: false },
+        ],
+      ])("a place chosen for failures reads the job and the fixed sentence: %s", async (_name, fields) => {
+        const { text } = await said(fields, walk, ["telegram:123"]);
+        expect(text).toContain("nightly report");
+        expect(text).toContain(CONTACT_FAILURE_TEXT);
+        expect(text).not.toContain("Work");
+      });
+
+      it("somebody else's chat reads the fixed sentence alone", async () => {
+        const { text } = await said(toOwnRecipient[0][1], walk, ["telegram:999"]);
+        expect(text).toBe(CONTACT_FAILURE_TEXT);
+      });
     });
   });
 

@@ -52,7 +52,8 @@ import { accountOwnerBillingSetting, supportsOwnerBillingProvider } from "./auth
 import { resolveAuthStorePathForDisplay } from "./auth-profiles/paths.js";
 import type { AuthProfileCredential } from "./auth-profiles/types.js";
 import { virtualAccountServesModel } from "./auth-profiles/virtual-account-fields.js";
-import { CUSTOM_LOCAL_AUTH_MARKER, OLLAMA_LOCAL_AUTH_MARKER } from "./model-auth-markers.js";
+import { isLocalStandInApiKey } from "./model-auth-markers.js";
+import { runsOnOllamaCloud } from "./ollama-defaults.js";
 import { normalizeProviderIdForAuth } from "./provider-id.js";
 
 type StoredCredentialShape = {
@@ -341,8 +342,7 @@ function isStandInKeyCredential(
   if (credential.type !== "api_key" || typeof credential.key !== "string") {
     return false;
   }
-  const key = credential.key.trim();
-  if (key !== OLLAMA_LOCAL_AUTH_MARKER && key !== CUSTOM_LOCAL_AUTH_MARKER) {
+  if (!isLocalStandInApiKey(credential.key) || runsOnOllamaCloud(modelId)) {
     return false;
   }
   const setting = accountOwnerBillingSetting(store, profileId);

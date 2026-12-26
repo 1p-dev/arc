@@ -66,7 +66,7 @@ type SpaceEntry = {
 const memorySearch = defineMcpTool({
   name: "memory_search",
   description:
-    'Search what Player One knows: its memory spaces (the instance\'s own, fold spaces, Fold Community projects and repository spaces), and with kinds: ["code"] its code and document indexes. ' +
+    'Search what Arc knows: its memory spaces (the instance\'s own, fold spaces, Fold Community projects and repository spaces), and with kinds: ["code"] its code and document indexes. ' +
     "With a `brief` the hits are ranked, each with its probability; without one, the unranked list with scores. " +
     "Name spaces in `sources` by ref (as memory_spaces or a hit gives it); without it, the spaces whose descriptions fit the query best are searched, and a repository space only when named. " +
     "Each hit has a `ref`: pass it to memory_read.",
@@ -185,7 +185,7 @@ async function listSpaces(ctx: McpToolContext, ref: string | undefined) {
 const memorySpaces = defineMcpTool({
   name: "memory_spaces",
   description:
-    "List every memory space Player One holds, each with its title, kind, ref, what it holds, your access, the level held, and how to save to it. " +
+    "List every memory space Arc holds, each with its title, kind, ref, what it holds, your access, the level held, and how to save to it. " +
     "With `ref`, the same for one space: a ref you were given, or an older name such as `fold:<slug>` or a slug.",
   scope: "mcp.memory",
   methods: ["memory_spaces.list"],

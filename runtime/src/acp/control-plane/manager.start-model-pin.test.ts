@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { defaultAgentHarnessRow, setAgentHarness } from "../../agents/agent-harness/store.js";
 import type { HarnessChatModels } from "../../agents/harness-chat-model/chat-models.js";
 import { writeHarnessChatModel } from "../../agents/harness-chat-model/write.js";
+import { isOperatorModelPin } from "../../agents/routing/chosen-by.js";
 import { createWhoamiTool } from "../../agents/tools/whoami-tool.js";
 import { clearRuntimeConfigSnapshot, setRuntimeConfigSnapshot, type PlayerOneConfig } from "../../config/config.js";
 import { clearSessionStoreCacheForTest, SessionStore } from "../../config/sessions.js";
@@ -12,8 +13,10 @@ import { closeSessionsDb, setSessionsDbPathForTests } from "../../config/session
 import { resolveChatActivitySnapshot } from "../../gateway/server-methods/chat.js";
 import type { GatewayRequestContext } from "../../gateway/server-methods/types.js";
 import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../../player-one-db/database.js";
+import { resetHarnessSessionKeysForTests } from "../../seat-keys/harness-session-registry.js";
 import { resolveSessionStorePathForAcp } from "../runtime/session-meta.js";
 import type { AcpRuntime } from "../runtime/types.js";
+import type { HarnessEndpointDeps } from "./harness-endpoint.js";
 import { AcpSessionManager } from "./manager.js";
 import { DEFAULT_DEPS } from "./manager.types.js";
 
@@ -80,8 +83,14 @@ function makeRuntime(): AcpRuntime {
   };
 }
 
-function makeManager(): AcpSessionManager {
-  const runtime = makeRuntime();
+function makeManager(
+  opts: {
+    runtime?: AcpRuntime;
+    servedModels?: HarnessEndpointDeps["servedModels"];
+  } = {},
+): AcpSessionManager {
+  const runtime = opts.runtime ?? makeRuntime();
+  const servedModels = opts.servedModels ?? (async () => ({ main: "claude-opus-5-5", served: [] }));
   return new AcpSessionManager({
     ...DEFAULT_DEPS,
     requireRuntimeBackend: () => ({ id: "acpx", runtime }),
@@ -89,7 +98,7 @@ function makeManager(): AcpSessionManager {
       ...DEFAULT_DEPS.harnessEndpoint,
       routingAccount: async () => "routes",
       wasRouted: async () => true,
-      servedModels: async () => ({ main: "claude-opus-5-5", served: [] }),
+      servedModels,
       ensureKey: async () => true,
       endKey: async () => {},
       ownSignInAccount: async () => undefined,
@@ -155,6 +164,87 @@ afterEach(() => {
   fs.rmSync(tempDir, { recursive: true, force: true });
 });
 
+describe("who named the account in a harness chat's model", () => {
+  const MODEL = "anthropic/claude-opus-5-5@anthropic:kept";
+  const setDefault = async (model: string, modelSetBy: "operator" | "agent") =>
+    await setAgentHarness({ ...defaultAgentHarnessRow("robin", "claude"), model, modelSetBy });
+
+  /** A chat started on its agent's default, whose default changes, at its next turn after a restart. */
+  async function turnAfterRestart(sessionKey: string, setBy: "operator" | "agent") {
+    await setDefault(MODEL, setBy);
+    const start = { cfg: CFG, sessionKey, agent: "claude", mode: "persistent" as const, model: MODEL };
+    await makeManager().initializeSession(start);
+    await setDefault("anthropic/claude-sonnet-5-5", "agent");
+    resetHarnessSessionKeysForTests();
+    const servedModels = vi.fn(async () => ({ main: "claude-opus-5-5", served: [] }));
+    const turn = { cfg: CFG, sessionKey, text: "hi", mode: "prompt" as const, requestId: "r-1" };
+    await makeManager({ servedModels }).runTurn(turn);
+    return servedModels;
+  }
+
+  it("is kept on its row, so the operator's stays theirs after their default changed and Arc restarted", async () => {
+    const sessionKey = "agent:robin:acp:operators-default";
+    const servedModels = await turnAfterRestart(sessionKey, "operator");
+    expect(readRow(sessionKey)?.acp?.modelAccount).toEqual({ model: MODEL, byPerson: true });
+    expect(servedModels).toHaveBeenCalledWith(expect.objectContaining({ pinned: MODEL }));
+    expect(servedModels).not.toHaveBeenCalledWith(expect.objectContaining({ pinnedNotByPerson: true }));
+  });
+
+  it("stays with the model a reset puts back, and is decided anew for another", async () => {
+    await setDefault(MODEL, "operator");
+    const sessionKey = "agent:robin:acp:reset";
+    const manager = makeManager();
+    await manager.initializeSession({ cfg: CFG, sessionKey, agent: "claude", mode: "persistent", model: MODEL });
+    const modelAccount = readRow(sessionKey)?.acp?.modelAccount;
+    expect(modelAccount).toEqual({ model: MODEL, byPerson: true });
+    await setDefault("anthropic/claude-sonnet-5-5", "agent");
+    // As a reset does: a start with no model, then the options it had.
+    await manager.initializeSession({ cfg: CFG, sessionKey, agent: "claude", mode: "persistent" });
+    await manager.updateSessionRuntimeOptions({ cfg: CFG, sessionKey, patch: { model: MODEL }, modelAccount });
+    expect(readRow(sessionKey)?.acp?.modelAccount).toEqual(modelAccount);
+    const other = "anthropic/claude-sonnet-5-5@anthropic:kept";
+    await manager.updateSessionRuntimeOptions({ cfg: CFG, sessionKey, patch: { model: other }, modelAccount });
+    expect(readRow(sessionKey)?.acp?.modelAccount).toBeUndefined();
+  });
+
+  it("stays an agent's too", async () => {
+    const sessionKey = "agent:robin:acp:agents-default";
+    const servedModels = await turnAfterRestart(sessionKey, "agent");
+    expect(readRow(sessionKey)?.acp?.modelAccount).toEqual({ model: MODEL, byPerson: false });
+    expect(servedModels).toHaveBeenCalledWith(expect.objectContaining({ pinned: MODEL, pinnedNotByPerson: true }));
+  });
+});
+
+describe("a harness start for a chat with no session", () => {
+  const sessionKey = "agent:robin:chat:no-session";
+  const input = { cfg: CFG, sessionKey, agent: "claude", mode: "persistent", expectNoSession: true } as const;
+
+  it("closes the harness and leaves the row alone when the chat got a session meanwhile", async () => {
+    const { storePath } = resolveSessionStorePathForAcp({ sessionKey, cfg: CFG });
+    const close = vi.fn(async () => {});
+    const runtime: AcpRuntime = {
+      ...makeRuntime(),
+      ensureSession: async (ensured) => {
+        await SessionStore.mutate(storePath, sessionKey, () => ({ sessionId: "arc-session", updatedAt: 1 }));
+        return { sessionKey: ensured.sessionKey, backend: "acpx", runtimeSessionName: "late" };
+      },
+      close,
+    };
+    await expect(makeManager({ runtime }).initializeSession(input)).rejects.toThrow(
+      "another message started this chat first",
+    );
+    expect(readRow(sessionKey)).toMatchObject({ sessionId: "arc-session" });
+    expect(readRow(sessionKey)?.acp).toBeUndefined();
+    expect(readRow(sessionKey)?.sessionTarget).toBeUndefined();
+    expect(close).toHaveBeenCalledWith(expect.objectContaining({ reason: "init-meta-failed" }));
+  });
+
+  it("writes the chat's session when it still has none", async () => {
+    await makeManager().initializeSession(input);
+    expect(readRow(sessionKey)).toMatchObject({ acp: { agent: "claude" }, sessionTarget: { kind: "harness" } });
+  });
+});
+
 describe("harness chat start model pin", () => {
   it("writes the session pin at start for an explicit teammate model, so whoami and composer read it", async () => {
     const sessionKey = "agent:agy-pc:acp:explicit-teammate";
@@ -190,6 +280,34 @@ describe("harness chat start model pin", () => {
     });
   });
 
+  it("records the rule a start's model is from, which closing the harness session keeps with the pin", async () => {
+    const sessionKey = "agent:robin:acp:from-rule";
+    const modelRule = { ruleId: "coding", when: [{ provider: "scope", value: "coding" }] };
+    const manager = makeManager();
+    await manager.initializeSession({
+      cfg: CFG,
+      sessionKey,
+      agent: "claude",
+      mode: "persistent",
+      model: "anthropic/claude-opus-5-5",
+      pinModel: true,
+      modelInitiatedBy: "rule",
+      modelRule,
+    });
+    expect(await resolveChatActivitySnapshot(sessionKey, gatewayContext())).toMatchObject({
+      modelOverride: "claude-opus-5-5",
+      modelInitiatedBy: "rule",
+      modelChosenBy: { by: "rule", ...modelRule },
+      routeDecision: { source: "rule", label: "Rule: coding" },
+    });
+
+    await manager.closeSession({ cfg: CFG, sessionKey, reason: "manual-close", clearMeta: true });
+    const row = readRow(sessionKey);
+    expect(row?.acp).toBeUndefined();
+    expect(row?.modelOverride).toBe("claude-opus-5-5");
+    expect(isOperatorModelPin(row)).toBe(false);
+  });
+
   it("writes an operator pin when started with an explicit model and no modelInitiatedBy", async () => {
     const sessionKey = "agent:robin:acp:explicit-operator";
     await makeManager().initializeSession({
@@ -220,6 +338,37 @@ describe("harness chat start model pin", () => {
       modelOverride: "claude-opus-5-5",
       modelInitiatedBy: null,
       modelChosenBy: { by: "you" },
+    });
+  });
+
+  it("gives whoami the context its harness last reported, and says it isn't known before that", async () => {
+    const sessionKey = "agent:robin:acp:context-report";
+    await makeManager().initializeSession({
+      cfg: CFG,
+      sessionKey,
+      agent: "claude",
+      mode: "persistent",
+      model: "anthropic/claude-opus-5-5",
+      pinModel: true,
+    });
+    expect(await runWhoami(sessionKey)).toMatchObject({
+      contextWindow: null,
+      contextPct: null,
+      contextBucket: "unknown",
+      note: expect.stringContaining("Claude Code has not reported how much of its context is used"),
+    });
+
+    const { storePath } = resolveSessionStorePathForAcp({ sessionKey, cfg: CFG });
+    await SessionStore.mutate(storePath, sessionKey, (entry) =>
+      entry
+        ? { ...entry, harnessContextFill: { at: 1_800_000_000_000, turns: 1, used: 600_000, size: 1_000_000 } }
+        : undefined,
+    );
+    expect(await runWhoami(sessionKey)).toMatchObject({
+      contextWindow: 1_000_000,
+      contextPct: 60,
+      contextBucket: "filling",
+      note: expect.stringContaining("what Claude Code last reported (2027-01-15"),
     });
   });
 
@@ -288,11 +437,13 @@ describe("harness chat start model pin", () => {
     expect(row?.modelOverride).toBeUndefined();
     expect(row?.modelInitiatedBy).toBeUndefined();
 
+    // whoami names the model the chat runs, picked or not. That it is nobody's pick is what the row above and the
+    // composer below say.
     const who = await runWhoami(sessionKey);
     expect(who).toMatchObject({
       status: "ok",
-      provider: null,
-      model: null,
+      provider: "anthropic",
+      model: "claude-opus-5-5",
     });
 
     const composer = await resolveChatActivitySnapshot(sessionKey, gatewayContext());
@@ -448,18 +599,57 @@ describe("harness chat start model pin", () => {
       modelChosenBy: { by: "you" },
     });
 
-    // A bare model id without provider clears the stale pin rather than leaving the old model pinned.
-    await manager.setSessionConfigOption({
+    // On a harness with no list of its own, a bare model id without provider clears the stale pin rather than leaving the
+    // old model pinned.
+    const claudeKey = "agent:sam:acp:set-config-model";
+    await manager.initializeSession({
       cfg: CFG,
-      sessionKey,
-      key: "model",
-      value: "gemini-4-flash",
+      sessionKey: claudeKey,
+      agent: "claude",
+      mode: "persistent",
+      model: "anthropic/claude-opus-5-5",
+      pinModel: true,
+      modelInitiatedBy: "agent",
     });
-    const afterBare = readRow(sessionKey);
-    expect(afterBare?.acp?.runtimeOptions?.model).toBe("gemini-4-flash");
+    expect(readRow(claudeKey)?.modelOverride).toBe("claude-opus-5-5");
+    await manager.setSessionConfigOption({ cfg: CFG, sessionKey: claudeKey, key: "model", value: "sonnet" });
+    const afterBare = readRow(claudeKey);
+    expect(afterBare?.acp?.runtimeOptions?.model).toBe("sonnet");
     expect(afterBare?.providerOverride).toBeUndefined();
     expect(afterBare?.modelOverride).toBeUndefined();
     expect(afterBare?.modelInitiatedBy).toBeUndefined();
+  });
+
+  it("saves Antigravity's own ref for any model name given to /acp model and /acp set, in the session and the pin", async () => {
+    const sessionKey = "agent:agy-pc:acp:set-config-own-ref";
+    const manager = makeManager();
+    await manager.initializeSession({
+      cfg: CFG,
+      sessionKey,
+      agent: "antigravity",
+      mode: "persistent",
+      model: "antigravity/gemini-4-neon",
+      pinModel: true,
+    });
+    for (const [key, value, id] of [
+      ["model", "anthropic/claude-opus-5-5", "claude-opus-5-5"],
+      ["model", "google/gemini-4-carbon", "gemini-4-carbon"],
+      ["Model", "anthropic/claude-opus-5-6", "claude-opus-5-6"],
+      ["model", "gemini-4-hydrogen", "gemini-4-hydrogen"],
+    ] as const) {
+      await manager.setSessionConfigOption({ cfg: CFG, sessionKey, key, value });
+      expect(readRow(sessionKey), value).toMatchObject({
+        acp: { modelPinned: true, runtimeOptions: { model: `antigravity/${id}` } },
+        providerOverride: "antigravity",
+        modelOverride: id,
+      });
+    }
+    await manager.updateSessionRuntimeOptions({
+      cfg: CFG,
+      sessionKey,
+      patch: { model: "anthropic/claude-sonnet-5-5" },
+    });
+    expect(readRow(sessionKey)?.acp?.runtimeOptions?.model).toBe("antigravity/claude-sonnet-5-5");
   });
 
   it("clears providerOverride, modelOverride, and modelInitiatedBy on /acp reset-options", async () => {

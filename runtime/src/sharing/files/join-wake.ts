@@ -10,15 +10,21 @@
  * in a live check). So the wake is held while a turn runs and decided when that
  * turn ends, and it is skipped whenever every document the share holds on
  * already has a copy here that reads.
+ *
+ * Only the operator's own join has this turn, for a day (`operator-join.ts`).
+ * For any other, and in a chat on a coding harness, the wake is used up without one, and the files wait on the card.
  */
 
 import { createSubsystemLogger } from "../../logging/subsystem.js";
+import { isShareLive } from "../decide.js";
+import { readOperatorJoin } from "../operator-join.js";
 import { listShareDocuments } from "../store-documents.js";
 import type { ShareRecord } from "../store-rows.js";
-import { fireShareJoinWake } from "../wake.js";
+import { getShareByLocalId } from "../store.js";
+import { fireShareJoinWake, noteShareChatArrival } from "../wake.js";
 import { readCopyHash } from "./copy-hash.js";
 import { shareFilesDeps } from "./deps.js";
-import { hasArrivedJoinSend } from "./sends-queries.js";
+import { hasArrivedJoinSend, waitingSendCounts } from "./sends-queries.js";
 import { listShareWakeRows, SHARE_WAKE_ANYONE, takeShareJoinWake } from "./wake-cards.js";
 import { liveSharesOfChat } from "./wake-state.js";
 
@@ -40,33 +46,51 @@ export async function shareHasFirstCopies(share: ShareRecord): Promise<boolean> 
   return true;
 }
 
-/** Take the armed wake (once), then start its turn only while a first copy is still to make. */
-async function takeAndFire(sessionKey: string, share: ShareRecord, now: number): Promise<void> {
-  if (!(await takeShareJoinWake(sessionKey, share.localId, now))) {
-    return;
+/**
+ * Take the armed wake (once), then start its turn only while a first copy is still to make. False when the join was
+ * not the operator's own (`operator-join.ts`) or the turn could not start: its files are an ordinary arrival on the card.
+ */
+async function takeAndFire(sessionKey: string, share: ShareRecord, now: number): Promise<boolean> {
+  const taken = await takeShareJoinWake(sessionKey, share.localId, now);
+  if (!taken) {
+    return true;
+  }
+  const current = getShareByLocalId(share.localId);
+  if (!current || !isShareLive(current, now)) {
+    log.info(`evt=share-wake-skipped share=${share.shareId} reason=share_over`);
+    return true;
+  }
+  if (!taken.operatorJoinId) {
+    log.info(`evt=share-wake-skipped share=${share.shareId} reason=not_operators_join`);
+    return false;
   }
   if (await shareHasFirstCopies(share)) {
     log.info(`evt=share-wake-skipped share=${share.shareId} reason=taken_in`);
-    return;
+    return true;
   }
-  await fireShareJoinWake(sessionKey, share.localId);
+  if (shareFilesDeps().isHarnessChat(sessionKey)) {
+    log.info(`evt=share-wake-skipped share=${share.shareId} reason=harness_chat`);
+    return false;
+  }
+  return await fireShareJoinWake(sessionKey, share.localId, taken.operatorJoinId);
 }
 
 /**
  * The owner's join send settled in this chat. True when the join wake was
  * still armed, so the settle is the wake's and no arrival card is drawn for
- * it: started now, skipped, or held behind the running turn.
+ * it: started now, skipped, or held behind the running turn. False for a join
+ * that was not the operator's own and for a turn that could not start: the
+ * files are an ordinary arrival.
  */
 export async function onShareJoinSendSettled(sessionKey: string, share: ShareRecord, now: number): Promise<boolean> {
   if (!joinWakeArmed(sessionKey, share.localId)) {
     return false;
   }
-  if (shareFilesDeps().isRunActive(sessionKey)) {
+  if (shareFilesDeps().isRunActive(sessionKey) && readOperatorJoin(share.localId, now) !== null) {
     log.info(`evt=share-join-wake-held share=${share.shareId} reason=turn_running`);
     return true;
   }
-  await takeAndFire(sessionKey, share, now);
-  return true;
+  return await takeAndFire(sessionKey, share, now);
 }
 
 /**
@@ -82,7 +106,15 @@ export async function finishShareJoinWakesOnTurnEnd(sessionKey: string): Promise
       joinWakeArmed(sessionKey, share.localId) &&
       hasArrivedJoinSend(share.localId, share.ownerParticipantId)
     ) {
-      await takeAndFire(sessionKey, share, now);
+      if (!(await takeAndFire(sessionKey, share, now))) {
+        await noteShareChatArrival({
+          sessionKey,
+          shareLocalId: share.localId,
+          senderParticipantId: share.ownerParticipantId,
+          kind: "send",
+          steered: waitingSendCounts([share.localId]).length === 0,
+        });
+      }
     }
   }
 }

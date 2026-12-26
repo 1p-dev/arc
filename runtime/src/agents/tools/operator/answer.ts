@@ -10,6 +10,8 @@
  *
  * Refused for a question that was not delivered into the calling chat: an
  * agent cannot answer for the operator anywhere the operator was not asked.
+ * Refused, too, for the rest of a turn a share member's words have joined
+ * (`agents/share-member-turn.ts`): the operator answers it themselves.
  * `channels/operator/open-questions.ts` tells the conversation what is open.
  */
 
@@ -19,6 +21,7 @@ import { describeOperatorRequestSource } from "../../../channels/operator/reques
 import type { PlayerOneConfig } from "../../../config/types.player-one.js";
 import { isChannelOperatorIdentity } from "../../../infra/exec-approval-chat-approver.js";
 import { deriveSessionChatType } from "../../../sessions/session-key-utils.js";
+import { SHARE_MEMBER_IN_TURN, shareMemberWordsInTurn } from "../../share-member-turn.js";
 import { toolRefusalResult } from "../registry/tool-result.js";
 
 const NOT_OPERATOR_REFUSAL = "Only the operator can answer operator questions.";
@@ -26,6 +29,8 @@ const NOT_OPERATOR_TURN_REFUSAL =
   "This turn was not started by the operator, so it cannot answer operator questions. The question is still open; the operator can answer here, with the button, or in the Inbox.";
 
 export type OperatorAnswerCallerContext = {
+  /** The session the calling turn runs in. */
+  sessionId?: string;
   cfg?: PlayerOneConfig;
   messageChannel?: string;
   accountId?: string;
@@ -63,6 +68,10 @@ export function createOperatorAnswerTool(sessionKey?: string, caller?: OperatorA
       const answer = typeof params.answer === "string" ? params.answer.trim() : "";
       if (!requestId || !answer || !sessionKey) {
         return ok({ ok: false, error: "missing_param" });
+      }
+      // Whoever asks, and before any question is looked up: the answer says nothing about the question named.
+      if (shareMemberWordsInTurn(caller?.sessionId)) {
+        return toolRefusalResult(SHARE_MEMBER_IN_TURN.code, SHARE_MEMBER_IN_TURN.message);
       }
       // Only the operator by owner identity may answer an operator question,
       // whatever session carries it (T-1207, same check as #1059's isApprovalOperator).

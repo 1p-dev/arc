@@ -19,6 +19,7 @@ import { listFaults, type FaultRecord } from "../../faults/injection-store.js";
 import { redactSensitiveText } from "../../logging/redact.js";
 import type { ProviderIssue } from "../../shared/provider-issue.js";
 import { ErrorCodes, errorShape } from "../protocol/index.js";
+import { isOwnerOperatorCaller } from "./agent-config-writer.js";
 import type { GatewayRequestHandlers } from "./types.js";
 
 export type ProviderAccountIssue = ProviderIssue & {
@@ -455,7 +456,15 @@ export const providerHealthHandlers: GatewayRequestHandlers = {
     );
   },
 
-  "providers.probe": async ({ params, respond }) => {
+  "providers.probe": async ({ params, respond, client }) => {
+    if (client && !isOwnerOperatorCaller(client)) {
+      respond(
+        false,
+        undefined,
+        errorShape(ErrorCodes.INVALID_REQUEST, "Only an owner connection may probe provider models."),
+      );
+      return;
+    }
     const provider = requiredString(params.provider);
     const modelRef = requiredString(params.model);
     const profileId = requiredString(params.profileId) || undefined;

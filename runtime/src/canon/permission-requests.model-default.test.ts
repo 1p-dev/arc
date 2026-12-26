@@ -165,6 +165,41 @@ describe("a model-default request", () => {
     expect(normalizePermissionRequestChange({ ...order, model: "fixture-pro" }).ok).toBe(false);
   });
 
+  it("asks for a harness's accounts in an order that puts one that can bill ahead, carrying the list it writes", () => {
+    const order: PermissionRequestChange = {
+      kind: "model-default",
+      setting: "harness-order",
+      provider: "anthropic",
+      model: "anthropic",
+      label: "Work key",
+      harness: "claude",
+      harnessLabel: "Claude Code",
+      accounts: [
+        { profileId: "anthropic:key", label: "Work key", phrase: "pay_per_use" },
+        { profileId: "anthropic:plan", label: "Plan", phrase: "in_your_plan" },
+      ],
+      before: ["anthropic:plan", "anthropic:key"],
+    };
+    expect(normalizePermissionRequestChange(order)).toEqual({ ok: true, change: order });
+    expect(describePermissionRequest(nova, order)).toBe(
+      "Nova asks to change the order of Claude Code's own account list to Work key, Plan. This puts Work key, which can add to your bill, ahead of accounts that can't. Chats that use an account pool aren't affected",
+    );
+    expect(describePermissionRequestOutcome(nova, order, "approved")).toContain(
+      "Claude Code's own account list is now in the order you asked for",
+    );
+    expect(describePermissionRequestOutcome(nova, order, "denied")).toContain("Nothing changed");
+    for (const bad of [
+      { accounts: [order.accounts[0]] },
+      { accounts: [order.accounts[0], order.accounts[0]] },
+      { before: ["anthropic:plan"] },
+      { before: ["anthropic:plan", "anthropic:other"] },
+      { harness: "Claude Code" },
+      { model: "openai" },
+    ]) {
+      expect(normalizePermissionRequestChange({ ...order, ...bad }).ok, JSON.stringify(bad)).toBe(false);
+    }
+  });
+
   it("refuses a chat route with no route, a target it does not know, or a chain it cannot write", () => {
     const base = {
       kind: "model-default",

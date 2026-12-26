@@ -607,6 +607,36 @@ describe("claimLabelFromHolder: the label passes in one write under the store's 
       });
     });
 
+    it("named lists pass on list by list, with the hidden mark, beside the unnamed one", async () => {
+      const list = (name: string, hidden: boolean, items: NonNullable<SessionEntry["todos"]>["items"]) => ({
+        name,
+        hidden,
+        revision: 2,
+        updatedAt: 1,
+        items,
+      });
+      const open = { id: "n1", text: "Wait for the printer", status: "pending" as const };
+      const done = { id: "n2", text: "Choose the paper", status: "completed" as const };
+      seedWorkerStore({
+        [OLD_WORKER]: {
+          ...ENDED,
+          todos: TODOS,
+          todoLists: [list("Leaflet", false, [open, done]), list("Own", true, [{ ...open, id: "n3" }])],
+        },
+      });
+      const takeover = await plannedAndCreated();
+
+      expect(await claim(takeover, { now: () => 50 })).toEqual({ ok: true, todos: 4, wakes: [], inputs: [] });
+      expect(getSessionEntry(storePath(), NEW_WORKER)?.todoLists).toEqual([
+        { name: "Leaflet", hidden: false, revision: 1, updatedAt: 50, items: [open] },
+        { name: "Own", hidden: true, revision: 1, updatedAt: 50, items: [{ ...open, id: "n3" }] },
+      ]);
+      expect(getSessionEntry(storePath(), OLD_WORKER)?.todoLists).toEqual([
+        { name: "Leaflet", hidden: false, revision: 3, updatedAt: 50, items: [done] },
+        { name: "Own", hidden: true, revision: 3, updatedAt: 50, items: [] },
+      ]);
+    });
+
     it("a refused claim moves none", async () => {
       seedWorkerStore({ [OLD_WORKER]: { ...ENDED, todos: TODOS } });
       const takeover = await plannedAndCreated();

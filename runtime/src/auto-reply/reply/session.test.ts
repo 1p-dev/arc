@@ -154,6 +154,58 @@ describe("initSessionState thread forking", () => {
     warn.mockRestore();
   });
 
+  it.each([
+    ["off", { fastMode: false }],
+    ["on", { fastMode: true, fastModeCostShown: true as const }],
+  ])(
+    "keeps fast mode %s in an expired thread with content that takes over its parent's conversation",
+    async (_n, fast) => {
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      const root = await makeCaseDir("player-one-thread-session-fast-");
+      const parentSessionFile = path.join(root, "parent.jsonl");
+      const timestamp = new Date().toISOString();
+      const lines = [
+        { type: "session", version: 3, id: "parent-session", timestamp, cwd: process.cwd() },
+        { type: "message", id: "m1", parentId: null, timestamp, message: { role: "user", content: "Parent prompt" } },
+        {
+          type: "message",
+          id: "m2",
+          parentId: "m1",
+          timestamp,
+          message: { role: "assistant", content: "Parent reply" },
+        },
+      ];
+      await fs.writeFile(parentSessionFile, `${lines.map((line) => JSON.stringify(line)).join("\n")}\n`, "utf-8");
+      const storePath = path.join(root, "sessions.json");
+      const parentSessionKey = "agent:main:slack:channel:c1";
+      const threadSessionKey = "agent:main:slack:channel:c1:thread:fast";
+      await writeSessionStoreFast(storePath, {
+        [parentSessionKey]: { sessionId: "parent-session", sessionFile: parentSessionFile, updatedAt: Date.now() },
+        [threadSessionKey]: {
+          sessionId: "thread-session",
+          updatedAt: Date.now() - 60 * 60_000,
+          totalTokens: 4200,
+          ...fast,
+        },
+      });
+
+      const result = await initSessionState({
+        ctx: { Body: "Thread reply", SessionKey: threadSessionKey, ParentSessionKey: parentSessionKey },
+        cfg: { session: { store: storePath, reset: { mode: "idle", idleMinutes: 1 } } } as PlayerOneConfig,
+        commandAuthorized: true,
+      });
+
+      expect(result.isNewSession).toBe(false);
+      expect(result.sessionEntry.forkedFromParent).toBe(true);
+      // As saved: the row is read back from the store.
+      const stored = loadSessionStore(storePath, "test", { skipCache: true })[threadSessionKey];
+      expect(stored?.sessionId).toBe(result.sessionId);
+      expect(stored?.fastMode).toBe(fast.fastMode);
+      expect(stored?.fastModeCostShown).toBe(fast.fastMode ? true : undefined);
+      warn.mockRestore();
+    },
+  );
+
   it("forks from parent when thread session key already exists but was not forked yet", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     const root = await makeCaseDir("player-one-thread-session-existing-");
@@ -572,6 +624,31 @@ describe("initSessionState reset policy", () => {
 
     expect(result.isNewSession).toBe(true);
     expect(result.sessionId).not.toBe(existingSessionId);
+  });
+
+  it.each([
+    ["turns off a fast mode that was on", { fastMode: true, fastModeCostShown: true as const }, undefined],
+    ["keeps a fast mode turned off", { fastMode: false }, false],
+  ])("%s when a stale session starts over", async (_name, fast, kept) => {
+    vi.setSystemTime(new Date(2026, 0, 18, 3, 0, 0));
+    const root = await makeCaseDir("player-one-reset-fast-");
+    const storePath = path.join(root, "sessions.json");
+    const sessionKey = "agent:main:whatsapp:dm:s-fast";
+    await writeSessionStoreFast(storePath, {
+      [sessionKey]: { sessionId: "fast-session", updatedAt: new Date(2026, 0, 17, 3, 30, 0).getTime(), ...fast },
+    });
+
+    const result = await initSessionState({
+      ctx: { Body: "hello", SessionKey: sessionKey },
+      cfg: { session: { store: storePath, reset: { mode: "daily", atHour: 4 } } } as PlayerOneConfig,
+      commandAuthorized: true,
+    });
+
+    expect(result.isNewSession).toBe(true);
+    // As saved and read back, not only as this turn holds it.
+    expect(result.sessionEntry.sessionId).not.toBe("fast-session");
+    expect(result.sessionEntry.fastMode).toBe(kept);
+    expect(result.sessionEntry.fastModeCostShown).toBeUndefined();
   });
 
   it("does NOT rotate a stale session that has content, even with daily reset configured", async () => {
@@ -1043,6 +1120,42 @@ describe("initSessionState staleness rotation", () => {
     expect(result.isNewSession).toBe(true);
     expect(result.sessionEntry.verboseLevel).toBeUndefined();
     expect(result.sessionEntry.thinkingLevel).toBeUndefined();
+  });
+
+  it("clears the unnamed and the named TODO lists when initSessionState rotates to a new session", async () => {
+    const storePath = await createStorePath("player-one-new-clears-todo-lists-");
+    const sessionKey = "agent:main:telegram:dm:clear-lists-user";
+    const items = [{ id: "a", text: "Old conversation", status: "pending" as const }];
+    await writeSessionStoreFast(storePath, {
+      [sessionKey]: {
+        sessionId: "old-session-with-lists",
+        updatedAt: Date.now() - 10 * 60_000,
+        todos: { revision: 1, updatedAt: 1, items },
+        todoLists: [{ name: "Own", hidden: true, revision: 1, updatedAt: 1, items }],
+      },
+    });
+
+    const result = await initSessionState({
+      ctx: {
+        Body: "hello",
+        RawBody: "hello",
+        CommandBody: "hello",
+        From: "clear-lists-user",
+        To: "bot",
+        ChatType: "direct",
+        SessionKey: sessionKey,
+        Provider: "telegram",
+        Surface: "telegram",
+      },
+      cfg: { session: { store: storePath, idleMinutes: 1 } } as PlayerOneConfig,
+      commandAuthorized: true,
+    });
+
+    expect(result.isNewSession).toBe(true);
+    const persisted = loadSessionStore(storePath, "test", { skipCache: true })[sessionKey];
+    expect(persisted?.sessionId).toBe(result.sessionId);
+    expect(persisted?.todos).toBeUndefined();
+    expect(persisted?.todoLists).toBeUndefined();
   });
 
   it("clears live searchedRepos when initSessionState rotates to a new session", async () => {

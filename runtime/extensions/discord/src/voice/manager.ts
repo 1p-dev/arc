@@ -17,6 +17,7 @@ import {
 } from "player-one/plugin-sdk/infra-runtime";
 import { transcribeAudioFile } from "player-one/plugin-sdk/media-understanding-runtime";
 import { providerEndpoint } from "player-one/plugin-sdk/provider-auth";
+import { withInboundTurnUseScope } from "player-one/plugin-sdk/reply-runtime";
 import { resolveAgentRoute } from "player-one/plugin-sdk/routing";
 import { logVerbose, shouldLogVerbose } from "player-one/plugin-sdk/runtime-env";
 import { createSubsystemLogger } from "player-one/plugin-sdk/runtime-env";
@@ -221,13 +222,28 @@ async function transcribeAudio(params: {
   cfg: PlayerOneConfig;
   agentId: string;
   filePath: string;
+  /** The voice channel's chat and who speaks: its account pool decides who transcribes. */
+  sessionKey: string;
+  senderId: string;
 }): Promise<string | undefined> {
-  const result = await transcribeAudioFile({
-    filePath: params.filePath,
-    cfg: params.cfg,
-    agentDir: resolveAgentDir(params.cfg, params.agentId),
-    mime: "audio/wav",
-  });
+  // Before the segment's run, so outside its turn scope: the segment's own turn, read as a guild message's is
+  // (monitor/preflight-audio.ts).
+  const turnCtx = {
+    Provider: "discord",
+    Surface: "discord",
+    ChatType: "channel",
+    SessionKey: params.sessionKey,
+    SenderId: params.senderId,
+    From: `discord:${params.senderId}`,
+  };
+  const result = await withInboundTurnUseScope({ ctx: turnCtx, cfg: params.cfg, sessionKey: params.sessionKey }, () =>
+    transcribeAudioFile({
+      filePath: params.filePath,
+      cfg: params.cfg,
+      agentDir: resolveAgentDir(params.cfg, params.agentId),
+      mime: "audio/wav",
+    }),
+  );
   return result.text?.trim() || undefined;
 }
 
@@ -586,6 +602,8 @@ export class DiscordVoiceManager {
       cfg: this.params.cfg,
       agentId: entry.route.agentId,
       filePath: wavPath,
+      sessionKey: entry.route.sessionKey,
+      senderId: userId,
     });
     if (!transcript) {
       logVoiceVerbose(`transcription empty: guild ${entry.guildId} channel ${entry.channelId} user ${userId}`);
@@ -607,7 +625,9 @@ export class DiscordVoiceManager {
         messageChannel: "discord",
         senderIsOwner: speaker.senderIsOwner,
         allowModelOverride: false,
+        parseInlineDirectives: false,
         deliver: false,
+        replyIsSpoken: true,
         onTurnUseContext: (context) => {
           turnContext = context;
         },

@@ -269,6 +269,7 @@ describe("an Arc app's connection at the method gate", () => {
       "providers.confirmPlaces",
       "providers.setAccountPlace",
       "providers.setAgentUse",
+      "providers.useLimitReset",
       "providers.retarget",
       "providers.setBilling",
       "providers.setModelBilling",
@@ -342,7 +343,7 @@ describe("an Arc app's parameters at the gate", () => {
     expect(listed(APP_REFUSED_PARAMS)).toEqual({
       "chat.appendMessage": { extraSystemPrompt: "any", sessionOverrides: "any" },
       agent: { extraSystemPrompt: "any", sessionOverrides: "any" },
-      "chat.send": { extraSystemPrompt: "any" },
+      "chat.send": { extraSystemPrompt: "any", sessionOverrides: "any" },
       "memory_accounts.set_place": { confirm: [true], place: ["automatic"] },
       "panels.open": { kind: ["app", "page"] },
     });

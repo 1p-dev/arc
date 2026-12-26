@@ -27,6 +27,16 @@ vi.mock("../../gateway/loopback/client.js", () => ({
   LoopbackGatewayClient: class {},
 }));
 
+// Whether the accounts behind a model can bill; undefined, no account tells.
+const billing = vi.hoisted(() => ({
+  canBill: undefined as boolean | undefined,
+  byModel: {} as Record<string, boolean | undefined>,
+}));
+vi.mock("../availability/known-can-bill.js", () => ({
+  knownCanBill: (_kind: string, row: { model: string }) =>
+    row.model in billing.byModel ? billing.byModel[row.model] : billing.canBill,
+}));
+
 const { createRoutingTool } = await import("./routing.js");
 const { applyModelDefaultChange } = await import("./model-defaults.js");
 const { holdRunOperatorText } = await import("../run-operator-text.js");
@@ -68,6 +78,8 @@ const KEPT = "openai/gpt-6";
 let releaseText: () => void = () => {};
 
 beforeEach(() => {
+  billing.canBill = undefined;
+  billing.byModel = {};
   setRoutingDbPathForTests(":memory:");
   setModelNotRoutable(KEPT, true);
   // The operator lets agents ask for models outside routing; the switch's off state is its own case.
@@ -105,6 +117,46 @@ describe("an agent routing a chat, an agent or a rule at a model outside routing
     );
     await resolvePermissionRequest({ id: request?.id ?? "", decision: "approve", resolvedBy: "operator" });
     expect(getSessionRouteEntry(CHAT)).toEqual({ use: { models: [KEPT, "anthropic/opus"] }, setBy: "confirmed" });
+  });
+
+  it("leaves the bill out of the card when no account behind the model can add to one", async () => {
+    billing.canBill = false;
+    await run({ action: "set_chat", models: [KEPT], reason: "The review needs it" });
+    const [request] = listPermissionRequests();
+    expect(request?.question).toContain("which is used only when picked, in this chat's own route");
+  });
+
+  it("warns and refuses with the bill unless every account is known to add none", async () => {
+    const texts = async () => {
+      setAgentsMayAskOutsideRouting(true);
+      const { warning } = await run({ action: "set_chat", models: [KEPT], reason: "x" });
+      setAgentsMayAskOutsideRouting(false);
+      const { message } = await run({ action: "set_chat", models: [KEPT], reason: "x" });
+      return [String(warning), String(message)];
+    };
+    for (const canBill of [undefined, true]) {
+      billing.canBill = canBill;
+      for (const text of await texts()) {
+        expect(text).toContain("may bill per use");
+      }
+    }
+    billing.canBill = false;
+    for (const text of await texts()) {
+      expect(text).toContain("used only when picked");
+      expect(text).not.toMatch(/bill/);
+    }
+  });
+
+  it("keeps the bill when one of several models is known to add none and no account tells of another", async () => {
+    const OTHER = "openai/gpt-6-mini";
+    setModelNotRoutable(OTHER, true);
+    billing.byModel = { "gpt-6": false, "gpt-6-mini": undefined };
+    const { warning } = await run({ action: "set_chat", models: [KEPT, OTHER], reason: "x" });
+    expect(String(warning)).toContain("may bill per use");
+    expect(listPermissionRequests()[0]?.question).toContain("may bill per use");
+    setAgentsMayAskOutsideRouting(false);
+    const { message } = await run({ action: "set_chat", models: [KEPT, OTHER], reason: "x" });
+    expect(String(message)).toContain("may bill per use");
   });
 
   it("asks for the first model of an agent's route, and writes nothing until the yes", async () => {

@@ -2,8 +2,8 @@
  * Every usage value Arc holds for one provider account, as the agent tools
  * (whoami, providers_info, providers action=list) show it: each window with its
  * used share and reset, extra usage, balance, the limits the provider says are
- * reached, how fresh the reading is, the latest refresh issue, and the
- * account's cooldown.
+ * reached, the limit resets it granted, how fresh the reading is, the latest
+ * refresh issue, and the account's cooldown.
  *
  * A pure projection of the usage coordinator's snapshot
  * (`infra/provider-usage.orchestrator.ts`) and the auth store's cooldown: it
@@ -15,7 +15,14 @@
 
 import { formatDurationCompact } from "../../infra/format-time/format-duration.js";
 import { formatTimeAgo } from "../../infra/format-time/format-relative.js";
-import type { ProviderUsageExtraUsage, ProviderUsageSnapshot, UsageWindow } from "../../infra/provider-usage.types.js";
+import { currentLimitResets } from "../../infra/provider-usage.limit-resets.js";
+import type {
+  ProviderLimitReset,
+  ProviderLimitResets,
+  ProviderUsageExtraUsage,
+  ProviderUsageSnapshot,
+  UsageWindow,
+} from "../../infra/provider-usage.types.js";
 import { redactSensitiveText } from "../../logging/redact.js";
 
 export const NOT_REPORTED = "not reported";
@@ -39,6 +46,26 @@ export type AccountUsageWindowView = {
   full: boolean;
 };
 
+export type AccountLimitResetView = {
+  id: string;
+  label: string;
+  left: number;
+  /** Labels of the windows it refills. */
+  refills: string[] | NotReported;
+  expiresAt: string;
+  expiresIn: string;
+  usableNow: boolean;
+  /** Why it can't be used now; null when it can. */
+  whyNot: string | null;
+};
+
+export type AccountLimitResetsView = {
+  available: number;
+  /** How one is used: asked for with the providers tool, or by the operator on the provider's own page. */
+  usedAt: string;
+  resets: AccountLimitResetView[];
+};
+
 export type AccountUsageView = {
   readAt: string | null;
   age: string | null;
@@ -51,6 +78,8 @@ export type AccountUsageView = {
   limitsReached: Array<{ label: string; resetAt: string; resetsIn: string }>;
   extraUsage: Record<string, unknown> | NotReported;
   balance: { label: string; amount: string; currency: string } | NotReported;
+  /** Resets of the account's limits the provider granted it; not reported also covers having none. */
+  limitResets: AccountLimitResetsView | NotReported;
   error: string | null;
   refreshIssue: { message: string; observedAt: string; retryAt: string } | null;
   cooldown: { until: string; untilIn: string; reason: string } | null;
@@ -106,6 +135,53 @@ function extraUsageView(extra: ProviderUsageExtraUsage | undefined): Record<stri
   };
 }
 
+function whyResetNotUsable(reset: ProviderLimitReset, now: number): string | null {
+  if (reset.usableNow) {
+    return null;
+  }
+  switch (reset.reason) {
+    case "not_at_limit":
+      return "The provider allows it only once one of the account's limits is full.";
+    case "paused":
+      return "The provider has paused it.";
+    case "wait":
+      return reset.waitUntil !== undefined && reset.waitUntil > now
+        ? `The provider allows it ${inWords(reset.waitUntil, now)}.`
+        : "The provider does not allow it yet.";
+    case "not_eligible":
+      return "The provider does not allow it on this account.";
+    case undefined:
+      return "The provider gives no reason Arc knows.";
+  }
+}
+
+function limitResetsView(held: ProviderLimitResets | undefined, now: number): AccountLimitResetsView | NotReported {
+  const limitResets = currentLimitResets(held, now);
+  if (!limitResets) {
+    return NOT_REPORTED;
+  }
+  return {
+    available: limitResets.count,
+    usedAt:
+      limitResets.use === "arc"
+        ? "providers action=use_reset, which asks the operator on a card"
+        : (limitResets.linkUrl ?? NOT_REPORTED),
+    resets: limitResets.resets.map((reset) => {
+      const expiresAt = iso(reset.expiresAt);
+      return {
+        id: reset.id,
+        label: reset.label ? cleanMessage(reset.label) : NOT_REPORTED,
+        left: reset.left,
+        refills: reset.refills.length > 0 ? reset.refills : NOT_REPORTED,
+        expiresAt: expiresAt ?? NOT_REPORTED,
+        expiresIn: expiresAt ? inWords(reset.expiresAt as number, now) : NOT_REPORTED,
+        usableNow: reset.usableNow,
+        whyNot: whyResetNotUsable(reset, now),
+      };
+    }),
+  };
+}
+
 function freshnessWords(snapshot: ProviderUsageSnapshot, now: number): string {
   if (snapshot.lastSuccessAt === undefined) {
     return snapshot.refreshing ? "Not read yet: the first read is in progress." : "Not read successfully yet.";
@@ -148,6 +224,7 @@ export function accountUsageView(
     balance: snapshot.balance
       ? { label: snapshot.balance.label, amount: snapshot.balance.amount, currency: snapshot.balance.currency }
       : NOT_REPORTED,
+    limitResets: limitResetsView(snapshot.limitResets, now),
     error: snapshot.error ? cleanMessage(snapshot.error) : null,
     refreshIssue: snapshot.refreshIssue
       ? {

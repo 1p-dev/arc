@@ -14,7 +14,9 @@ import { ensureAuthProfileStore } from "../agents/auth-profiles/store.js";
 import { splitTrailingAuthProfile } from "../agents/model-ref-profile.js";
 import { normalizeProviderIdForAuth } from "../agents/provider-id.js";
 import { lookupMigratedModelRef, lookupMigratedProfile } from "../agents/routing/migration-redirects.js";
+import { plainConnectionOfAccountServes } from "../agents/routing/plain-connection-serves.js";
 import { formatChainEntry, splitTrailingThinkingLevel } from "../canon/chain-entry.js";
+import { parseVirtualAccountProfileId } from "../canon/provider-account-subject.js";
 import type { SessionEntry } from "../config/sessions/types.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { trackOffPathEntryWrite } from "./off-path-entry-writes.js";
@@ -36,6 +38,8 @@ export type MigratedSessionModelPinMatch = {
   afterModel: string;
   /** True when the session's legacy `authProfileOverride` was consumed by this redirect and should be cleared. */
   clearAuthProfileOverride?: boolean;
+  /** True when the pin moves off a router's plain connection, onto one of that router's accounts. */
+  leftPlainConnection?: boolean;
   fromRef: string;
   toRef: string;
 };
@@ -60,6 +64,17 @@ function defaultHasAuthProfile(profileId: string, agentDir?: string): boolean {
   }
 }
 
+function defaultPlainConnectionOn(accountProfileId: string, agentDir?: string): boolean {
+  try {
+    return plainConnectionOfAccountServes(
+      ensureAuthProfileStore(agentDir, { allowKeychainPrompt: false }),
+      accountProfileId,
+    );
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Pure check for whether a session's model pin matches `migrated_model_refs`.
  * Supports both split pins (`providerOverride: "cliproxy"`, `modelOverride: "m"`)
@@ -69,12 +84,17 @@ function defaultHasAuthProfile(profileId: string, agentDir?: string): boolean {
  * When the target carries a `@profile` constraint, verifies that profile still
  * exists in the auth store so a stale redirect after removing a router never
  * steers a chat pin onto a dead `:via:` account (plans/router-accounts/plan.md, D-1201).
+ *
+ * A pin on a router's plain connection stays there while that connection serves it (`plainConnectionOfAccountServes`):
+ * stored redirects outlive the switch, so it is read here, at use. `plainConnectionOn` takes the account the pin would
+ * move to.
  */
 export function resolveMigratedSessionModelPin(
   entry: Pick<SessionEntry, "providerOverride" | "modelOverride" | "authProfileOverride"> | undefined,
   resolveMigratedModelRef: (modelRef: string) => string | undefined = lookupMigratedModelRef,
   resolveMigratedProfile: (profileId: string) => string | undefined = lookupMigratedProfile,
   hasProfile: (profileId: string) => boolean = defaultHasAuthProfile,
+  plainConnectionOn: (accountProfileId: string) => boolean = defaultPlainConnectionOn,
 ): MigratedSessionModelPinMatch | undefined {
   if (!entry) {
     return undefined;
@@ -179,6 +199,13 @@ export function resolveMigratedSessionModelPin(
     return undefined;
   }
 
+  const leftPlainConnection =
+    !migratedProfile &&
+    (!effectiveRawProfile || isParentConnectionPin) &&
+    parseVirtualAccountProfileId(nextProfile) !== undefined;
+  if (leftPlainConnection && nextProfile && plainConnectionOn(nextProfile)) {
+    return undefined;
+  }
   const clearAuthProfileOverride = Boolean(entryAuthProfile && (!rawProfile || entryAuthProfile !== nextProfile));
   const baseAfterModel = combinedShape ? `${target.provider}/${target.model}` : target.model;
   const withProfile = nextProfile ? `${baseAfterModel}@${nextProfile}` : baseAfterModel;
@@ -193,6 +220,7 @@ export function resolveMigratedSessionModelPin(
     afterProvider,
     afterModel,
     ...(clearAuthProfileOverride ? { clearAuthProfileOverride: true } : {}),
+    ...(leftPlainConnection ? { leftPlainConnection: true } : {}),
     fromRef,
     toRef: nextProfile ? `${target.provider}/${target.model}@${nextProfile}` : `${target.provider}/${target.model}`,
   };
@@ -210,6 +238,7 @@ export function redirectMigratedSessionModelPin(params: {
   resolveMigratedModelRef?: (modelRef: string) => string | undefined;
   resolveMigratedProfile?: (profileId: string) => string | undefined;
   hasProfile?: (profileId: string) => boolean;
+  plainConnectionOn?: (accountProfileId: string) => boolean;
   agentDir?: string;
 }): boolean {
   const { entry } = params;
@@ -219,6 +248,7 @@ export function redirectMigratedSessionModelPin(params: {
     params.resolveMigratedModelRef,
     params.resolveMigratedProfile,
     hasProfile,
+    params.plainConnectionOn ?? ((accountProfileId) => defaultPlainConnectionOn(accountProfileId, params.agentDir)),
   );
   if (!entry || !match) {
     return false;
@@ -230,6 +260,20 @@ export function redirectMigratedSessionModelPin(params: {
     entry.providerOverride = match.afterProvider;
   }
   entry.modelOverride = match.afterModel;
+  const repinNotice = match.leftPlainConnection
+    ? {
+        oldModel: match.fromRef,
+        // The model alone, never the account's id.
+        newModel: splitTrailingAuthProfile(match.toRef).model,
+        reason: "its router's accounts are now separate accounts in Arc, so this chat uses one of them",
+        // A read that saves nothing gives the same time on every poll.
+        at: params.storePath && params.sessionKey ? Date.now() : (entry.updatedAt ?? 0),
+        keepsChoice: true as const,
+      }
+    : undefined;
+  if (repinNotice) {
+    entry.repinNotice = repinNotice;
+  }
   if (match.clearAuthProfileOverride) {
     delete entry.authProfileOverride;
     delete entry.authProfileOverrideSource;
@@ -254,6 +298,7 @@ export function redirectMigratedSessionModelPin(params: {
           return {
             providerOverride: match.afterProvider,
             modelOverride: match.afterModel,
+            ...(repinNotice ? { repinNotice } : {}),
             ...(match.clearAuthProfileOverride
               ? { authProfileOverride: undefined, authProfileOverrideSource: undefined }
               : {}),

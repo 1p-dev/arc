@@ -3,7 +3,7 @@ import type { AgentToolResult, AgentToolUpdateCallback } from "@earendil-works/p
 import { harnessDeliveryOutlook } from "../../acp/harness-steer.js";
 import { sessionIndexGet } from "../../chat-catalog/session-index.js";
 import type { CompactionSettings } from "../../config/compaction-settings.js";
-import type { SessionEntry } from "../../config/sessions/types.js";
+import type { HarnessChosenBy, SessionEntry } from "../../config/sessions/types.js";
 import { callGateway } from "../../gateway/call.js";
 import { isSessionHalted } from "../../gateway/session-lifecycle-state.js";
 import { loadSessionEntry } from "../../gateway/session-utils.lookup.js";
@@ -36,6 +36,9 @@ import {
   TEAM_CHAT_SYNC_WAIT_MAX_SECONDS,
   teamChatHopLimitReached,
 } from "../../sessions/team-chat.js";
+import { phoneLineCallPool } from "../../voice/phone-line-calls.js";
+import type { StartAutoAnswer } from "../agent-harness/auto-before-start.js";
+import { placedStartOnArcNote } from "../agent-harness/placed-start-note.js";
 import { resolveAgentName } from "../agent-name.js";
 import { resolveAgentProjectScope } from "../agent-project-scope.js";
 import { toolCallConfirmOf } from "../confirm/call.js";
@@ -60,8 +63,11 @@ import {
   readAccountPool,
 } from "../routing/pools-store.js";
 import { rowPoolInheritedFromOperator } from "../routing/session-pool-rule.js";
+import { starterPoolRow } from "../routing/starter-pool-row.js";
 import { hasPoolSpawnGrant } from "../routing/store.js";
+import { runFailureForChat } from "../run-failure-for-chat.js";
 import { applySessionHandOver } from "../session-hand-over-apply.js";
+import { noteComputerWaitTold } from "../session-input/computer-wait.js";
 import { tryReadSessionInputQueueSummary } from "../session-input/queue-view.js";
 import { resolveNamedEffortChoice } from "../session-model-authority.js";
 import { resolveSubagentReach } from "../subagent-reach.js";
@@ -100,6 +106,7 @@ import {
 import { resolveStartPosition } from "./start-position.js";
 import { readStartProject } from "./start-project.js";
 import { resolveStartTeam, START_TEAM_DEPS, type StartTeam } from "./start-team.js";
+import { stopAsMessageRefusal } from "./stop-as-message.js";
 import { stoppedTargetFields } from "./stopped-target.js";
 import {
   checkAgentChatTargetAccess,
@@ -222,6 +229,12 @@ async function waitForRunStatus(params: {
   deps: TeamChatRuntimeDeps;
   runId: string;
   timeoutMs: number;
+  /** The chat whose tool call waits. */
+  readerSessionKey: string | undefined;
+  sandboxed: boolean | undefined;
+  outsideTurn?: boolean;
+  senderIsOwner?: boolean;
+  callerRunId?: string;
 }): Promise<{ status: string; error?: string; endedAt?: number; queued?: QueuedRunState }> {
   try {
     const wait = await params.deps.callGateway<{
@@ -236,7 +249,7 @@ async function waitForRunStatus(params: {
     });
     return {
       status: wait?.status ?? "error",
-      error: wait?.error,
+      error: wait?.status === "error" ? runFailureForChat({ ...params, answered: wait.error }) : wait?.error,
       endedAt: wait?.endedAt,
       // A turn still waiting for a slot says so, and behind how many.
       ...(wait?.queued ? { queued: wait.queued } : {}),
@@ -293,7 +306,7 @@ export function createAgentChatRuntime(
     args: Record<string, unknown>,
     _onUpdate?: AgentToolUpdateCallback<unknown>,
     approved?: ApprovedTakeOn,
-    internal?: { nativeSessionTarget?: true },
+    internal?: InternalStart,
   ): Promise<AgentToolResult<unknown>> => {
     // Tool instances live for the whole embedded attempt, but site_admin can
     // change A2A policy during that attempt. Resolve against the current
@@ -330,6 +343,9 @@ export function createAgentChatRuntime(
     let senderOrigin: TurnOrigin = context.senderOrigin;
     // A harness send this agent took over from an outside-labelled turn (`harness-permissions/take-over.ts`).
     let takenOverMessage: string | undefined;
+    if (action === "send") {
+      context = { ...context, sendReplyTo: normalizeReplyTo(args.replyTo) ?? [] };
+    }
     if ((action === "start" || action === "send") && teamChatHopLimitReached(parentChain)) {
       return jsonResult({
         status: "error",
@@ -370,6 +386,12 @@ export function createAgentChatRuntime(
       return publicResult(kept.payload, kept.teamChatMessages);
     }
 
+    // Before any thread is opened, so a refused one leaves nothing behind.
+    const stopRefusal = action === "send" ? stopAsMessageRefusal(args.message) : undefined;
+    if (stopRefusal) {
+      return jsonResult({ status: "error", error: stopRefusal });
+    }
+
     if (action === "status" && typeof args.threadId !== "string") {
       const agentId = typeof args.agentId === "string" ? args.agentId.trim() : "";
       const thread = agentId
@@ -384,6 +406,8 @@ export function createAgentChatRuntime(
     }
 
     let startTeam: StartTeam | undefined;
+    // The start named only the label of a session below, whose agent it is then for.
+    let agentFromLabel = false;
     // The model and effort `start` named for the session it is about to
     // create. Checked HERE, before anything is created: a refusal that arrives
     // after the session exists leaves a teammate to clean up, and the whole
@@ -520,6 +544,7 @@ export function createAgentChatRuntime(
         return position.result;
       }
       if (position.agentId) {
+        agentFromLabel = true;
         args = { ...args, agentId: position.agentId };
       }
       // Where the new chat is filed, refused before anything exists and before the placement model is asked
@@ -549,6 +574,13 @@ export function createAgentChatRuntime(
           return jsonResult({
             status: "error",
             error: `Invalid poolId "${args.poolId}". Nothing was started.`,
+          });
+        }
+        const linePoolId = phoneLineCallPool(context.requesterSessionKey);
+        if (linePoolId && linePoolId !== explicitStartPoolId) {
+          return jsonResult({
+            status: "error",
+            error: `This phone call pays from account pool "${linePoolId}", and so does every helper it starts. Leave poolId out. Nothing was started.`,
           });
         }
         const targetPool =
@@ -620,7 +652,8 @@ export function createAgentChatRuntime(
         }
         const parentEntry = (() => {
           try {
-            return (options.loadSessionEntry ?? loadSessionEntry)(grantParentKey).entry;
+            const { entry } = (options.loadSessionEntry ?? loadSessionEntry)(grantParentKey);
+            return starterPoolRow({ sessionKey: grantParentKey, row: entry });
           } catch {
             return undefined;
           }
@@ -843,10 +876,15 @@ export function createAgentChatRuntime(
       }
     }
     if (action === "wait") {
-      const runId = (typeof args.runId === "string" && args.runId.trim()) || oriented.thread.lastRunId;
-      if (!runId) {
+      const requestedRunId = typeof args.runId === "string" ? args.runId.trim() : "";
+      const threadRunId = oriented.thread.lastRunId?.trim() || "";
+      if (!threadRunId) {
         return jsonResult({ status: "error", error: "Thread has no run to wait for." });
       }
+      if (requestedRunId && requestedRunId !== threadRunId) {
+        return jsonResult({ status: "error", error: "runId does not belong to this thread." });
+      }
+      const runId = threadRunId;
       const timeoutSeconds =
         typeof args.timeoutSeconds === "number" && Number.isFinite(args.timeoutSeconds)
           ? Math.min(TEAM_CHAT_SYNC_WAIT_MAX_SECONDS, Math.max(0, args.timeoutSeconds))
@@ -855,6 +893,11 @@ export function createAgentChatRuntime(
         deps,
         runId,
         timeoutMs: Math.floor(timeoutSeconds * 1_000),
+        readerSessionKey: options.agentSessionKey,
+        sandboxed: options.sandboxed,
+        outsideTurn: context.outsideTurn || options.senderIsOwner === false,
+        senderIsOwner: options.senderIsOwner,
+        callerRunId: options.operatorDeviceTurn?.runId ?? options.runId,
       });
       return publicResult({
         ...waited,
@@ -905,7 +948,11 @@ export function createAgentChatRuntime(
               sourceSessionKey: posted.exchange.outgoing.fromSessionKey,
               sourceTool: "teammate",
               ...turnProvenanceStamp(senderOrigin),
-              ...harnessDriverStamp(posted.exchange.outgoing.fromSessionKey, posted.exchange.incoming.toSessionKey),
+              ...harnessDriverStamp(
+                posted.exchange.outgoing.fromSessionKey,
+                posted.exchange.incoming.toSessionKey,
+                context.cfg,
+              ),
             },
           },
         ],
@@ -988,7 +1035,10 @@ export function createAgentChatRuntime(
       pin,
       ...(compaction ? { compaction } : {}),
       ...(pairWith ? { pairWith } : {}),
-      ...(internal?.nativeSessionTarget === true ? { nativeSessionTarget: true as const } : {}),
+      ...(internal?.nativeSessionTarget === true
+        ? { nativeSessionTarget: true as const, harnessChosenBy: internal.harnessChosenBy }
+        : {}),
+      ...(internal?.startAuto ? { startAuto: internal.startAuto } : {}),
     });
     if (!started.ok) {
       return started.result;
@@ -1002,9 +1052,21 @@ export function createAgentChatRuntime(
         sourceSessionKey: exchange.outgoing.fromSessionKey,
         sourceTool: "teammate",
         ...turnProvenanceStamp(senderOrigin),
-        ...harnessDriverStamp(exchange.outgoing.fromSessionKey, exchange.incoming.toSessionKey),
+        ...harnessDriverStamp(exchange.outgoing.fromSessionKey, exchange.incoming.toSessionKey, context.cfg),
       },
     };
+
+    // A trusted contact's chat is told that the message was taken, and nothing of the operator's chat it went to.
+    if (exchange.trustedOutside) {
+      return publicResult(
+        {
+          status: "accepted",
+          replyId: exchange.replyId,
+          ...(headline.value.warning ? { warning: headline.value.warning } : {}),
+        },
+        [outgoingDescriptor],
+      );
+    }
 
     // A busy coding harness: whether its running turn takes the message or it waits for a turn of its own, so the
     // sender is told which (24 Nov 2026: "accepted" alone read as delivered for half an hour).
@@ -1025,6 +1087,11 @@ export function createAgentChatRuntime(
             replyId: exchange.replyId,
           })
         : undefined;
+    const waitsForComputer = typeof outlook === "object" && "queued" in outlook && outlook.queued === "computer_away";
+    if (waitsForComputer && !stopped) {
+      // This answer tells the sender, so the queue does not tell it again.
+      noteComputerWaitTold(exchange.deliveryId);
+    }
     // An embedded target with a running turn that cannot take this message mid-turn (T-7e2c9a14b5f3): tell the sender
     // it is queued behind the running turn and why (`origin_mismatch` or `busy`), instead of plain "accepted".
     const targetSessionKey = exchange.incoming.toSessionKey;
@@ -1072,6 +1139,13 @@ export function createAgentChatRuntime(
       canSeeTargetQueueSummary(context.requesterSessionKey, options)
         ? tryReadSessionInputQueueSummary(exchange.incoming.toSessionKey)
         : undefined;
+    // The start named no agent, and placement or the label's holder gave one: it always runs on Arc, also where that
+    // agent's first model names a harness.
+    const placedOnArc =
+      startTeam?.agentId && (startTeam.placement || agentFromLabel)
+        ? placedStartOnArcNote(startTeam.agentId, startProjectId ?? getSessionProjectId(context.requesterSessionKey))
+        : undefined;
+    const warnings = [placedOnArc, headline.value.warning].filter((line): line is string => Boolean(line));
     const harnessQueued = Boolean(outlook && typeof outlook === "object" && "queued" in outlook);
     const targetQueue =
       rawTargetQueue && (rawTargetQueue.count > 1 || Boolean(embeddedQueued) || harnessQueued)
@@ -1080,7 +1154,7 @@ export function createAgentChatRuntime(
     return publicResult(
       {
         status: "accepted",
-        ...(outlook ? harnessDeliveryFields(outlook) : {}),
+        ...(outlook && !(waitsForComputer && stopped) ? harnessDeliveryFields(outlook) : {}),
         ...(embeddedQueued ? embeddedDeliveryFields(embeddedQueued) : {}),
         ...(diskHold ? diskHoldFields(diskHold) : {}),
         ...(targetQueue ? { targetQueue } : {}),
@@ -1106,7 +1180,7 @@ export function createAgentChatRuntime(
         // The core team it works in, and what placement did when it chose the agent.
         ...(exchange.coreTeam ? { team: exchange.coreTeam } : {}),
         ...(startTeam?.placement ? { placement: startTeam.placement } : {}),
-        ...(headline.value.warning ? { warning: headline.value.warning } : {}),
+        ...(warnings.length > 0 ? { warning: warnings.join(" ") } : {}),
       },
       [outgoingDescriptor],
     );
@@ -1213,12 +1287,17 @@ export function createAgentChatRuntime(
     });
   }
 
-  return (
-    args: Record<string, unknown>,
-    onUpdate?: AgentToolUpdateCallback<unknown>,
-    internal?: { nativeSessionTarget?: true },
-  ) => run(args, onUpdate, undefined, internal);
+  return (args: Record<string, unknown>, onUpdate?: AgentToolUpdateCallback<unknown>, internal?: InternalStart) =>
+    run(args, onUpdate, undefined, internal);
 }
+
+/** What this runtime decided of a start before it runs: never an argument an agent can give. */
+type InternalStart = {
+  nativeSessionTarget?: true;
+  harnessChosenBy?: HarnessChosenBy;
+  /** Auto's answer before the chat's place was settled on Arc, for its row. */
+  startAuto?: StartAutoAnswer;
+};
 
 /** The operator's yes on a take-on card, for one send: where it goes, and as what. */
 type ApprovedTakeOn = { targetSessionKey: string; origin: TurnOrigin; message: string };

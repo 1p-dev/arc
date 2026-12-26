@@ -1,12 +1,14 @@
 import { ErrorCodes, errorShape } from "../gateway/protocol/index.js";
-import type { GatewayRequestHandlers } from "../gateway/server-methods/types.js";
+import type { GatewayClient, GatewayRequestHandlers } from "../gateway/server-methods/types.js";
 import { isWellFormedSessionKey, normalizeSessionKey } from "../sessions/session-key-utils.js";
+import { withHostedFolders, type HostedSiteFolder } from "./hosted-folders.js";
 import type { PanelsService, PanelsServiceResult } from "./service.js";
 
 /**
  * The browser's half of panels (private-repo/1p/plans/panels/, "The state"):
  *
- * - `panels.get { sessionKey }`, READ: the chat's tabs, `{ state }`.
+ * - `panels.get { sessionKey }`, READ: the chat's tabs, `{ state }`. The owner's own page also gets a hosted site's
+ *   folder (`hosted-folders.ts`).
  * - `panels.open { sessionKey, kind, title, source }`, `panels.focus`,
  *   `panels.close { sessionKey, tabId }` and `panels.saveView { sessionKey,
  *   tabId, view }`, WRITE: the person's own changes, made through the same
@@ -43,17 +45,22 @@ function answer(
     : { ok: false, code: result.code, message: result.message };
 }
 
-export function createPanelsHandlers(params: { service: () => PanelsService }): GatewayRequestHandlers {
+export function createPanelsHandlers(params: {
+  service: () => PanelsService;
+  siteFolder: HostedSiteFolder;
+}): GatewayRequestHandlers {
   const withSession =
-    (handle: (sessionKey: string, p: Record<string, unknown>) => unknown): GatewayRequestHandlers[string] =>
-    async ({ params: raw, respond }) => {
+    (
+      handle: (sessionKey: string, p: Record<string, unknown>, client: GatewayClient | null) => unknown,
+    ): GatewayRequestHandlers[string] =>
+    async ({ params: raw, respond, client }) => {
       const sessionKey = readSessionKey(raw);
       if (!sessionKey) {
         respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, "sessionKey is required"));
         return;
       }
       try {
-        respond(true, await handle(sessionKey, raw ?? {}));
+        respond(true, await handle(sessionKey, raw ?? {}, client));
       } catch (error) {
         respond(
           false,
@@ -65,9 +72,9 @@ export function createPanelsHandlers(params: { service: () => PanelsService }): 
   const operator = { actor: "operator" as const };
 
   return {
-    [PANELS_GET_METHOD]: withSession((sessionKey) => {
+    [PANELS_GET_METHOD]: withSession(async (sessionKey, _p, client) => {
       const stored = params.service().get(sessionKey);
-      return { exists: stored.exists, state: stored.state };
+      return { exists: stored.exists, state: await withHostedFolders(stored.state, client, params.siteFolder) };
     }),
     [PANELS_OPEN_METHOD]: withSession(async (sessionKey, p) =>
       answer(

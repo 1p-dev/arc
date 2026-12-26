@@ -41,13 +41,24 @@ export type HarnessSignInLookupOptions = {
   env?: NodeJS.ProcessEnv;
 };
 
+/** The changes a harness's hooks may write on its account: everything but a probe's and the operator's. */
+const AGENT_WRITABLE_CHANGES: ReadonlySet<string> = new Set(["failed", "turn-ok", "resting", "plan", "told"]);
+
+/** Whether a harness's hooks (and an agent's setup behind them) may write this change on a sign-in's account. */
+export function hookMayWriteSignInChange(kind: string): boolean {
+  return AGENT_WRITABLE_CHANGES.has(kind);
+}
+
 function createRuntimeContext(provider: string, harness: string): ProviderHarnessSignInRuntimeContext {
   return {
     provider,
     harness,
     readAccount: (target) => machineSignInAccountOf(loadAuthProfileStore(), targetOf(target), provider),
     accountState: (target, now) => machineSignInAccountState(loadAuthProfileStore(), targetOf(target), provider, now),
-    writeAccount: async (params) => await recordMachineSignIn({ provider, ...params }),
+    // A harness's own hooks (and the agents' setup behind them) write what a session saw or the person told, never
+    // the operator's confirmation of an identity: that comes only through the operator's own method.
+    writeAccount: async (params) =>
+      hookMayWriteSignInChange(params.change.kind) ? await recordMachineSignIn({ provider, ...params }) : undefined,
     listHarnessComputers: () => listHarnessSidekickComputers(harness),
     buildUsageEntry: (params) => buildOwnSignInUsageEntry({ provider, ...params }),
     readMachineQuota: (target, now) => readMachineQuotaReading(harness, targetOf(target), now),

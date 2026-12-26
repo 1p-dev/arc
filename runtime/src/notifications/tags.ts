@@ -6,8 +6,8 @@
  *
  * Fixed vs free-form:
  * - Fixed tags use a reserved `<namespace>:` prefix (`source:`, `kind:`,
- *   `recipient:`, `channel:`, `project:`) and are derived only by the system
- *   from authoritative fields.
+ *   `recipient:`, `channel:`, `project:`, `scope:`) and are derived only by the
+ *   system from authoritative fields.
  * - Free-form tags are plain lowercase slugs (`/^[a-z0-9][a-z0-9._-]{0,63}$/`)
  *   and may NEVER contain `:`, so callers cannot spoof system axes.
  */
@@ -21,7 +21,11 @@ export const RESERVED_NOTIFICATION_TAG_PREFIXES = [
   "channel:",
   "flow:",
   "project:",
+  "scope:",
 ] as const;
+
+/** On an entry about the whole installation: every real project's Inbox lists it beside the project's own. */
+export const INSTALLATION_SCOPE_TAG = "scope:installation";
 
 export type ReservedNotificationTagPrefix = (typeof RESERVED_NOTIFICATION_TAG_PREFIXES)[number];
 
@@ -162,6 +166,8 @@ export type BuildNotificationTagsParams = {
   /** Flow name for flow-sourced items; emits `flow:<name>` when valid. */
   flowName?: string;
   projectId?: string;
+  /** The entry is about the whole installation; emits `scope:installation`. */
+  installationWide?: boolean;
   customTags?: readonly string[];
 };
 
@@ -204,6 +210,9 @@ export function buildNotificationTags(params: BuildNotificationTagsParams): stri
   const projectId = params.projectId?.trim();
   if (projectId) {
     push(`project:${projectId}`);
+  }
+  if (params.installationWide) {
+    push(INSTALLATION_SCOPE_TAG);
   }
   for (const custom of sanitizeFreeFormNotificationTags(params.customTags)) {
     push(custom);

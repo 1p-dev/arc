@@ -61,6 +61,69 @@ export type SystemRunApprovalPlan = {
   mutableFileOperand?: SystemRunApprovalFileOperand | null;
 };
 
+/** What a card that asks to use a provider's limit reset shows beside its sentence (`providers` action=use_reset). */
+export type ExecApprovalLimitReset = {
+  /** The provider's id. */
+  provider: string;
+  /** The account as the operator knows it. */
+  account: string;
+  plan?: string;
+  /** The provider's own name for the reset. */
+  reset?: string;
+  left: number;
+  /** How many resets the account has in all. */
+  count: number;
+  /** The account is behind a router, which may switch it off and on for a moment to lift its pause. */
+  behindRouter: boolean;
+  /** The windows it refills, as last read; empty when the provider doesn't say. `resetAt`: when one refills by itself. */
+  windows: Array<{ label: string; usedPercent: number; resetAt?: number; accountWide?: false; blocked?: true }>;
+  /** Epoch ms, like every time here. */
+  expiresAt?: number;
+  /** Why the agent asks. */
+  reason: string;
+};
+
+/** What came of a card that asked to use a limit reset, on the chat entry that follows it. */
+export type LimitResetCardOutcome = "used" | "not_used" | "unknown" | "declined" | "expired";
+
+/**
+ * What a card that asks to turn a switched-off provider or account back on shows in place of its sentence
+ * (`agents/tools/provider-turn-on-card.ts`). It names accounts, so it is for the operator's card alone.
+ */
+export type ExecApprovalTurnOn = {
+  target: "provider" | "account" | "both";
+  /** The provider's id, and its name as the Accounts page has it. */
+  provider: string;
+  providerName: string;
+  /** The account as the operator knows it. */
+  account: string;
+  /** What was saved while it stayed off. */
+  saved: "key" | "sign_in";
+  /** What the card says after its question, shown as it is: what was saved, and that nothing can bill, if so. */
+  body: string;
+  /** The accounts that can add to a bill, one line each: the account, and the words after its colon. */
+  bills: Array<{ account: string; how: string }>;
+};
+
+/**
+ * What came of a card that asked to turn something back on, on the chat entry that follows it.
+ * `already_on`: somebody turned it on while the card waited. `on_account_still_off`: on, but the account is still off under "Use in Arc". `not_turned_on`: a yes that was
+ * refused or undone, so nothing is on. `unknown`: it may be on, and Arc
+ * couldn't read it or only a part is. `restarted`: Arc restarted before an answer.
+ */
+export type TurnOnCardOutcome =
+  | "turned_on"
+  | "already_on"
+  | "on_account_still_off"
+  | "kept_off"
+  | "not_turned_on"
+  | "unknown"
+  | "expired"
+  | "restarted";
+
+/** Why a yes turned nothing on. */
+export type TurnOnCardReason = "missing" | "billing_changed" | "changed" | "failed";
+
 export type ExecApprovalRequestPayload = {
   command: string;
   commandPreview?: string | null;
@@ -99,6 +162,12 @@ export type ExecApprovalRequestPayload = {
    * operator has seen it. Only ever true when the request said so.
    */
   openCommand?: boolean | null;
+  /** A take-on card that asks to use a limit reset: what the card draws. The sentence in `command` says it all too. */
+  limitReset?: ExecApprovalLimitReset | null;
+  /** A take-on card that only the operator may approve directly in Arc, never through an app. */
+  operatorOnly?: boolean | null;
+  /** A take-on card that asks to turn a provider or account back on: what the card draws. `command` says it all too. */
+  turnOn?: ExecApprovalTurnOn | null;
   sessionKey?: string | null;
   turnSourceChannel?: string | null;
   turnSourceTo?: string | null;

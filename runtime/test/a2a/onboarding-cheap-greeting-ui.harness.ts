@@ -20,7 +20,9 @@ import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import type { AuthProfileStore } from "../../src/agents/auth-profiles/types.js";
 import { resolveTools } from "../../src/agents/tools/policy/agent-groups.js";
+import type { AccountYes } from "../../src/canon/account-routability.js";
 import { resolvePlayerOneCanonicalAuthDir } from "../../src/canon/paths.js";
 import { HARNESS_SCENARIO_HEADER } from "../../src/canon/wire-headers.js";
 import { ONBOARDING_SESSION_KEY } from "../../src/platform/onboarding-kickoff.js";
@@ -29,6 +31,7 @@ import { startPlayerOneInstance, waitForProvisionedAgent, type PlayerOneInstance
 
 const START_TIMEOUT_MS = 10 * 60 * 1000;
 const FAKE_ANTHROPIC_KEY = "sk-ant-inert-test-key-onboarding"; // secret-scan-ok: inert fixture
+const FAKE_PROFILE_ID = "anthropic:fake-fresh";
 const HARNESS_ANTHROPIC_MODEL = "anthropic-128k";
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
 const BOOTSTRAP_TEMPLATE_PATH = path.join(REPO_ROOT, "deploy", "templates", "BOOTSTRAP.md");
@@ -225,21 +228,37 @@ async function pointAnthropicAtProxy(instance: PlayerOneInstance, proxyUrl: stri
   }
 }
 
-/** Seed one inert fake Anthropic API-key profile so OnboardingGate opens while BootstrapGate stays active. */
+/**
+ * Seed one inert fake Anthropic API-key profile so OnboardingGate opens while BootstrapGate stays active.
+ *
+ * The key bills per use, so a chat uses it by itself only with the operator's
+ * recorded yes. A person gives it on the last step of adding the account; here
+ * it is written beside the key, since the page's own call answers an operator's
+ * browser only. Whatever the boot already put in the store is kept.
+ */
 async function seedFakeAnthropicAccount(instance: PlayerOneInstance): Promise<void> {
   const authDir = resolvePlayerOneCanonicalAuthDir(instance.env);
   await fs.mkdir(authDir, { recursive: true });
   const authProfilesPath = path.join(authDir, "auth-profiles.json");
-  const store = {
-    version: 1,
+  const existing = await fs
+    .readFile(authProfilesPath, "utf8")
+    .then((raw) => JSON.parse(raw) as Partial<AuthProfileStore>)
+    .catch(() => ({}) as Partial<AuthProfileStore>);
+  const yes: AccountYes = { by: "operator", at: Date.now(), via: "add", phrase: "pay_per_use" };
+  const store: AuthProfileStore = {
+    ...existing,
+    version: existing.version ?? 1,
     profiles: {
-      "anthropic:fake-fresh": {
+      ...existing.profiles,
+      [FAKE_PROFILE_ID]: {
         type: "api_key",
         provider: "anthropic",
         key: FAKE_ANTHROPIC_KEY,
         metadata: { displayName: "Fake Anthropic Fresh" },
       },
     },
+    accountPlace: { ...existing.accountPlace, [FAKE_PROFILE_ID]: "routable" },
+    accountYes: { ...existing.accountYes, [FAKE_PROFILE_ID]: { chat: yes } },
   };
   const tmpPath = `${authProfilesPath}.tmp-${process.pid}-${Date.now()}`;
   await fs.writeFile(tmpPath, `${JSON.stringify(store, null, 2)}\n`, { encoding: "utf8", mode: 0o600 });
@@ -252,6 +271,13 @@ async function seedFakeAnthropicAccount(instance: PlayerOneInstance): Promise<vo
   const onboarding = await instance.rpc<{ onboarded?: boolean }>("onboarding.status", {});
   if (onboarding.onboarded !== false) {
     throw new Error(`${instance.name} expected fresh install (onboarded: false), got ${JSON.stringify(onboarding)}`);
+  }
+  // A changed rule on who pays should fail here, by name, and not as a greeting that never comes.
+  const used = await instance.rpc<{ rows?: Array<{ kind?: string; routable?: boolean }> }>("providers.usedFor", {
+    profileId: FAKE_PROFILE_ID,
+  });
+  if (used.rows?.find((row) => row.kind === "chat")?.routable !== true) {
+    throw new Error(`${instance.name}: a chat does not use the seeded key by itself: ${JSON.stringify(used)}`);
   }
 }
 

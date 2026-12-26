@@ -40,8 +40,11 @@ import {
   selectAuthProfile,
 } from "./auth-profiles.js";
 import { accountUseRefusalMessage, everyAccountOffInArc } from "./auth-profiles/account-use-refusal.js";
+import { accountOffMessage, namedAccountOff } from "./auth-profiles/named-account-off.js";
 import { attemptOAuthRefreshRescue } from "./auth-profiles/oauth-refresh-rescue.js";
 import { planOwnStopMatcher } from "./auth-profiles/plan-own-stop.js";
+import type { AccountUse } from "./auth-profiles/routability.js";
+import { staysOnAccountAtLimit } from "./auth-profiles/stays-at-limit.js";
 import { virtualProfilesNotServingModel } from "./auth-profiles/virtual-account-fields.js";
 import {
   classifyProviderAccountFailure,
@@ -49,10 +52,11 @@ import {
 } from "./cooldown/provider-account-failure.js";
 import { describeFailoverError, FailoverError } from "./failover-error.js";
 import { getApiKeyForModel } from "./model-auth.js";
+import { newDefaultWouldBill } from "./providers/model-declined-by-accounts.js";
 import { describeProviderNotInPool } from "./providers/provider-access-message.js";
 import { ROUTING_STORE_UNAVAILABLE_POOL_REFUSAL } from "./routing/pool-fence-seen.js";
 import { isPoolListFenced, UNREADABLE_ACCOUNT_POOL_ID } from "./routing/pools-store.js";
-import { effectiveTurnUseContext } from "./turn-use-scope.js";
+import { refusalMayNameAccounts } from "./turn-use-scope.js";
 
 // Injected rather than imported directly at each call site, matching
 // auth-profiles/usage.ts: the store read and the credential resolution both
@@ -137,10 +141,14 @@ export type AuthProfileRotationParams<T> = {
   runId?: string;
   /** The caller's pinned/active account. A preference, never a lock. */
   preferredProfileId?: string;
+  /** Arc placed `preferredProfileId`, nobody named it: once it is switched off, the next account may answer. */
+  preferredPlaced?: boolean;
   /** Active account pool id: fences rotation and credential resolution strictly to this pool (or Default when omitted). */
   poolId?: string;
   /** Hard payer-affinity allowlist intersected with the active pool. */
   allowedProfiles?: readonly string[];
+  /** Who chose the model (`AuthProfileOrderParams.use`). */
+  use?: AccountUse;
   /**
    * The binding the caller would have used on its own. Used verbatim when the
    * provider has no auth profiles, and as the fallback when the store cannot be
@@ -220,6 +228,7 @@ async function resolveBinding(params: {
   profileId: string;
   poolId?: string;
   allowedProfiles?: readonly string[];
+  use?: AccountUse;
   rotated: boolean;
   inheritedHeaders?: Record<string, string>;
 }): Promise<AuthProfileBinding> {
@@ -230,6 +239,7 @@ async function resolveBinding(params: {
     profileId: params.profileId,
     ...(params.poolId ? { poolId: params.poolId } : {}),
     ...(params.allowedProfiles !== undefined ? { allowedProfiles: params.allowedProfiles } : {}),
+    ...(params.use ? { use: params.use } : {}),
     store: params.store,
     agentDir: params.agentDir,
   });
@@ -298,6 +308,20 @@ export async function runWithAuthProfileRotation<T>(params: AuthProfileRotationP
   }
 
   const chooseMove = params.chooseMove;
+  /** Named for the selection, unless Arc placed it and it was switched off since. */
+  const preferredSourceIn = (current: AuthProfileStore) =>
+    params.preferredProfileId &&
+    !(
+      params.preferredPlaced &&
+      namedAccountOff({
+        store: current,
+        profileId: params.preferredProfileId,
+        provider,
+        ...(params.poolId ? { poolId: params.poolId } : {}),
+      })
+    )
+      ? { preferredSource: "user" as const }
+      : {};
 
   // #732: accounts that already refused THIS model are not knocked on again
   // while the memo stands. Seeded into `tried` so selection passes over them
@@ -325,6 +349,19 @@ export async function runWithAuthProfileRotation<T>(params: AuthProfileRotationP
       model: params.model.id,
     });
   }
+  // The caller's account is at a limit and its provider allows no move to another: only that one may be asked.
+  const heldAtLimit =
+    params.preferredProfileId &&
+    staysOnAccountAtLimit({
+      store,
+      profileId: params.preferredProfileId,
+      provider,
+      modelId: params.model.id,
+      now: params.now?.(),
+    })
+      ? [params.preferredProfileId]
+      : undefined;
+  const selectable = heldAtLimit ?? params.allowedProfiles;
   // One-shot, mirroring the runner: three benched accounts should cost one
   // hopeful request, not three guaranteed failures.
   let probeAvailable = params.allowCooldownProbe ?? true;
@@ -349,7 +386,8 @@ export async function runWithAuthProfileRotation<T>(params: AuthProfileRotationP
         provider,
         modelId: params.model.id,
         ...(params.poolId ? { poolId: params.poolId } : {}),
-        ...(params.allowedProfiles !== undefined ? { allowedProfiles: params.allowedProfiles } : {}),
+        ...(selectable !== undefined ? { allowedProfiles: selectable } : {}),
+        ...(params.use ? { use: params.use } : {}),
         preferredProfile: params.preferredProfileId,
         exclude: tried,
         allowCooldownProbe: probeAvailable,
@@ -358,7 +396,7 @@ export async function runWithAuthProfileRotation<T>(params: AuthProfileRotationP
         // The caller's active account is the one the chat is already running on
         // (a user's pin, or an account the walk admitted): a choice already made,
         // so the rotation keeps it even when it is kept out of automatic use.
-        ...(params.preferredProfileId ? { preferredSource: "user" as const } : {}),
+        ...preferredSourceIn(store),
         ...(chooseMove ? { chooseMove: (available: readonly string[]) => chooseMove(available, selectionStore) } : {}),
         now: selectionNow,
       });
@@ -384,6 +422,7 @@ export async function runWithAuthProfileRotation<T>(params: AuthProfileRotationP
         profileId,
         ...(params.poolId ? { poolId: params.poolId } : {}),
         ...(params.allowedProfiles !== undefined ? { allowedProfiles: params.allowedProfiles } : {}),
+        ...(params.use ? { use: params.use } : {}),
         // The inherited headers were resolved for the caller's own account, so
         // they are only safe to reuse verbatim on that same account. That is
         // the first attempt -- unless the caller named an account and the
@@ -470,7 +509,26 @@ export async function runWithAuthProfileRotation<T>(params: AuthProfileRotationP
             }
           : undefined,
       );
-      if (!verdict.shouldRotate) {
+      if (
+        !verdict.shouldRotate ||
+        (verdict.failoverReason === "model_unavailable_on_account" &&
+          newDefaultWouldBill({
+            cfg: params.cfg,
+            store,
+            provider,
+            modelId: params.model.id,
+            onAccount: profileId,
+            ...(params.poolId ? { poolId: params.poolId } : {}),
+          })) ||
+        staysOnAccountAtLimit({
+          store,
+          profileId,
+          provider,
+          modelId: params.model.id,
+          limitedNow: verdict.failoverReason === "rate_limit",
+          now: params.now?.(),
+        })
+      ) {
         throw error;
       }
       lastError = error;
@@ -483,6 +541,7 @@ export async function runWithAuthProfileRotation<T>(params: AuthProfileRotationP
         modelId: params.model.id,
         ...(params.poolId ? { poolId: params.poolId } : {}),
         ...(params.allowedProfiles !== undefined ? { allowedProfiles: params.allowedProfiles } : {}),
+        ...(params.use ? { use: params.use } : {}),
         preferredProfile: params.preferredProfileId,
         exclude: tried,
         allowCooldownProbe: probeAvailable,
@@ -491,14 +550,14 @@ export async function runWithAuthProfileRotation<T>(params: AuthProfileRotationP
         // The caller's active account is the one the chat is already running on
         // (a user's pin, or an account the walk admitted): a choice already made,
         // so the rotation keeps it even when it is kept out of automatic use.
-        ...(params.preferredProfileId ? { preferredSource: "user" as const } : {}),
+        ...preferredSourceIn(store),
         now: peekNow,
       });
       params.onEvent?.({
         kind: "rotate",
         from: profileId,
         to: peek.profileId ?? "none",
-        reason: verdict.profileFailureReason ?? verdict.failoverReason ?? "unclassified",
+        reason: verdict.localRefusal ?? verdict.profileFailureReason ?? verdict.failoverReason ?? "unclassified",
         message: verdict.message,
       });
     }
@@ -511,6 +570,22 @@ export async function runWithAuthProfileRotation<T>(params: AuthProfileRotationP
   });
   if (lastError !== undefined) {
     throw lastError;
+  }
+  // The caller's own account was switched off since the run began, and no other may answer: its own key is not used.
+  const ownOff = namedAccountOff({
+    store,
+    profileId: params.fallback.profileId ?? params.preferredProfileId,
+    provider,
+    ...(params.poolId ? { poolId: params.poolId } : {}),
+  });
+  if (ownOff) {
+    throw new FailoverError(accountOffMessage(store, ownOff), {
+      reason: "no_usable_account",
+      code: ownOff.code,
+      provider,
+      model: params.model.id,
+      profileId: ownOff.profileId,
+    });
   }
   const poolFenced = isPoolListFenced(params.poolId);
   if (poolFenced || params.allowedProfiles !== undefined) {
@@ -529,6 +604,7 @@ export async function runWithAuthProfileRotation<T>(params: AuthProfileRotationP
         modelId: params.model.id,
         ...(params.poolId ? { poolId: params.poolId } : {}),
         ...(params.allowedProfiles !== undefined ? { allowedProfiles: params.allowedProfiles } : {}),
+        ...(params.use ? { use: params.use } : {}),
         routableFor: "chat",
         named: [fallbackProfileId!],
       }).includes(fallbackProfileId!);
@@ -541,7 +617,7 @@ export async function runWithAuthProfileRotation<T>(params: AuthProfileRotationP
                 provider,
                 poolId: params.poolId,
                 routableFor: "chat",
-                outside: effectiveTurnUseContext(undefined).outside,
+                outside: !refusalMayNameAccounts(undefined),
               })
             : `No eligible allowed auth profile found for provider "${provider}".`,
         {

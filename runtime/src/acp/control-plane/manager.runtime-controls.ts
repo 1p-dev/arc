@@ -1,14 +1,25 @@
+import { ensureAuthProfileStore } from "../../agents/auth-profiles/store.js";
+import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
+import { displayHarnessModelRef } from "../../agents/harness-chat-model/model-ref.js";
 import { lastOwnOfferedModels, type OwnOfferedModels } from "../../agents/harness-chat-model/own-offered-models.js";
 import {
   chooseHarnessModel,
   type HarnessModelChoice,
+  type HarnessModelFailure,
   type HarnessModelRequest,
   type HarnessRoute,
   resolveHarnessRoute,
   resolveHarnessRuleThinking,
 } from "../../agents/harness-model.js";
+import { splitTrailingAuthProfile } from "../../agents/model-ref-profile.js";
 import { builtInProfileOf, resolveProfileEntryThinking } from "../../agents/routing/profiles.js";
+import {
+  formatRemovedHarnessModelRefusal,
+  removedAccountRecordIfSingleStore,
+} from "../../agents/routing/removed-account-refusal.js";
+import { wasRemovedInArc } from "../../agents/routing/removed-accounts.js";
 import { reconcileThinkLevel } from "../../auto-reply/thinking.js";
+import { splitTrailingThinkingLevel } from "../../canon/chain-entry.js";
 import {
   HARNESS_EFFORT_CATEGORY,
   type HarnessDefinition,
@@ -73,7 +84,27 @@ export async function resolveManagerRuntimeCapabilities(params: {
 }
 
 /**
- * The model a session's harness is asked for. The session's own model is a pin. A session through Arc's endpoint is
+ * `harnessModelIdFor` for a session: behind Arc's endpoint, a model the session's served list holds goes by the name
+ * that list gives it, or by its id when it gives none (a row that took a default and waits for evidence,
+ * `gateway/harness-pool/served-models.ts`), so a pick reaches the model it names whatever the live catalogue now calls
+ * it. Anything else, a tier name included, is translated by the catalogue as before.
+ */
+export function harnessSessionModelId(agent: string, sessionKey: string | undefined, ref: string): string {
+  const trimmed = ref.trim();
+  const id = trimmed.slice(trimmed.lastIndexOf("/") + 1);
+  const served = sessionKey ? readHarnessSessionEndpointAccess(sessionKey)?.models?.served : undefined;
+  const model = id ? served?.find((candidate) => candidate.id === id) : undefined;
+  if (model) {
+    const control = harnessDefinitionOf(agent)?.models.control;
+    const key = control?.kind === "catalogue-name" ? control.key : undefined;
+    return (key ? model.names[key] : undefined) ?? model.id;
+  }
+  return harnessModelIdFor(agent, ref);
+}
+
+/**
+ * The model a session's harness is asked for. The session's own model is a pin when it was picked
+ * (`modelPinned`), else the agent's default it started with. A session through Arc's endpoint is
  * asked for none: its harness's own settings already name the model its start chose, the one its key is served on
  * (`HarnessEndpointModels.main`: its routing profile's first that an account of its list can serve, kept for its life;
  * Claude Code's `ANTHROPIC_MODEL`, Codex's `config.toml`, the others' settings), by the name that harness takes behind
@@ -93,7 +124,7 @@ function resolveHarnessModelRequest(params: { cfg: PlayerOneConfig; meta: Sessio
 } {
   const explicit = resolveRuntimeOptionsFromMeta(params.meta).model;
   if (explicit) {
-    return { request: { ref: explicit, source: "pin" } };
+    return { request: { ref: explicit, source: params.meta.modelPinned ? "pin" : "agent-default" } };
   }
   const served = params.sessionKey ? readHarnessSessionEndpointAccess(params.sessionKey)?.models : undefined;
   if (served?.main) {
@@ -164,12 +195,15 @@ async function chooseAdvertisedHarnessModel(params: {
   request: HarnessModelRequest;
   advertised?: string[];
   agentDefault?: string;
+  failure?: HarnessModelFailure;
 }): Promise<HarnessModelChoice> {
   const input = {
     harness: params.meta.agent,
     request: params.request,
     advertised: params.advertised,
     agentDefault: params.agentDefault,
+    ...(params.failure ? { failure: params.failure } : {}),
+    modelIdFor: (ref: string) => harnessSessionModelId(params.meta.agent, params.handle.sessionKey, ref),
   };
   const choice = chooseHarnessModel(input);
   if (!choice.notice || !params.runtime.describeAgent) {
@@ -243,6 +277,48 @@ function isExplicitOwnSignInPin(meta: SessionAcpMeta): boolean {
 }
 
 /**
+ * Refuses when a harness session's requested model names an account that has a `removed_accounts` record
+ * (still missing from the credential store, in single-store mode) instead of falling back to the harness default.
+ * One its router deleted refuses only the chat that picked it, never an agent's own saved model.
+ */
+export function verifyHarnessModelAccountNotRemoved(params: {
+  rawModel?: string;
+  sessionKey?: string;
+  /** The model is the chat's own pick (`SessionAcpMeta.modelPinned`), not its agent's. */
+  pickedForChat?: boolean;
+  store?: AuthProfileStore;
+}): void {
+  const raw = params.rawModel?.trim();
+  if (!raw) {
+    return;
+  }
+  const { ref } = splitTrailingThinkingLevel(raw);
+  const { model, profile } = splitTrailingAuthProfile(ref);
+  const profileId = profile?.trim();
+  if (!profileId) {
+    return;
+  }
+  let store = params.store;
+  if (!store) {
+    try {
+      store = ensureAuthProfileStore(undefined, { allowKeychainPrompt: false });
+    } catch {
+      return;
+    }
+  }
+  const record = removedAccountRecordIfSingleStore(profileId, (id) => Boolean(store.profiles?.[id]));
+  if (!record || (!params.pickedForChat && !wasRemovedInArc(record))) {
+    return;
+  }
+  const agentId = (params.sessionKey ? parseAgentSessionKey(params.sessionKey)?.agentId : undefined) ?? "this agent";
+  throw new AcpRuntimeError(
+    "ACP_BACKEND_UNSUPPORTED_CONTROL",
+    formatRemovedHarnessModelRefusal({ agentId, model: model.trim() || raw, record }),
+    { keepsSession: true },
+  );
+}
+
+/**
  * Verifies an explicit pinned model on an own-sign-in harness (Antigravity CLI) against the signed-in account's live
  * model list. Opens a lazy session early only when a model is explicitly pinned; if the live list omits the pin and
  * looks partial, re-reads once on a fresh unprompted session before refusing clearly instead of silently falling back
@@ -259,7 +335,7 @@ export async function verifyOwnSignInPinnedModel(params: {
   if (!definition?.models.own || params.meta.modelPinned !== true || !explicit) {
     return undefined;
   }
-  const requested = harnessModelIdFor(params.meta.agent, explicit);
+  const requested = harnessModelIdFor(params.meta.agent, displayHarnessModelRef(explicit) ?? explicit);
   const agentId = parseAgentSessionKey(params.sessionKey ?? params.handle.sessionKey)?.agentId;
   const previous = agentId ? lastOwnOfferedModels(agentId) : undefined;
   let live: { advertised?: string[]; agentDefault?: string };
@@ -373,11 +449,14 @@ export async function applyManagerRuntimeControls(params: {
       }).level;
     }
   }
+  // Capture raw model before harness-namespace translation so `@profileId` stays readable for removed-account refusal.
+  const rawRequestedModel = options.model;
   // Translate the model (router/catalogue ref OR an explicit per-session id) into the
   // harness CLI's own namespace — the single source for that mapping is the curated
   // catalogue (harnessModelIdFor), never the acpx runtime.
   if (options.model) {
-    options = { ...options, model: harnessModelIdFor(params.meta.agent, options.model) };
+    const model = displayHarnessModelRef(options.model) ?? options.model;
+    options = { ...options, model: harnessSessionModelId(params.meta.agent, params.sessionKey, model) };
   }
   // Controls the session did not set itself: the platform's defaults and the
   // level on the routed entry. A harness that refuses one keeps its own
@@ -446,6 +525,12 @@ export async function applyManagerRuntimeControls(params: {
     options = { ...options, runtimeMode: harnessAcp.linuxDefaultMode };
     defaultedMode = true;
   }
+  // Checked on every turn, before the signature: an account can be removed while the session's settings stay the same.
+  verifyHarnessModelAccountNotRemoved({
+    rawModel: rawRequestedModel,
+    sessionKey: params.sessionKey,
+    pickedForChat: params.meta.modelPinned === true,
+  });
   // The signature is taken from the model ASKED for, so the advertised-model
   // check below runs once per handle (and again only when the ask changes).
   const signature = buildRuntimeControlSignature(options);
@@ -469,6 +554,7 @@ export async function applyManagerRuntimeControls(params: {
   let reportedBefore: string | undefined;
   let currentModel: string | undefined;
   let modelApplied = false;
+  let modelFailure: HarnessModelFailure | undefined;
   const ownSignInPin = isExplicitOwnSignInPin(params.meta) && Boolean(options.model);
   let liveOwnAdvertised: string[] | undefined;
   if (modelRequest && options.model) {
@@ -560,7 +646,7 @@ export async function applyManagerRuntimeControls(params: {
               // Best-effort: the harness exposes no model control — keep its default
               // rather than failing the turn.
               log.info("harness exposes no model control; keeping its default", { backend });
-              currentModel = reportedBefore;
+              modelFailure = "not-set";
               continue;
             }
             if (defaultedConfigKeys.has(key)) {
@@ -598,10 +684,15 @@ export async function applyManagerRuntimeControls(params: {
                   { cause: err },
                 );
               }
-              currentModel = reportedBefore;
+              // The first control also opens the session: one that did not open runs no model, so the turn fails with
+              // that reason.
+              if (err instanceof AcpRuntimeError && err.code === "ACP_SESSION_INIT_FAILED") {
+                throw err;
+              }
               // The last net: the id was advertised (or no list was stated) and
               // the harness still refused it. That must NOT fail the turn, so
-              // the harness keeps its default, and the log says so.
+              // the harness keeps its default, and the notice below says so.
+              modelFailure = isRefusedControl(err) ? "refused" : "not-set";
               log.warn("harness rejected routed model; keeping its default", {
                 backend,
                 value,
@@ -631,6 +722,15 @@ export async function applyManagerRuntimeControls(params: {
 
   if (cached) {
     cached.appliedControlSignature = signature;
+  }
+  // The harness kept its own default. Sending the model may have opened the session, or opened it again, so what it
+  // offers and runs is read now; what it stated before stands only where it states nothing.
+  if (modelFailure && modelRequest) {
+    const now = { agentDefault: reportedBefore, ...(await readAdvertisedModels(params)) };
+    currentModel = now.agentDefault;
+    modelNotice = (
+      await chooseAdvertisedHarnessModel({ ...params, request: modelRequest, ...now, failure: modelFailure })
+    ).notice;
   }
   // A model was sent to an agent that reports one: record what it now says,
   // not what was asked for. One status read, only on this path.

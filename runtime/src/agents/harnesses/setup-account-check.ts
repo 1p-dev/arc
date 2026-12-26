@@ -81,6 +81,13 @@ function accountStep(
   if (signedOut) {
     return { by: "operator", step: `Sign in to ${named(signedOut)} again, on ${ACCOUNTS}.` };
   }
+  const onlyWhenPicked = held.find((account) => account.state === "only-when-picked");
+  if (onlyWhenPicked) {
+    return {
+      by: "operator",
+      step: `Switch Chat on for ${named(onlyWhenPicked)} in its Used for panel, on ${ACCOUNTS}: it is used only when picked.`,
+    };
+  }
   const candidates = ofProvider(addable).filter((account) => couldStart(harness, account));
   if (!provider && candidates.length > 1) {
     // A harness with no model yet (OpenCode) can run on any of them, and which one fits is the person's and the
@@ -147,7 +154,11 @@ export function accountCheck(
       }.`,
     };
   }
-  if (arc.route === "no-account" || (arc.route === "no-model" && usable.length === 0)) {
+  if (
+    arc.route === "no-account" ||
+    arc.route === "only-when-picked" ||
+    (arc.route === "no-model" && usable.length === 0)
+  ) {
     return {
       id: "account",
       ok: false,

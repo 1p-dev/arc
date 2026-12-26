@@ -708,6 +708,10 @@ export function clearOwnerIncident(job: CronJob): void {
   job.state.ownerIncidentFailures = undefined;
   job.state.ownerIncidentNotifiedAt = undefined;
   job.state.ownerIncidentSuccesses = undefined;
+  // Started afresh by the operator: no longer the task that stopped after acting.
+  job.state.stoppedAfterActing = undefined;
+  job.state.settingsUnreadableCount = undefined;
+  job.state.settingsUnreadableSinceMs = undefined;
 }
 
 export function applyJobPatch(
@@ -817,7 +821,15 @@ export function applyJobPatch(
     job.delivery = undefined;
   }
   if (patch.state) {
-    job.state = { ...job.state, ...patch.state };
+    // The scheduler's own marks that a one-time job may have acted, and its record of refusals, are never taken from a patch.
+    const {
+      actedAtMs: _acted,
+      stoppedAfterActing: _stopped,
+      settingsUnreadableCount: _refusals,
+      settingsUnreadableSinceMs: _refusedSince,
+      ...patchState
+    } = patch.state;
+    job.state = { ...job.state, ...patchState };
   }
   if ("agentId" in patch) {
     job.agentId = normalizeOptionalAgentId((patch as { agentId?: unknown }).agentId);
@@ -848,8 +860,13 @@ function mergeCronPayload(
       return buildPayloadFromPatch(patch);
     }
     const text = typeof patch.text === "string" ? patch.text : existing.text;
-    // The origin of the turn that set it stays: an update never changes it.
-    return { kind: "systemEvent", text, ...(existing.origin ? { origin: existing.origin } : {}) };
+    // The origin and owner-authority withholding of the turn that set it stay: an update never changes them.
+    return {
+      kind: "systemEvent",
+      text,
+      ...(existing.origin ? { origin: existing.origin } : {}),
+      ...(existing.ownerAuthorityWithheld ? { ownerAuthorityWithheld: true } : {}),
+    };
   }
 
   if (patch.kind === "sessionInput") {
@@ -861,8 +878,9 @@ function mergeCronPayload(
       systemMessage: typeof patch.systemMessage === "string" ? patch.systemMessage : existing.systemMessage,
       uiMessage: typeof patch.uiMessage === "string" ? patch.uiMessage : existing.uiMessage,
       maxRuns: typeof patch.maxRuns === "number" ? patch.maxRuns : existing.maxRuns,
-      // The origin of the turn that set it stays: an update never changes it.
+      // The origin and owner-authority withholding of the turn that set it stay: an update never changes them.
       ...(existing.origin ? { origin: existing.origin } : {}),
+      ...(existing.ownerAuthorityWithheld ? { ownerAuthorityWithheld: true } : {}),
       // Who asked for the timer stays through an update of its text.
       ...(existing.setBy ? { setBy: existing.setBy } : {}),
     };

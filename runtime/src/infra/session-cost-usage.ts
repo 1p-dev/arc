@@ -15,6 +15,7 @@ import {
 import { resolveSessionFilePath, resolveSessionTranscriptsDirForAgent } from "../config/sessions/paths.js";
 import type { SessionEntry } from "../config/sessions/types.js";
 import { getSessionDirInventory } from "../gateway/session-dir-inventory-cache.js";
+import { filterTranscriptMessageForNonOwner } from "../sessions/owner-failure-redaction.js";
 import { isTypedSystemEntry } from "../sessions/system-entry-reader.js";
 import { stripEnvelope, stripMessageIdHints } from "../shared/chat-envelope.js";
 import { countToolResults, extractToolCallNames } from "../utils/transcript-tools.js";
@@ -845,6 +846,7 @@ export async function loadSessionLogs(params: {
   config?: PlayerOneConfig;
   agentId?: string;
   limit?: number;
+  includeOwnerOnlyFailures?: boolean;
 }): Promise<SessionLogEntry[] | null> {
   const sessionFile = resolveExistingUsageSessionFile(params);
   if (!sessionFile || !fs.existsSync(sessionFile)) {
@@ -856,9 +858,17 @@ export async function loadSessionLogs(params: {
 
   for await (const parsed of readJsonlRecords(sessionFile)) {
     try {
-      const message = parsed.message as Record<string, unknown> | undefined;
-      if (!message) {
+      const rawMessage = parsed.message as Record<string, unknown> | undefined;
+      if (!rawMessage) {
         continue;
+      }
+      let message = rawMessage;
+      if (params.includeOwnerOnlyFailures !== true) {
+        const filtered = filterTranscriptMessageForNonOwner(rawMessage);
+        if (filtered.drop) {
+          continue;
+        }
+        message = filtered.message as Record<string, unknown>;
       }
 
       const role = message.role as string | undefined;

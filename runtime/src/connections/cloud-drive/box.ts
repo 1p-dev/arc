@@ -38,7 +38,7 @@ export const BOX_DESCRIPTOR: CloudDriveDescriptor = {
     label: "Box",
     description: "Sync workspace folders with a Box account through the user's own Box app.",
     optionsDescription:
-      "Player One signs in to Box through a Custom App you create in the Box Developer Console. Enter the app's client ID.",
+      "Arc signs in to Box through a Custom App you create in the Box Developer Console. Enter the app's client ID.",
     optionFields: [
       {
         type: "text",

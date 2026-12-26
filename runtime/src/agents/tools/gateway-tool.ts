@@ -2,7 +2,8 @@ import { Type } from "@sinclair/typebox";
 import { isRestartEnabled } from "../../config/commands.js";
 import { getConfigValueAtPath, parseConfigPath } from "../../config/config-paths.js";
 import type { PlayerOneConfig } from "../../config/config.js";
-import { resolveConfigSnapshotHash } from "../../config/io.js";
+import { parseConfigJson5, resolveConfigSnapshotHash } from "../../config/io.js";
+import { applyMergePatch } from "../../config/merge-patch.js";
 import { extractDeliveryInfo } from "../../config/sessions.js";
 import {
   formatDoctorNonInteractiveHint,
@@ -12,6 +13,8 @@ import {
 import { scheduleGatewaySigusr1Restart } from "../../infra/restart.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { isPlainObject } from "../../utils.js";
+import { toolCallConfirmOf } from "../confirm/call.js";
+import { programModelConfigChanges, programModelConfirm } from "../confirm/program-model.js";
 import { stringEnum } from "../schema/typebox.js";
 import { type AnyAgentTool, jsonResult, readStringParam, ToolInputError } from "./common.js";
 import { configSnapshotToolResult, configValueForRead, configWriteToolResult } from "./config-tool-results.js";
@@ -57,6 +60,20 @@ function resolveConfigValueFromSnapshot(snapshot: unknown, requestedPath: string
   };
 }
 
+/**
+ * What the write would set up that runs as a program here, worked out as the gateway will merge it. Text it cannot
+ * read is left for the gateway to refuse. The base hash holds the write to the config read here.
+ */
+function programModelChangesOf(snapshot: unknown, raw: string, patch: boolean): string[] {
+  const parsed = parseConfigJson5(raw);
+  if (!parsed.ok) {
+    return [];
+  }
+  const before = isPlainObject(snapshot) ? snapshot.config : undefined;
+  const after = patch ? applyMergePatch(before, parsed.parsed, { mergeObjectArraysById: true }) : parsed.parsed;
+  return programModelConfigChanges(before, after);
+}
+
 const GATEWAY_ACTIONS = [
   "restart",
   "config.get",
@@ -74,7 +91,10 @@ const GatewayToolSchema = Type.Object({
   action: stringEnum(GATEWAY_ACTIONS),
   // restart
   delayMs: Type.Optional(Type.Number()),
+  // restart, and with confirm: one line on why
   reason: Type.Optional(Type.String()),
+  // config.apply, config.patch
+  confirm: Type.Optional(Type.String({ description: "A confirm token, when the tool asks for one." })),
   // config.get, config.schema.lookup, config.apply, update.run
   gatewayUrl: Type.Optional(Type.String()),
   gatewayToken: Type.Optional(Type.String()),
@@ -103,7 +123,11 @@ const GatewayToolSchema = Type.Object({
 // - Claude/Vertex has other JSON Schema quirks.
 // Conditional requirements (like `raw` for config.apply) are enforced at runtime.
 
-export function createGatewayTool(opts?: { agentSessionKey?: string; config?: PlayerOneConfig }): AnyAgentTool {
+export function createGatewayTool(opts?: {
+  agentSessionKey?: string;
+  runId?: string;
+  config?: PlayerOneConfig;
+}): AnyAgentTool {
   return {
     label: "Gateway",
     name: "gateway",
@@ -185,13 +209,11 @@ export function createGatewayTool(opts?: { agentSessionKey?: string; config?: Pl
         note: string | undefined;
         restartDelayMs: number | undefined;
         acknowledged_skills_loaded: boolean;
+        verdict: ReturnType<typeof programModelConfirm>;
       }> => {
         const raw = readStringParam(params, "raw", { required: true });
-        let baseHash = readStringParam(params, "baseHash");
-        if (!baseHash) {
-          const snapshot = await callGatewayTool("config.get", gatewayOpts, {});
-          baseHash = resolveBaseHashFromSnapshot(snapshot);
-        }
+        const snapshot = await callGatewayTool("config.get", gatewayOpts, {});
+        const baseHash = readStringParam(params, "baseHash") ?? resolveBaseHashFromSnapshot(snapshot);
         if (!baseHash) {
           throw new Error("Missing baseHash from config snapshot.");
         }
@@ -205,6 +227,11 @@ export function createGatewayTool(opts?: { agentSessionKey?: string; config?: Pl
           baseHash,
           ...resolveGatewayWriteMeta(),
           acknowledged_skills_loaded,
+          verdict: programModelConfirm(programModelChangesOf(snapshot, raw, action === "config.patch"), {
+            confirm: toolCallConfirmOf("gateway", params),
+            sessionKey: opts?.agentSessionKey,
+            runId: opts?.runId,
+          }),
         };
       };
 
@@ -231,8 +258,11 @@ export function createGatewayTool(opts?: { agentSessionKey?: string; config?: Pl
         return jsonResult({ ok: true, result });
       }
       if (action === "config.apply") {
-        const { raw, baseHash, sessionKey, note, restartDelayMs, acknowledged_skills_loaded } =
+        const { raw, baseHash, sessionKey, note, restartDelayMs, acknowledged_skills_loaded, verdict } =
           await resolveConfigWriteParams();
+        if (verdict && !verdict.ok) {
+          return jsonResult({ ok: false, error: verdict.error, message: verdict.message });
+        }
         const result = await callGatewayTool("config.apply", gatewayOpts, {
           raw,
           baseHash,
@@ -241,11 +271,15 @@ export function createGatewayTool(opts?: { agentSessionKey?: string; config?: Pl
           restartDelayMs,
           acknowledged_skills_loaded,
         });
+        verdict?.recordConfirmed();
         return jsonResult({ ok: true, result: configWriteToolResult(result) });
       }
       if (action === "config.patch") {
-        const { raw, baseHash, sessionKey, note, restartDelayMs, acknowledged_skills_loaded } =
+        const { raw, baseHash, sessionKey, note, restartDelayMs, acknowledged_skills_loaded, verdict } =
           await resolveConfigWriteParams();
+        if (verdict && !verdict.ok) {
+          return jsonResult({ ok: false, error: verdict.error, message: verdict.message });
+        }
         const result = await callGatewayTool("config.patch", gatewayOpts, {
           raw,
           baseHash,
@@ -254,6 +288,7 @@ export function createGatewayTool(opts?: { agentSessionKey?: string; config?: Pl
           restartDelayMs,
           acknowledged_skills_loaded,
         });
+        verdict?.recordConfirmed();
         return jsonResult({ ok: true, result: configWriteToolResult(result) });
       }
       if (action === "delivery.unpin") {

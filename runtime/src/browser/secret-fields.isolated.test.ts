@@ -207,4 +207,128 @@ describe("CDP isolated-world sticky secret tracker", () => {
     expect(resolveCalls.every((c) => typeof c.params?.executionContextId === "number")).toBe(true);
     expect(calls.some((c) => c.method === "Runtime.callFunctionOn")).toBe(false);
   });
+
+  it("attaches isolated-world CDP sessions to out-of-process child iframes and evaluates locators inside them", async () => {
+    const pageListeners = new Map<string, Array<(...args: unknown[]) => void>>();
+    const emitPage = (event: string, payload?: unknown) => {
+      for (const fn of pageListeners.get(event) ?? []) {
+        fn(payload);
+      }
+    };
+
+    const makeSession = (frameId: string, worldId: number, evalQueue: unknown[]) => {
+      const listeners = new Map<string, Array<(...args: unknown[]) => void>>();
+      const sent: Array<{ method: string; params?: Record<string, unknown> }> = [];
+      const emit = (event: string, payload?: unknown) => {
+        for (const fn of listeners.get(event) ?? []) {
+          fn(payload);
+        }
+      };
+      const session = {
+        on: (event: string, fn: (...args: unknown[]) => void) => {
+          const list = listeners.get(event) ?? [];
+          list.push(fn);
+          listeners.set(event, list);
+        },
+        send: vi.fn(async (method: string, params?: Record<string, unknown>) => {
+          sent.push({ method, params });
+          if (method === "Page.getFrameTree") {
+            return { frameTree: { frame: { id: frameId }, childFrames: [] } };
+          }
+          if (method === "Page.createIsolatedWorld") {
+            emit("Runtime.executionContextCreated", {
+              context: {
+                id: worldId,
+                name: SECRET_TRACKER_WORLD_NAME,
+                auxData: { frameId: params?.frameId, isDefault: false, type: "isolated" },
+              },
+            });
+            return { executionContextId: worldId };
+          }
+          if (method === "Runtime.evaluate") {
+            if (evalQueue.length > 0) {
+              return { result: { value: evalQueue.shift() } };
+            }
+            return { result: { value: true } };
+          }
+          return {};
+        }),
+        detach: vi.fn(async () => {}),
+      };
+      return { session, sent, emit };
+    };
+
+    const rootEvalQueue: unknown[] = [];
+    const oopifEvalQueue: unknown[] = [];
+    const root = makeSession("frame-main", 101, rootEvalQueue);
+    const oopif = makeSession("frame-oopif", 202, oopifEvalQueue);
+
+    const mainFrame = { url: () => "http://127.0.0.1:4000/", isDetached: () => false };
+    let sameOriginUrl = "http://127.0.0.1:4000/child";
+    const sameOriginFrame = { url: () => sameOriginUrl, isDetached: () => false };
+    let oopifDetached = false;
+    const oopifFrame = { url: () => "http://localhost:4001/child", isDetached: () => oopifDetached };
+
+    const newCDPSession = vi.fn(async (target: unknown) => {
+      if (target === page) {
+        return root.session;
+      }
+      if (target === oopifFrame) {
+        return oopif.session;
+      }
+      throw new Error("This frame does not have a separate CDP session, it is a part of the parent frame's session");
+    });
+
+    const page = {
+      addInitScript: vi.fn(async () => {}),
+      mainFrame: () => mainFrame,
+      frames: () => [mainFrame, sameOriginFrame, oopifFrame],
+      on: (event: string, fn: (...args: unknown[]) => void) => {
+        const list = pageListeners.get(event) ?? [];
+        list.push(fn);
+        pageListeners.set(event, list);
+      },
+      context: () => ({ newCDPSession }),
+    };
+
+    await ensureIsolatedSecretTrackerOnPage(page);
+
+    // Root and OOPIF both received init script + isolated world install; same-process child was skipped cleanly.
+    expect(oopif.sent.some((c) => c.method === "Page.addScriptToEvaluateOnNewDocument")).toBe(true);
+    expect(oopif.sent.some((c) => c.method === "Page.createIsolatedWorld" && c.params?.frameId === "frame-oopif")).toBe(
+      true,
+    );
+    const initialSameOriginAttempts = newCDPSession.mock.calls.filter(([arg]) => arg === sameOriginFrame).length;
+    expect(initialSameOriginAttempts).toBe(1);
+
+    // Probe an ordinary field inside the OOPIF: root does not fire, OOPIF fires with { secret: false }.
+    rootEvalQueue.push(true, { fired: false });
+    oopifEvalQueue.push(true, { fired: true, value: { secret: false } });
+    const elementHandle = vi.fn(async () => ({
+      dispatchEvent: vi.fn(async () => {}),
+      dispose: vi.fn(async () => {}),
+    }));
+    const ordinaryRes = await evaluateLocatorInIsolatedWorld({
+      page,
+      locator: { elementHandle },
+      fn: () => ({ secret: false }),
+      arg: null,
+      timeoutMs: 250,
+    });
+    expect(ordinaryRes).toEqual({ usedIsolatedWorld: true, ok: true, value: { secret: false } });
+
+    // Same-origin child frame was cached at its unchanged URL and not re-queried on the probe.
+    expect(newCDPSession.mock.calls.filter(([arg]) => arg === sameOriginFrame)).toHaveLength(1);
+
+    // Navigating the same-origin frame to a new URL clears its cache and retries newCDPSession.
+    sameOriginUrl = "http://localhost:4002/swapped";
+    emitPage("framenavigated", sameOriginFrame);
+    await Promise.resolve();
+    expect(newCDPSession.mock.calls.filter(([arg]) => arg === sameOriginFrame).length).toBeGreaterThanOrEqual(2);
+
+    // Detaching the OOPIF frame detaches its child CDP session cleanly.
+    oopifDetached = true;
+    emitPage("framedetached", oopifFrame);
+    expect(oopif.session.detach).toHaveBeenCalledTimes(1);
+  });
 });

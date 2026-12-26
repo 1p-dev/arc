@@ -757,6 +757,52 @@ describe("compaction envelope invariant", () => {
   });
 });
 
+describe("compaction-safeguard and a card for the owner alone", () => {
+  it("summarises the conversation without it", () => {
+    const at = (minute: number) => new Date(Date.UTC(2026, 0, 1, 0, minute));
+    const entry = (id: string, parentId: string | null, minute: number, message: Record<string, unknown>) =>
+      ({
+        type: "message",
+        id,
+        parentId,
+        timestamp: at(minute).toISOString(),
+        message: { ...message, timestamp: at(minute).getTime() },
+      }) as unknown as SessionEntry;
+    const card = {
+      role: "user",
+      content: [{ type: "text", text: "[system] every model failed by rule telegram" }],
+      provenance: { kind: "internal_system" },
+      playerOneSystem: { type: "rate-limit", data: { cardOnly: true } },
+    };
+    const entries = [
+      entry("u-1", null, 1, { role: "user", content: "a contact's question" }),
+      entry("card", "u-1", 2, card),
+      entry("u-2", "card", 3, { role: "user", content: "and another" }),
+      entry("a-2", "u-2", 4, { role: "assistant", content: [{ type: "text", text: "answered" }], stopReason: "stop" }),
+      entry("u-3", "a-2", 5, { role: "user", content: "kept" }),
+    ];
+    const messages = entries.map((each) => (each as unknown as { message: AgentMessage }).message);
+    const result = __testing.buildMarkedCompactionSource({
+      preparation: {
+        firstKeptEntryId: "u-3",
+        messagesToSummarize: messages.slice(0, -1),
+        turnPrefixMessages: [],
+        isSplitTurn: false,
+        tokensBefore: 100,
+        fileOps: { read: new Set(), edited: new Set(), written: new Set() },
+        settings: { enabled: true, reserveTokens: 4_000, keepRecentTokens: 1_000 },
+      },
+      branchEntries: entries,
+      operationId: "run-1:cmp-card",
+    });
+
+    expect(result.ok).toBe(true);
+    const summarised = result.ok ? JSON.stringify(result.source.preparation.messagesToSummarize) : "";
+    expect(summarised).toContain("a contact's question");
+    expect(summarised).not.toContain("rule telegram");
+  });
+});
+
 describe("compaction-safeguard recent-turn preservation", () => {
   it("preserves the most recent user/assistant messages", () => {
     const messages: AgentMessage[] = [

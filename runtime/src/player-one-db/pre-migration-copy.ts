@@ -20,7 +20,8 @@
 // (`backup/census.ts`): a copy of 1p.db holds everything 1p.db does. It is
 // written under a `.partial` name and renamed when it is whole, so a file with
 // a copy's name is always a finished copy, and an interrupted one is replaced
-// by the next attempt rather than added to.
+// by the next attempt, or removed by the running gateway when none is due
+// (`pre-migration-part-files.ts`).
 //
 // Named `<database>.pre-v<schema>-<UTC time>`: the schema number is the one the
 // store is about to migrate TO, so `1p.db.pre-v60-...` is 1p.db as it was
@@ -52,7 +53,32 @@ export const PRE_MIGRATION_COPY_DIRNAME = "config-backups";
 /** The line a copy logs, once, at info. */
 export const PRE_MIGRATION_COPY_EVENT = "db-pre-migration-copy";
 
-const PARTIAL_SUFFIX = ".partial";
+/** Every database copied here. A store that starts taking copies joins them. */
+export const PRE_MIGRATION_COPY_DATABASES = [
+  "1p.db",
+  "journal.db",
+  "sessions.db",
+  "vault.db",
+  "phone-lines.db",
+  "providers.db",
+  "routing.db",
+] as const;
+
+/** What SQLite may leave beside a copy. */
+const COPY_SIDECAR_SUFFIXES = ["-wal", "-shm", "-journal"] as const;
+
+/** Where a copy is written until it is whole. */
+function partPathOf(backupsDir: string, databaseName: string): string {
+  return path.join(backupsDir, `${databaseName}.pre-migration.partial`);
+}
+
+/** Every path an unfinished copy can leave behind. A finished copy never has one of these names. */
+export function preMigrationPartFiles(backupsDir: string): string[] {
+  return PRE_MIGRATION_COPY_DATABASES.flatMap((name) =>
+    ["", ...COPY_SIDECAR_SUFFIXES].map((suffix) => `${partPathOf(backupsDir, name)}${suffix}`),
+  );
+}
+
 const STAMP_PATTERN = String.raw`\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-\d{3}Z`;
 
 export type PreMigrationCopyOutcome =
@@ -116,7 +142,7 @@ export function listPreMigrationCopies(backupsDir: string, databaseName: string)
  * go, with or without the copy.
  */
 function removeCopyFiles(file: string, which: "sidecars" | "all"): void {
-  for (const suffix of which === "all" ? ["", "-wal", "-shm"] : ["-wal", "-shm"]) {
+  for (const suffix of which === "all" ? ["", ...COPY_SIDECAR_SUFFIXES] : COPY_SIDECAR_SUFFIXES) {
     fs.rmSync(`${file}${suffix}`, { force: true });
   }
 }
@@ -200,7 +226,7 @@ export function copyDatabaseBeforeMigration(params: PreMigrationCopyParams): Pre
   const databaseName = path.basename(databasePath);
   const startedAt = performance.now();
   const copyPath = path.join(backupsDir, preMigrationCopyName(databaseName, codeVersion, new Date()));
-  const partialPath = path.join(backupsDir, `${databaseName}.pre-migration${PARTIAL_SUFFIX}`);
+  const partialPath = partPathOf(backupsDir, databaseName);
   let bytes: number;
   try {
     fs.mkdirSync(backupsDir, { recursive: true, mode: 0o700 });

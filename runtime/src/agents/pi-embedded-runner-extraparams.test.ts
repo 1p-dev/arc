@@ -316,6 +316,10 @@ describe("resolveExtraParams", () => {
   });
 });
 
+/** The models the thinking-binding beta goes to: those the stopgap names, and those whose row says so. */
+const bindsThinkingToPrefix = ({ id, row }: ReturnType<typeof realCatalogue.recommended>): boolean =>
+  bindsThinkingToPrefixStopgap(id) || row.thinkingBinding === "prefix";
+
 describe("applyExtraParamsToAgent", () => {
   function createOptionsCaptureAgent() {
     const calls: Array<SimpleStreamOptions | undefined> = [];
@@ -1704,9 +1708,9 @@ describe("applyExtraParamsToAgent", () => {
       modelId: row.id,
       options: { apiKey: "sk-ant-api03-test", headers: { "X-Custom": "1" } }, // pragma: allowlist secret
     });
-    // The only beta is the thinking-binding stopgap's, on the models it covers (#888).
+    // The only beta is the thinking-binding one, on the models it goes to.
     expect(headers).toEqual(
-      bindsThinkingToPrefixStopgap(row.id)
+      bindsThinkingToPrefix(row)
         ? { "X-Custom": "1", "anthropic-beta": "interleaved-thinking-2025-05-14,thinking-binding-controls-2026-08-01" }
         : { "X-Custom": "1" },
     );
@@ -1829,8 +1833,8 @@ describe("applyExtraParamsToAgent", () => {
     expect(headers).toEqual({
       "anthropic-beta": [
         "prompt-caching-2024-07-31",
-        // The thinking-binding stopgap's beta, on the models it covers (#888).
-        ...(bindsThinkingToPrefixStopgap(row.id) ? ["thinking-binding-controls-2026-08-01"] : []),
+        // The thinking-binding beta, on the models it goes to.
+        ...(bindsThinkingToPrefix(row) ? ["thinking-binding-controls-2026-08-01"] : []),
         "fine-grained-tool-streaming-2025-05-14",
         "interleaved-thinking-2025-05-14",
         "files-api-2025-04-14",

@@ -3,6 +3,7 @@ import { liveSessionCompactionDeps, requestSessionCompaction } from "../agents/c
 import { hasPendingSessionTurn } from "../agents/pi-embedded-runner/runs.js";
 import { isEmbeddedPiRunActive } from "../agents/pi-embedded.js";
 import type { BootJobs } from "./boot-jobs.js";
+import { runCompactionsRefusedAtRestart } from "./compaction-after-restart.js";
 import { readCompactedSinceIndexed } from "./idle-compaction-indexed.js";
 import { installIdleCompactionTimer } from "./idle-compaction-running.js";
 import {
@@ -51,12 +52,16 @@ export function liveIdleCompactionDeps(): IdleCompactionTimerDeps {
   };
 }
 
-/** Starts the gateway's idle timer and arms it again from the store. Returns what stops it. */
+/**
+ * Starts the gateway's idle timer and arms it again from the store, and asks for the compactions the last process
+ * refused as it stopped. Returns what stops the timer.
+ */
 export function startIdleCompaction(params: { bootJobs: BootJobs }): () => void {
   const timer = createIdleCompactionTimer(liveIdleCompactionDeps());
   const stop = installIdleCompactionTimer(timer);
   params.bootJobs.start("idle-compaction-rearm", async () => {
     await timer.rearmAll();
   });
+  params.bootJobs.start("compaction-after-restart", (signal) => runCompactionsRefusedAtRestart(signal));
   return stop;
 }

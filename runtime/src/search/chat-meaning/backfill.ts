@@ -1,9 +1,11 @@
 import { embeddingModelKey } from "../../embeddings/model-key.js";
+import { EmbeddingModelTurnedOffError } from "../../embeddings/turned-off-error.js";
 import { TimeoutError, withTimeout } from "../../infra/timeout.js";
 import { safeFailureMessage } from "../../logging/safe-failure-message.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import type { ChatMeaningDeps } from "./deps.js";
 import { noteChatMeaningRound } from "./pace.js";
+import { indexModelOff } from "./paused.js";
 import { noteChatMeaningProblem } from "./problem.js";
 
 /**
@@ -21,8 +23,11 @@ import { noteChatMeaningProblem } from "./problem.js";
  * pending the indexer sweeps the vectors of chats that have gone.
  *
  * A failure of the bound model ends the round and stands on the card until a
- * round works; the model is never changed to another. Every round on a bound
- * model leaves its outcome for the page's pace and time left (pace.ts).
+ * round works; the model is never changed to another. A bound model turned off
+ * for Memory search, or ignored, embeds nothing and is no failure: the page
+ * says which it is, and the first round after it is undone carries on. Every
+ * round on a bound model leaves its outcome for the page's pace and time left
+ * (pace.ts).
  */
 
 const log = createSubsystemLogger("chat-meaning");
@@ -54,7 +59,7 @@ export async function runChatMeaningRound(deps: ChatMeaningDeps): Promise<Backfi
   }
   const opened = await deps.open(state.binding);
   if (!opened.ok) {
-    noteChatMeaningProblem(opened.reason);
+    noteChatMeaningProblem(indexModelOff(opened) ? undefined : opened.reason);
     note(0, stopped);
     log.info(`evt=chat_meaning_backfill_held reason=${opened.unavailable?.reason ?? "unavailable"}`);
     return { ran: false, why: "cannot-serve" };
@@ -101,6 +106,12 @@ export async function runChatMeaningRound(deps: ChatMeaningDeps): Promise<Backfi
       }
     }
   } catch (error) {
+    if (error instanceof EmbeddingModelTurnedOffError) {
+      noteChatMeaningProblem(undefined);
+      note(embedded, stopped);
+      log.info(`evt=chat_meaning_backfill_held reason=model-off embedded=${embedded} batches=${batches}`);
+      return { ran: false, why: "cannot-serve" };
+    }
     const message = safeFailureMessage(error instanceof Error ? error.message : String(error), { maxChars: 300 });
     noteChatMeaningProblem(`Embedding failed on ${embedder.binding.model}: ${message}`);
     note(embedded, stopped);

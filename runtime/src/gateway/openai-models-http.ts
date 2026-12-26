@@ -81,7 +81,7 @@ export async function handleOpenAiModelsHttpRequest(
     trustedProxies: opts.trustedProxies,
     allowRealIpFallback: opts.allowRealIpFallback,
     rateLimiter: opts.rateLimiter,
-    allowAuthModeNone: opts.allowAuthModeNone,
+    allowAuthModeNone: opts.allowAuthModeNone ?? false,
     platformCallerScope: READ_SCOPE,
     platformCallerRoute: "GET /v1/models",
   });

@@ -18,7 +18,8 @@
 
 import { chatKindOf } from "../../sessions/session-key-utils.js";
 import type { CardRecord } from "../../ui-cards/types.js";
-import type { ImportChatKind } from "../full-contracts.js";
+import type { ImportAccountPools, ImportChatKind } from "../full-contracts.js";
+import { CHAT_CHOICE_RESTORE, importPoolLines } from "./import-pool-lines.js";
 
 export const IMPORT_CONFIRM_ACTION = "import";
 const IMPORT_CONFIRM_LABEL = "Import";
@@ -47,12 +48,24 @@ export type ImportOrganisation = {
   kindsLeftOut: string[];
 };
 
+/** What the card reads of a plan warning (`ImportWarning`, `planner.ts`). */
+type PlanWarningFacts = {
+  code: string;
+  sourceName?: string;
+  neverBuilt?: true;
+  replacedFlows?: readonly string[];
+  agentName?: string;
+  memoryName?: string;
+};
+
 export type ImportConfirmFacts = {
   importId: string;
   planDigest: string;
   kinds: KindCounts;
   /** Items the plan leaves as they are (already here, or not selected). */
   untouched: number;
+  /** The plan's warnings; the card words the ones on what an import changes beyond the items it names. */
+  warnings?: readonly PlanWarningFacts[];
   /** Chats left out by `exceptKinds` (including their child chats), counted by chat kind. */
   leftOutChatKinds?: Partial<Record<ImportChatKind, number>>;
   /** Non-instance items left out of the plan (by `except` or `select`), counted by entity kind (excluding chats already counted in `leftOutChatKinds`). */
@@ -81,6 +94,8 @@ export type ImportConfirmFacts = {
   missingDeliveryChannelTasks?: number;
   includesSecrets: boolean;
   organisation?: ImportOrganisation;
+  /** What a merge does to who pays, from the plan. */
+  accountPools?: ImportAccountPools;
 };
 
 /** The most entries a card names in one list; the rest are counted. */
@@ -429,13 +444,25 @@ function fullRestoreOpeningLines(facts: ImportConfirmFacts): string[] {
           ? "this chat and the move-code Vault item stay"
           : "this chat stays";
   const hasProviderKeys = facts.hasProviderKeys !== false;
+  // This restore goes live without another question, so the old Arc has to be named here. Bot tokens come across only
+  // with secrets, scheduled tasks always.
+  const stopTheOldArc = [
+    `**If the old Arc is still running, stop it before you press ${FULL_RESTORE_CONFIRM_LABEL}.**`,
+    ...(facts.includesSecrets
+      ? [
+          "Otherwise both can answer on the same bots and run the same scheduled tasks.",
+          "An account can also be signed out of one of them.",
+        ]
+      : ["Otherwise both can run the same scheduled tasks."]),
+  ];
   const lines = [
     `Full restore: this Arc becomes a copy of ${copyOf}.`,
     `${replacedScope}; ${stays}.`,
     ...(hasProviderKeys
-      ? ["The Arc restarts and goes live on its own, and I'll report here when it's back."]
+      ? [...stopTheOldArc, "The Arc restarts and goes live on its own, and I'll report here when it's back."]
       : [
           "This backup has no AI provider keys: after the restart, connect a provider before your agents can answer.",
+          ...stopTheOldArc,
           "The Arc restarts and goes live on its own. The outcome shows on the Backups page and in this chat once a provider is connected.",
         ]),
   ];
@@ -449,6 +476,65 @@ function fullRestoreOpeningLines(facts: ImportConfirmFacts): string[] {
     );
   }
   return lines;
+}
+
+/** The warning in words, for the agent's card. The page words it in `describePlanWarning` (ui, `ImportsPanel.tsx`): keep the two alike. */
+function planWarningWords({
+  code,
+  sourceName,
+  neverBuilt,
+  replacedFlows,
+  agentName,
+  memoryName,
+}: PlanWarningFacts): string | null {
+  const name = quoted(sourceName ?? "") || "unnamed";
+  const build = neverBuilt ? "build it" : "build it again";
+  switch (code) {
+    case "contact_list_other_id":
+      return `The contact list ‘${name}’ is already here under another id. A flow from this backup that uses it won't find it. Ask an agent to set the flow to the list that's here and ${build}.`;
+    case "flow_provider_other_id":
+      return `The flow provider ‘${name}’ is already here under another id. A flow from this backup that uses it by its id won't find it. Ask an agent to set the flow to the provider that's here and ${build}.`;
+    case "flow_provider_new_id":
+      return `The flow provider ‘${name}’ gets a new id here, because another provider already has its id. A flow from this backup that uses it by its id won't find it. Ask an agent to set the flow to ‘${name}’ and ${build}.`;
+    case "agent_files_replaced":
+      return `${name}'s own files, such as its role, and its skills are replaced by the backup's. That includes any file at the top of its workspace with the same name. Everything else in the workspace stays.`;
+    case "agent_joins_folder":
+      return `${name} will work in a workspace that is already here. Of ${name}'s own files, such as its role, and its skills, only what is missing there is added. Flows and Memory Spaces you import into that workspace are added or replaced as you chose for each.`;
+    case "agent_joins_replaced":
+      return `${name} will work in a workspace that is already here. Files in it that are also in the backup are replaced, except where something else here stays.`;
+    case "flow_replaces_other": {
+      const others = replacedFlows ?? [];
+      const listed = joinAnd(others.map((flow) => `‘${quoted(flow) || "unnamed"}’`));
+      return `The flow ‘${name}’ from this backup uses the same folder as ${others.length > 1 ? "other flows" : "another flow"} here, ${listed}, and will replace ${others.length > 1 ? "them" : "it"}. To keep ${listed}, choose “Keep what's here” for ‘${name}’.`;
+    }
+    case "workspace_beside":
+      return `The backup's workspace ‘${name}’ comes in as a workspace of its own, beside the one ${quoted(agentName ?? "") || "its agent"} uses here. Look there for the files it brings.`;
+    case "agent_shares_folder": {
+      const other = quoted(agentName ?? "") || "unnamed";
+      return `${name} and ${other} use the same folder here. Overwriting ${name} also replaces ${other}'s role and other files of its own.`;
+    }
+    case "workspace_is_memory":
+      return `‘${name}’ is also the Memory Space ‘${quoted(memoryName ?? "") || "unnamed"}’ here, which this import doesn't replace. So no files from the backup are written there.`;
+    case "agent_in_memory":
+      return `${name} works in the folder of the Memory Space ‘${quoted(memoryName ?? "") || "unnamed"}’, which this import doesn't replace. So ${name}'s role, other files and skills from the backup aren't written there.`;
+    case "agent_stays":
+      return `${quoted(agentName ?? "") || "The agent"} stays as it is. So the backup's files for its role, knowledge and skills aren't written, nor any other file at the top of its workspace. The backup's other files for this workspace are written, except where something else here stays.`;
+    case "agent_memory_taken": {
+      const agent = quoted(agentName ?? "") || "unnamed";
+      return `${agent} already has its own Memory Space here, ‘${quoted(memoryName ?? "") || "unnamed"}’, and an agent can have only one. To import the rest, leave out the Memory Space ‘${name}’ from this backup.`;
+    }
+    default:
+      return null;
+  }
+}
+
+/** The warnings in words, kind by kind; past the most a card lists of one kind, the rest are counted. */
+export function planWarningLines(warnings: readonly PlanWarningFacts[]): string[] {
+  return [...new Set(warnings.map(({ code }) => code))].flatMap((code) => {
+    const lines = warnings.filter((warning) => warning.code === code).flatMap((item) => planWarningWords(item) ?? []);
+    const more = lines.length - CARD_LIST_LIMIT;
+    return more > 0 ? [...lines.slice(0, CARD_LIST_LIMIT), `The same is true of ${more} more.`] : lines;
+  });
 }
 
 export function importConfirmCard(facts: ImportConfirmFacts): ImportConfirmCard {
@@ -472,11 +558,17 @@ export function importConfirmCard(facts: ImportConfirmFacts): ImportConfirmCard 
     ...(!isFullRestore && facts.organisation ? organisationLines(facts.organisation, facts.leftOutByKind) : []),
     ...(switchedOffLine ? [switchedOffLine] : []),
     ...(missingDeliveryLine ? [missingDeliveryLine] : []),
+    ...planWarningLines(facts.warnings ?? []),
     // Last, so no list above can push it out of sight.
     ...(facts.includesSecrets
       ? ["**Includes secrets**: connected accounts, keys and vault items are written too."]
       : []),
   ];
+  const poolLines = isFullRestore
+    ? (facts.kinds.chat?.create ?? 0) > 0
+      ? [CHAT_CHOICE_RESTORE]
+      : []
+    : importPoolLines(facts.accountPools, q, CARD_LIST_LIMIT);
   const onlyChats = Object.keys(facts.kinds).every((kind) => kind === "chat") && !replaced;
   const title = isFullRestore
     ? "Full restore this Arc?"
@@ -489,7 +581,11 @@ export function importConfirmCard(facts: ImportConfirmFacts): ImportConfirmCard 
     title,
     summary: lines.join(" "),
     components: [
-      { id: "root", component: "Column", children: ["actions"] },
+      { id: "root", component: "Column", children: [...(poolLines.length > 0 ? ["pools"] : []), "actions"] },
+      // Who pays, apart from the summary and one line each: the card draws a line break as one.
+      ...(poolLines.length > 0
+        ? [{ id: "pools", component: "Text", variant: "body", text: ["**Account pools**", ...poolLines].join("\n") }]
+        : []),
       { id: "actions", component: "Row", children: ["confirm"], justify: "end" },
       {
         id: "confirm",

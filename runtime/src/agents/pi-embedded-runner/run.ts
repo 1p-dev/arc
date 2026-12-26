@@ -3,9 +3,10 @@ import fs from "node:fs/promises";
 import { inboundAttachmentPaths } from "../../auto-reply/media-note.js";
 import { formatContextUsageShort, formatTokenCount } from "../../auto-reply/status.js";
 import type { ThinkLevel } from "../../auto-reply/thinking.js";
+import { resolveAccountRoutability } from "../../canon/account-routability.js";
 import { hasTerminalOAuthRefreshEvidence } from "../../canon/availability.js";
 import { CONTEXT_OVERFLOW_NOTICE, formatImpossibleFitNotice } from "../../canon/displacement.js";
-import { profilesRefusingModel } from "../../canon/model-account-refusal.js";
+import { noteModelServedByAccount, profilesRefusingModel } from "../../canon/model-account-refusal.js";
 import { PLAYER_ONE_PLAN_REST_REASON } from "../../canon/player-one-plans.js";
 import { assessProviderResult, verdictFromAssessment } from "../../canon/provider-result.js";
 import { isModelRefusalReason, rotatesWithoutBenching } from "../../canon/reason-policy.js";
@@ -30,13 +31,20 @@ import { generateSecureToken } from "../../infra/secure-random.js";
 import { enqueueSystemEvent } from "../../infra/system-events.js";
 import { lockGrantClaimIdFromEntry } from "../../locks/notice.js";
 import { isLockClaimHeld } from "../../locks/store.js";
+import { noteTurnLeft, noteTurnStarting } from "../../logging/diagnostic.js";
 import { getGlobalHookRunner } from "../../plugins/hook-runner-global.js";
 import {
   formatProviderAuthProfileApiKeyWithPlugin,
   prepareProviderRuntimeAuth,
 } from "../../plugins/provider-runtime.js";
 import type { PluginHookBeforeAgentStartResult } from "../../plugins/types.js";
-import { CommandLaneWithdrawnError, enqueueCommandInLane, type LaneQueuedInfo } from "../../process/command-queue.js";
+import {
+  CommandLaneWithdrawnError,
+  enqueueCommandInLane,
+  getQueuedCommandCount,
+  isGatewayDrainingError,
+  type LaneQueuedInfo,
+} from "../../process/command-queue.js";
 import { isTurnLimitOperatorFirst, withTurnSlot } from "../../process/turn-budget.js";
 import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
 import { stampInputProvenanceOrigin } from "../../sessions/input-provenance.js";
@@ -59,19 +67,34 @@ import {
   resolveProfilesUnavailableReason,
   selectAuthProfile,
 } from "../auth-profiles.js";
-import { accountUseRefusal } from "../auth-profiles/account-use-refusal.js";
-import { formatMissingExtensionError, isAbsentDirectSubscriptionProfile } from "../auth-profiles/extension-ready.js";
+import { isAccountResting } from "../auth-profiles/account-rest.js";
+import { accountUseRefusal, isRouterConnectionAccount } from "../auth-profiles/account-use-refusal.js";
+import { sayWhenItBills, withoutRestOf } from "../auth-profiles/another-account.js";
+import {
+  credentialExtensionState,
+  EXTENSION_STATE_UNREADABLE_ERROR_CODE,
+  formatMissingExtensionError,
+  isAbsentDirectSubscriptionProfile,
+  mayCredentialExtensionServe,
+} from "../auth-profiles/extension-ready.js";
+import { accountOffMessage, namedAccountOff } from "../auth-profiles/named-account-off.js";
 import { attemptOAuthRefreshRescue } from "../auth-profiles/oauth-refresh-rescue.js";
 import { isProfileUnavailableForModel } from "../auth-profiles/order.js";
+import {
+  pickedAccountExtensionFailure,
+  pickedAccountUnableToServe,
+} from "../auth-profiles/picked-account-extension-failure.js";
 import { formatPinYieldNotice } from "../auth-profiles/pin-yield-notice.js";
 import { placeMovingSession } from "../auth-profiles/place-moving-session.js";
-import { placedAccountMovedAtLimit } from "../auth-profiles/place-session-account.js";
+import { placedAccountFellOver, placedAccountMovedAtLimit } from "../auth-profiles/place-session-account.js";
 import { planOwnStopMatcher } from "../auth-profiles/plan-own-stop.js";
-import { accountKindOfStoredProfile } from "../auth-profiles/routability.js";
+import { accountMoveFacts } from "../auth-profiles/plan-reset.js";
+import { accountKindOfStoredProfile, readAccountPlace } from "../auth-profiles/routability.js";
 import {
   subscribeToAuthProfileCredentialUpdates,
   type AuthProfileCredentialUpdate,
 } from "../auth-profiles/runtime-credential-updates.js";
+import { staysOnAccountAtLimit } from "../auth-profiles/stays-at-limit.js";
 import {
   getAuthStoreLoadError,
   loadAuthProfileStoreForRuntime,
@@ -121,15 +144,22 @@ import { fixtureProviderPassesPoolFence } from "../fixture-pool-fence.js";
 import { assertAgentMayRunOnArc } from "../harness-permissions/index.js";
 import { detectMalformedToolCall } from "../malformed-tool-call.js";
 import {
+  accountsWithoutSignIn,
   applyLocalNoAuthHeaderOverride,
   ensureAuthProfileStore,
   getApiKeyForModel,
   resolveAuthProfileOrder,
   type ResolvedProviderAuth,
 } from "../model-auth.js";
-import { modelUsageLimitTurnText, noConnectedProviderFailure } from "../model-fallback-failure.js";
+import {
+  modelUsageLimitTurnText,
+  noConnectedProviderFailure,
+  type TerminalModelFailurePresentation,
+} from "../model-fallback-failure.js";
 import { normalizeProviderIdForAuth, resolveRunModelRef } from "../model-selection.js";
 import { ensurePlayerOneModelsJson } from "../models-config.js";
+import { describeRefusedTurn, type RefusedTurn } from "../no-answer/refused-turn.js";
+import { noteTurnRunStarts, watchTurnAttempt } from "../no-answer/turn-acted.js";
 import {
   describeOutputSpentOnThinking,
   isOutputSpentOnThinking,
@@ -156,6 +186,7 @@ import {
 } from "../pi-embedded-helpers.js";
 import { playerOnePlanUsedUpWhileResting } from "../player-one-plan-resting.js";
 import { resolveEffectiveEffortSpecOrDerived } from "../providers/delegated-effort.js";
+import { newDefaultWouldBill } from "../providers/model-declined-by-accounts.js";
 import { OutboundTransportError } from "../providers/outbound-transport.js";
 import {
   createPlayerOnePlanRefusalHandler,
@@ -166,6 +197,8 @@ import {
 } from "../providers/player-one-plan-refusal.js";
 import { describeProviderNotInPool } from "../providers/provider-access-message.js";
 import { providerDisplayName } from "../providers/provider-issue.js";
+import { ensureVirtualAccountAdapterLoaded, getVirtualAccountAdapter } from "../providers/virtual-account-adapter.js";
+import { sameActivePoolId } from "../routing/live-session-pool.js";
 import { ROUTING_STORE_UNAVAILABLE_POOL_REFUSAL } from "../routing/pool-fence-seen.js";
 import {
   DEFAULT_ACCOUNT_POOL_ID,
@@ -174,19 +207,34 @@ import {
   readAccountPool,
   UNREADABLE_ACCOUNT_POOL_ID,
 } from "../routing/pools-store.js";
-import { holdRunOperatorText, operatorTextOfRun } from "../run-operator-text.js";
+import {
+  formatRemovedPinnedAccountRefusal,
+  formatRemovedRouteAccountRefusal,
+  isNamedAccountPinSource,
+  namedUserAccountPinOf,
+  REMOVED_ACCOUNT_ERROR_CODE,
+  REMOVED_ROUTE_ACCOUNT_ERROR_CODE,
+  removedDirectAccountRecordIfSingleStore,
+  removedRouteAccountRecord,
+} from "../routing/removed-account-refusal.js";
+import { holdRunOperatorText, holdRunOperatorTypedText, operatorTextOfRun } from "../run-operator-text.js";
 import { ensureRuntimePluginsLoaded } from "../runtime-plugins.js";
+import { sessionSandboxedOrUnknown } from "../sandbox/runtime-status.js";
+import { carryShareMemberWordsOver } from "../share-member-turn.js";
 import { withSessionPassOnMark } from "../tools/policy/inside-session.js";
 import { holdRunInboundAttachmentPaths } from "../tools/policy/outside-turn-gate.js";
+import { sandboxedAccountRef, withStandInsInErrors } from "../tools/sandboxed-profile-ids.js";
 import { holdRunTurnOrigin, readTurnOrigin } from "../turn-origin.js";
 import { isHostedOwnerTurnOfRun, turnEntryFactsOfRun } from "../turn-use-context-of-run.js";
-import { effectiveTurnUseContext, runInTurnUseScope } from "../turn-use-scope.js";
+import { refusalMayNameAccounts, runForSandboxedReader, runInTurnUseScope } from "../turn-use-scope.js";
 import { derivePromptTokens, hasNonzeroUsage, normalizeUsage, type NormalizedUsage, type UsageLike } from "../usage.js";
 import { redactRunIdentifier, resolveRunWorkspaceDir } from "../workspace-run.js";
+import { persistPendingChatAbortToTranscript } from "./chat-abort-persistence.js";
 import { buildEmbeddedCompactionRuntimeContext } from "./compaction-runtime-context.js";
 import { runContextEngineMaintenance } from "./context-engine-maintenance.js";
 import { resolveEmbeddedContextEngineForAgent } from "./context-engine-policy.js";
 import { resolveGlobalLane, resolveSessionLane, turnClassForRun } from "./lanes.js";
+import { canLeaveLimitedAccount } from "./limit-retry-policy.js";
 import { log } from "./logger.js";
 import { resolveModelAsync } from "./model.js";
 import { isOperatorRun } from "./operator-run.js";
@@ -194,23 +242,47 @@ import { assistantMessageHasOutputOrToolCall } from "./pre-content-timeout-retry
 import { clearRunQueued, noteRunQueued } from "./queued-runs.js";
 import { refreshedSignInAuth } from "./refreshed-sign-in.js";
 import { runEmbeddedAttempt } from "./run/attempt.js";
+import { resolveRunFastMode } from "./run/chat-fast-mode.js";
 import { storeCompactOnlyCheckpoint } from "./run/compact-only-store.js";
 import { decideCompactOnlyRoute, type CompactOnlyOutcome } from "./run/compact-only.js";
 import { closeCompactionCallSignalIfOpen, readCompactionCallSignalEpisodeId } from "./run/compaction-call-signal.js";
 import { isEndOfTurnTrigger } from "./run/compaction-trigger.js";
 import { isTurnContinuationError } from "./run/continued-turn-error.js";
 import { createFailoverDecisionLogger } from "./run/failover-observation.js";
+import { followAccountMove } from "./run/follow-account-move.js";
+import { giveWayAgentNamedAccount } from "./run/give-way-agent-named-account.js";
+import { heldAccountSummaryFailure } from "./run/held-account-summary.js";
+import { turnCarriesImageInput } from "./run/images.js";
 import { ModelSwitchRequest } from "./run/model-switch-seam.js";
 import type { RunEmbeddedPiAgentParams } from "./run/params.js";
 import { buildEmbeddedRunPayloads } from "./run/payloads.js";
 import { runPostCompactionCheckPreTurns } from "./run/post-compaction-check.js";
+import { returnRunToPlan } from "./run/return-run-to-plan.js";
+import {
+  isInsideTeammateRun,
+  type RouterRest,
+  routerRestFailure,
+  routerRestNoticeText,
+  routerRestWaitMs,
+  waitOutRouterRest,
+  waitsOutRouterRest,
+} from "./run/router-rest-wait.js";
+import {
+  forgetSaidBeforeSwitch,
+  lastSpokeBeforeSwitch,
+  noteSaidBeforeSwitch,
+  textsBeforeSwitch,
+  withEarlierSends,
+} from "./run/said-before-switch.js";
 import {
   persistSessionAccountMove,
   persistSessionLastTurn,
   persistSessionTurnStart,
+  readSessionAccountChoice,
 } from "./run/session-last-turn-store.js";
-import { isSessionTurnRun, recordSessionLastTurn } from "./run/session-last-turn.js";
+import { isRepeatableSessionTurn, isSessionTurnRun, recordSessionLastTurn } from "./run/session-last-turn.js";
 import { buildResolvedRunTerminalErrorData } from "./run/terminal-lifecycle.js";
+import { holdWaitingTurn, isEmbeddedPiRunActive } from "./runs.js";
 import { passthroughStopReason } from "./runtime-stop-reason.js";
 import { classifySelectionFailure } from "./selection-failure.js";
 import { isPreemptiveContextOverflowError } from "./tool-result-context-guard.js";
@@ -275,8 +347,13 @@ function emitResolvedRunTerminalError(
   error: string,
   onAgentEvent: EmbeddedAgentEventCallback,
   meta: Pick<EmbeddedPiRunResult["meta"], "malformedToolCall" | "error">,
+  modelFailure?: TerminalModelFailurePresentation,
+  overloadedEnd?: "partway" | "at-once",
 ): void {
-  const failureData = buildResolvedRunTerminalErrorData(error, meta.malformedToolCall, meta.error?.kind);
+  const failureData = {
+    ...buildResolvedRunTerminalErrorData(error, meta.malformedToolCall, meta.error?.kind, modelFailure),
+    ...(overloadedEnd ? { overloadedEnd } : {}),
+  };
   emitAgentEvent({
     runId: params.runId,
     sessionKey: params.sessionKey,
@@ -504,13 +581,6 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
     agentId: input.agentId ?? (input.sessionKey ? resolveAgentIdFromSessionKey(input.sessionKey) : undefined),
     sessionKey: input.sessionKey,
   });
-  if (input.promptDryRun !== true) {
-    await assertAgentMayRunOnArc({
-      agentId: input.agentId,
-      sessionKey: input.sessionKey,
-      config: input.config,
-    });
-  }
   // Where this turn came from, read once and held for the run
   // (agents/turn-origin.ts). The message that starts it carries its own
   // origin from here on, persisted with it, unless it already had one. A turn
@@ -526,7 +596,9 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
   // an image, speech) is paid from the chat's own pool.
   const turnContext: TurnUseContext = {
     ...turnUseContext(turnOrigin, turnEntryFactsOfRun(input)),
-    poolId: input.poolId?.trim().toLowerCase() || DEFAULT_ACCOUNT_POOL_ID,
+    poolId: input.poolStoreUnavailableFenced
+      ? UNREADABLE_ACCOUNT_POOL_ID
+      : input.poolId?.trim().toLowerCase() || DEFAULT_ACCOUNT_POOL_ID,
   };
   // This turn's start id, minted here and never taken from the caller; a resumed failed turn keeps the one its
   // persisted message carries (`sessions/turn-start-transcript.ts`, `turnStartIdForRun`). Runs that are not turns of
@@ -549,11 +621,31 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
     : turnOrigin.messageOrigin && !input.messageOrigin
       ? { ...minted, messageOrigin: turnOrigin.messageOrigin }
       : minted;
+  // A turn a share's wake starts is noted here, and a turn a restart cut off goes on here: what a share member had said
+  // in it still counts (agents/share-member-turn.ts).
+  carryShareMemberWordsOver(params);
+  if (params.resumeFailedTurn !== true) {
+    forgetSaidBeforeSwitch(params.runId);
+  }
+  // A turn held to one account was started for a message nothing was done for yet (`onlyAccountId`).
+  noteTurnRunStarts(params.runId, params.resumeFailedTurn === true && params.onlyAccountId === undefined);
   // A turn queued cancels the session's idle check; its end arms it again
   // from the row (agents/compaction-idle-turns.ts).
   noteIdleTurnQueued(params);
   let terminalLifecycleObserved = false;
   let lastAttemptError: string | undefined;
+  // The router is resting the one account this turn can use, after a provider overload: the turn waits it out once
+  // (run/router-rest-wait.ts), and a second refusal is the turn's error.
+  const routerRest: {
+    pending?: RouterRest;
+    waited: boolean;
+    failure?: ReturnType<typeof routerRestFailure>;
+  } = { waited: false };
+  // The run ended on a refusal with nothing left to ask: the card that says which account, why and until when.
+  let refusedTurn: RefusedTurn | undefined;
+  // How an overload ended a teammate's turn with no wait: partway through its work, or before it did anything. The
+  // queue that started the turn tells the sender (session-input/gateway.ts).
+  let overloadedEnd: "partway" | "at-once" | undefined;
   const trackedOnAgentEvent: EmbeddedAgentEventCallback = (event) => {
     if (event.stream === "lifecycle" && event.data.phase === "start") {
       lastAttemptError = undefined;
@@ -623,16 +715,173 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
       try {
         return await task();
       } finally {
+        // Inside the chat's lane: its next turn has not started yet.
+        noteTurnLeft(params);
         releaseTurnOrigin?.();
         releaseTurnOrigin = undefined;
       }
     }, opts);
+  // Keyed as the attempt keys its sandbox, so a run with no session key is judged the same way.
+  const isSandboxedSession = () =>
+    sessionSandboxedOrUnknown({
+      cfg: params.config,
+      sessionKey: params.sessionKey,
+      sessionId: params.sessionId,
+    });
   // The run's turn travels to every key asked for in it (agents/turn-use-scope.ts): entered as the global lane calls
   // the task, since a lane runs its tasks from its own drain and would drop a scope set before enqueueing.
+  // A sandboxed session's run also enters `runForSandboxedReader`, so every refusal or transport error worded in it
+  // hides the operator's account and router labels.
   const enqueueGlobalInTurn: typeof enqueueGlobal = (task, opts) =>
-    enqueueGlobal(() => runInTurnUseScope(turnContext, task), opts);
+    enqueueGlobal(
+      () =>
+        runInTurnUseScope(turnContext, () =>
+          isSandboxedSession() ? runForSandboxedReader(task, sandboxedAccountRef) : task(),
+        ),
+      opts,
+    );
+  // The run's place in the global lane, taken again after a router's rest. Between the two, the lane's place and the
+  // turn slot are given back and only this chat's own lane is held (run/router-rest-wait.ts).
+  const enqueueGlobalPastRouterRest = async (
+    task: () => Promise<EmbeddedPiRunResult>,
+    opts: Parameters<typeof enqueueGlobal>[1],
+  ): Promise<EmbeddedPiRunResult> => {
+    const first = await enqueueGlobalInTurn(task, opts);
+    const rest = routerRest.pending;
+    const waitMs = rest ? routerRestWaitMs(rest.until, Date.now()) : undefined;
+    if (!rest || waitMs === undefined) {
+      return first;
+    }
+    // Every stop, reset or delete of the chat goes by its session id, and no attempt is registered under it now. The
+    // turn answers to them itself, until the second pass is over (`WaitingTurn`, runs.ts).
+    const stop = new AbortController();
+    const releaseWaiting = holdWaitingTurn(params.sessionId, {
+      runId: params.runId,
+      ...(params.sessionKey ? { sessionKey: params.sessionKey } : {}),
+      stop: (reason) => stop.abort(reason),
+    });
+    params.abortSignal = params.abortSignal ? AbortSignal.any([params.abortSignal, stop.signal]) : stop.signal;
+    try {
+      return await waitThenRunAgain(task, opts, first, rest, waitMs);
+    } finally {
+      releaseWaiting();
+    }
+  };
+  const waitThenRunAgain = async (
+    task: () => Promise<EmbeddedPiRunResult>,
+    opts: Parameters<typeof enqueueGlobal>[1],
+    first: EmbeddedPiRunResult,
+    rest: RouterRest,
+    waitMs: number,
+  ): Promise<EmbeddedPiRunResult> => {
+    const before = readSessionAccountChoice(params);
+    // The operator's own change: the chat's account also moves by itself, such as for a second message. And one for
+    // this turn's model: a pick of another model sets the account for that one, or clears the chat's pin, and the turn
+    // may run on another model than the chat's (a voice route, a one-off choice).
+    const accountChanged = () => {
+      const live = readSessionAccountChoice(params);
+      const forThisModel =
+        (live?.providerOverride === rest.provider && live?.modelOverride === rest.model) ||
+        (!live?.modelOverride && !before?.modelOverride);
+      return (
+        forThisModel &&
+        (live?.authProfileOverride !== before?.authProfileOverride ||
+          live?.authProfileOverrideSource !== before?.authProfileOverrideSource) &&
+        (live?.authProfileOverrideSource === "user" || before?.authProfileOverrideSource === "user")
+      );
+    };
+    log.info(`evt=router_rest_wait runId=${params.runId} provider=${rest.provider}/${rest.model} waitMs=${waitMs}`);
+    const emitLifecycle = (data: Record<string, unknown>) =>
+      emitAgentEvent({
+        runId: params.runId,
+        ...(params.sessionKey ? { sessionKey: params.sessionKey } : {}),
+        stream: "lifecycle",
+        data,
+      });
+    emitLifecycle({ phase: "provider_wait", text: routerRestNoticeText(rest.provider, waitMs) });
+    const current = { provider: rest.provider, model: rest.model, thinkLevel: params.thinkLevel };
+    const messageWaitsBehind = () => getQueuedCommandCount(sessionLane) > 0;
+    const outcome = await waitOutRouterRest({
+      waitMs,
+      sessionKey: params.sessionKey,
+      current,
+      acceptsModelSwitch: params.acceptsModelSwitch === true,
+      accountChanged,
+      messageWaitsBehind,
+      abortSignal: params.abortSignal,
+    });
+    // Ended as any stopped turn ends. In a restart, that is what has the next boot continue it.
+    const endStopped = async (): Promise<EmbeddedPiRunResult> => {
+      // Before the end event, which carries whether the chat still has a turn queued.
+      clearRunQueued(params.runId);
+      // The line that says who stopped it: an attempt writes it as it unwinds, and none is running.
+      await persistPendingChatAbortToTranscript({
+        runId: params.runId,
+        sessionId: params.sessionId,
+        ...(params.sessionKey ? { sessionKey: params.sessionKey } : {}),
+        sessionFile: params.sessionFile,
+      });
+      const data = { phase: "end", aborted: true } as const;
+      emitLifecycle({ ...data, endedAt: Date.now() });
+      trackedOnAgentEvent({ stream: "lifecycle", data });
+      return {
+        ...first,
+        payloads: undefined,
+        meta: { ...first.meta, aborted: true, stopReason: "aborted", error: undefined },
+      };
+    };
+    if (outcome.kind === "ended") {
+      return await endStopped();
+    }
+    // The operator's new model, or a new pool: the model-fallback walk reads both and moves the turn.
+    if (outcome.kind === "switched") {
+      throw new ModelSwitchRequest({ from: current, target: outcome.target });
+    }
+    const choice = readSessionAccountChoice(params);
+    if (params.acceptsModelSwitch && !messageWaitsBehind() && !sameActivePoolId(choice?.poolId, before?.poolId)) {
+      throw new ModelSwitchRequest({ from: current, target: current });
+    }
+    if (!params.onlyAccountId && accountChanged()) {
+      params.authProfileId = choice?.authProfileOverride;
+      params.authProfileIdSource = choice?.authProfileOverrideSource;
+      params.pickedAccountId = namedUserAccountPinOf(choice);
+      // Only an account the operator named may join the turn's list.
+      if (params.allowedProfileIds && choice?.authProfileOverride && choice.authProfileOverrideSource === "user") {
+        params.allowedProfileIds = [...new Set([...params.allowedProfileIds, choice.authProfileOverride])];
+      }
+    }
+    if (!params.onlyAccountId) {
+      giveWayAgentNamedAccount(
+        params,
+        choice,
+        () =>
+          ensureAuthProfileStore(params.agentDir ?? resolvePlayerOneCodingAgentDir(), { allowKeychainPrompt: false }),
+        { cfg: params.config, modelId: rest.model, poolId: params.poolId },
+      );
+    }
+    routerRest.waited = true;
+    routerRest.pending = undefined;
+    // The turn's message is in the transcript: the second pass continues it and never writes it again.
+    params.resumeFailedTurn = true;
+    params.preDispatchFallbackTransition = undefined;
+    params.fallbackTransition = undefined;
+    try {
+      return await enqueueGlobalInTurn(task, { ...opts, signal: params.abortSignal });
+    } catch (error) {
+      // The pass waits for the main lane and then for a turn slot, and a stop withdraws it from either: the turn ends
+      // at once, since a reset or a delete waits for its end. Or the gateway began to stop as the pass was asked for:
+      // then it is the next boot's.
+      const stoppedInQueue = error instanceof CommandLaneWithdrawnError && params.abortSignal?.aborted === true;
+      if (stoppedInQueue || isGatewayDrainingError(error)) {
+        return await endStopped();
+      }
+      throw error;
+    }
+  };
   // The operator's own words, for a tool that checks an agent was told to choose a model (agents/agent-model-choice.ts).
   const releaseOperatorText = holdRunOperatorText(params.runId, operatorTextOfRun(params));
+  // And what they typed on the dashboard, for the share tool (agents/tools/share/context.ts).
+  const releaseOperatorTypedText = holdRunOperatorTypedText(params.runId, params.operatorTypedText);
   // A run that cannot start at once in a lane says so (queued-runs.ts): its
   // session reads as queued rather than done, and a wait on it says what it is
   // behind. The record goes when the run starts or ends.
@@ -643,7 +892,14 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
   const laneSource = `${params.compactOnly ? "compaction" : "turn"}@${params.sessionKey ?? params.sessionId}#${params.runId.slice(0, 8)}`;
   const queuedIn = (lane: string) => (info: LaneQueuedInfo) => {
     if (!params.compactOnly && params.inputSystemEntry?.type !== "pre-compaction-check") {
-      noteRunQueued({ runId: params.runId, sessionKey: params.sessionKey, sessionId: params.sessionId, lane, info });
+      noteRunQueued({
+        runId: params.runId,
+        sessionKey: params.sessionKey,
+        sessionId: params.sessionId,
+        lane,
+        info,
+        ...(params.abortSignal ? { stopSignal: params.abortSignal } : {}),
+      });
     }
   };
   // The session lane is where a turn typed during another turn actually waits
@@ -651,7 +907,19 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
   // can say so; the lane fires this only when the turn cannot start at once.
   const result = await enqueueSessionWithTurnOrigin(
     async () => {
-      const queuedResult = await enqueueGlobalInTurn(
+      // Asked in the chat's lane, before anything of the turn starts: the check waits while the settings are busy, and
+      // a message sent after this one must not pass it then.
+      if (params.promptDryRun !== true) {
+        await assertAgentMayRunOnArc({
+          agentId: params.agentId,
+          sessionKey: params.sessionKey,
+          config: params.config,
+          // A new message. A turn that goes on, or one Arc itself began, may have work behind it.
+          nothingStarted:
+            params.trigger === "user" && !params.resumeFailedTurn && !params.inputSystemEntry && !params.compactOnly,
+        });
+      }
+      const queuedResult = await enqueueGlobalPastRouterRest(
         withTurnSlot(
           turnClass
             ? {
@@ -660,6 +928,7 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                 ...(senderSessionKey ? { senderSessionKey } : {}),
                 lane: globalLane,
                 runId: params.runId,
+                ...(params.abortSignal ? { stopSignal: params.abortSignal } : {}),
                 operator,
               }
             : null,
@@ -668,7 +937,8 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
             // withdrawSignal fires, but a turn can also wait after it: on the
             // global lane and for a turn slot. Withdrawn by then, it is not
             // started either -- no session, transcript or model is touched.
-            if (params.withdrawSignal?.aborted) {
+            // Nor is a second pass stopped just as its slot came.
+            if (params.withdrawSignal?.aborted || (routerRest.waited && params.abortSignal?.aborted)) {
               throw new CommandLaneWithdrawnError(globalLane);
             }
             const started = Date.now();
@@ -713,7 +983,13 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
               }
             }
             markLaneAcquired(params.sessionKey);
-            params.onRunStarted?.();
+            // A turn that goes on after a fallback or a router's rest has begun: it may have answered in part already.
+            if (!params.resumeFailedTurn && !isEmbeddedPiRunActive(params.sessionId)) {
+              noteTurnStarting(params);
+            }
+            if (!routerRest.waited) {
+              params.onRunStarted?.();
+            }
             const workspaceResolution = resolveRunWorkspaceDir({
               workspaceDir: params.workspaceDir,
               sessionKey: params.sessionKey,
@@ -730,6 +1006,7 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
               params.runId,
               resolvedWorkspace,
               turnAttachmentPaths,
+              params.inboundReadGrants,
             );
             const redactedSessionId = redactRunIdentifier(params.sessionId);
             const redactedSessionKey = redactRunIdentifier(params.sessionKey);
@@ -757,6 +1034,15 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                 startedAtMs: started,
               });
             }
+            // Before the turn's shape is recorded, so what repeats it starts on the chat's account too.
+            await returnRunToPlan(params, {
+              readRow: () => readSessionAccountChoice(params),
+              readStore: () =>
+                ensureAuthProfileStore(params.agentDir ?? resolvePlayerOneCodingAgentDir(), {
+                  allowKeychainPrompt: false,
+                }),
+            });
+            followAccountMove(params, () => readSessionAccountChoice(params));
             // Past every exit that leaves the session untouched: from here this run is its session's latest turn.
             becomeSessionLatestTurn();
             ensureRuntimePluginsLoadedForAgent({
@@ -787,14 +1073,18 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
             // still take the runner's FailoverError path. Otherwise an assistant-side
             // provider failure can resolve as an error payload and be mistaken for a
             // successful probe by a direct caller.
-            const fallbackConfigured =
+            const modelsBehind =
               params.authProfileProbe === true ||
               params.callerHasFallbacks === true ||
-              hasConfiguredModelFallbacks({
-                cfg: params.config,
-                agentId: params.agentId,
-                sessionKey: params.sessionKey,
-              });
+              // The model an agent switched away from is queued behind the new one, in a chat with no fallbacks too.
+              params.callerHasNextCandidate === true ||
+              (params.callerNamesRule !== true &&
+                hasConfiguredModelFallbacks({
+                  cfg: params.config,
+                  agentId: params.agentId,
+                  sessionKey: params.sessionKey,
+                }));
+            const fallbackConfigured = modelsBehind || params.callerNamesRule === true;
             await ensurePlayerOneModelsJson(params.config, agentDir);
 
             // Run before_model_resolve hooks early so plugins can override the
@@ -842,9 +1132,9 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
             // and defeat fallback entirely (live hit: a voice session pinned to a
             // broken test model failed all candidates with "Unknown model:
             // <override>"). The override had its chance on attempt one.
-            if (params.isFallbackRetry) {
+            if (params.isFallbackRetry || params.onlyAccountId) {
               if (modelResolveOverride?.providerOverride || modelResolveOverride?.modelOverride) {
-                log.info(`[hooks] ignoring model override on fallback retry (candidate ${provider}/${modelId} stands)`);
+                log.info(`[hooks] ignoring model override (candidate ${provider}/${modelId} stands)`);
               }
             } else {
               if (modelResolveOverride?.providerOverride) {
@@ -857,8 +1147,48 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
               }
             }
 
+            // The picked account is asked for before its model is looked up: the lookup leaves out a provider whose
+            // extension can't be read, and a model that isn't found sends the turn to another one, which would pay.
+            const pickUnableBeforeLookup = (): FailoverError | undefined => {
+              const given =
+                params.authProfileIdSource === "user" &&
+                params.authProfileId &&
+                (params.allowedProfileIds === undefined || params.allowedProfileIds.includes(params.authProfileId))
+                  ? params.authProfileId
+                  : undefined;
+              if (!params.pickedAccountId && !given) {
+                return undefined;
+              }
+              const store = ensureAuthProfileStore(agentDir, { allowKeychainPrompt: false });
+              const poolId = params.poolId?.trim();
+              const unableToServe = (pickedAccountId: string | undefined) =>
+                pickedAccountUnableToServe({
+                  store,
+                  pickedAccountId,
+                  provider,
+                  model: modelId,
+                  ...(poolId ? { poolId } : {}),
+                  ...(params.config ? { config: params.config } : {}),
+                });
+              const pick = unableToServe(params.pickedAccountId);
+              if (pick) {
+                return pick;
+              }
+              // An account given as a person's own by a caller that hands no pick: here only while it can't be checked.
+              const own = unableToServe(given);
+              return own?.code === EXTENSION_STATE_UNREADABLE_ERROR_CODE ? own : undefined;
+            };
+            const unableBefore = pickUnableBeforeLookup();
+            if (unableBefore) {
+              throw unableBefore;
+            }
             const initialResolved = await resolveModelAsync(provider, modelId, agentDir, params.config);
             if (!initialResolved.model) {
+              // The list can also turn unreadable during the lookup.
+              const unableSince = pickUnableBeforeLookup();
+              if (unableSince) {
+                throw unableSince;
+              }
               // code marks this as a RESOLUTION-time failure (no session activity
               // yet) -- provider-surfaced model_not_found (e.g. a 403 region gate)
               // arrives without it, after the user turn persisted.
@@ -968,8 +1298,41 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
             // for the retry-cap scale and the all-cooled failover reason; the per-pick
             // account choice goes through `selectAuthProfile` below.
             const activePoolId = params.poolId?.trim() || undefined;
+            // Whatever chose this model (a channel's setting, a heartbeat's, the agent's own switch), the pool only
+            // stands in while the chat's pools can't be read, so none of its accounts may pay.
+            const withoutSignIn = params.poolStoreUnavailableFenced
+              ? accountsWithoutSignIn({
+                  provider,
+                  profileId: preferredProfileId,
+                  allowedProfileIds: params.allowedProfileIds,
+                  store: authStore,
+                  cfg: params.config,
+                })
+              : undefined;
+            if (withoutSignIn && !withoutSignIn.usable) {
+              throw new FailoverError(ROUTING_STORE_UNAVAILABLE_POOL_REFUSAL, {
+                reason: "auth",
+                provider,
+                model: modelId,
+              });
+            }
             const hasHardPoolFence = isHardPoolFenceId(activePoolId);
-            const allowedProfileIds = params.allowedProfileIds;
+            // The chat's own account stands in for a removed one only among these: none that needs a sign-in while the
+            // pools can't be read.
+            const mayUse = withoutSignIn ? withoutSignIn.allowedProfileIds : params.allowedProfileIds;
+            // Read after every wait (the chat's lane, a turn slot, a router's rest), during which the account can go.
+            const isStored = (id: string | undefined): id is string => Boolean(id && authStore.profiles?.[id]);
+            const routeRecord = params.routeAccount
+              ? removedRouteAccountRecord(params.routeAccount.profileId, isStored)
+              : undefined;
+            const ownAccount = routeRecord
+              ? [preferredSource === "user" ? preferredProfileId : undefined, mayUse?.[0]].find(isStored)
+              : undefined;
+            if (routeRecord && ownAccount) {
+              params.routeAccount?.onRemoved(routeRecord, ownAccount);
+            }
+            const removedRouteRecord = ownAccount ? undefined : routeRecord;
+            const allowedProfileIds = ownAccount ? [ownAccount] : mayUse;
             const namedPreferred =
               preferredProfileId &&
               preferredSource === "user" &&
@@ -988,20 +1351,61 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                 return false;
               }
             })();
+            const preferredCred = preferredProfileId ? authStore.profiles?.[preferredProfileId] : undefined;
+            if (
+              preferredCred &&
+              isVirtualAccountCredential(preferredCred) &&
+              !getVirtualAccountAdapter(preferredCred.via.adapter)
+            ) {
+              ensureVirtualAccountAdapterLoaded(preferredCred.via.adapter, params.config);
+            }
+            const preferredExtensionUnknown = Boolean(
+              preferredProfileId &&
+              preferredCred &&
+              isNamedAccountPinSource(params.authProfileIdSource ?? preferredSource) &&
+              preferredInActivePool &&
+              (allowedProfileIds === undefined || allowedProfileIds.includes(preferredProfileId)) &&
+              credentialExtensionState(preferredCred) === "unknown",
+            );
+            const effectiveAllowedProfileIds = preferredExtensionUnknown ? [preferredProfileId!] : allowedProfileIds;
+            // The extension list can turn unreadable while the run waits: the turn then stops on the pick, with its reason.
+            const pickUnable =
+              pickedAccountUnableToServe({
+                store: authStore,
+                pickedAccountId: params.pickedAccountId,
+                provider,
+                model: modelId,
+                ...(activePoolId ? { poolId: activePoolId } : {}),
+                ...(params.config ? { config: params.config } : {}),
+              }) ??
+              (preferredExtensionUnknown && preferredCred && !mayCredentialExtensionServe(preferredCred)
+                ? pickedAccountExtensionFailure(preferredCred, {
+                    provider,
+                    model: modelId,
+                    profileId: preferredProfileId!,
+                  })
+                : undefined);
             const preferredAbsentDirectSubCred =
               preferredProfileId &&
               preferredInActivePool &&
-              (allowedProfileIds === undefined || allowedProfileIds.includes(preferredProfileId)) &&
+              (effectiveAllowedProfileIds === undefined || effectiveAllowedProfileIds.includes(preferredProfileId)) &&
               isAbsentDirectSubscriptionProfile(
                 authStore.profiles?.[preferredProfileId],
                 normalizeProviderIdForAuth(provider),
               )
                 ? authStore.profiles[preferredProfileId]
                 : undefined;
+            const preferredRemovedRecord =
+              preferredProfileId &&
+              isNamedAccountPinSource(params.authProfileIdSource ?? preferredSource) &&
+              !authStore.profiles?.[preferredProfileId] &&
+              (effectiveAllowedProfileIds === undefined || effectiveAllowedProfileIds.includes(preferredProfileId))
+                ? removedDirectAccountRecordIfSingleStore(preferredProfileId, (id) => Boolean(authStore.profiles?.[id]))
+                : undefined;
             let allProfileCandidates: string[];
             let poolFenced = false;
             const explicitModelUse = params.operatorPickedModel === true ? ("on-purpose" as const) : undefined;
-            if (preferredAbsentDirectSubCred) {
+            if (preferredAbsentDirectSubCred || preferredRemovedRecord || removedRouteRecord) {
               allProfileCandidates = [];
             } else if (hasHardPoolFence) {
               const fenced = resolveAuthProfileOrderForUse({
@@ -1010,7 +1414,7 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                 provider,
                 modelId,
                 ...(activePoolId ? { poolId: activePoolId } : {}),
-                ...(allowedProfileIds !== undefined ? { allowedProfiles: allowedProfileIds } : {}),
+                ...(effectiveAllowedProfileIds !== undefined ? { allowedProfiles: effectiveAllowedProfileIds } : {}),
                 // Chat picks an account by itself, so one kept out of automatic
                 // use leaves the order, unless the user named it for this chat.
                 routableFor: "chat",
@@ -1027,7 +1431,7 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                 provider,
                 modelId,
                 ...(activePoolId ? { poolId: activePoolId } : {}),
-                ...(allowedProfileIds !== undefined ? { allowedProfiles: allowedProfileIds } : {}),
+                ...(effectiveAllowedProfileIds !== undefined ? { allowedProfiles: effectiveAllowedProfileIds } : {}),
                 // Chat picks an account by itself, so one kept out of automatic
                 // use leaves the order, unless the user named it for this chat.
                 routableFor: "chat",
@@ -1047,7 +1451,9 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                     provider,
                     modelId,
                     ...(activePoolId ? { poolId: activePoolId } : {}),
-                    ...(allowedProfileIds !== undefined ? { allowedProfiles: allowedProfileIds } : {}),
+                    ...(effectiveAllowedProfileIds !== undefined
+                      ? { allowedProfiles: effectiveAllowedProfileIds }
+                      : {}),
                     routableFor: "chat",
                     ...(explicitModelUse ? { use: explicitModelUse } : {}),
                     ...(namedPreferred ? { named: namedPreferred } : {}),
@@ -1057,7 +1463,7 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
             }
             const effectivePreferredProfileId =
               preferredProfileId &&
-              (allowedProfileIds === undefined || allowedProfileIds.includes(preferredProfileId)) &&
+              (effectiveAllowedProfileIds === undefined || effectiveAllowedProfileIds.includes(preferredProfileId)) &&
               // A chat's own account its switches or router pause keep from this turn is not used, pinned or not.
               accountUseRefusal(authStore, preferredProfileId, turnContext) === undefined &&
               !isProfileDisabledUpstream(authStore, preferredProfileId) &&
@@ -1066,9 +1472,17 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                 ? preferredProfileId
                 : undefined;
             const isIsolatedAuthProfileProbe = Boolean(params.authProfileProbe && effectivePreferredProfileId);
+            // The turn's account is at a limit and its provider allows no move to another: it is the turn's only one.
+            const heldAtLimit =
+              effectivePreferredProfileId !== undefined &&
+              allProfileCandidates.includes(effectivePreferredProfileId) &&
+              staysOnAccountAtLimit({ store: authStore, profileId: effectivePreferredProfileId, provider, modelId })
+                ? [effectivePreferredProfileId]
+                : undefined;
             const profileCandidates = isIsolatedAuthProfileProbe
               ? [effectivePreferredProfileId as string]
-              : allProfileCandidates;
+              : (heldAtLimit ?? allProfileCandidates);
+            const selectableProfileIds = heldAtLimit ?? effectiveAllowedProfileIds;
             const hasAuthProfiles = profileCandidates.length > 0;
             // Accounts already tried this run -- `selectAuthProfile` excludes these so a
             // failed/rotated-off account is never re-picked within the same run.
@@ -1096,11 +1510,26 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
               movesAtLimit(profileId) ||
               unavailableProfiles.has(profileId) ||
               routerPausedProfiles.has(profileId) ||
+              isAccountResting(profileId, modelId) ||
               !authStore.profiles?.[profileId];
             // The placed account the session's row names, as this run has written it. A move off it at a limit is
             // written on the row the moment the run leaves it (A-1125-18), not only when the turn ends well: a turn
             // that then fails, a restart mid-turn, the chat's title and a side question all follow the new account.
-            let rowAccount: string | undefined = preferredSource === "auto" ? effectivePreferredProfileId : undefined;
+            // A move for any other reason is written once the new account has answered (`stayOnAnsweringAccount`).
+            // A run with its own model writes none (`keepSessionAccount`).
+            let rowAccount: string | undefined =
+              preferredSource === "auto" && !params.keepSessionAccount ? effectivePreferredProfileId : undefined;
+            // A fallback model's account says nothing of the chat's own model, and a heartbeat's nothing of the chat's.
+            const mayStay =
+              (!params.isFallbackRetry || params.retriesOwnModel === true) && isRepeatableSessionTurn(params);
+            // The account the turn's default or rule names is no pick for this chat: it stays where it moved from that.
+            // So does a thread that leaves the account in its parent's model, which isn't on the thread's row.
+            const leftRoute = (from: string | undefined) =>
+              mayStay &&
+              from !== undefined &&
+              (from === params.routeAccount?.profileId || from === params.pickedAccountId)
+                ? { fromRoute: true }
+                : {};
             // #732: an account that refused THIS model inside the memo window
             // starts the run already passed over, so a pinned chat stops
             // knocking on the same door every turn. When every account has
@@ -1330,6 +1759,8 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                   providerLabel: providerDisplayName(provider),
                   modelId,
                   turn: turnContext,
+                  // A sandboxed session reads the accounts by their stand-ins; a check that cannot tell reads as one.
+                  ...(isSandboxedSession() ? { standIn: sandboxedAccountRef } : {}),
                 }).message;
                 if (!usageMessage) {
                   return generic;
@@ -1488,21 +1919,29 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
               if (candidate && latest) {
                 return refreshedSignInAuth({ profileId: candidate, apiKey: latest.apiKey, model: runtimeModel }); // secret-scan-ok: in-process runtime key
               }
-              return getApiKeyForModel({
-                model: runtimeModel,
-                cfg: params.config,
-                profileId: candidate,
-                ...(candidate === undefined && (effectivePreferredProfileId ?? preferredProfileId)
-                  ? { preferredProfile: effectivePreferredProfileId ?? preferredProfileId }
-                  : {}),
-                ...(candidate === undefined ? { routableFor: "chat" as const } : {}),
-                ...(explicitModelUse ? { use: explicitModelUse } : {}),
-                ...(activePoolId ? { poolId: activePoolId } : {}),
-                ...(allowedProfileIds !== undefined ? { allowedProfiles: allowedProfileIds } : {}),
-                turnContext,
-                store: authStore,
-                agentDir,
-              });
+              const pickKey = () =>
+                getApiKeyForModel({
+                  model: runtimeModel,
+                  cfg: params.config,
+                  profileId: candidate,
+                  ...(candidate === undefined && (effectivePreferredProfileId ?? preferredProfileId)
+                    ? { preferredProfile: effectivePreferredProfileId ?? preferredProfileId }
+                    : {}),
+                  ...(candidate === undefined ? { routableFor: "chat" as const } : {}),
+                  ...(explicitModelUse ? { use: explicitModelUse } : {}),
+                  ...(activePoolId ? { poolId: activePoolId } : {}),
+                  ...(effectiveAllowedProfileIds !== undefined ? { allowedProfiles: effectiveAllowedProfileIds } : {}),
+                  turnContext,
+                  store: authStore,
+                  agentDir,
+                });
+              // A refusal a sandboxed session reads names no account.
+              return isSandboxedSession()
+                ? runForSandboxedReader(
+                    () => withStandInsInErrors(pickKey, { store: authStore, agentDir }),
+                    sandboxedAccountRef,
+                  )
+                : pickKey();
             };
 
             const applyApiKeyInfo = async (candidate?: string): Promise<void> => {
@@ -1586,7 +2025,8 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
               isIsolatedAuthProfileProbe ||
               (params.allowTransientCooldownProbe === true &&
                 allCandidatesCooled &&
-                shouldAllowCooldownProbeForReason(unavailableReason) &&
+                // The walk has already judged why a turn held to one account may ask it at rest.
+                (params.onlyAccountId !== undefined || shouldAllowCooldownProbeForReason(unavailableReason)) &&
                 // A deliberate usage cooldown or per-model cooldown with a future reset is never
                 // probed away (the promise the comment above makes): skip it so the run fails over
                 // to the next eligible model immediately.
@@ -1597,10 +2037,14 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
             // Surface a one-line notice when a USER pin is passed over because it is
             // cooled (or rotated off mid-run) and a healthy sibling is used instead.
             const announcedPinYields = new Set<string>();
+            // Why the pinned account gave way in this run, once it has: each further account of the turn is told too.
+            // `noLimit`: whatever rest the account has is no limit, so the line names none.
+            type PinYieldReason = { unavailable?: boolean; busy?: boolean; noLimit?: boolean };
+            let pinGaveWay: { profileId: string; why?: PinYieldReason } | undefined;
             const notifyPinYield = (
               pinnedProfileId: string,
               servedProfileId: string | undefined,
-              opts?: { unavailable?: boolean; busy?: boolean },
+              opts?: PinYieldReason,
             ) => {
               log.warn(
                 opts?.busy
@@ -1614,33 +2058,50 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
               if (!servedProfileId || servedProfileId === pinnedProfileId) {
                 return;
               }
+              pinGaveWay = { profileId: pinnedProfileId, ...(opts ? { why: opts } : {}) };
               const dedupeKey = `${pinnedProfileId}->${servedProfileId}`;
               if (announcedPinYields.has(dedupeKey)) {
                 return;
               }
               announcedPinYields.add(dedupeKey);
+              // A sandboxed session's agent reads the notice: it names the accounts by their stand-ins, never their
+              // owners, and the operator's own sentence rides along for the operator's view.
+              // A check that fails reads as sandboxed: the operator still gets the names through `operatorText`.
+              const sandboxedSession = isSandboxedSession();
               const notice = formatPinYieldNotice({
                 ...(opts?.busy ? { busy: true } : {}),
-                store: authStore,
+                store: opts?.noLimit ? withoutRestOf(authStore, pinnedProfileId) : authStore,
                 pinnedProfileId,
                 servedProfileId,
                 modelId,
                 inPool: isPoolListFenced(activePoolId),
                 ...(opts?.unavailable ? { unavailable: true } : {}),
+                overloaded: routerPausedProfiles.has(pinnedProfileId) || isAccountResting(pinnedProfileId, modelId),
+                ...(sandboxedSession
+                  ? {
+                      standIns: {
+                        from: sandboxedAccountRef(pinnedProfileId),
+                        to: sandboxedAccountRef(servedProfileId),
+                        providerLabel: providerDisplayName(provider),
+                      },
+                    }
+                  : {}),
               });
+              sayWhenItBills(notice, { store: authStore, profileId: servedProfileId, modelId });
               emitAgentEvent({
                 runId: params.runId,
                 ...(params.sessionKey ? { sessionKey: params.sessionKey } : {}),
                 stream: "lifecycle",
                 data: {
                   phase: "account_failover",
-                  fromProfileId: pinnedProfileId,
-                  toProfileId: servedProfileId,
+                  fromProfileId: sandboxedSession ? notice.fromLabel : pinnedProfileId,
+                  toProfileId: sandboxedSession ? notice.toLabel : servedProfileId,
                   fromLabel: notice.fromLabel,
                   toLabel: notice.toLabel,
                   ...(activePoolId ? { poolId: activePoolId } : {}),
                   ...(notice.resetUntil !== undefined ? { resetUntil: notice.resetUntil } : {}),
                   text: notice.text,
+                  ...(notice.operatorText ? { operatorText: notice.operatorText } : {}),
                 },
               });
             };
@@ -1679,8 +2140,11 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
               }
             };
             const resolveUsableProfile = async (): Promise<AccountSelection | null> => {
+              if (pickUnable) {
+                throw pickUnable;
+              }
               if (preferredAbsentDirectSubCred && preferredProfileId) {
-                throw new FailoverError(formatMissingExtensionError(preferredAbsentDirectSubCred, preferredProfileId), {
+                throw new FailoverError(formatMissingExtensionError(preferredAbsentDirectSubCred), {
                   reason: "auth_permanent",
                   code: "extension_not_installed",
                   provider,
@@ -1688,9 +2152,48 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                   profileId: preferredProfileId,
                 });
               }
+              if (preferredRemovedRecord && preferredProfileId) {
+                throw new FailoverError(formatRemovedPinnedAccountRefusal(preferredRemovedRecord), {
+                  reason: "no_usable_account",
+                  code: REMOVED_ACCOUNT_ERROR_CODE,
+                  provider,
+                  model: modelId,
+                  profileId: preferredProfileId,
+                });
+              }
+              if (removedRouteRecord) {
+                throw new FailoverError(formatRemovedRouteAccountRefusal(removedRouteRecord), {
+                  reason: "no_usable_account",
+                  code: REMOVED_ROUTE_ACCOUNT_ERROR_CODE,
+                  provider,
+                  model: modelId,
+                  profileId: removedRouteRecord.profileId,
+                });
+              }
+              if (!hasAuthProfiles && params.onlyAccountId) {
+                throwAuthProfileFailover({ allInCooldown: false });
+              }
               if (!hasAuthProfiles) {
+                // The account named for the chat, or by the job or rule, can't be used and no other may answer: refused with
+                // its own reason, before a key is looked for by an order that doesn't know the pick.
+                const pickOff = namedAccountOff({
+                  store: authStore,
+                  profileId: namedPreferred?.[0] ?? effectiveAllowedProfileIds?.[0],
+                  provider,
+                  ...(activePoolId ? { poolId: activePoolId } : {}),
+                  turnContext,
+                });
+                if (pickOff) {
+                  throw new FailoverError(accountOffMessage(authStore, pickOff, turnContext), {
+                    reason: "no_usable_account",
+                    code: pickOff.code,
+                    provider,
+                    model: modelId,
+                    profileId: pickOff.profileId,
+                  });
+                }
                 if (
-                  allowedProfileIds !== undefined ||
+                  effectiveAllowedProfileIds !== undefined ||
                   ((hasHardPoolFence || poolFenced) && !fixtureProviderPassesPoolFence(provider, params.config))
                 ) {
                   throwAuthProfileFailover({
@@ -1703,7 +2206,7 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                               provider,
                               poolId: activePoolId,
                               routableFor: "chat",
-                              outside: effectiveTurnUseContext(turnContext).outside,
+                              outside: !refusalMayNameAccounts(turnContext) || isSandboxedSession(),
                             })
                           : `No eligible account in the allowed payer set for ${provider}/${modelId}.`,
                   });
@@ -1744,6 +2247,16 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                 }
               }
               const isPastPlanStop = planOwnStopMatcher({ store: authStore, provider, cfg: params.config });
+              // The turn narrows the choice only among accounts that are on for Chat. With none of them, the order's own
+              // first account is asked and the key step judges it for the turn: an "only when picked" account never
+              // moves up into the place of one that is switched off for it.
+              const choosesForTurn = profileCandidates.some(
+                (id) =>
+                  resolveAccountRoutability({
+                    kind: "chat",
+                    place: readAccountPlace(authStore, id, "chat", modelId, provider),
+                  }).routable,
+              );
               for (;;) {
                 const sel = selectAuthProfile({
                   cfg: params.config,
@@ -1751,12 +2264,15 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                   provider,
                   modelId,
                   ...(activePoolId ? { poolId: activePoolId } : {}),
-                  ...(allowedProfileIds !== undefined ? { allowedProfiles: allowedProfileIds } : {}),
+                  ...(selectableProfileIds !== undefined ? { allowedProfiles: selectableProfileIds } : {}),
+                  ...(params.allowedInOrder ? { allowedInOrder: true } : {}),
                   preferredProfile: effectivePreferredProfileId,
                   preferredSource,
                   exclude: triedProfiles,
                   allowCooldownProbe: cooldownProbeAvailable,
                   routableFor: "chat",
+                  ...(explicitModelUse ? { use: explicitModelUse } : {}),
+                  ...(choosesForTurn ? { turnContext } : {}),
                   isPastPlanStop,
                   // A session leaving its account at a real limit goes where the placer says, not to the first
                   // free account; any other pass-over (a model the account refuses, a transient error, a run that
@@ -1840,6 +2356,22 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
             // usable one. A genuine rate-limit on the current account therefore moves
             // off it immediately (no same-account retry). Returns false when nothing
             // else is usable, so the caller falls through to model fallback / surface.
+            /**
+             * Whether a refused recommendation is left without asking the next account for it: the connection doesn't
+             * have the model, or the next account would bill for what this one served on the model before it.
+             */
+            const leavesRefusedModelAtOnce = (reason: FailoverReason | null): boolean =>
+              (params.onModelRefusal === "leave" && reason === "model_not_found") ||
+              (params.onModelRefusal !== undefined &&
+                reason === "model_unavailable_on_account" &&
+                newDefaultWouldBill({
+                  cfg: params.config,
+                  store: authStore,
+                  provider,
+                  modelId,
+                  ...(lastProfileId ? { onAccount: lastProfileId } : {}),
+                  ...(params.poolId?.trim() ? { poolId: params.poolId.trim() } : {}),
+                }));
             const advanceAuthProfile = async (reason?: FailoverReason | null): Promise<boolean> => {
               const leaving = lastProfileId;
               const leavingUnavailable = typeof leaving === "string" && unavailableProfiles.has(leaving);
@@ -1866,6 +2398,17 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                 !pinnedGoneOrUnavailable &&
                 !(typeof leaving === "string" && routerPausedProfiles.has(leaving)) &&
                 !isProfileUnavailableForModel(authStore, preferredProfileId, modelId)
+              ) {
+                return false;
+              }
+              if (
+                staysOnAccountAtLimit({
+                  store: authStore,
+                  profileId: leaving,
+                  provider,
+                  modelId,
+                  limitedNow: reason === "rate_limit" || (typeof leaving === "string" && limitedProfiles.has(leaving)),
+                })
               ) {
                 return false;
               }
@@ -1897,6 +2440,8 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                     from: movedFrom,
                     to: sel.profileId,
                     cause: moveCause,
+                    facts: accountMoveFacts({ store: authStore, from: movedFrom, to: sel.profileId, modelId }),
+                    ...leftRoute(movedFrom),
                   });
                   rowAccount = sel.profileId;
                 }
@@ -1910,10 +2455,40 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                   unavailable: pinnedGoneOrUnavailable,
                   busy: busyProfileId === preferredProfileId,
                 });
+              } else if (pinGaveWay) {
+                notifyPinYield(pinGaveWay.profileId, sel.profileId, pinGaveWay.why);
               } else if (sel.yieldedFromPin) {
                 notifyPinYield(sel.yieldedFromPin, sel.profileId);
               }
               return true;
+            };
+
+            // Another account answers in place of the chat's own, after a short overload, say: the chat's history is in
+            // that one's cache now, so the chat stays there.
+            const stayOnAnsweringAccount = (): void => {
+              const answering = lastProfileId;
+              const movedFrom = mayStay
+                ? placedAccountFellOver({
+                    store: authStore,
+                    startedOn: rowAccount,
+                    startedOnSource: "auto",
+                    servedOn: answering,
+                  })
+                : undefined;
+              if (!movedFrom || !answering) {
+                return;
+              }
+              rowAccount = answering;
+              void persistSessionAccountMove({
+                config: params.config,
+                sessionKey: params.sessionKey,
+                ...(params.agentId ? { agentId: params.agentId } : {}),
+                from: movedFrom,
+                to: answering,
+                cause: "unavailable",
+                facts: accountMoveFacts({ store: authStore, from: movedFrom, to: answering, modelId }),
+                ...leftRoute(movedFrom),
+              });
             };
 
             let initialSelection: AccountSelection | null;
@@ -1946,7 +2521,36 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
               throwAuthProfileFailover({ allInCooldown: true });
             } else if (initialSelection.yieldedFromPin) {
               notifyPinYield(initialSelection.yieldedFromPin, initialSelection.profileId);
+            } else if (
+              // The user's account was passed over before it was asked, for no rest: it refused this model, its sign-in
+              // gave no key, or it is paused or switched off. A router's plain connection is served by its accounts.
+              preferredSource === "user" &&
+              preferredProfileId &&
+              initialSelection.profileId &&
+              initialSelection.profileId !== preferredProfileId &&
+              (effectiveAllowedProfileIds === undefined || effectiveAllowedProfileIds.includes(preferredProfileId)) &&
+              normalizeProviderIdForAuth(authStore.profiles?.[preferredProfileId]?.provider ?? "") ===
+                normalizeProviderIdForAuth(provider) &&
+              !isRouterConnectionAccount(authStore, preferredProfileId)
+            ) {
+              notifyPinYield(preferredProfileId, initialSelection.profileId, {
+                unavailable: true,
+                noLimit: !movesAtLimit(preferredProfileId),
+              });
             }
+            const chatFastRow = params.chatFastMode ? readSessionAccountChoice(params) : undefined;
+            const startedOnProfileId = lastProfileId;
+            const attemptFastMode = () =>
+              resolveRunFastMode({
+                fastMode: params.fastMode,
+                ...(params.chatFastMode ? { chatFastMode: true as const } : {}),
+                ...(chatFastRow ? { row: chatFastRow } : {}),
+                onHandedModel: provider === runModelRef.provider && modelId === runModelRef.model,
+                handedAccount: preferredProfileId,
+                startedOn: startedOnProfileId,
+                account: lastProfileId,
+                kindOf: (profileId) => accountKindOfStoredProfile(authStore, profileId, modelId),
+              });
 
             const maybeRefreshRuntimeAuthForAuthError = async (
               errorText: string,
@@ -2069,6 +2673,9 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                     bashElevated: params.bashElevated,
                     extraSystemPrompt: params.extraSystemPrompt,
                     ownerNumbers: params.ownerNumbers,
+                    operatorPickedModel: params.operatorPickedModel,
+                    onlyAccountId: params.onlyAccountId,
+                    poolId: activePoolId,
                   }),
                   sessionId: params.sessionId,
                   sessionFile: params.sessionFile,
@@ -2142,6 +2749,8 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
               // happen after the embedded session exists but before prompt submission,
               // so merely returning from an attempt is not evidence that a turn exists.
               let turnPersisted = params.resumeFailedTurn === true;
+              // Whether any try of this turn wrote words or called a tool, one before this run took it over included.
+              let turnHadBegun = params.resumeFailedTurn === true && params.onlyAccountId === undefined;
               let checkedPostCompactionHoldThisRun = false;
               const markTurnPersisted = () => {
                 if (turnPersisted) {
@@ -2330,6 +2939,8 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                       abortSignal: params.abortSignal,
                       runCheckAttempt: async ({ inputSystemEntry, attempt: checkAttemptIndex }) => {
                         const checkRunId = `${params.runId}:post-compaction-check:${checkAttemptIndex}`;
+                        // The check has no start id of its own, so it goes by its run id; the turn's notes hold in it.
+                        carryShareMemberWordsOver({ ...params, turnStartId: checkRunId });
                         // Not `hostedOwnerTurn`: the runtime starts this check, not the owner.
                         const releaseCheckTurnOrigin = holdRunTurnOrigin(
                           checkRunId,
@@ -2407,7 +3018,11 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                             listedModelCost: effectiveModel.cost,
                             authProfileId: lastProfileId,
                             ...(activePoolId ? { poolId: activePoolId } : {}),
-                            ...(allowedProfileIds !== undefined ? { allowedProfileIds } : {}),
+                            ...(effectiveAllowedProfileIds !== undefined
+                              ? { allowedProfileIds: effectiveAllowedProfileIds }
+                              : {}),
+                            ...(params.keepSessionAccount ? { keepSessionAccount: true } : {}),
+                            ...(params.operatorPickedModel ? { operatorPickedModel: true } : {}),
                             credentialType,
                             accountKind,
                             authProfileIdSource:
@@ -2417,7 +3032,7 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                             agentId: workspaceResolution.agentId,
                             legacyBeforeAgentStartResult,
                             thinkLevel,
-                            fastMode: params.fastMode,
+                            fastMode: attemptFastMode(),
                             verboseLevel: params.verboseLevel,
                             reasoningLevel: params.reasoningLevel,
                             toolResultFormat: resolvedToolResultFormat,
@@ -2465,11 +3080,13 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                           usage: toNormalizedUsage(usageAccumulator),
                         },
                         aborted: true,
+                        ...(params.discardAbortedTurnWithoutReply ? {} : { stoppedBeforePrompt: true as const }),
                       },
                     };
                   }
                 }
-                const attempt = await runEmbeddedAttempt({
+                const acted = watchTurnAttempt(params.runId);
+                const ownAttempt = await runEmbeddedAttempt({
                   sessionId: params.sessionId,
                   sessionKey: params.sessionKey,
                   trigger: params.trigger,
@@ -2500,10 +3117,10 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                   // Stamp the observing model so the projection carries tokenizer
                   // provenance (#503): a count taken here is evidence only inside
                   // this model's family.
-                  onProviderPromptTokens: params.onProviderPromptTokens
-                    ? (promptTokens: number) =>
-                        params.onProviderPromptTokens?.(promptTokens, { provider, model: modelId })
-                    : undefined, // secret-scan-ok -- token callback
+                  onProviderPromptTokens: /* secret-scan-ok */ (promptTokens: number) => {
+                    stayOnAnsweringAccount();
+                    params.onProviderPromptTokens?.(promptTokens, { provider, model: modelId });
+                  },
                   preDispatchFallbackTransition: params.preDispatchFallbackTransition,
                   fallbackTransition: params.fallbackTransition,
                   currentChannelId: params.currentChannelId,
@@ -2540,10 +3157,36 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                   listedModelCost: effectiveModel.cost,
                   authProfileId: lastProfileId,
                   ...(activePoolId ? { poolId: activePoolId } : {}),
-                  ...(allowedProfileIds !== undefined ? { allowedProfileIds } : {}),
+                  ...(effectiveAllowedProfileIds !== undefined
+                    ? { allowedProfileIds: effectiveAllowedProfileIds }
+                    : {}),
+                  ...(params.keepSessionAccount ? { keepSessionAccount: true } : {}),
+                  ...(params.operatorPickedModel ? { operatorPickedModel: true } : {}),
+                  ...(params.onlyAccountId ? { onlyAccountId: params.onlyAccountId } : {}),
                   skipPreContentRetry: Boolean(
                     lastProfileId && isProfileUnavailableForModel(authStore, lastProfileId, modelId),
                   ),
+                  canLeaveLimitedAccount: canLeaveLimitedAccount({
+                    provider,
+                    profileId: lastProfileId,
+                    pinned: preferredSource === "user" && lastProfileId === preferredProfileId,
+                    // The walk has no model left once this run is held to the chat's own account
+                    // (`routeAccount.onRemoved`).
+                    hasNextModel:
+                      params.authProfileProbe === true || (params.callerHasNextCandidate === true && !ownAccount),
+                    // Where the provider allows no move at a limit, its other accounts are nowhere to go.
+                    candidates: staysOnAccountAtLimit({
+                      store: authStore,
+                      profileId: lastProfileId,
+                      provider,
+                      modelId,
+                      limitedNow: true,
+                    })
+                      ? []
+                      : profileCandidates,
+                    tried: triedProfiles,
+                    isUnavailable: (id) => isProfileUnavailableForModel(authStore, id, modelId),
+                  }),
                   credentialType,
                   accountKind,
                   authProfileIdSource:
@@ -2553,7 +3196,7 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                   agentId: workspaceResolution.agentId,
                   legacyBeforeAgentStartResult,
                   thinkLevel,
-                  fastMode: params.fastMode,
+                  fastMode: attemptFastMode(),
                   verboseLevel: params.verboseLevel,
                   reasoningLevel: params.reasoningLevel,
                   toolResultFormat: resolvedToolResultFormat,
@@ -2594,6 +3237,12 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                   promptDryRun: params.promptDryRun,
                   compactOnly: params.compactOnly,
                 });
+                const attempt = withEarlierSends(params.runId, ownAttempt);
+                turnHadBegun ||=
+                  attempt.assistantTexts.length > 0 ||
+                  attempt.toolMetas.length > 0 ||
+                  assistantMessageHasOutputOrToolCall(attempt.lastAssistant);
+                acted.ended(turnHadBegun);
                 // A dry run (`run/prompt-dry-run.ts`) answered itself: nothing
                 // was dispatched, so there is no result to assess, no account
                 // to mark good or bad and no usage to keep.
@@ -2640,6 +3289,9 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                           bashElevated: params.bashElevated,
                           extraSystemPrompt: params.extraSystemPrompt,
                           ownerNumbers: params.ownerNumbers,
+                          operatorPickedModel: params.operatorPickedModel,
+                          onlyAccountId: params.onlyAccountId,
+                          poolId: activePoolId,
                         }),
                         request: params.compactOnly,
                         checkpoint: attempt.compactionCacheCallCheckpoint,
@@ -2736,6 +3388,7 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                       `${attempt.modelSwitchRequest.provider}/${attempt.modelSwitchRequest.model} ` +
                       `runId=${params.runId} sessionKey=${params.sessionKey ?? "?"}`,
                   );
+                  noteSaidBeforeSwitch(params.runId, attempt);
                   throw new ModelSwitchRequest({
                     from: { provider, model: modelId },
                     target: attempt.modelSwitchRequest,
@@ -2988,12 +3641,16 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                           bashElevated: params.bashElevated,
                           extraSystemPrompt: params.extraSystemPrompt,
                           ownerNumbers: params.ownerNumbers,
+                          operatorPickedModel: params.operatorPickedModel,
+                          onlyAccountId: params.onlyAccountId,
+                          poolId: activePoolId,
                         }),
                         runId: params.runId,
                         operationId: overflowCompactionOperationId,
                         trigger: "overflow",
                         ...(observedOverflowTokens !== undefined ? { currentTokenCount: observedOverflowTokens } : {}),
                         diagId: overflowDiagId,
+                        ...(params.keepSessionAccount ? { keepSessionAccount: true } : {}),
                         attempt: overflowCompactionAttempts,
                         maxAttempts: MAX_OVERFLOW_COMPACTION_ATTEMPTS,
                         // The attempt already made the summary from the turn's own request.
@@ -3117,6 +3774,15 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                         log.warn(`enqueueSystemEvent failed after auto-compaction: ${String(eventErr)}`);
                       }
                       continue;
+                    }
+                    const heldFailure = heldAccountSummaryFailure({
+                      onlyAccountId: params.onlyAccountId,
+                      result: compactResult,
+                      provider,
+                      model: modelId,
+                    });
+                    if (heldFailure) {
+                      throw heldFailure;
                     }
                     log.warn(
                       `auto-compaction failed for ${provider}/${modelId}: ${compactResult.reason ?? "nothing to compact"}`,
@@ -3450,8 +4116,7 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                   }
                   // A refused recommendation is answered on the connection that refused it, by its provider's next
                   // model: asking the next connection for the same model could move a plan's turn onto a key that bills.
-                  const leavesModelAtOnce =
-                    params.onModelRefusal === "leave" && promptFailoverReason === "model_not_found";
+                  const leavesModelAtOnce = leavesRefusedModelAtOnce(promptFailoverReason);
                   if (promptFailoverFailure && !leavesModelAtOnce && (await advanceAuthProfile(promptFailoverReason))) {
                     logPromptFailoverDecision("rotate_profile");
                     if (!promptOutboundError) {
@@ -3681,8 +4346,7 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                   }
 
                   // As on the prompt side: the recommendation's refusal stays on the connection that gave it.
-                  const leavesModelAtOnce =
-                    params.onModelRefusal === "leave" && assistantFailoverReason === "model_not_found";
+                  const leavesModelAtOnce = leavesRefusedModelAtOnce(assistantFailoverReason);
                   const rotated = !leavesModelAtOnce && (await advanceAuthProfile(assistantFailoverReason));
                   if (rotated) {
                     logAssistantFailoverDecision("rotate_profile");
@@ -3692,7 +4356,24 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                     continue;
                   }
 
-                  if (fallbackConfigured || (params.onModelRefusal && isModelRefusalReason(assistantFailoverReason))) {
+                  const restUntil =
+                    assistantFailureVerdict && !assistantFailureVerdict.rescued
+                      ? assistantFailureVerdict.routerPausedUntil
+                      : undefined;
+                  const waitsForRest =
+                    restUntil !== undefined &&
+                    !modelsBehind &&
+                    !routerRest.waited &&
+                    !aborted &&
+                    turnPersisted &&
+                    attempt.assistantTexts.length === 0 &&
+                    !assistantMessageHasOutputOrToolCall(lastAssistant) &&
+                    routerRestWaitMs(restUntil, Date.now()) !== undefined &&
+                    waitsOutRouterRest(params, turnOrigin);
+                  if (
+                    !waitsForRest &&
+                    (fallbackConfigured || (params.onModelRefusal && isModelRefusalReason(assistantFailoverReason)))
+                  ) {
                     await maybeBackoffBeforeOverloadFailover(assistantFailoverReason);
                     // Prefer formatted error message (user-friendly) over raw errorMessage
                     const message =
@@ -3734,6 +4415,45 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                       profileId: lastProfileId,
                       status,
                       ...(assistantRetryAfterMs !== undefined ? { retryAfterMs: assistantRetryAfterMs } : {}),
+                    });
+                  }
+                  if (waitsForRest) {
+                    routerRest.pending = { until: restUntil, provider, model: modelId };
+                  }
+                  if (routerRest.waited && assistantFailoverReason === "overloaded") {
+                    routerRest.failure = routerRestFailure({
+                      provider: activeErrorContext.provider,
+                      model: activeErrorContext.model,
+                      error: lastAssistant?.errorMessage?.trim() || "Overloaded",
+                    });
+                  }
+                  // Also with a wait pending: one the router asks too long for never starts. A wait that does start
+                  // says so itself (`provider_wait`), and that is what the queue goes by then.
+                  if (
+                    assistantFailoverReason === "overloaded" &&
+                    !aborted &&
+                    !routerRest.waited &&
+                    turnPersisted &&
+                    isInsideTeammateRun(params, turnOrigin)
+                  ) {
+                    overloadedEnd = turnHadBegun ? "partway" : "at-once";
+                  }
+                  if (!aborted && !waitsForRest && !isIsolatedAuthProfileProbe) {
+                    refusedTurn = describeRefusedTurn({
+                      cfg: params.config,
+                      store: authStore,
+                      ...(activePoolId ? { poolId: activePoolId } : {}),
+                      provider,
+                      model: modelId,
+                      error: lastAssistant?.errorMessage?.trim() || "LLM request failed.",
+                      ...(assistantFailoverReason ? { reason: assistantFailoverReason } : {}),
+                      ...(attemptProfileId ? { profileId: attemptProfileId } : {}),
+                      requiresImageInput: turnCarriesImageInput({ prompt: params.prompt, images: params.images }),
+                      requiresTools: params.disableTools !== true,
+                      context: turnContext,
+                      sandboxed: isSandboxedSession(),
+                      runId: params.runId,
+                      ownMessage: isOperatorRun(params, turnOrigin),
                     });
                   }
                   logAssistantFailoverDecision("surface_error");
@@ -3821,9 +4541,13 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                       bashElevated: params.bashElevated,
                       extraSystemPrompt: params.extraSystemPrompt,
                       ownerNumbers: params.ownerNumbers,
+                      operatorPickedModel: params.operatorPickedModel,
+                      onlyAccountId: params.onlyAccountId,
+                      poolId: activePoolId,
                     }),
                     runId: params.runId,
                     diagId: localCompactionDiagId,
+                    ...(params.keepSessionAccount ? { keepSessionAccount: true } : {}),
                     operationId: localCompactionOperationId,
                     trigger: "local_player_one",
                     mechanism: request.mechanism,
@@ -3971,6 +4695,15 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                     }
                   }
                   if (attempt.playerOneCompactionPaused) {
+                    const heldFailure = heldAccountSummaryFailure({
+                      onlyAccountId: params.onlyAccountId,
+                      result: compactResult,
+                      provider,
+                      model: modelId,
+                    });
+                    if (heldFailure) {
+                      throw heldFailure;
+                    }
                     const pausedResolution = playerOneCompactionContinuationGate.resolvePausedCompaction({
                       ...compactResult,
                       cause: request.cause,
@@ -4034,26 +4767,50 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                 // The turn's shape and its last measured request on the
                 // session's row, so a compaction after a restart repeats it and
                 // idle can be timed from it (run/session-last-turn-store.ts).
-                const endMovedFrom = placedAccountMovedAtLimit({
-                  store: authStore,
-                  startedOn: rowAccount ?? preferredProfileId,
-                  startedOnSource: preferredSource,
-                  servedOn: lastProfileId,
-                  limitedThisRun: limitedProfiles,
-                  unavailableThisRun: unavailableProfiles,
-                  provider,
-                  modelId,
-                });
+                const limitMovedFrom = params.keepSessionAccount
+                  ? undefined
+                  : placedAccountMovedAtLimit({
+                      store: authStore,
+                      startedOn: rowAccount ?? preferredProfileId,
+                      startedOnSource: preferredSource,
+                      servedOn: lastProfileId,
+                      limitedThisRun: limitedProfiles,
+                      unavailableThisRun: unavailableProfiles,
+                      provider,
+                      modelId,
+                    });
+                const endMovedFrom =
+                  limitMovedFrom ??
+                  (mayStay
+                    ? placedAccountFellOver({
+                        store: authStore,
+                        startedOn: rowAccount,
+                        startedOnSource: "auto",
+                        servedOn: lastProfileId,
+                      })
+                    : undefined);
                 await persistSessionLastTurn({
                   run: params,
                   sessionIdUsed,
                   reply: lastAssistant,
                   authProfileId: lastProfileId,
-                  // The placed account, when the run moved off it at a limit or unavailability:
-                  // the session keeps the account it moved to, and never goes back.
+                  // The placed account, when another one answered in its place, for whatever reason:
+                  // the session keeps the account it moved to.
                   // A move already written when the run left it (above) is not written twice.
                   accountMovedFrom: endMovedFrom,
-                  ...(endMovedFrom && (unavailableProfiles.has(endMovedFrom) || !authStore.profiles?.[endMovedFrom])
+                  ...(leftRoute(endMovedFrom).fromRoute ? { accountMovedFromRoute: true } : {}),
+                  ...(endMovedFrom && lastProfileId
+                    ? {
+                        accountMoveFacts: accountMoveFacts({
+                          store: authStore,
+                          from: endMovedFrom,
+                          to: lastProfileId,
+                          modelId,
+                        }),
+                      }
+                    : {}),
+                  ...(endMovedFrom &&
+                  (!limitMovedFrom || unavailableProfiles.has(endMovedFrom) || !authStore.profiles?.[endMovedFrom])
                     ? { accountMoveCause: "unavailable" as const }
                     : {}),
                 });
@@ -4061,6 +4818,8 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                 const payloads = params.suppressAssistantDisplay
                   ? []
                   : buildEmbeddedRunPayloads({
+                      earlierTexts: textsBeforeSwitch(params.runId),
+                      lastAssistantIsEarlier: lastSpokeBeforeSwitch(params.runId, attempt),
                       assistantTexts: attempt.assistantTexts,
                       toolMetas: attempt.toolMetas,
                       lastAssistant: attempt.lastAssistant,
@@ -4076,7 +4835,14 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                       inlineToolResultsAllowed: false,
                       didSendViaMessagingTool: attempt.didSendViaMessagingTool,
                       didSendDeterministicApprovalPrompt: attempt.didSendDeterministicApprovalPrompt,
-                      ...(modelLimitTurnText ? { failureText: modelLimitTurnText } : {}),
+                      // A second refusal after a wait says so in its own words.
+                      ...(routerRest.failure
+                        ? { failureText: routerRest.failure.text }
+                        : refusedTurn?.text
+                          ? { failureText: refusedTurn.text }
+                          : modelLimitTurnText
+                            ? { failureText: modelLimitTurnText }
+                            : {}),
                     });
                 const malformedToolCall = detectMalformedToolCall(attempt.lastAssistant);
 
@@ -4121,6 +4887,17 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                 // A terminal assistant error can resolve here when no sibling or model
                 // fallback is available. Only successful attempts may set lastGood or
                 // clear the profile's recorded failure state via markAuthProfileUsed.
+                // What the account is known to offer, for a harness's start on a newly recommended model: a reply that
+                // came back, not a turn stopped or refused on the way.
+                if (
+                  lastProfileId &&
+                  !aborted &&
+                  !promptError &&
+                  lastAssistant &&
+                  lastAssistant.stopReason !== "error"
+                ) {
+                  noteModelServedByAccount({ provider, modelId, profileId: lastProfileId });
+                }
                 if (lastProfileId && lastAssistant?.stopReason !== "error") {
                   await markAuthProfileUsed({
                     store: authStore,
@@ -4244,6 +5021,8 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
               await contextEngine.dispose?.();
             }
           },
+          // Only the second pass can be withdrawn here: a first one starts and aborts early, as every run does.
+          () => (routerRest.waited ? params.abortSignal : undefined),
         ),
         // The global lane is where a turn waits behind other sessions' runs:
         // `main` is a few wide and FIFO (protocol test 3: 82 s behind four).
@@ -4256,7 +5035,16 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
           // boundary that knows OAuth/account/thinking/overflow retries are exhausted
           // for the model. Throws stay non-terminal because the outer model-fallback
           // or caller recovery loop may still continue under the same runId.
-          emitResolvedRunTerminalError(params, terminalError, trackedOnAgentEvent, queuedResult.meta);
+          emitResolvedRunTerminalError(
+            params,
+            terminalError,
+            trackedOnAgentEvent,
+            queuedResult.meta,
+            routerRest.failure
+              ? { ...routerRest.failure.card, ...(refusedTurn ? { noAnswer: refusedTurn.card.noAnswer } : {}) }
+              : refusedTurn?.card,
+            overloadedEnd,
+          );
         } else if (
           queuedResult.meta.stopReason === "timeout" &&
           !(params.deferAttemptTimeoutLifecycle === true && queuedResult.meta.abortReason === "candidate_timeout")
@@ -4301,6 +5089,9 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
     releaseInboundReadGrant?.();
     releaseTurnOrigin?.();
     releaseOperatorText();
+    releaseOperatorTypedText();
   });
+  // A run that throws keeps the record: the turn may go on from it on another model.
+  forgetSaidBeforeSwitch(params.runId);
   return result;
 }

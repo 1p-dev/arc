@@ -42,6 +42,12 @@ import type {
 import { listProjectsForEntity } from "../../../projects/store.js";
 import type { InputProvenance } from "../../../sessions/input-provenance.js";
 import type { WorkspaceCallerContext } from "../../../workspaces/access.js";
+import {
+  SHARE_MEMBER_IN_TURN,
+  SHARE_WAKE_TURN,
+  shareMemberWordsInTurn,
+  shareWakeWithoutOperatorWords,
+} from "../../share-member-turn.js";
 import { jobNoticeProvenance } from "../../turn-origin.js";
 
 /**
@@ -309,6 +315,18 @@ export const JobProvideInputInput = {
   },
 } as const;
 
+/** `SHARE_MEMBER_IN_TURN` for a job's question: it has no answer button and no Inbox row, so only the chat answers it. */
+const JOB_STILL_WAITING =
+  "Not passed on, and the job is still waiting. What a member of a share sent has joined this turn, so nothing can be " +
+  "answered in the operator's name for the rest of this turn. Tell the operator now that the job is still waiting for " +
+  "their decision, and that they can give it by typing it again here in their next message.";
+
+/** `SHARE_WAKE_TURN` for a job's question. */
+const JOB_WAITS_FOR_OPERATOR =
+  "Not passed on, and the job is still waiting. A share started this turn, and the operator has typed nothing in it " +
+  "yet. Tell the operator now that the job is still waiting for their decision, and that they can give it by typing " +
+  "it here.";
+
 export function createJobProvideInputTool(
   subagentRun?: SubagentRunFn,
   workspaceDir: string = process.cwd(),
@@ -329,6 +347,12 @@ export function createJobProvideInputTool(
         answer: string;
         workflow?: FlowdownCompileWorkflowRequest;
       };
+      if (shareMemberWordsInTurn(callerContext.sessionId)) {
+        return err(SHARE_MEMBER_IN_TURN.code, JOB_STILL_WAITING);
+      }
+      if (shareWakeWithoutOperatorWords(callerContext.sessionId)) {
+        return err(SHARE_WAKE_TURN.code, JOB_WAITS_FOR_OPERATOR);
+      }
       const transition = await withJobLock(jobId, async () => {
         const job = await getJob(jobId);
         if (!job) {

@@ -222,6 +222,8 @@ export type ProfileUsageStats = {
 /** One per-model cooldown window recorded under `ProfileUsageStats.modelCooldowns`. */
 export type ProfileModelCooldown = {
   until: number;
+  /** The refusal stated `until`. Absent: Arc's own pause, or not known. */
+  untilGiven?: true;
   reason: string;
   traceId?: string;
   upstreamError?: string;
@@ -358,6 +360,21 @@ export type AccountKindPlaces = {
    * read it to offer the step again.
    */
   stepOpenAt?: number;
+  /**
+   * With the step open: every use waits for the operator's answer, one that
+   * cannot bill included (a router moved to another address, router-moved.ts).
+   */
+  everyUseWaits?: true;
+  /**
+   * The operator corrected the account to be on a plan and left Chat off: a coding harness doesn't start on it by itself
+   * though it no longer bills. Gone once Chat is switched on (`gateway/harness-pool/corrected-plan.ts`).
+   */
+  harnessesWaitForChat?: true;
+  /**
+   * When the account was added, its last step answered, or an answer about it corrected, whichever is latest (ms). The
+   * upgrade notice's grant from before that is not for it (gateway/routable-keys-notice.ts).
+   */
+  settledAt?: number;
 };
 
 export type AuthProfileIdRepairResult = {

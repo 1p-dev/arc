@@ -70,6 +70,15 @@ describe("agent-runner-utils", () => {
     });
   });
 
+  it("reads the fallbacks for the channel the message's route was read for", () => {
+    hoisted.resolveRunModelFallbacksOverrideMock.mockReturnValue(["fallback-model"]);
+    const routedAs = { messageChannel: "telegram", surface: "messaging" };
+
+    resolveModelFallbackOptions(makeRun({ routedAs }));
+
+    expect(hoisted.resolveRunModelFallbacksOverrideMock).toHaveBeenCalledWith(expect.objectContaining({ routedAs }));
+  });
+
   it("passes through missing agentId for helper-based fallback resolution", () => {
     hoisted.resolveRunModelFallbacksOverrideMock.mockReturnValue(["fallback-model"]);
     const run = makeRun({ agentId: undefined });
@@ -122,6 +131,38 @@ describe("agent-runner-utils", () => {
     });
 
     expect(resolved).toMatchObject({ senderIsOwner: false, ownerAuthoritySource: "none" });
+  });
+
+  it("tells the run when its pool only stands in for pools that can't be read", () => {
+    const base = { provider: "openai", model: "gpt-4.1", runId: "run-1", authProfile: {} };
+    const standIn = { poolId: "default", source: "default" as const };
+
+    expect(
+      buildEmbeddedRunBaseParams({
+        ...base,
+        run: makeRun({ poolId: "default", resolvedPool: { ...standIn, storeUnavailableFenced: true } }),
+      }),
+    ).toMatchObject({ poolId: "default", poolStoreUnavailableFenced: true });
+    expect(
+      buildEmbeddedRunBaseParams({ ...base, run: makeRun({ poolId: "default", resolvedPool: standIn }) }),
+    ).not.toHaveProperty("poolStoreUnavailableFenced");
+  });
+
+  it("hands the run the chat's fast mode switch, and not to a model that stands in", () => {
+    const build = (fastMode: boolean, extra: { model?: string; fallback?: true } = {}) =>
+      buildEmbeddedRunBaseParams({
+        run: makeRun({ fastMode }),
+        provider: "openai",
+        model: "gpt-4.1",
+        runId: "run-1",
+        authProfile: resolveProviderScopedAuthProfile({ provider: "openai", primaryProvider: "openai" }),
+        ...extra,
+      });
+
+    expect(build(true)).toMatchObject({ chatFastMode: true });
+    expect(build(true, { model: "gpt-4.1-mini" })).not.toHaveProperty("chatFastMode");
+    expect(build(true, { fallback: true })).not.toHaveProperty("chatFastMode");
+    expect(build(false, { fallback: true })).toMatchObject({ fastMode: false });
   });
 
   it("builds embedded run base params with auth profile and run metadata", () => {

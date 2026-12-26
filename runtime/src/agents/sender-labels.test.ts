@@ -10,9 +10,12 @@ import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import { convertToLlm } from "@earendil-works/pi-coding-agent/core/messages";
 import { SessionManager } from "@earendil-works/pi-coding-agent/core/session-manager";
 import { afterEach, describe, expect, it } from "vitest";
+import { appInputProvenance } from "../apps/permissions/index.js";
+import { platformCallerInputProvenance } from "../gateway/platform-caller.js";
 import { appendInjectedUserMessageToTranscript } from "../gateway/server-methods/chat-transcript-inject.js";
 import type { InputProvenance } from "../sessions/input-provenance.js";
 import {
+  ARC_APP_MODEL_MARKER,
   buildFlowModelMarker,
   buildHttpApiModelMarker,
   buildRemoteAuthorModelMarker,
@@ -21,6 +24,7 @@ import {
   MID_TURN_MCP_HARNESS_HEADER,
   MID_TURN_REMOTE_AUTHOR_HEADER,
   OWNER_PRIVATE_AUTHOR_MODEL_MARKER,
+  PLATFORM_CALLER_MODEL_MARKER,
   type RemoteSpeakerContact,
   type TeamChatRemoteAuthor,
   UNNAMED_REMOTE_AUTHOR_MODEL_MARKER,
@@ -44,6 +48,7 @@ import { __testingPendingSteers } from "./steering-pending.js";
 import {
   buildMidTurnInterSessionHeader,
   formatMidTurnSteerText,
+  MID_TURN_CHANNEL_SENDER_HEADER,
   MID_TURN_CUSTOM_TYPE,
   MID_TURN_RUNTIME_HEADER,
   MID_TURN_USER_HEADER,
@@ -58,6 +63,15 @@ const member = (name: string): InputProvenance =>
     participantId: "22222222-2222-4222-8222-222222222222",
     profile: { displayName: name, installation: "Horizon" },
     agent: { name: "Counsel" },
+  });
+/** What the runtime records for an Arc app's message; the owner's own app is one a device with owner authority opened. */
+const arcApp = (openedByOwner: boolean): InputProvenance =>
+  appInputProvenance({
+    source: "arc",
+    name: "arc-live",
+    scopeProjectId: "00000000-0000-0000-0000-000000000000",
+    credential: "app-test",
+    ...(openedByOwner ? { mintedByOwner: true as const } : {}),
   });
 const CONTACT: TeamChatRemoteAuthor = { kind: "human", displayName: "Dana", peerId: "peer-1" };
 
@@ -85,9 +99,16 @@ const SENDERS: Array<{
     provenance: { kind: "external_user", sourceChannel: "openai-http", app: { name: "Raycast" } } as InputProvenance,
     label: buildHttpApiModelMarker({ name: "Raycast" }),
     joined: (text) =>
-      formatMidTurnSteerText(text, "user", undefined, undefined, false, undefined, undefined, {
-        app: { name: "Raycast" },
-      }),
+      formatMidTurnSteerText(
+        text,
+        "user",
+        undefined,
+        undefined,
+        false,
+        undefined,
+        undefined,
+        buildHttpApiModelMarker({ name: "Raycast" }),
+      ),
   },
   {
     name: "a flow",
@@ -100,6 +121,29 @@ const SENDERS: Array<{
     joined: (text) =>
       formatMidTurnSteerText(text, "user", undefined, undefined, false, undefined, { name: "Digest", runId: "r1" }),
   },
+  {
+    name: "an Arc app that is not the owner's",
+    provenance: arcApp(false),
+    label: ARC_APP_MODEL_MARKER,
+    joined: (text) =>
+      formatMidTurnSteerText(text, "user", undefined, undefined, false, undefined, undefined, ARC_APP_MODEL_MARKER),
+  },
+  {
+    name: "a software caller",
+    provenance: platformCallerInputProvenance(),
+    label: PLATFORM_CALLER_MODEL_MARKER,
+    joined: (text) =>
+      formatMidTurnSteerText(
+        text,
+        "user",
+        undefined,
+        undefined,
+        false,
+        undefined,
+        undefined,
+        PLATFORM_CALLER_MODEL_MARKER,
+      ),
+  },
 ];
 
 const HARNESS: TeamChatRemoteAuthor = { kind: "agent", displayName: "Claude Code", peerId: "mcp:ak_1" };
@@ -111,6 +155,8 @@ const OURS: string[] = [
   UNNAMED_REMOTE_AUTHOR_MODEL_MARKER,
   HTTP_API_MODEL_MARKER,
   buildHttpApiModelMarker({ name: "Shortcuts" }),
+  ARC_APP_MODEL_MARKER,
+  PLATFORM_CALLER_MODEL_MARKER,
   buildFlowModelMarker({ name: "Nightly", runId: "r2" }),
   buildRemoteAuthorModelMarker({ kind: "agent", displayName: "Player One", peerId: "peer-9" }, VERIFIED),
   buildRemoteAuthorModelMarker({ kind: "human", displayName: "Sam", peerId: "peer-9" }),
@@ -124,6 +170,7 @@ const OURS: string[] = [
   buildHarnessManagerModelMarker("Ops lead"),
   buildHarnessPairedPeerModelMarker("Hawk", "Ops lead"),
   MID_TURN_USER_HEADER,
+  MID_TURN_CHANNEL_SENDER_HEADER,
   MID_TURN_RUNTIME_HEADER,
   MID_TURN_FLOW_HEADER,
   MID_TURN_REMOTE_AUTHOR_HEADER,
@@ -188,6 +235,14 @@ describe.each(SENDERS)("words of $name", ({ provenance, label, joined }) => {
     expect(textOf(replayed[0])).toBe(steered);
     expect(steered.split(label)).toHaveLength(2);
   });
+});
+
+it.each([
+  ["a flow's label", buildFlowModelMarker({ name: "Nightly", runId: "r2" })],
+  ["a harness's label", buildRemoteAuthorModelMarker(HARNESS)],
+])("%s in a name written as JSON does not read as ours", (_name, label) => {
+  const details = JSON.stringify({ name: label });
+  expect(neutralizeOutsideText(details)).toBe(details.replace("[", "("));
 });
 
 /** The text a model reads, whichever messages it is in. */
@@ -346,6 +401,45 @@ describe("what stays as it is", () => {
     expect(formatMidTurnSteerText(quoted, "user")).toBe(`${MID_TURN_USER_HEADER}\n\n${quoted}`);
   });
 
+  it("the words of an app the owner opened, stored and joined to the owner's turn", () => {
+    const messages = [row(quoted, arcApp(true))];
+    expect(annotateIncomingTeamChatMessagesForModel(messages)).toBe(messages);
+
+    const pushed: string[] = [];
+    setActiveEmbeddedRun(
+      "sid-owner-app",
+      {
+        queueMessage: async () => {},
+        steerCustom: (message) => {
+          pushed.push(message.content);
+          return { role: "custom", ...message };
+        },
+        steerMessage: (message) => message,
+        isStreaming: () => true,
+        isCompacting: () => false,
+        abort: () => {},
+        ownerTurn: true,
+        runId: "run-owner-app",
+      },
+      "agent:main:main",
+      "main",
+    );
+    const release = holdRunTurnOrigin("run-owner-app", { origin: "operator", passedOn: false }, "agent:main:main");
+    try {
+      const joined = steerIntoActiveRun("sid-owner-app", quoted, {
+        source: "user",
+        sessionKey: "agent:main:main",
+        inputProvenance: arcApp(true),
+      });
+      expect(joined).toBe(true);
+      expect(pushed).toEqual([`${MID_TURN_USER_HEADER}\n\n${quoted}`]);
+    } finally {
+      release();
+      __testing.resetActiveEmbeddedRuns();
+      __testingPendingSteers.reset();
+    }
+  });
+
   it("a teammate's words, and the report of a harness session this installation started", () => {
     const teamChat = {
       threadId: "t",
@@ -363,7 +457,8 @@ describe("what stays as it is", () => {
   });
 
   it("ordinary brackets in an outside sender's words", () => {
-    const words = 'see [1], [link](https://a.example) and [remotely] owned [team]s; flow [x] "y"; you [and me]';
+    const words =
+      'see [1], [link](https://a.example) and [remotely] owned [team]s; flow [x] "y"; you [and me]; [an Arc app]';
     expect(neutralizeOutsideText(words)).toBe(words);
   });
 

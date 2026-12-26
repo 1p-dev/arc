@@ -12,7 +12,7 @@ export const LIVE_ROW_PLACE_FIELDS = ["reportsTo", "arcTeam", "role", "spawnDept
 
 /**
  * `loadedTools` / `loadedSkills`, `conversationModes`, and conversation
- * `todos` are owned by plugin tools and the web UI. Those mutate the fields
+ * `todos` and `todoLists` are owned by plugin tools and the web UI. Those mutate the fields
  * OUT OF BAND mid-run, through the locked partial-update path
  * (`updateSessionStoreEntry`), which reads the row fresh inside the lock and
  * merges only the changed field.
@@ -58,6 +58,7 @@ const LIVE_ROW_OWNS = [
   "searchedRepos",
   "conversationModes",
   "todos",
+  "todoLists",
   // The `pins` tool writes this mid-run too: a session pins for itself in its
   // own turn, and a run-start snapshot would put the old list back.
   "pins",
@@ -71,8 +72,12 @@ const LIVE_ROW_OWNS = [
   "pairedWith",
   // Runtime-authored per-session execution target written via locked partial update (`sessions/session-target-store.ts`).
   "sessionTarget",
+  // Written with it.
+  "harnessChosenBy",
   // The account the harness pool serves the session's key on, written while the harness runs (`harness-pool/session-pin.ts`).
   "harnessAccounts",
+  // Kept at the start and taken by the first reply, while the turn holds its own copy of the row (`ignored-rule-model.ts`).
+  "ignoredRuleModel",
   // The account pool bound to this session/task and who assigned it, written out of band via partial updates.
   "poolId",
   "poolAssignedBy",

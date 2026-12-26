@@ -27,6 +27,8 @@ export function placeFor(params: {
   readMachine?: (name: string) => MachineRecord | undefined;
   /** What the gateway knows about the computer now (the node registry); left out, its kind is not looked at. */
   facts?: (nodeId: string) => HarnessComputerFacts;
+  /** When true (non-operator/outside callers), omit computer names from refusal wording. */
+  redactLocations?: boolean;
 }): PlaceChoice {
   const { row } = params;
   if (row.machine === null) {
@@ -35,9 +37,12 @@ export function placeFor(params: {
   const name = row.machine ?? "";
   const record = (params.readMachine ?? readMachine)(name);
   if (record?.kind !== "sidekick") {
+    const placeWords = params.redactLocations
+      ? "a computer that is no longer paired through Sidekick"
+      : `${name}, which is no longer a computer paired through Sidekick in the machines list`;
     return {
       ok: false,
-      error: `${row.agentId} runs ${harnessDefinition(row.harness).displayName} on ${name}, which is no longer a computer paired through Sidekick in the machines list. The operator can choose another, or this installation, on the agent's page. Nothing was started.`,
+      error: `${row.agentId} runs ${harnessDefinition(row.harness).displayName} on ${placeWords}. The operator can choose another, or this installation, on the agent's page. Nothing was started.`,
     };
   }
   const ref: PlaceRef = { kind: "sidekick", name: record.name, nodeId: record.nodeId };

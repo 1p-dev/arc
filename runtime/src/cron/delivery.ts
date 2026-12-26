@@ -7,6 +7,7 @@ import { deliverOutboundPayloads } from "../infra/outbound/deliver.js";
 import { resolveAgentOutboundIdentity } from "../infra/outbound/identity.js";
 import { buildOutboundSessionContext } from "../infra/outbound/session-context.js";
 import { createServiceLogger, type ServiceLogger } from "../logging.js";
+import { normalizeCronTargetId } from "./creator-owner.js";
 import { normalizeAccountId, normalizeChannel, normalizeTo } from "./delivery-plan.js";
 import { resolveDeliveryTarget } from "./isolated-agent/delivery-target.js";
 import type { CronDelivery, CronJob, CronMessageChannel } from "./types.js";
@@ -133,17 +134,34 @@ function isSameDeliveryTarget(delivery: CronDelivery, failurePlan: CronFailureDe
   const primaryAccountId = delivery.accountId;
 
   if (failurePlan.mode === "webhook") {
-    return primaryMode === "webhook" && primaryTo === failurePlan.to;
+    return primaryMode === "webhook" && primaryTo?.trim() === failurePlan.to?.trim();
   }
 
-  const primaryChannelNormalized = primaryChannel ?? "last";
-  const failureChannelNormalized = failurePlan.channel ?? "last";
+  const primaryChannelNormalized = primaryChannel?.trim().toLowerCase() || "last";
+  const failureChannelNormalized = failurePlan.channel?.trim().toLowerCase() || "last";
+  if (failureChannelNormalized !== primaryChannelNormalized) {
+    return false;
+  }
 
-  return (
-    failureChannelNormalized === primaryChannelNormalized &&
-    failurePlan.to === primaryTo &&
-    failurePlan.accountId === primaryAccountId
-  );
+  const primaryAccountNormalized = primaryAccountId?.trim().toLowerCase() ?? "";
+  const failureAccountNormalized = failurePlan.accountId?.trim().toLowerCase() ?? "";
+  if (primaryAccountNormalized !== failureAccountNormalized) {
+    return false;
+  }
+
+  if (primaryTo && failurePlan.to) {
+    const primaryId = normalizeCronTargetId(
+      primaryChannelNormalized === "last" ? undefined : primaryChannelNormalized,
+      primaryTo,
+    );
+    const failureId = normalizeCronTargetId(
+      failureChannelNormalized === "last" ? undefined : failureChannelNormalized,
+      failurePlan.to,
+    );
+    return Boolean(primaryId) && primaryId === failureId;
+  }
+
+  return failurePlan.to === primaryTo;
 }
 
 const FAILURE_NOTIFICATION_TIMEOUT_MS = 30_000;
@@ -160,7 +178,8 @@ export async function sendFailureNotificationAnnounce(
   agentId: string,
   jobId: string,
   target: { channel?: string; to?: string; accountId?: string },
-  message: string,
+  /** The words for the target it resolves to. */
+  messageFor: (target: { channel: string; to: string; accountId?: string; threadId?: string | number }) => string,
 ): Promise<void> {
   const resolvedTarget = await resolveDeliveryTarget(cfg, agentId, {
     channel: target.channel as CronMessageChannel | undefined,
@@ -195,7 +214,7 @@ export async function sendFailureNotificationAnnounce(
       to: resolvedTarget.to,
       accountId: resolvedTarget.accountId,
       threadId: resolvedTarget.threadId,
-      payloads: [{ text: message }],
+      payloads: [{ text: messageFor(resolvedTarget) }],
       session,
       identity,
       bestEffort: false,

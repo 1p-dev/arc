@@ -24,7 +24,7 @@ import { findSessionKeyForTrackedTarget } from "./session-tab-registry.js";
 
 const log = createSubsystemLogger("browser").child("tabs");
 
-function isIdleBlankTabUrl(url: string | undefined): boolean {
+export function isIdleBlankTabUrl(url: string | undefined): boolean {
   const trimmed = (url ?? "").trim().toLowerCase();
   return trimmed === "" || trimmed === "about:blank" || trimmed === "chrome://newtab" || trimmed === "chrome://newtab/";
 }

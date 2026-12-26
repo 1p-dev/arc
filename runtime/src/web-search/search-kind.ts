@@ -7,7 +7,7 @@ import {
   type KindRow,
   type KindStoredLists,
 } from "../agents/routing/kind-resolver.js";
-import { kindAccountFacts } from "../agents/routing/kind-sources.js";
+import { kindAccountFacts, namedPoolProviderOrder } from "../agents/routing/kind-sources.js";
 import { readKindLists, readOperatorIgnoredModelKeys, readRoutingTable } from "../agents/routing/store.js";
 import { curatedDefaultFor } from "../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../config/config.js";
@@ -38,7 +38,8 @@ export const PRODUCTION_SEARCH_SOURCES: WebSearchKindSources = {
   stored: () => readKindLists("web-search"),
   providerOrder: () => {
     try {
-      return readRoutingTable().providerOrder ?? [];
+      // A search in a chat on a named pool tries that pool's providers first.
+      return namedPoolProviderOrder("web-search") ?? readRoutingTable().providerOrder ?? [];
     } catch {
       // No routing store (embedded and test contexts): no operator order.
       return [];

@@ -11,7 +11,8 @@
  * What a person did to a site stands (Frank, 2026-11-26): a site they turned off
  * stays off at restart, and one they removed is not made again. The result says
  * so in `personChange`, and a failure the agent hit says so in `notRouting`, so
- * no surface reports a URL that routes nothing (#487).
+ * no surface reports a URL that routes nothing (#487). When the platform could
+ * not be read at all the record says `unchecked`: the site is as it was.
  */
 
 import {
@@ -114,6 +115,15 @@ export async function ensureStableBinding(
 }
 
 /**
+ * The record of a binding the platform could not be asked about: what was known
+ * stands, marked as not checked. `ensureStableBinding` throws for an existing
+ * binding only when that read fails, before it changes anything.
+ */
+export function uncheckedBinding(existing: AppUrlBinding, error: unknown): AppUrlBinding {
+  return { ...existing, unchecked: { since: Date.now(), reason: message(error) } };
+}
+
+/**
  * A binding that is off routes nothing. One the agent's own side left off (not
  * a person) is turned on; if that fails, the record says so rather than
  * reporting a working URL.
@@ -206,7 +216,10 @@ export function describePublicUrl(
     return { publicUrl: null };
   }
   if (!live) {
-    return { ...describeRecord(binding), publicUrlAsOf: "the last gateway start; the platform did not answer now" };
+    return {
+      ...describeRecord(binding, appPort),
+      publicUrlAsOf: "the last gateway start; the platform did not answer now",
+    };
   }
   const own = findOwnBinding(live, binding);
   if (!own) {
@@ -229,7 +242,7 @@ export function describePublicUrl(
 }
 
 /** The record of the last gateway start, for when the platform did not answer. */
-function describeRecord(binding: AppUrlBinding): Record<string, unknown> {
+function describeRecord(binding: AppUrlBinding, appPort?: number): Record<string, unknown> {
   if (binding.personChange?.kind === "removed") {
     return removedView(binding.domain);
   }
@@ -242,7 +255,15 @@ function describeRecord(binding: AppUrlBinding): Record<string, unknown> {
             publicUrlRouting: false as const,
             publicUrlProblem: `Not currently routing: ${binding.notRouting.reason}. This address reaches the platform instead of the app. ${NEXT_START}`,
           }
-        : {}),
+        : binding.unchecked
+          ? {
+              publicUrlUnchecked: `The last gateway start could not check this address (${binding.unchecked.reason}). ${
+                appPort !== undefined && binding.port !== appPort
+                  ? `It was last set to port ${binding.port} and the app now runs on port ${appPort}, so it may not reach the app. ${NEXT_START}`
+                  : "Nothing was changed, so it most likely works; open it to be sure."
+              }`,
+            }
+          : {}),
   };
 }
 

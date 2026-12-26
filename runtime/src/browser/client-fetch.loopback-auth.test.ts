@@ -173,7 +173,7 @@ describe("fetchBrowserJson loopback auth", () => {
 
     await expectThrownBrowserFetchError(() => fetchBrowserJson<{ ok: boolean }>("/tabs"), {
       contains: ["Chrome CDP handshake timeout", "Do NOT retry the browser tool"],
-      omits: ["Can't reach the Player One browser control service"],
+      omits: ["Can't reach the Arc browser control service"],
     });
   });
 
@@ -188,7 +188,7 @@ describe("fetchBrowserJson loopback auth", () => {
         "take a fresh snapshot",
         "call start_login",
       ],
-      omits: ["Restart the Player One gateway", "Do NOT retry", "Can't reach"],
+      omits: ["Restart the Arc gateway", "Do NOT retry", "Can't reach"],
     });
     await vi.advanceTimersByTimeAsync(60);
     await pending;
@@ -270,7 +270,7 @@ describe("fetchBrowserJson loopback auth", () => {
     );
 
     await expectThrownBrowserFetchError(() => fetchBrowserJson<{ ok: boolean }>("http://example.com/"), {
-      contains: ["Can't reach the Player One browser control service", "Do NOT retry the browser tool"],
+      contains: ["Can't reach the Arc browser control service", "Do NOT retry the browser tool"],
     });
   });
 });

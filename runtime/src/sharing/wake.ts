@@ -115,7 +115,7 @@ export async function noteShareChatArrival(params: {
     await clearShareAlwaysForChat(params.sessionKey, now);
     return await waiting();
   }
-  if (!readShareAlways(params.sessionKey, share.localId, sender.keyId)) {
+  if (!readShareAlways(params.sessionKey, share.localId, sender.keyId) || deps.isHarnessChat(params.sessionKey)) {
     return await waiting();
   }
   if (deps.isRunActive(params.sessionKey)) {
@@ -167,12 +167,20 @@ export async function wakeShareChatNow(params: {
     return refuse("share_not_found", "This chat holds no live share.");
   }
   const deps = shareFilesDeps();
+  if (deps.isHarnessChat(params.sessionKey)) {
+    return refuse(
+      "harness_chat_no_wake",
+      "This chat runs on a coding harness, so a share starts no turn here. Files are taken in with the operator's next message.",
+    );
+  }
   if (deps.isRunActive(params.sessionKey)) {
     return { ok: true, delivered: false, reason: "turn_running" };
   }
   const delivered = await deliverShareSystemWake({
     sessionKey: params.sessionKey,
     reason: "wake_now",
+    // The owner's own press is the owner's turn; any other person-driven connection's is not.
+    origin: params.authority.kind === "operator" && params.authority.connection.owner === true ? "operator" : "api",
     idempotencyKey: `share-wake-now:${params.sessionKey}:${Math.floor(deps.now() / 1000)}`,
   });
   return delivered ? { ok: true, delivered: true } : { ok: true, delivered: false, reason: "nothing_waiting" };
@@ -257,6 +265,9 @@ export async function setShareChatBudgetLimit(params: {
   const current = readShareChatBudget(params.sessionKey).dayLimit;
   const raising =
     params.dailyWakeLimit === null ? current !== null : current !== null && params.dailyWakeLimit > current;
+  if (raising && params.authority.kind === "operator" && params.authority.connection.owner === false) {
+    return HUMAN_REQUIRED;
+  }
   const allowed = raising ? requireWidening(params.authority) : requireNarrowing(params.authority, first);
   if (!allowed.ok) {
     return params.authority.kind === "operator" ? HUMAN_REQUIRED : allowed;
@@ -281,11 +292,19 @@ export async function setShareChatBudgetLimit(params: {
   return { ok: true, dailyWakeLimit: params.dailyWakeLimit };
 }
 
-/** The join wake: one turn when the first join send settles (U8). */
-export async function fireShareJoinWake(sessionKey: string, shareLocalId: string): Promise<void> {
-  await deliverShareSystemWake({
+/**
+ * The join wake: one turn when the first join send settles (U8). It is the operator's turn, for the operator's own join
+ * (`operator-join.ts`), whatever the chat's last turn was. False when it could not start.
+ */
+export async function fireShareJoinWake(
+  sessionKey: string,
+  shareLocalId: string,
+  operatorJoinId: string,
+): Promise<boolean> {
+  return await deliverShareSystemWake({
     sessionKey,
     reason: "joined",
-    idempotencyKey: `share-wake-joined:${shareLocalId}`,
+    origin: "operator",
+    idempotencyKey: `share-wake-joined:${shareLocalId}:${operatorJoinId}`,
   });
 }

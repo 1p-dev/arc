@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
   credentialAccountIdentity,
-  profileSlugFromOAuthAccount,
   provenDifferentAccount,
   sameKnownAccount,
   sameOAuthAccount,
@@ -45,14 +44,7 @@ describe("the three comparator postures", () => {
   });
 });
 
-describe("slug and credential projection", () => {
-  it("derives the slug from the strongest identity, sanitized", () => {
-    expect(profileSlugFromOAuthAccount({ accountUserId: "AU 1!" })).toBe("au-1");
-    expect(profileSlugFromOAuthAccount({ userId: "u1", accountId: "w1" })).toBe("u1-w1");
-    expect(profileSlugFromOAuthAccount({ email: "A@X.com" })).toBe("a-x.com");
-    expect(profileSlugFromOAuthAccount({})).toBeUndefined();
-  });
-
+describe("credential projection", () => {
   it("projects only string identity fields off a credential", () => {
     expect(
       credentialAccountIdentity({

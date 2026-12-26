@@ -4,7 +4,11 @@
  * recorded as. Real store, in-memory SQLite.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { clearTakeOnCardsForTest, type TakeOnCardPendingDeps } from "../../../agents/tools/policy/take-on-card.js";
+import {
+  clearTakeOnCardsForTest,
+  type TakeOnCardAsk,
+  type TakeOnCardPendingDeps,
+} from "../../../agents/tools/policy/take-on-card.js";
 import { CONTACT_HANDLE_PATTERN } from "../../../flowdown/runtime/contact-handle.js";
 import {
   addChannel,
@@ -15,6 +19,7 @@ import {
   deleteChannel,
   getChannel,
   getContact,
+  getContactList,
   resolveContactRef,
   setContactAvatarRef,
   setOperatorContactAvatarRef,
@@ -25,17 +30,20 @@ import {
   setOrchestrationDbPathForTests as setDbPathForTests,
 } from "../../../player-one-db/orchestration-store.js";
 import { getOrchestrationDb } from "../../../player-one-db/orchestration-store.js";
-import { createContactsManageTool } from "./contactsAgentTools.js";
+import { invokeAgentDoorTool } from "../../agent-tool-door-invoke.js";
+import { createContactListsManageTool, createContactsManageTool } from "./contactsAgentTools.js";
 
 type Result = { status: string; [k: string]: unknown };
 
 /** A card the test answers by hand, and the notes the asking chat got. */
 function cardRig() {
   const lines: string[] = [];
+  const asks: TakeOnCardAsk[] = [];
   const answers: Array<(yes: boolean | null) => void> = [];
   const notes: string[] = [];
   const deps: TakeOnCardPendingDeps = {
     askOperator: (ask) => {
+      asks.push(ask);
       lines.push(ask.line);
       return new Promise<boolean | null>((resolve) => answers.push(resolve));
     },
@@ -48,19 +56,38 @@ function cardRig() {
     },
   };
   const answer = async (yes: boolean | null) => {
+    const before = notes.length;
     answers.shift()?.(yes);
-    await vi.waitFor(() => expect(notes.length).toBeGreaterThan(0));
+    await vi.waitFor(() => expect(notes.length).toBeGreaterThan(before));
   };
-  const run = (params: Record<string, unknown>, opts: { sandboxed?: boolean; sessionKey?: string | null } = {}) =>
+  const run = (
+    params: Record<string, unknown>,
+    opts: { sandboxed?: boolean; sessionKey?: string | null; spawnedBy?: string } = {},
+  ) =>
     createContactsManageTool("default", "bay", opts.sandboxed === true, {
       ...(opts.sessionKey === null ? {} : { sessionKey: opts.sessionKey ?? "agent:bay:main" }),
+      ...(opts.spawnedBy ? { spawnedBy: opts.spawnedBy } : {}),
       card: deps,
     }).execute("call", params) as Promise<Result>;
-  return { lines, notes, answer, run };
+  const runLists = (
+    params: Record<string, unknown>,
+    opts: { sandboxed?: boolean; sessionKey?: string | null; spawnedBy?: string } = {},
+  ) =>
+    createContactListsManageTool(
+      "default",
+      opts.sessionKey === null ? undefined : (opts.sessionKey ?? "agent:bay:main"),
+      {
+        agentId: "bay",
+        sandboxed: opts.sandboxed === true,
+        ...(opts.spawnedBy ? { spawnedBy: opts.spawnedBy } : {}),
+        card: deps,
+      },
+    ).execute("call", params) as Promise<Result>;
+  return { asks, lines, notes, answer, run, runLists };
 }
 
 function tool(agentId?: string) {
-  const built = createContactsManageTool("default", agentId);
+  const built = createContactsManageTool("default", agentId, false, { directOperatorInvoke: true });
   return (params: Record<string, unknown>) => built.execute("call", params) as Promise<Result>;
 }
 
@@ -541,7 +568,7 @@ describe("contacts_manage on the operator's own verified alert rows", () => {
     expect(getChannel(row.id)).not.toBeNull();
   });
 
-  it("asks nothing for a change that keeps the row verified, or for rows that are not the operator's own", async () => {
+  it("asks nothing for a change that keeps the row verified, and asks on a card before deleting other rows", async () => {
     const row = seedOperatorRow();
     const rig = cardRig();
     // A label or the same address keeps the operator's verification.
@@ -552,7 +579,9 @@ describe("contacts_manage on the operator's own verified alert rows", () => {
     expect(await rig.run({ action: "channel.update", id: row.id, address: "100000001" })).toMatchObject({
       status: "ok",
     });
-    // An operator-verified row on someone else's card, and an agent-verified row on the operator's.
+    expect(rig.lines).toEqual([]);
+
+    // Deleting a channel row on another contact or an agent-verified row asks on a card first.
     const other = createContact({ id: "p_other", displayName: "Alex", kind: "customer" });
     const theirs = addChannel({
       contactId: other.id,
@@ -563,8 +592,12 @@ describe("contacts_manage on the operator's own verified alert rows", () => {
     });
     expect(await rig.run({ action: "channel.delete", id: theirs.id })).toMatchObject({
       status: "ok",
-      deletedId: theirs.id,
+      pending: true,
     });
+    expect(getChannel(theirs.id)).not.toBeNull();
+    await rig.answer(true);
+    expect(getChannel(theirs.id)).toBeNull();
+
     const agentRow = addChannel({
       contactId: "op_card",
       channel: "email",
@@ -574,13 +607,167 @@ describe("contacts_manage on the operator's own verified alert rows", () => {
     });
     expect(await rig.run({ action: "channel.delete", id: agentRow.id })).toMatchObject({
       status: "ok",
-      deletedId: agentRow.id,
+      pending: true,
     });
-    expect(rig.lines).toEqual([]);
+    await rig.answer(true);
+    expect(getChannel(agentRow.id)).toBeNull();
   });
 
   it("leaves the operator's own delete through the store unchanged", () => {
     const row = seedOperatorRow();
     expect(deleteChannel(row.id)).toBe(true);
+  });
+});
+
+describe("contacts_manage and contact_lists_manage card confirmations", () => {
+  it("asks on a card before adding, updating, reordering, or deleting a contact's channels", async () => {
+    const person = createContact({ id: "p_alex", displayName: "Alex", kind: "customer" });
+    const rig = cardRig();
+
+    // channel.add waits for confirmation and applies on yes.
+    const addPending = await rig.run({
+      action: "channel.add",
+      contactId: person.handle,
+      channel: "email",
+      address: "alex@example.com",
+    });
+    expect(addPending).toMatchObject({ status: "ok", pending: true, contactId: person.id });
+    expect(getContact(person.id)?.channels).toEqual([]);
+    await rig.answer(true);
+    const firstRow = getContact(person.id)?.channels[0];
+    expect(firstRow).toMatchObject({ channel: "email", address: "alex@example.com" });
+
+    // Label and verified updates stay immediate without a card.
+    const labelRes = await rig.run({ action: "channel.update", id: firstRow!.id, label: "work", verified: true });
+    expect(labelRes).toMatchObject({ status: "ok", channel: { label: "work", verified: true } });
+
+    // Changing address asks on a card; saying no leaves the existing address intact.
+    const updNo = await rig.run({ action: "channel.update", id: firstRow!.id, address: "other@example.com" });
+    expect(updNo).toMatchObject({ status: "ok", pending: true });
+    await rig.answer(false);
+    expect(getChannel(firstRow!.id)?.address).toBe("alex@example.com");
+
+    // Reordering channels asks on a card and applies on yes.
+    const secondRow = addChannel({ contactId: person.id, channel: "telegram", address: "1002" });
+    const reorderPending = await rig.run(
+      {
+        action: "channel.reorder",
+        contactId: person.handle,
+        orderedRowIds: [secondRow.id, firstRow!.id],
+      },
+      { spawnedBy: "agent:main:aa:lead-1" },
+    );
+    expect(reorderPending).toMatchObject({ status: "ok", pending: true, contactId: person.id });
+    expect(rig.asks.at(-1)?.turn.spawnedBy).toBe("agent:main:aa:lead-1");
+    await rig.answer(true);
+    expect(getContact(person.id)?.channels.map((c) => c.id)).toEqual([secondRow.id, firstRow!.id]);
+
+    // Same-order reorder is a no-op and asks nothing.
+    const linesBefore = rig.lines.length;
+    expect(
+      await rig.run({
+        action: "channel.reorder",
+        contactId: person.handle,
+        orderedRowIds: [secondRow.id, firstRow!.id],
+      }),
+    ).toMatchObject({ status: "ok", contactId: person.id });
+    expect(rig.lines.length).toBe(linesBefore);
+  });
+
+  it("asks on a card before merging, deleting, changing role/primary/list, or deleting a list", async () => {
+    const extraList = createContactList({ name: "Extra" });
+    const emptyList = createContactList({ name: "Empty" });
+    const first = createContact({ id: "p_one", displayName: "One", kind: "customer" });
+    const second = createContact({ id: "p_two", displayName: "Two", kind: "customer" });
+    const rig = cardRig();
+
+    // Benign metadata updates stay immediate without a card.
+    expect(
+      await rig.run({ action: "contact.update", id: first.id, displayName: "One Updated", tags: ["vip"] }),
+    ).toMatchObject({ status: "ok", contact: { displayName: "One Updated", tags: ["vip"] } });
+    expect(await rig.run({ action: "contact.create", displayName: "Plain", kind: "external" })).toMatchObject({
+      status: "ok",
+    });
+    expect(rig.lines).toEqual([]);
+
+    // Creating a primary contact asks on a card.
+    expect(
+      await rig.run({
+        action: "contact.create",
+        listId: extraList.id,
+        displayName: "Lead",
+        kind: "team",
+        isPrimary: true,
+      }),
+    ).toMatchObject({ status: "ok", pending: true });
+    await rig.answer(false);
+
+    // Changing kind/listId asks on a card and applies on yes.
+    expect(await rig.run({ action: "contact.update", id: first.id, kind: "team", listId: extraList.id })).toMatchObject(
+      {
+        status: "ok",
+        pending: true,
+      },
+    );
+    await rig.answer(true);
+    expect(getContact(first.id)).toMatchObject({ kind: "team", listId: extraList.id });
+
+    // Merging asks on a card and applies on yes.
+    expect(await rig.run({ action: "contact.merge", id: first.id, into: second.id })).toMatchObject({
+      status: "ok",
+      pending: true,
+    });
+    await rig.answer(true);
+    expect(resolveContactRef(first.handle)).toBe(second.id);
+
+    // Deleting asks on a card and applies on yes.
+    expect(await rig.run({ action: "contact.delete", id: second.id })).toMatchObject({
+      status: "ok",
+      pending: true,
+    });
+    await rig.answer(true);
+    expect(getContact(second.id)).toBeNull();
+
+    // Deleting an empty contact list asks on a card and applies on yes.
+    expect(await rig.runLists({ action: "delete", id: emptyList.id })).toMatchObject({
+      status: "ok",
+      pending: true,
+      id: emptyList.id,
+    });
+    expect(getContactList(emptyList.id)).not.toBeNull();
+    await rig.answer(true);
+    expect(getContactList(emptyList.id)).toBeNull();
+  });
+
+  it("applies direct owner-authenticated tool-door calls immediately without a card", async () => {
+    const person = createContact({ id: "p_door", displayName: "Door Contact", kind: "customer" });
+    const manageTool = createContactsManageTool("default", "main", false, { sessionKey: "agent:main:main" });
+    const outcome = await invokeAgentDoorTool({
+      cfg: {},
+      tool: manageTool as never,
+      agentId: "main",
+      sessionKey: "agent:main:main",
+      args: { action: "channel.add", contactId: person.id, channel: "email", address: "door@example.com" },
+      toolCallId: "http-1",
+      ownerAuthorized: true,
+    });
+    expect(outcome.ok).toBe(true);
+    expect(getContact(person.id)?.channels).toEqual([
+      expect.objectContaining({ channel: "email", address: "door@example.com" }),
+    ]);
+
+    const extraList = createContactList({ name: "Door Empty" });
+    const listsTool = createContactListsManageTool("default", "agent:main:main", { agentId: "main" });
+    const delOutcome = await invokeAgentDoorTool({
+      cfg: {},
+      tool: listsTool as never,
+      agentId: "main",
+      sessionKey: "agent:main:main",
+      args: { action: "delete", id: extraList.id },
+      toolCallId: "http-2",
+      ownerAuthorized: true,
+    });
+    expect(delOutcome.ok).toBe(true);
+    expect(getContactList(extraList.id)).toBeNull();
   });
 });

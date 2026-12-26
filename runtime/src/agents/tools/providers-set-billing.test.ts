@@ -77,7 +77,7 @@ const ask = vi.hoisted(() =>
     ok: true as const,
     message: "Asked.",
     requestId: "req-1",
-    question: "Nova asks to set how Cliproxy bills",
+    question: "Nova asks to set how CLIProxyAPI bills",
     alreadyAsked: false,
   })),
 );
@@ -353,6 +353,6 @@ describe("set_billing: Flat rate and Free, on the operator's card", () => {
       "Google Antigravity · via CLIProxyAPI",
     );
     expect(formatSetBillingAccountName("anthropic:via:cliproxy:a1", "anthropic")).not.toContain("via:cliproxy:a1");
-    expect(formatSetBillingAccountName("cliproxy:default", "cliproxy")).toBe("Cliproxy");
+    expect(formatSetBillingAccountName("cliproxy:default", "cliproxy")).toBe("CLIProxyAPI");
   });
 });

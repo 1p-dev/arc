@@ -272,6 +272,10 @@ describe("guard B: the producers are found by reading the tree", () => {
     "validated.error": "notifications/modes-contract.ts",
     "verdict.error": "agents/confirm/facts-confirm.ts",
     "err.code": "notifications/modes-store.ts",
+    // `operator_answer` and `job_provide_input` in a turn a share member's words have joined: `share_member_in_turn`.
+    "SHARE_MEMBER_IN_TURN.code": "agents/share-member-turn.ts",
+    // `questions` and `job_provide_input` in a turn a share's wake started: `share_wake_turn`.
+    "SHARE_WAKE_TURN.code": "agents/share-member-turn.ts",
   };
 
   it("resolves every code a producer passes indirectly", () => {

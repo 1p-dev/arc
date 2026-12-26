@@ -777,6 +777,12 @@ export async function workspaceDelete(id: string, options?: WorkspaceDeleteOptio
   forgetSyncStateForWorkspace(id);
   db.prepare("DELETE FROM workspaces WHERE id = ?").run(id);
   deleteLinksForEntity("workspace", id);
+  try {
+    const { forgetFlowVaultPrincipals } = await import("../vault/runtime.js");
+    await forgetFlowVaultPrincipals({ workspaceId: id });
+  } catch {
+    // Vault principal cleanup is best-effort once the workspace row has been removed.
+  }
 
   emitWorkspaceDeleted(id);
 

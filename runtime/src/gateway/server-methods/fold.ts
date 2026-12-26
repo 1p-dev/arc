@@ -23,6 +23,7 @@ import {
 } from "../../knowledge/fold-runtime/service.js";
 import { findFoldUnindexedEntryByProject, foldUnindexedRpcPayload } from "../../knowledge/fold-unindexed.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
+import { isOwnerOperatorCaller } from "./agent-config-writer.js";
 import type { GatewayRequestHandlers } from "./types.js";
 
 /**
@@ -110,7 +111,11 @@ export const foldHandlers: GatewayRequestHandlers = {
     }
   },
 
-  "fold.attach": async ({ params, respond }) => {
+  "fold.attach": async ({ params, respond, client }) => {
+    if (client && !isOwnerOperatorCaller(client)) {
+      respond(false, { error: "owner_only", message: "Only an owner connection may attach Fold projects." });
+      return;
+    }
     const { workspaceId, slug, name, description, include, exclude, initialIndex } = params as {
       workspaceId: string;
       slug?: string;
@@ -137,7 +142,11 @@ export const foldHandlers: GatewayRequestHandlers = {
     }
   },
 
-  "fold.detach": async ({ params, respond }) => {
+  "fold.detach": async ({ params, respond, client }) => {
+    if (client && !isOwnerOperatorCaller(client)) {
+      respond(false, { error: "owner_only", message: "Only an owner connection may detach Fold projects." });
+      return;
+    }
     const { workspaceId } = params as { workspaceId: string };
     try {
       const result = await foldDetach(workspaceId);
@@ -171,7 +180,11 @@ export const foldHandlers: GatewayRequestHandlers = {
     }
   },
 
-  "fold.reindex": async ({ params, respond }) => {
+  "fold.reindex": async ({ params, respond, client }) => {
+    if (client && !isOwnerOperatorCaller(client)) {
+      respond(false, { error: "owner_only", message: "Only an owner connection may reindex Fold projects." });
+      return;
+    }
     // force = full rebuild (re-summarise every file, full token spend). Omitted
     // or false keeps the cheap incremental pass. The UI gates force behind a
     // confirmation that shows the index size; see ui FoldPanel.
@@ -265,7 +278,11 @@ export const foldHandlers: GatewayRequestHandlers = {
     }
   },
 
-  "fold.runtime.pause": async ({ params, respond, context }) => {
+  "fold.runtime.pause": async ({ params, respond, context, client }) => {
+    if (client && !isOwnerOperatorCaller(client)) {
+      respond(false, { error: "owner_only", message: "Only an owner connection may pause Fold runtimes." });
+      return;
+    }
     try {
       const operationId = typeof params?.operation_id === "string" ? params.operation_id.trim() : "";
       if (
@@ -303,7 +320,11 @@ export const foldHandlers: GatewayRequestHandlers = {
     }
   },
 
-  "fold.runtime.resume": async ({ params, respond, context }) => {
+  "fold.runtime.resume": async ({ params, respond, context, client }) => {
+    if (client && !isOwnerOperatorCaller(client)) {
+      respond(false, { error: "owner_only", message: "Only an owner connection may resume Fold runtimes." });
+      return;
+    }
     try {
       const operationId = typeof params?.operation_id === "string" ? params.operation_id.trim() : "";
       const result = await getFoldRuntimeService().resume({
@@ -328,7 +349,11 @@ export const foldHandlers: GatewayRequestHandlers = {
     }
   },
 
-  "fold.runtime.reindex": async ({ params, respond, context }) => {
+  "fold.runtime.reindex": async ({ params, respond, context, client }) => {
+    if (client && !isOwnerOperatorCaller(client)) {
+      respond(false, { error: "owner_only", message: "Only an owner connection may reindex Fold runtimes." });
+      return;
+    }
     try {
       const runtimeId = typeof params?.runtime_id === "string" ? params.runtime_id.trim() : "";
       if (!runtimeId) {
@@ -355,7 +380,14 @@ export const foldHandlers: GatewayRequestHandlers = {
    * Never a force reindex -- that is `fold.runtime.reindex` with its own
    * confirmation gate.
    */
-  "fold.runtime.retry_unindexed": async ({ params, respond, context }) => {
+  "fold.runtime.retry_unindexed": async ({ params, respond, context, client }) => {
+    if (client && !isOwnerOperatorCaller(client)) {
+      respond(false, {
+        error: "owner_only",
+        message: "Only an owner connection may retry unindexed Fold files.",
+      });
+      return;
+    }
     try {
       const runtimeId = typeof params?.runtime_id === "string" ? params.runtime_id.trim() : "";
       if (!runtimeId) {

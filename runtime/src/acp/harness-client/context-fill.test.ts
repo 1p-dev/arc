@@ -1,8 +1,13 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { HARNESSES } from "../../canon/harnesses/index.js";
 import type { HarnessContextFill } from "../../config/sessions/types.js";
 import { ARC_MCP_SERVER_NAME } from "./arc-mcp.js";
-import { HarnessContextFillRecorder, isMemorySearchCall, readHarnessContextFill } from "./context-fill.js";
+import {
+  HarnessContextFillRecorder,
+  isMemorySearchCall,
+  latestHarnessContextFill,
+  readHarnessContextFill,
+} from "./context-fill.js";
 
 /**
  * A harness session's context fill and last memory search, kept from its updates (`context-fill.ts`) for the memory
@@ -13,6 +18,15 @@ import { HarnessContextFillRecorder, isMemorySearchCall, readHarnessContextFill 
 const KEY = "agent:claude:acp:11111111-1111-1111-1111-111111111111";
 const claude = HARNESSES.claude;
 
+/** Closed after each test: an open session's report answers for its key in the whole process, so in the next test too. */
+const opened: HarnessContextFillRecorder[] = [];
+
+afterEach(() => {
+  for (const rec of opened.splice(0)) {
+    rec.closed();
+  }
+});
+
 function recorder(stored?: HarnessContextFill) {
   let now = 1_000;
   const writes: HarnessContextFill[] = [];
@@ -21,6 +35,7 @@ function recorder(stored?: HarnessContextFill) {
     read: () => stored,
     write: async (_key, fill) => void writes.push(fill),
   });
+  opened.push(rec);
   return { rec, writes, tick: (ms: number) => (now += ms) };
 }
 
@@ -49,6 +64,25 @@ describe("the context fill a harness session reports", () => {
     await rec.turnEnded();
 
     expect(writes[0]?.memorySearchAt).toBe(1_500);
+  });
+
+  it("answers with the open session's latest report during a turn, and with the row's once it closed", () => {
+    const row = { harnessContextFill: { at: 1, turns: 2, used: 10_000, size: 1_000_000 } };
+    const { rec } = recorder(row.harnessContextFill);
+    expect(latestHarnessContextFill(KEY, row)?.used).toBe(10_000);
+    rec.heard(usage(250_000));
+    expect(latestHarnessContextFill(KEY, row)?.used).toBe(250_000);
+
+    // A session opened again under the same key reports for itself: the old one closing late takes nothing from it.
+    const { rec: next } = recorder(row.harnessContextFill);
+    next.heard(usage(30_000));
+    rec.closed();
+    expect(latestHarnessContextFill(KEY, row)?.used).toBe(30_000);
+    next.closed();
+    expect(latestHarnessContextFill(KEY, row)?.used).toBe(10_000);
+    // An update that arrives as it closes does not answer for the key again.
+    next.heard(usage(31_000));
+    expect(latestHarnessContextFill(KEY, row)?.used).toBe(10_000);
   });
 
   it("a row with no fill yet is written at the first usage_update, then only at a turn's end", async () => {
@@ -124,13 +158,14 @@ describe("reading a row's fill", () => {
 
     rec.recordDriftState({ steps: 200, bucket: 1 }, { flush: true });
     await Promise.resolve();
-    expect(writes).toEqual([{ at: 1_000, turns: 2, steps: 200, driftNudgeBucket: 1 }]);
+    // The time is the harness's last report, which a drift count is not.
+    expect(writes).toEqual([{ at: 1, turns: 2, steps: 200, driftNudgeBucket: 1 }]);
 
     rec.recordDriftState({ steps: 215, bucket: 1 }, { flush: false });
     expect(writes).toHaveLength(1);
     await rec.turnEnded();
     expect(writes).toHaveLength(2);
-    expect(writes[1]).toEqual({ at: 1_000, turns: 3, steps: 215, driftNudgeBucket: 1 });
+    expect(writes[1]).toEqual({ at: 1, turns: 3, steps: 215, driftNudgeBucket: 1 });
   });
 });
 

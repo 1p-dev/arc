@@ -49,8 +49,11 @@ afterEach(async () => {
   resetSkillCatalogForTest();
   vi.restoreAllMocks();
   for (const [key, value] of Object.entries(previousEnv)) {
-    if (value === undefined) delete process.env[key];
-    else process.env[key] = value;
+    if (value === undefined) {
+      delete process.env[key];
+    } else {
+      process.env[key] = value;
+    }
   }
   await fsp.rm(base, { recursive: true, force: true });
 });

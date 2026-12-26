@@ -481,7 +481,22 @@ function upsertWouldChangeNothing(
   return Object.entries(written).every(([column, value]) => (existing[column] ?? null) === value);
 }
 
-function upsertDiscoveredProvider(discovered: FlowProvider): FlowProvider {
+/**
+ * A provider found on disk, under the id its row has. An import can bring a
+ * provider into a workspace with another id than its own, and the provider
+ * keeps the id it had: found by workspace and name, it is updated in place. A
+ * second row of that name would be refused, which stopped the listing for
+ * every workspace.
+ */
+function underItsRowId(found: FlowProvider): FlowProvider {
+  const row = getDb()
+    .prepare("SELECT id FROM flow_providers WHERE workspaceId = ? AND name = ?")
+    .get(found.workspaceId, found.name) as { id: string } | undefined;
+  return row ? { ...found, id: row.id } : found;
+}
+
+function upsertDiscoveredProvider(found: FlowProvider): FlowProvider {
+  const discovered = underItsRowId(found);
   const existing = getFlowProvider(discovered.id);
   const state = existing?.state ?? discovered.state;
   const createdAt = existing?.createdAt ?? discovered.createdAt;

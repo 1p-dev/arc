@@ -121,7 +121,7 @@ describe("resolveCommandAuthorization", () => {
       commandAuthorized: true,
     });
     expect(otherAuth.senderIsOwner).toBe(false);
-    expect(otherAuth.isAuthorizedSender).toBe(false);
+    expect(otherAuth.isAuthorizedSender).toBe(true);
   });
 
   // T-inside-rule, item 21: a channel's own users list lets a sender in; it does not make them the operator.

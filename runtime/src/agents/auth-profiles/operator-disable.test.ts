@@ -215,4 +215,21 @@ describe("operator disable (rulings 19/21)", () => {
     });
     expect(persistedStore().operatorDisabled).toBeUndefined();
   });
+
+  it("is preserved when preserveOperatorDisable is set while saving the updated credential", async () => {
+    const now = Date.now();
+    await setOperatorDisable({ profileId: PROFILE_ID, agentDir, now });
+    await upsertAuthProfileWithLock({
+      profileId: PROFILE_ID,
+      credential: { type: "api_key", provider: "anthropic", key: "fresh-agent-key" },
+      preserveOperatorDisable: true,
+      agentDir,
+    });
+    const saved = persistedStore() as {
+      operatorDisabled?: Record<string, { setAt: number }>;
+      profiles?: Record<string, { key?: string }>;
+    };
+    expect(saved.profiles?.[PROFILE_ID]?.key).toBe("fresh-agent-key");
+    expect(saved.operatorDisabled?.[PROFILE_ID]).toEqual({ setAt: now });
+  });
 });

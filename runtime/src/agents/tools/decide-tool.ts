@@ -67,7 +67,7 @@ const JudgeInput = Type.Object(
         minLength: 1,
         maxLength: 128,
         description:
-          "Pin a decision model (`provider/model` or a model id). Omit to use the installation's decision model (Admin > Decision Models), else the connected provider's curated model. Pin when thresholds were tuned against one version.",
+          "Pin a decision model (`provider/model` or a model id). Omit to use the installation's decision model (Admin > Routing & Models > Other Uses > Decisions), else the connected provider's curated model. Pin when thresholds were tuned against one version.",
       }),
     ),
   },
@@ -75,7 +75,7 @@ const JudgeInput = Type.Object(
 );
 
 const NOT_CONNECTED_REMEDY =
-  "Make this judgement with your own reasoning instead and carry on. Do not suggest a decision model provider unless the user asked for one by name. If they did: TypeSafe is supported, and anyone can sign up for a key at typesafe.ai; it is connected under Admin > Accounts or with the providers tool. An OpenAI API key or a Vercel AI Gateway key also works on its own.";
+  "Make this judgement with your own reasoning instead and carry on. Do not suggest a decision model provider unless the user asked for one by name. If they did: TypeSafe is supported, and anyone can sign up for a key at typesafe.ai; it is connected under Admin > Accounts & Pools or with the providers tool. An OpenAI API key or a Vercel AI Gateway key also works on its own.";
 
 export function createDecideTool(options?: {
   config?: PlayerOneConfig;
@@ -134,7 +134,7 @@ export function createDecideTool(options?: {
             message: error.message,
             kind: "config",
             remedy:
-              "The decision model provider refused its key. Tell the user it needs reconnecting under Admin > Accounts, then make this judgement with your own reasoning.",
+              "The decision model provider refused its key. Tell the user it needs reconnecting under Admin > Accounts & Pools, then make this judgement with your own reasoning.",
           });
         }
         if (error.kind === "account") {

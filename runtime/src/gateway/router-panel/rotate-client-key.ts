@@ -47,6 +47,8 @@ export type RotateMintedClientKeyParams = {
   routerRoot: string;
   managementKeyItemId: string;
   projectId?: string;
+  /** Skip the turn-path live probe when the provider or account is intentionally kept off (step 1 already verified the router accepts the key). */
+  skipLiveTurnCheck?: boolean;
   deps: RotateMintedClientKeyDeps;
 };
 
@@ -195,12 +197,14 @@ async function rotateHeldMintedClientKey(
   recordRotation({ connectionProfileId: profileId, retiredKey: oldClientKey, currentKey: newClientKey });
   await deps.flushCaches();
 
-  // 3. Check the turn path end to end with the new key.
-  const verified = await (deps.verifyLive ?? verifyRouterConnectionThroughTurnPath)({
-    provider,
-    profileId,
-    expectedRouterRoot: routerRoot,
-  });
+  // 3. Check the turn path end to end with the new key (skipped when the provider or account stays off, since step 1 already verified the router took the key).
+  const verified = params.skipLiveTurnCheck
+    ? { ok: true as const }
+    : await (deps.verifyLive ?? verifyRouterConnectionThroughTurnPath)({
+        provider,
+        profileId,
+        expectedRouterRoot: routerRoot,
+      });
   if (!verified.ok) {
     if (!oldKeyWasOnRouter) {
       return {

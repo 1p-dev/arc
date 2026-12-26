@@ -20,6 +20,7 @@ import { askOperatorToTurnOn } from "./account-use-card.js";
 import type { OperatorDeviceTurn } from "./policy/operator-devices.js";
 import type { TakeOnCardPendingDeps } from "./policy/take-on-card.js";
 import { executeAgentUse } from "./providers-agent-use.js";
+import { sandboxedAccountRef } from "./sandboxed-profile-ids.js";
 
 const log = createSubsystemLogger("agents/providers-account-use");
 
@@ -36,6 +37,8 @@ export type AccountUseCtx = {
   runId: string;
   agentId: string;
   operatorDeviceTurn?: OperatorDeviceTurn;
+  /** The caller's exec runs in a sandbox: the answer and the note after the card name the account by its stand-in. */
+  sandboxed?: boolean;
 };
 
 export async function executeAccountUse(
@@ -87,6 +90,7 @@ export async function executeAccountUse(
       {
         label: ACCOUNT_USE_LABELS[use],
         accountName: accountNoticeName(store, profileId).name,
+        ...(ctx.sandboxed === true ? { agentAccountName: sandboxedAccountRef(profileId) } : {}),
         ...(state.warning ? { warning: checked ? `${state.warning} (${checked})` : state.warning } : {}),
         sessionKey: ctx.sessionKey,
         agentId: ctx.agentId,

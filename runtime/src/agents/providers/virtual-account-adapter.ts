@@ -2,6 +2,8 @@ import type { AccountKind } from "../../canon/account-kind.js";
 import type { RoutableKind } from "../../canon/account-routability.js";
 import type { EffortLevel } from "../../catalog/catalogue-format.js";
 import type { ModelApi } from "../../config/types.models.js";
+import type { LimitResetSent } from "../../infra/provider-usage.limit-reset-reads.js";
+import type { ProviderLimitResetCall } from "../../infra/provider-usage.limit-reset-support.js";
 import type { ProviderUsageSnapshot } from "../../infra/provider-usage.types.js";
 import { resolveGlobalMap } from "../../shared/global-singleton.js";
 
@@ -96,6 +98,14 @@ export type VirtualAccountSnapshot = {
   modelCooldowns?: Record<string, { until: number; reason: string }>;
 };
 
+/** What one successful read of the router's account list held, usable by Arc or not. */
+export type AdapterAccountListing = {
+  /** The `ref` of every account the router listed, also of those `listAccounts` leaves out. */
+  refs: readonly string[];
+  /** False when the list was cut short or held an account without a `ref`: then a missing account proves nothing. */
+  complete: boolean;
+};
+
 /** Connection context passed by core into `VirtualAccountAdapter` methods. */
 export type AdapterConnectionContext = {
   /** Profile id of the parent connection (e.g. `"cliproxy:default"`). */
@@ -122,6 +132,11 @@ export type AdapterConnectionContext = {
   now?: () => number;
   /** Whether the read runs at an operator-scoped boundary (false strips PII such as email/orgName). */
   operatorScoped?: boolean;
+  /**
+   * Called by `listAccounts` after a successful read. Arc reads an account as deleted in its router only from what is
+   * reported here, so an adapter that doesn't call it never has an account counted as deleted.
+   */
+  onListing?: (listing: AdapterAccountListing) => void;
   /** Previously stored prefixes keyed by `via.ref`, so 0-model syncs preserve prefixes. */
   knownPrefixesByRef?: Readonly<Record<string, string>>;
   /** Optional caller-chosen prefixes keyed by `via.ref` for `nameAccounts`. */
@@ -360,6 +375,11 @@ export interface VirtualAccountAdapter {
    */
   managementHold?(connectionProfileId: string, now?: number): { until: number } | undefined;
   /**
+   * Whether the router rests this account now. It only reads, so it needs nobody's yes. Undefined when the router
+   * can't be asked or its answer doesn't settle it.
+   */
+  holdsCooldown?(conn: AdapterConnectionContext, account: VirtualAccountVia): Promise<boolean | undefined>;
+  /**
    * Explicitly clear a router-side cooldown for one virtual account on direct operator action.
    * NEVER called in background sync, routing, or automatic loops.
    */
@@ -378,6 +398,16 @@ export interface VirtualAccountAdapter {
     account: VirtualAccountVia,
     paused: boolean,
   ): Promise<VirtualAccountRouterPauseResult>;
+  /**
+   * Send one request the account's provider plugin declared for its limit resets (`ProviderLimitResetSupport`), with
+   * the account's own sign-in and `ids` in its marked places. One that uses a reset goes out only on the operator's yes.
+   */
+  sendLimitResetCall?(
+    conn: AdapterConnectionContext,
+    account: VirtualAccountVia,
+    call: ProviderLimitResetCall,
+    ids: Readonly<Record<string, string>>,
+  ): Promise<LimitResetSent>;
   /** Optional filter to drop adapter-specific per-account prefixed copies from a raw `/models` listing. */
   filterDiscoveredModels?<T extends { id: string }>(rows: readonly T[]): T[];
   onDisconnect?(conn: AdapterConnectionContext): Promise<void>;
@@ -606,4 +636,41 @@ export function redactVirtualAccountDisplay(
     ...(display.suspension ? { suspension: { ...display.suspension } } : {}),
   };
   return Object.keys(redacted).length > 0 ? redacted : undefined;
+}
+
+export type VirtualAccountAdapterLoader = (adapterId: string, config?: unknown) => void;
+
+const ADAPTER_LOADER_KEY = Symbol.for("player-one.virtual-account-adapter.loader");
+
+function adapterLoaderSlot(): { loader?: VirtualAccountAdapterLoader } {
+  const g = globalThis as Record<symbol, { loader?: VirtualAccountAdapterLoader }>;
+  if (!g[ADAPTER_LOADER_KEY]) {
+    g[ADAPTER_LOADER_KEY] = {};
+  }
+  return g[ADAPTER_LOADER_KEY];
+}
+
+/** Wire an on-demand plugin loader that registers a router's `VirtualAccountAdapter` before startup warmup finishes. */
+export function setVirtualAccountAdapterLoader(loader: VirtualAccountAdapterLoader | undefined): void {
+  adapterLoaderSlot().loader = loader;
+}
+
+/**
+ * Return the registered `VirtualAccountAdapter` for `adapterId`, attempting an on-demand load
+ * once if not registered in memory yet (e.g. during early startup recovery or custom router row ids).
+ */
+export function ensureVirtualAccountAdapterLoaded(
+  adapterId: string,
+  config?: unknown,
+): VirtualAccountAdapter | undefined {
+  const existing = getVirtualAccountAdapter(adapterId);
+  if (existing) {
+    return existing;
+  }
+  try {
+    adapterLoaderSlot().loader?.(adapterId, config);
+  } catch {
+    // Best-effort lazy load: callers treat an unregistered adapter with an installed manifest as unknown.
+  }
+  return getVirtualAccountAdapter(adapterId);
 }

@@ -379,7 +379,7 @@ export async function statusCommand(
     },
   ];
 
-  runtime.log(theme.heading("Player One status"));
+  runtime.log(theme.heading("Arc status"));
   runtime.log("");
   runtime.log(theme.heading("Overview"));
   runtime.log(

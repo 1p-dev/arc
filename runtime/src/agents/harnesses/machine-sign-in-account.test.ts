@@ -50,7 +50,7 @@ describe("the account from a session's turns", () => {
       nodeId: NODE,
       status: "signed-in",
       statusAt: NOW,
-      metadata: { computerName: "Studio" },
+      metadata: { computerName: "Studio", identityAnchored: "1" },
     });
   });
 
@@ -75,7 +75,7 @@ describe("the account from a session's turns", () => {
         nodeId: NODE,
         status: "signed-in",
         statusAt: NOW,
-        metadata: { computerName: "Lab" },
+        metadata: { computerName: "Lab", identityAnchored: "1" },
       });
       expect(store.profiles[customId]).toBeDefined();
     } finally {
@@ -387,7 +387,7 @@ describe("no read on the computer", () => {
 describe("a probe on an account that exists", () => {
   const HOME_ACCOUNT_ID = machineSignInProfileId(NODE, GOOGLE_ANTIGRAVITY_PROVIDER, "agy2-home");
 
-  it("keeps only the email it saw, never the status, the told email or the time", () => {
+  it("keeps the email it saw on an anchored account, never the status, the told email or the time", () => {
     const store: AuthProfileStore = {
       version: 1,
       profiles: {
@@ -398,7 +398,7 @@ describe("a probe on an account that exists", () => {
           status: "expired",
           statusAt: NOW - 5_000,
           email: "told@example.test", // pii-ok
-          metadata: { emailTold: "1" },
+          metadata: { emailTold: "1", identityAnchored: "1" },
         },
       },
     };
@@ -416,7 +416,13 @@ describe("a probe on an account that exists", () => {
       status: "expired",
       statusAt: NOW - 5_000,
       email: "told@example.test", // pii-ok
-      metadata: { emailTold: "1", seenEmail: "seen@example.test" }, // pii-ok
+      // Another account than the anchor: marked drifted, the told anchor kept (machine-sign-in-identity.test.ts).
+      metadata: {
+        emailTold: "1",
+        identityAnchored: "1",
+        seenEmail: "seen@example.test", // pii-ok
+        identityDriftAt: String(NOW),
+      },
     });
     // The same email again changes nothing.
     expect(
@@ -451,5 +457,43 @@ describe("a probe on an account that exists", () => {
       email: "seen@example.test", // pii-ok
       metadata: { seenEmail: "seen@example.test" }, // pii-ok
     });
+  });
+});
+
+describe("a probe that shows no sign-in there", () => {
+  const probed = (store: AuthProfileStore, change: { email?: string; gone?: true }) =>
+    applyMachineSignIn(store, {
+      provider: GOOGLE_ANTIGRAVITY_PROVIDER,
+      nodeId: NODE,
+      now: NOW,
+      change: { kind: "probed", ...change },
+    });
+
+  it("is marked once, keeps the email seen before, and is unmarked by the next sign-in seen", () => {
+    const store = empty();
+    applyMachineSignIn(store, {
+      provider: GOOGLE_ANTIGRAVITY_PROVIDER,
+      nodeId: NODE,
+      now: NOW,
+      change: { kind: "turn-ok" },
+    });
+    probed(store, { email: "seen@example.test" }); // pii-ok
+    const before = structuredClone(store.profiles[ID]);
+
+    expect(probed(store, { gone: true })).toBe(true);
+    expect(store.profiles[ID]).toEqual({
+      ...before,
+      metadata: { ...before?.metadata, seenEmail: "seen@example.test", signInGone: "1" }, // pii-ok
+    });
+    expect(probed(store, { gone: true })).toBe(false);
+
+    expect(probed(store, { email: "seen@example.test" })).toBe(true); // pii-ok
+    expect(store.profiles[ID]).toEqual(before);
+  });
+
+  it("makes no account", () => {
+    const store = empty();
+    expect(probed(store, { gone: true })).toBe(false);
+    expect(store.profiles).toEqual({});
   });
 });

@@ -2,7 +2,7 @@
  * The sharing tables arriving on a database that already holds rows: schema
  * version 57, chained after the late sends (56).
  *
- * Seven new tables and nothing else. The starting point is the previous
+ * Eight new tables and nothing else. The starting point is the previous
  * version WITH A ROW IN IT, built by running the real migration and taking
  * away only what this version adds, so the test measures the upgrade a
  * running instance takes, not a fresh boot.
@@ -74,7 +74,7 @@ function insertDocument(db: DatabaseSync, filename: string, nameKey: string): vo
 }
 
 describe("adding the sharing tables to a database that was already running", () => {
-  it("brings back the seven tables, keeps the existing row and moves the version", () => {
+  it("brings back the eight tables, keeps the existing row and moves the version", () => {
     const db = freshDb();
     try {
       seedPreviousVersion(db);
@@ -92,6 +92,63 @@ describe("adding the sharing tables to a database that was already running", () 
       expect(db.prepare("SELECT value FROM player_one_meta WHERE key = 'schema_version'").get()).toEqual({
         value: String(PLAYER_ONE_DB_SCHEMA_VERSION),
       });
+    } finally {
+      db.close();
+    }
+  });
+
+  it("adds the announcement's answer to sends that were already there, and keeps them", () => {
+    const db = freshDb();
+    try {
+      migratePlayerOneDb(db);
+      insertShare(db);
+      db.exec("ALTER TABLE share_sends DROP COLUMN announce_answer");
+      db.exec(
+        `INSERT INTO share_sends (share_local_id, send_id, sender_participant_id, direction, filename, sha256, size_bytes, state, created_at, updated_at)
+         VALUES ('s-1', 'send-1', 'p-1', 'received', 'a.md', 'hash', 1, 'arrived', 1, 1)`,
+      );
+
+      migratePlayerOneDb(db);
+
+      expect(db.prepare("SELECT send_id, state, announce_answer FROM share_sends").all()).toEqual([
+        { send_id: "send-1", state: "arrived", announce_answer: null },
+      ]);
+    } finally {
+      db.close();
+    }
+  });
+
+  it("brings the kept messages and the answer to a database already at this version", () => {
+    const db = freshDb();
+    try {
+      migratePlayerOneDb(db);
+      db.exec("DROP TABLE share_messages_kept; ALTER TABLE share_sends DROP COLUMN announce_answer;");
+
+      migratePlayerOneDb(db);
+
+      expect(tableNames(db)).toContain("share_messages_kept");
+      expect(() => db.prepare("SELECT announce_answer FROM share_sends").all()).not.toThrow();
+    } finally {
+      db.close();
+    }
+  });
+
+  it("adds the kept line's entry to words that were already kept, and keeps them", () => {
+    const db = freshDb();
+    try {
+      migratePlayerOneDb(db);
+      insertShare(db);
+      db.exec("ALTER TABLE share_messages_kept DROP COLUMN entry_json");
+      db.exec(
+        `INSERT INTO share_messages_kept (idempotency_key, share_local_id, local_session_key, text, provenance_json, created_at)
+         VALUES ('k-1', 's-1', 'agent:main:main', 'hello', '{}', 1)`,
+      );
+
+      migratePlayerOneDb(db);
+
+      expect(db.prepare("SELECT idempotency_key, text, entry_json FROM share_messages_kept").all()).toEqual([
+        { idempotency_key: "k-1", text: "hello", entry_json: null },
+      ]);
     } finally {
       db.close();
     }

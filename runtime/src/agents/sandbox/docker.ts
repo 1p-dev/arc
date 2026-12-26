@@ -2,7 +2,7 @@ import { spawn } from "node:child_process";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { materializeWindowsSpawnProgram, resolveWindowsSpawnProgram } from "../../plugin-sdk/windows-spawn.js";
 import { BoundedOutput } from "./bounded-output.js";
-import { sanitizeEnvVars } from "./sanitize-env-vars.js";
+import { sanitizeSandboxContainerEnv } from "./sanitize-env-vars.js";
 import type { EnvSanitizationOptions } from "./sanitize-env-vars.js";
 
 type ExecDockerRawOptions = {
@@ -355,9 +355,14 @@ export function buildSandboxCreateArgs(params: {
   if (params.cfg.user) {
     args.push("--user", params.cfg.user);
   }
-  const envSanitization = sanitizeEnvVars(params.cfg.env ?? {}, params.envSanitizationOptions);
-  if (envSanitization.blocked.length > 0) {
-    log.warn(`Blocked sensitive environment variables: ${envSanitization.blocked.join(", ")}`);
+  const envSanitization = sanitizeSandboxContainerEnv(params.cfg.env ?? {}, params.envSanitizationOptions);
+  if (envSanitization.blockedSensitive.length > 0) {
+    log.warn(`Blocked sensitive environment variables: ${envSanitization.blockedSensitive.join(", ")}`);
+  }
+  if (envSanitization.omittedNonAllowlisted.length > 0) {
+    log.warn(
+      `Omitted non-allowlisted sandbox environment variables: ${envSanitization.omittedNonAllowlisted.join(", ")}`,
+    );
   }
   if (envSanitization.warnings.length > 0) {
     log.warn(`Suspicious environment variables: ${envSanitization.warnings.join(", ")}`);

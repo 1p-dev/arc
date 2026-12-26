@@ -43,6 +43,8 @@ export type AttemptThinkingRoute = {
   source: string;
   matchedRuleId?: string;
   thinking?: Readonly<Record<string, ThinkLevel>>;
+  /** The level written on the route's first entry, for the model the route put in its place. */
+  standInThinking?: ThinkLevel;
 };
 
 export type AttemptThinkingParams = {
@@ -72,6 +74,15 @@ export type AttemptThinkingParams = {
    * the routing simulator): the attempt is the request there by definition.
    */
   requestedModel?: { provider: string; model: string };
+  /** This attempt's model stands in for the one the turn asked for, so the level written for that one is this one's. */
+  standIn?: boolean;
+  /** The model the turn asked for stands in for the route's first entry, whose own model was refused before the turn. */
+  startsOnStandIn?: boolean;
+  /**
+   * What the asked model starts at when nobody set a level, read with the model list in hand: a caller that carries the
+   * inputs on has no list, and a model the catalogue doesn't know has its default only there. For the asked model alone.
+   */
+  askedModelDefault?: ThinkLevel;
 };
 
 /**
@@ -81,7 +92,7 @@ export type AttemptThinkingParams = {
  */
 export type AttemptThinkingInputs = Pick<
   AttemptThinkingParams,
-  "route" | "agentId" | "once" | "explicit" | "session" | "requestedModel"
+  "route" | "agentId" | "once" | "explicit" | "session" | "requestedModel" | "startsOnStandIn" | "askedModelDefault"
 >;
 
 export type AttemptThinking = {
@@ -124,7 +135,6 @@ function globalThinkingDefault(cfg: PlayerOneConfig): ThinkLevel | undefined {
 export function resolveAttemptThinking(params: AttemptThinkingParams): AttemptThinking {
   const bareModel = splitTrailingAuthProfile(splitTrailingThinkingLevel(params.model).ref).model;
   const key = modelKey(params.provider, bareModel);
-  const entry = params.route?.thinking?.[key];
   // A fallback candidate is resolved exactly as it would have been had IT been
   // the requested model: its own chain entry, then the defaults. The chat's
   // pinned level belongs to the model it was pinned against and does not cross
@@ -132,25 +142,35 @@ export function resolveAttemptThinking(params: AttemptThinkingParams): AttemptTh
   const requestedBareModel = params.requestedModel
     ? splitTrailingAuthProfile(splitTrailingThinkingLevel(params.requestedModel.model).ref).model
     : undefined;
-  const servesRequestedModel =
-    params.requestedModel === undefined ||
-    modelKey(params.requestedModel.provider, requestedBareModel ?? params.requestedModel.model) === key;
+  const requestedKey = params.requestedModel
+    ? modelKey(params.requestedModel.provider, requestedBareModel ?? params.requestedModel.model)
+    : key;
+  const servesRequestedModel = requestedKey === key;
+  // An entry of its own further down the list says its own level.
+  const entry =
+    params.route?.thinking?.[key] ??
+    (params.standIn || servesRequestedModel
+      ? (params.route?.thinking?.[requestedKey] ?? (params.startsOnStandIn ? params.route?.standInThinking : undefined))
+      : undefined);
   const chosen = resolveThinkingPrecedence({
     once: params.once,
     explicit: params.explicit,
-    session: servesRequestedModel ? params.session : undefined,
+    // One that stands in for the asked model answers at the level the chat has for it.
+    session: servesRequestedModel || params.standIn ? params.session : undefined,
     entry,
     agentDefault: agentThinkingDefault(params.cfg, params.agentId),
     modelDefault: configuredThinkingDefaultForModel(params.cfg, params.provider, bareModel),
     globalDefault: globalThinkingDefault(params.cfg),
-    catalogue: resolveThinkingDefaultForModel({
-      provider: params.provider,
-      model: bareModel,
-      cfg: params.cfg,
-      // Callers hand over whatever catalogue they hold; only a real list can
-      // answer the uncurated-model question, anything else is "no catalogue".
-      catalog: Array.isArray(params.catalog) ? params.catalog : undefined,
-    }),
+    catalogue:
+      (servesRequestedModel ? params.askedModelDefault : undefined) ??
+      resolveThinkingDefaultForModel({
+        provider: params.provider,
+        model: bareModel,
+        cfg: params.cfg,
+        // Callers hand over whatever catalogue they hold; only a real list can
+        // answer the uncurated-model question, anything else is "no catalogue".
+        catalog: Array.isArray(params.catalog) ? params.catalog : undefined,
+      }),
   });
   const reconciled = reconcileThinkLevel({
     level: chosen.level,

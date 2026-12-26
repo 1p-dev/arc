@@ -1,15 +1,22 @@
 import { randomUUID } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { makeAbortReason } from "../agents/abort-reason.js";
+import { cliRunWasRefused, markCliOwnerRun } from "../agents/cli-owner-runs.js";
 import type { ImageContent } from "../agents/command/types.js";
 import { describeFailoverError } from "../agents/failover-error.js";
+import { isModelFallbackFailureError } from "../agents/model-fallback-failure.js";
 import { isBackgroundUseRefused } from "../agents/model-picks.js";
 import { describeModelRefusalForHttp, isModelRefusedError } from "../agents/model-refused-error.js";
+import { failureHadCliTurnRefusal, OUTSIDE_TURN_NO_ANSWER_MESSAGE } from "../agents/outside-turn-text.js";
+import { didAgentRunAnswerSuccessfully } from "../agents/pi-embedded-helpers.js";
 import type { ClientToolDefinition } from "../agents/pi-embedded-runner/run/params.js";
+import { recordContactFailure, withContactReplies } from "../auto-reply/reply/failure-reply.js";
+import { CONTACT_FAILURE_TEXT } from "../canon/contact-failure.js";
 import {
   ROUTING_SURFACE_HEADER,
   TRANSPORT_HEADER,
   VOICE_CAMERA_HEADER,
+  VOICE_TUNNEL_REQUEST_HEADER,
   readWireHeader,
 } from "../canon/wire-headers.js";
 import { createDefaultDeps } from "../cli/deps.js";
@@ -32,6 +39,7 @@ import { GatewayDrainingError, getGatewayDrainCause, isGatewayDraining } from ".
 import { buildAgentMainSessionKey, resolveAgentIdFromSessionKey } from "../routing/session-key.js";
 import { defaultRuntime } from "../runtime.js";
 import { type InputProvenance, isToolsLoadContinuationInputProvenance } from "../sessions/input-provenance.js";
+import { hasModelWalkErrorText } from "../sessions/owner-failure-redaction.js";
 import { OPENAI_HTTP_SOURCE_CHANNEL } from "../sessions/remote-author.js";
 import type { InputSystemEntry } from "../sessions/system-entry.js";
 import { markImagesTransient } from "../sessions/transient-images.js";
@@ -49,7 +57,8 @@ import {
 } from "../voice/telephony/line-store.js";
 import { recordTelephonyReply, resolveTelephonyTurn, type TelephonyTurn } from "../voice/telephony/resolver.js";
 import { TELEPHONY_TURN_ROUTING } from "../voice/telephony/routing-scope.js";
-import { createSpokenStreamFilter, filterSpokenText } from "../voice/telephony/spoken-stream.js";
+import { createSpokenStreamFilter, filterSpokenText, SAY_CLOSE, SAY_OPEN } from "../voice/telephony/spoken-stream.js";
+import { isVoiceTunnelRequestMark } from "../voice/tunnel-request-marks.js";
 import {
   abortCutVoiceRuns,
   resolveVoiceBotResume,
@@ -82,6 +91,7 @@ import {
   type LocalRuntimeGatewayCapabilityMetadata,
 } from "./local-runtime-capability.js";
 import { WRITE_SCOPE } from "./method-scopes.js";
+import { isOwnerVisibilityHttpAuth } from "./owner-failure-visibility.js";
 import { reportImplicitPassthroughModelFailure } from "./passthrough-model-alert.js";
 import { ensurePlatformCallerNewSessionEntry } from "./platform-caller-session.js";
 import {
@@ -139,6 +149,50 @@ function openAiErrorTypeForStatus(status: number): string {
 // when one is known so the client can retry appropriately, the real message so
 // the cause is visible, and the failover reason as `code`. Unknown errors still
 // fall back to 500/api_error.
+
+/**
+ * The failure as the caller reads it: where a model that runs as a program here was refused for this request
+ * (`agents/cli-owner-turn.ts`), one sentence, status and code that name no model, account, setting or kind of failure,
+ * whoever the caller is (a streamed caller usually gets an empty answer instead when the run's lifecycle error closes
+ * the stream first), while the owner is told why in his notices; any other failure as before. The log keeps the detail
+ * either way.
+ */
+function failureForCaller(
+  classified: OpenAiHttpErrorClassification,
+  err: unknown,
+  runId: string,
+  ownerVisibility: boolean,
+): OpenAiHttpErrorClassification {
+  if (classified.body.error.code === "gateway_restarting") {
+    return classified;
+  }
+  if (cliRunWasRefused(runId) || failureHadCliTurnRefusal(err)) {
+    return {
+      status: 503,
+      body: {
+        error: { message: OUTSIDE_TURN_NO_ANSWER_MESSAGE, type: openAiErrorTypeForStatus(503), code: "unavailable" },
+      },
+    };
+  }
+  if (!ownerVisibility && (isModelFallbackFailureError(err) || hasModelWalkErrorText(classified.body.error.message))) {
+    return {
+      ...classified,
+      body: {
+        error: {
+          ...classified.body.error,
+          message: CONTACT_FAILURE_TEXT,
+        },
+      },
+    };
+  }
+  return classified;
+}
+
+/** The failure's words for the owner's card in the chat, whoever the caller is: never the sentence the caller reads. */
+function failureForOwnersCard(err: unknown, runId: string): string {
+  return failureForCaller(classifyOpenAiHttpError(err), err, runId, true).body.error.message;
+}
+
 /**
  * One sentence for both OpenAI-compatible surfaces (#509).
  *
@@ -149,11 +203,13 @@ function openAiErrorTypeForStatus(status: number): string {
 export const GATEWAY_RESTARTING_MESSAGE =
   "Gateway is stopping or restarting; this turn did not complete. If the instance is restarting it will accept work again shortly.";
 
-export function classifyOpenAiHttpError(err: unknown): {
+type OpenAiHttpErrorClassification = {
   status: number;
   retryAfterSeconds?: number;
   body: { error: { message: string; type: string; code?: string } };
-} {
+};
+
+export function classifyOpenAiHttpError(err: unknown): OpenAiHttpErrorClassification {
   // A model refusal is a client error and must never read as 5xx: a
   // well-behaved client retries 5xx with backoff, so a typo in a model id used
   // to earn a retry storm instead of an immediate rejection (#533). Checked
@@ -328,6 +384,8 @@ export function buildAgentCommandInput(params: {
   runId: string;
   messageChannel: string;
   senderIsOwner: boolean;
+  /** Set for a turn of a live call the operator started: the authority of the connection that started it. */
+  ownerAuthoritySource?: "connection";
   allowModelOverride: boolean;
   clientTools?: ClientToolDefinition[];
   routingSurface?: string;
@@ -344,6 +402,8 @@ export function buildAgentCommandInput(params: {
   routingProjectId?: string;
   /** The turn's input is this typed entry, not the request's words (a voice-bot's resume, `voice/voice-resume.ts`). */
   inputSystemEntry?: InputSystemEntry;
+  /** The caller speaks the reply aloud (phone lines). */
+  replyIsSpoken?: boolean;
 }) {
   return {
     message: params.prompt.message,
@@ -357,9 +417,11 @@ export function buildAgentCommandInput(params: {
     sessionKey: params.sessionKey,
     runId: params.runId,
     deliver: false as const,
+    ...(params.replyIsSpoken ? { replyIsSpoken: true as const } : {}),
     messageChannel: params.messageChannel,
     bestEffortDeliver: false as const,
     senderIsOwner: params.senderIsOwner,
+    ...(params.ownerAuthoritySource ? { ownerAuthoritySource: params.ownerAuthoritySource } : {}),
     ...(params.inputProvenance ? { inputProvenance: params.inputProvenance } : {}),
     allowModelOverride: params.allowModelOverride,
     provider: params.provider,
@@ -991,6 +1053,47 @@ export function agentResponseTextOrEmpty(result: unknown): string {
     .join("\n\n");
 }
 
+/** The fixed failure sentence as a phone line speaks it: text outside a say block never reaches the caller. */
+const SPOKEN_CONTACT_FAILURE = `${SAY_OPEN}${CONTACT_FAILURE_TEXT}${SAY_CLOSE}`;
+
+/**
+ * A phone turn's reply, before the spoken filter. The command's own delivery (`agents/command/delivery.ts`) usually put
+ * the fixed sentence in place already and dropped the error mark, so the sentence is known by its words.
+ */
+function telephonyResponseText(result: unknown, sessionKey: string, runId: string): string {
+  const { payloads } = telephonyContactReplies(result, sessionKey, runId);
+  return agentResponseTextOrEmpty({
+    payloads: payloads?.map((payload) =>
+      payload.text === CONTACT_FAILURE_TEXT ? { ...payload, text: SPOKEN_CONTACT_FAILURE } : payload,
+    ),
+  });
+}
+
+function telephonyContactReplies(
+  result: unknown,
+  sessionKey: string,
+  runId: string,
+): { payloads?: Array<{ text?: string; isError?: boolean; isReasoning?: boolean }> } {
+  const run = result as {
+    payloads?: Array<{ text?: string; isError?: boolean; isReasoning?: boolean }>;
+    meta?: Parameters<typeof didAgentRunAnswerSuccessfully>[0]["meta"];
+  } | null;
+  if (!Array.isArray(run?.payloads)) {
+    return {};
+  }
+  if (!run.payloads.some((payload) => payload.isError)) {
+    return { payloads: run.payloads };
+  }
+  const rawReason = run.payloads
+    .find((payload) => payload.isError && payload.text?.trim() && payload.text !== CONTACT_FAILURE_TEXT)
+    ?.text?.trim();
+  if (rawReason) {
+    recordContactFailure({ sessionKey, runId, error: run.meta?.error, message: rawReason });
+  }
+  const answered = run.meta ? didAgentRunAnswerSuccessfully({ payloads: run.payloads, meta: run.meta }) : false;
+  return withContactReplies({ payloads: run.payloads }, answered);
+}
+
 export async function handleOpenAiHttpRequest(
   req: IncomingMessage,
   res: ServerResponse,
@@ -1019,6 +1122,13 @@ export async function handleOpenAiHttpRequest(
   if (!handled) {
     return true;
   }
+
+  const ownerVisibility = isOwnerVisibilityHttpAuth({
+    method: handled.platformCaller ? "platform-caller" : handled.apiKey ? "api-key" : undefined,
+    apiKey: handled.apiKey,
+    localRuntimeCapability: handled.localRuntimeCapability,
+    phoneLineKey: handled.phoneLineKey,
+  });
 
   const payload = coerceRequest(handled.body);
   const stream = Boolean(payload.stream);
@@ -1285,17 +1395,31 @@ export async function handleOpenAiHttpRequest(
     !telephony && !softwareCaller && !handled.localRuntimeCapability && !proxyMode && !voiceResume
       ? getVoiceSession({ sessionKey })
       : undefined;
-  if (
-    shouldRecordStandardVoiceParticipation({
-      hasLiveVoiceCall: Boolean(liveVoiceCall),
-      transport: liveVoiceCall?.transport,
-      startedByOrigin: liveVoiceCall?.startedByOrigin,
-      isTelephony: Boolean(telephony),
-      isVoiceResume: Boolean(voiceResume),
-      isSoftwareCaller: Boolean(softwareCaller),
-      proxyMode,
-    })
-  ) {
+  const operatorsLiveCall = shouldRecordStandardVoiceParticipation({
+    hasLiveVoiceCall: Boolean(liveVoiceCall),
+    transport: liveVoiceCall?.transport,
+    startedByOrigin: liveVoiceCall?.startedByOrigin,
+    isTelephony: Boolean(telephony),
+    isVoiceResume: Boolean(voiceResume),
+    isSoftwareCaller: Boolean(softwareCaller),
+    proxyMode,
+  });
+  // A live standard browser call the operator started, carried by Arc's own voice connection
+  // (`voice/call-starter-origin.ts`, `voice/tunnel-request-marks.ts`): keeps the operator's turn origin for tools and
+  // marks its run for a model that runs as a program here (`agents/cli-owner-runs.ts`), while non-voice-surface
+  // requests, Fast voice calls, unmarked HTTP callers and any other call stay outside both.
+  const operatorsVoiceTunnelTurn =
+    operatorsLiveCall &&
+    !telephony &&
+    liveVoiceCall?.startedByOrigin === "operator" &&
+    routingSurface === "voice" &&
+    !liveVoiceCall?.realtimeMode &&
+    handled.gatewaySecret &&
+    senderIsOwner &&
+    isVoiceTunnelRequestMark(readWireHeader(wireHeaderReader(req), VOICE_TUNNEL_REQUEST_HEADER));
+  const ownerAuthoritySource = operatorsVoiceTunnelTurn ? ("connection" as const) : undefined;
+  const releaseOwnerVoiceRun = operatorsVoiceTunnelTurn ? markCliOwnerRun(runId, { kind: "browser-voice" }) : undefined;
+  if (operatorsLiveCall) {
     void recordOperatorParticipation({
       sessionKey,
       agentId,
@@ -1311,6 +1435,7 @@ export async function handleOpenAiHttpRequest(
       runSettled = true;
       unsubscribeVoiceTools?.();
       liveVoiceRun?.release();
+      releaseOwnerVoiceRun?.();
     }
   };
 
@@ -1339,6 +1464,7 @@ export async function handleOpenAiHttpRequest(
     runId,
     messageChannel,
     senderIsOwner,
+    ...(ownerAuthoritySource ? { ownerAuthoritySource } : {}),
     allowModelOverride,
     clientTools: proxyMode ? proxyClientTools : undefined,
     routingSurface,
@@ -1346,6 +1472,7 @@ export async function handleOpenAiHttpRequest(
     model: modelOverride,
     allowCatalogModelOverride,
     routingScope: telephony ? TELEPHONY_TURN_ROUTING.scope : undefined,
+    ...(telephony ? { replyIsSpoken: true } : {}),
     ...(routingProjectId ? { routingProjectId } : {}),
     abortSignal: runAbort.signal,
     inputProvenance,
@@ -1385,7 +1512,7 @@ export async function handleOpenAiHttpRequest(
         return true;
       }
 
-      let content = agentResponseTextOrEmpty(result);
+      let content = telephony ? telephonyResponseText(result, sessionKey, runId) : agentResponseTextOrEmpty(result);
       const usage = extractAgentUsage(result);
       if (telephony) {
         // The provider speaks this verbatim: take the in-band tags out, keep
@@ -1407,7 +1534,15 @@ export async function handleOpenAiHttpRequest(
       // alone deliberately: discarding text the caller can use would be a
       // worse trade, and how to mark it is a wire-contract question.
       if (!content && isGatewayDraining()) {
-        const classified = classifyOpenAiHttpError(new GatewayDrainingError());
+        const drainErr = new GatewayDrainingError();
+        const classified = classifyOpenAiHttpError(drainErr);
+        if (telephony) {
+          recordContactFailure({ sessionKey, runId, error: drainErr, message: classified.body.error.message });
+          sendJson(res, classified.status, {
+            error: { message: CONTACT_FAILURE_TEXT, type: classified.body.error.type, code: "unavailable" },
+          });
+          return true;
+        }
         sendJson(res, classified.status, classified.body);
         return true;
       }
@@ -1456,16 +1591,23 @@ export async function handleOpenAiHttpRequest(
         messageChannel,
         error: err,
       });
-      const classified = classifyOpenAiHttpError(err);
+      const classified = failureForCaller(classifyOpenAiHttpError(err), err, runId, ownerVisibility);
       logWarn(
         `openai-compat: chat completion failed (status=${classified.status} ` +
           `code=${classified.body.error.code ?? "none"}` +
           `${classified.retryAfterSeconds ? ` retryAfter=${classified.retryAfterSeconds}s` : ""}): ${String(err)}`,
       );
-      if (classified.retryAfterSeconds) {
-        res.setHeader("Retry-After", String(classified.retryAfterSeconds));
+      if (telephony) {
+        recordContactFailure({ sessionKey, runId, error: err, message: failureForOwnersCard(err, runId) });
+        sendJson(res, classified.status, {
+          error: { message: CONTACT_FAILURE_TEXT, type: classified.body.error.type, code: "unavailable" },
+        });
+      } else {
+        if (classified.retryAfterSeconds) {
+          res.setHeader("Retry-After", String(classified.retryAfterSeconds));
+        }
+        sendJson(res, classified.status, classified.body);
       }
-      sendJson(res, classified.status, classified.body);
     }
     return true;
   }
@@ -1712,7 +1854,9 @@ export async function handleOpenAiHttpRequest(
     if (evt.stream === "lifecycle") {
       const phase = evt.data?.phase;
       if (phase === "error") {
-        closeStream();
+        if (!telephony) {
+          closeStream();
+        }
         return;
       }
       if (phase === "end") {
@@ -1798,7 +1942,9 @@ export async function handleOpenAiHttpRequest(
             writeAssistantRoleChunk(res, { runId, model: chunkModel(runId) });
           }
 
-          const wholeReply = agentResponseTextOrEmpty(result);
+          const wholeReply = telephony
+            ? telephonyResponseText(result, sessionKey, runId)
+            : agentResponseTextOrEmpty(result);
           const content = spokenFilter ? spokenFilter.push(wholeReply) : wholeReply;
 
           sawAssistantDelta = true;
@@ -1824,19 +1970,26 @@ export async function handleOpenAiHttpRequest(
       // SSE headers are already flushed, so the HTTP status can't change here.
       // Surface the classified cause in the streamed content + the warn log so
       // the failure is diagnosable instead of an opaque "internal error".
-      const classified = classifyOpenAiHttpError(err);
+      const classified = failureForCaller(classifyOpenAiHttpError(err), err, runId, ownerVisibility);
       logWarn(
         `openai-compat: streaming chat completion failed (status=${classified.status} ` +
           `code=${classified.body.error.code ?? "none"}` +
           `${classified.retryAfterSeconds ? ` retryAfter=${classified.retryAfterSeconds}s` : ""}): ${String(err)}`,
       );
+      if (telephony) {
+        recordContactFailure({ sessionKey, runId, error: err, message: failureForOwnersCard(err, runId) });
+      }
       if (closed) {
         return;
+      }
+      if (telephony && !wroteRole) {
+        wroteRole = true;
+        writeAssistantRoleChunk(res, { runId, model: chunkModel(runId) });
       }
       writeAssistantContentChunk(res, {
         runId,
         model: chunkModel(runId),
-        content: `Error: ${classified.body.error.message}`,
+        content: telephony ? CONTACT_FAILURE_TEXT : `Error: ${classified.body.error.message}`,
         finishReason: "stop",
       });
       emitAgentEvent({

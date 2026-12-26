@@ -527,23 +527,30 @@ describe("production config writer boundary", () => {
     expect(offenders).toEqual([]);
   });
 
-  it("keeps gateway set, patch, and apply writes bound to their write snapshots", async () => {
+  it("keeps gateway set, patch, and apply writes bound to their write snapshots and named", async () => {
     const source = await readRuntimeSource("src/gateway/server-methods/config.ts");
 
     expect(source).toMatch(/await writeConfigFile\(config,\s*options\)/u);
 
-    const expectedWriteCounts = new Map([
-      ["config.set", 1],
-      ["config.patch", 2],
-      ["config.apply", 1],
-    ] as const);
-    for (const [method, expectedWriteCount] of expectedWriteCounts) {
+    // The last argument is what the router hold compares before the write (`agents/auth-profiles/router-moved.ts`): the
+    // config of the same snapshot, and the config being written. It never reaches `writeConfigFile`.
+    const parsedWrite =
+      /^\s*parsed\.forWrite,\s*writeOptions,\s*respond,\s*\{\s*before:\s*snapshot\.config,\s*next:\s*parsed\.config,?\s*\}\s*$/u;
+    const patchedWrite =
+      /^\s*forWrite,\s*writeOptions,\s*respond,\s*\{\s*before:\s*snapshot\.config,\s*next:\s*validated\.config,?\s*\}\s*$/u;
+    const expectedWrites = [
+      ["config.set", 1, parsedWrite],
+      ["config.patch", 2, patchedWrite],
+      ["config.apply", 1, parsedWrite],
+    ] as const;
+    for (const [method, expectedWriteCount, expectedWrite] of expectedWrites) {
       const block = handlerBlock(source, method);
-      expect(block, method).toMatch(/readConfigFileSnapshotForWrite\(\)/u);
+      // The label travels in the `writeOptions` every write below passes on, so the write log names the method.
+      expect(block, method).toContain(`readConfigFileSnapshotForWrite({ writerLabel: "gateway/${method}" })`);
       const writeCalls = [...block.matchAll(/writeConfigOrRespond\(([\s\S]*?)\)\)/gu)].map((match) => match[1] ?? "");
       expect(writeCalls, method).toHaveLength(expectedWriteCount);
       for (const call of writeCalls) {
-        expect(call, `${method} write`).toMatch(/,\s*writeOptions,\s*respond\s*$/u);
+        expect(call, `${method} write`).toMatch(expectedWrite);
       }
     }
   });
@@ -608,7 +615,7 @@ describe("production config writer boundary", () => {
     expect(createSource).toMatch(/agentFileReviveIds\s*:/u);
     expect(deleteSource).toMatch(/agentFileDeleteIds\s*:/u);
     expect(provisionSource).toMatch(/agentFileReviveIds:\s*\["debugger"\]/u);
-    expect(provisionSource).toMatch(/agentFileReviveIds:\s*createdCoreAgentIds/u);
+    expect(provisionSource).toMatch(/agentFileReviveIds:\s*registeredIds/u);
   });
 
   it("guards files that exist, and the ones it names are the real writers", async () => {

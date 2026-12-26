@@ -593,6 +593,7 @@ export async function handleFeishuMessage(params: {
         bindingResolution: configuredBinding,
       });
       if (!ensured.ok) {
+        log(`feishu[${account.accountId}]: configured ACP binding is unavailable: ${ensured.error}`);
         const replyTargetMessageId =
           isGroup &&
           (groupSession?.groupSessionScope === "group_topic" ||
@@ -602,7 +603,7 @@ export async function handleFeishuMessage(params: {
         await sendMessageFeishu({
           cfg: effectiveCfg,
           to: `chat:${ctx.chatId}`,
-          text: `⚠️ Failed to initialize the configured ACP session for this Feishu conversation: ${ensured.error}`,
+          text: "Configured ACP binding is unavailable right now. Please try again.",
           replyToMessageId: replyTargetMessageId,
           replyInThread: isGroup ? (groupSession?.replyInThread ?? false) : false,
           accountId: account.accountId,

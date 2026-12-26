@@ -538,6 +538,18 @@ describe.skipIf(!BROWSER_EXECUTABLE)(
           res.end(NODE_REPLACEMENT_HTML);
         } else if (pathname === "/heavy") {
           res.end(HEAVY_PAGE_HTML);
+        } else if (pathname === "/oopif-host") {
+          const parsedReq = new URL(req.url ?? "/", "http://127.0.0.1");
+          const child = parsedReq.searchParams.get("child") ?? "";
+          const safeChild = /^http:\/\/localhost:\d+\/oopif-child$/u.test(child) ? child : "about:blank";
+          res.end(`<!doctype html>
+<html>
+<head><meta charset="utf-8"><title>Cross-site iframe host</title></head>
+<body>
+  <input id="host-plain" type="text" aria-label="Host note" value="Host ordinary text" />
+  <iframe id="cross-site-frame" src="${safeChild}" width="600" height="400"></iframe>
+</body>
+</html>`);
         } else {
           res.end(FIXTURE_HTML);
         }
@@ -553,6 +565,7 @@ describe.skipIf(!BROWSER_EXECUTABLE)(
           ...(isHeadlessShell ? [] : ["--headless=new"]),
           "--remote-debugging-port=0",
           `--user-data-dir=${userDataDir}`,
+          "--site-per-process",
           "--no-sandbox",
           "--disable-gpu",
           "--no-first-run",
@@ -1620,6 +1633,78 @@ describe.skipIf(!BROWSER_EXECUTABLE)(
         fn: `() => Object.getOwnPropertySymbols(window).map((sym) => String(sym))`,
       })) as string[];
       expect(windowSymbols.filter((s) => s.includes("arcSecret") || s.includes("arcIsolated"))).toEqual([]);
+    }, 60_000);
+
+    it("keeps ordinary fields readable and secret fields masked inside a cross-site out-of-process iframe", async () => {
+      const oopifOrdinary = "Cross-site ordinary note 90421";
+      const oopifSecret = ["sk", "test", "oopifsecret9876543210abcdef123456"].join("-"); // secret-scan-ok: synthetic test key
+      const childHtml = `<!doctype html>
+<html>
+<head><meta charset="utf-8"><title>Cross-site iframe child</title></head>
+<body>
+  <input id="oopif-plain" type="text" aria-label="Cross-site note" value="${oopifOrdinary}" />
+  <input id="oopif-secret" type="password" aria-label="Cross-site API key" value="${oopifSecret}" />
+  <button id="oopif-show" type="button" aria-label="Show cross-site key">Show</button>
+  <script>
+    document.getElementById("oopif-show").addEventListener("click", () => {
+      document.getElementById("oopif-secret").type = "text";
+    });
+  </script>
+</body>
+</html>`;
+      const childServer = http.createServer((_req, res) => {
+        res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+        res.end(childHtml);
+      });
+      await new Promise<void>((resolve) => childServer.listen(0, "localhost", () => resolve()));
+      const childPort = (childServer.address() as AddressInfo).port;
+      const childUrl = `http://localhost:${childPort}/oopif-child`;
+
+      try {
+        const hostTab = await createPageViaPlaywright({
+          cdpUrl,
+          url: `${fixtureUrl}oopif-host?child=${encodeURIComponent(childUrl)}`,
+          ssrfPolicy: { allowPrivateNetwork: true },
+        });
+        const oopifTargetId = hostTab.targetId;
+
+        const { probe } = makeProbe();
+
+        // Wait for the cross-site iframe to finish rendering in the AI snapshot.
+        let initialAi = await snapshotAiViaPlaywright({ cdpUrl, targetId: oopifTargetId });
+        await expect
+          .poll(
+            async () => {
+              initialAi = await snapshotAiViaPlaywright({ cdpUrl, targetId: oopifTargetId });
+              return initialAi.snapshot;
+            },
+            { timeout: 10_000, interval: 150 },
+          )
+          .toContain(oopifOrdinary);
+
+        // Initial snapshot: ordinary cross-site iframe field stays readable; password field stays masked.
+        const initialMasked = await maskSecretValues(initialAi.snapshot, probe, oopifTargetId);
+        expect(initialMasked.snapshot).toContain("Host ordinary text");
+        expect(initialMasked.snapshot).toContain(oopifOrdinary);
+        expect(initialMasked.snapshot).not.toContain(oopifSecret);
+        expect(initialMasked.snapshot).not.toContain(oopifSecret.slice(0, 12));
+
+        // Click "Show" inside the cross-site iframe to flip type="password" -> type="text".
+        const showRef = Object.entries(initialAi.refs).find(
+          ([, info]) => info.role === "button" && info.name === "Show cross-site key",
+        )?.[0];
+        expect(showRef).toBeTruthy();
+        await clickViaPlaywright({ cdpUrl, targetId: oopifTargetId, ref: showRef! });
+
+        const afterShowAi = await snapshotAiViaPlaywright({ cdpUrl, targetId: oopifTargetId });
+        expect(afterShowAi.snapshot).toContain(oopifSecret);
+        const afterShowMasked = await maskSecretValues(afterShowAi.snapshot, probe, oopifTargetId);
+        expect(afterShowMasked.snapshot).toContain(oopifOrdinary);
+        expect(afterShowMasked.snapshot).not.toContain(oopifSecret);
+        expect(afterShowMasked.snapshot).not.toContain(oopifSecret.slice(0, 12));
+      } finally {
+        await new Promise<void>((resolve) => childServer.close(() => resolve()));
+      }
     }, 60_000);
 
     it.skipIf(!hasChromiumHeadlessShell())(

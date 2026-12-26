@@ -1,10 +1,11 @@
 /*
  * The rows of the live arc's Activity tab (`activity.js` keeps the list):
  *
- * - Feed mode (T-1215): day heading + fixed-height single line (`time  [dot] who  verb  underlined title  chevron`),
- *   with an optional one-line grey detail revealed in place on expand (`dom.reveal`). The title is the click into
- *   the filed task, decision, inbox ask or chat; the chevron (or rest of the row when it has detail) opens the grey
- *   detail without shifting neighbours. Text only, never markup.
+ * - Feed mode (T-1215): day heading + fixed-height single line (`time  [dot] who  verb  underlined title  chevron`;
+ *   in a narrow column the title goes under the name and verb and wraps, `pages.css`), with an optional one-line grey
+ *   detail revealed in place on expand (`dom.reveal`). The title is the click into the filed task, decision, inbox ask
+ *   or chat; the chevron (or rest of the row when it has detail) opens the grey detail without shifting neighbours.
+ *   Text only, never markup.
  * - Full-log mode ("Show everything"): the detailed journal rows with writer face, division, human time, status,
  *   full note, files and on-demand task history, plus filed decision lines.
  */

@@ -1,10 +1,14 @@
+import fs from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
 import type { SessionManager } from "@earendil-works/pi-coding-agent/core/session-manager";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { __testing as abortRecordTesting, takeRecentSessionAbort } from "../session-abort-record.js";
 import {
   __testing,
   discardPendingChatAbortPersistence,
   persistPendingChatAbortToSessionManager,
+  persistPendingChatAbortToTranscript,
   queuePendingChatAbortPersistence,
 } from "./chat-abort-persistence.js";
 
@@ -315,5 +319,57 @@ describe("the stop the job layer reads", () => {
     discardPendingChatAbortPersistence("run-stop");
 
     expect(takeRecentSessionAbort("agent:general:job:task")).toBeNull();
+  });
+});
+
+describe("a stop of a turn that no attempt is running", () => {
+  const run = { runId: "run-1", sessionId: "session-1", sessionKey: "agent:main:main" };
+  let dir = "";
+
+  beforeEach(async () => {
+    __testing.reset();
+    abortRecordTesting.reset();
+    dir = await fs.mkdtemp(path.join(os.tmpdir(), "chat-abort-"));
+  });
+  afterEach(async () => {
+    await fs.rm(dir, { recursive: true, force: true });
+  });
+
+  it("is written behind the transcript's last entry, once", async () => {
+    const sessionFile = path.join(dir, "session-1.jsonl");
+    const timestamp = new Date(0).toISOString();
+    const lines = [
+      { type: "session", version: 3, id: "session-1", timestamp, cwd: dir },
+      {
+        type: "message",
+        id: "asked",
+        parentId: null,
+        timestamp,
+        message: { role: "user", content: "hi", timestamp: 0 },
+      },
+    ];
+    await fs.writeFile(sessionFile, lines.map((line) => `${JSON.stringify(line)}\n`).join(""));
+    queuePendingChatAbortPersistence({ ...run, abortOrigin: "rpc", abortReason: "user_stop" });
+
+    expect(await persistPendingChatAbortToTranscript({ ...run, sessionFile })).toBe(true);
+    expect(await persistPendingChatAbortToTranscript({ ...run, sessionFile })).toBe(false);
+
+    const written = (await fs.readFile(sessionFile, "utf8")).trimEnd().split("\n").slice(lines.length);
+    expect(written.map((line) => JSON.parse(line) as unknown)).toEqual([
+      expect.objectContaining({
+        parentId: "asked",
+        message: expect.objectContaining({
+          role: "assistant",
+          content: [{ type: "text", text: "[Response interrupted by user]" }],
+        }),
+      }),
+    ]);
+  });
+
+  it("leaves the transcript alone when nobody stopped the run", async () => {
+    const sessionFile = path.join(dir, "never-made.jsonl");
+
+    expect(await persistPendingChatAbortToTranscript({ ...run, sessionFile })).toBe(false);
+    await expect(fs.stat(sessionFile)).rejects.toMatchObject({ code: "ENOENT" });
   });
 });

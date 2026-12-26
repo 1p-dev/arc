@@ -139,6 +139,8 @@ export async function liveDeps(
 
 export const dashboard = {
   connect: {
+    role: "operator",
+    scopes: ["operator.admin", "operator.write", "operator.read"],
     client: {
       id: GATEWAY_CLIENT_IDS.WEBCHAT_UI,
       version: "4.0.40",
@@ -150,6 +152,8 @@ export const dashboard = {
 
 export const backendTool = {
   connect: {
+    role: "operator",
+    scopes: ["operator.admin", "operator.write", "operator.read"],
     client: {
       id: GATEWAY_CLIENT_IDS.GATEWAY_CLIENT,
       version: "4.0.40",

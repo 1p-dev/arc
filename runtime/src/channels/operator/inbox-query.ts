@@ -15,6 +15,7 @@
 
 import {
   extractNotificationKindFromTags,
+  INSTALLATION_SCOPE_TAG,
   MAX_NOTIFICATION_TAG_FILTER_TERMS,
   type NotificationTagFilter,
 } from "../../notifications/index.js";
@@ -151,7 +152,7 @@ export type ClassifiedOperatorRequest = OperatorRequest & {
 export type QueryInboxViewParams = {
   view: InboxView;
   preset?: InboxListPresetId;
-  /** Optional project scope (translates to indexed `project:<id>` tag filter). */
+  /** Optional project scope: the project's own entries and the installation-wide ones (`projectTagFilter`). */
   projectId?: string;
   tags?: NotificationTagFilter;
   /** Recipient scope filter (N-13): defaults to `"mine"` so other contacts' items stay out of the operator's inbox. */
@@ -178,9 +179,19 @@ function isUpdatedAtSortedView(view: InboxView): boolean {
   return view === "waiting" || view === "history";
 }
 
-function projectTagFilter(projectId: string | undefined): NotificationTagFilter | undefined {
+/**
+ * What one project's Inbox holds: the entries tagged with it, and those about the whole installation. A pretend
+ * project's list (`includePretend`) holds its own entries only, so real ones never mix with test ones.
+ *
+ * It is an `any` filter, so it is always its own SQL clause: merged with a caller's `any` tags, the two would become
+ * one OR and let other projects' entries in.
+ */
+function projectTagFilter(projectId: string | undefined, includePretend: boolean): NotificationTagFilter | undefined {
   const trimmed = typeof projectId === "string" ? projectId.trim() : "";
-  return trimmed ? { all: [`project:${trimmed}`] } : undefined;
+  if (!trimmed) {
+    return undefined;
+  }
+  return { any: includePretend ? [`project:${trimmed}`] : [`project:${trimmed}`, INSTALLATION_SCOPE_TAG] };
 }
 
 function viewScopePredicate(
@@ -243,12 +254,16 @@ export function buildInboxViewQuery(
   const fetchLimit = pageLimit + 1;
   const includePretend = params.includePretend === true;
   const orderCol: "createdAt" | "updatedAt" = isUpdatedAtSortedView(params.view) ? "updatedAt" : "createdAt";
-  const mergedFilter = mergeNotificationTagFilters(
-    mergeNotificationTagFilters(resolveInboxPresetTagFilter(params.preset), projectTagFilter(params.projectId)),
-    params.tags,
-  );
-  const tagFilter = buildOperatorRequestTagFilterSql(mergedFilter, "operator_requests");
+  const projectScope = projectTagFilter(params.projectId, includePretend);
+  const projectFilter = buildOperatorRequestTagFilterSql(projectScope, "operator_requests");
+  const mergedFilter = mergeNotificationTagFilters(resolveInboxPresetTagFilter(params.preset), params.tags);
+  const callerFilter = buildOperatorRequestTagFilterSql(mergedFilter, "operator_requests", projectScope !== undefined);
+  const tagFilter = {
+    clause: `${projectFilter.clause}${callerFilter.clause}`,
+    params: [...projectFilter.params, ...callerFilter.params],
+  };
   const hasLeadingPositiveTag =
+    projectScope !== undefined ||
     Boolean(mergedFilter?.all && mergedFilter.all.length > 0) ||
     Boolean(mergedFilter?.any && mergedFilter.any.length > 0);
   const recipientFilter = buildOperatorRequestRecipientFilterSql(params.recipient, {
@@ -331,8 +346,11 @@ export function buildInboxFacetCountQuery(params: {
     return { sql: "SELECT '' AS tag, 0 AS cnt WHERE 0", params: [] };
   }
   const placeholders = tags.map(() => "?").join(", ");
-  const projectFilter = buildOperatorRequestTagFilterSql(projectTagFilter(params.projectId), "operator_requests");
-  const projectFilterR = buildOperatorRequestTagFilterSql(projectTagFilter(params.projectId), "r");
+  const projectFilter = buildOperatorRequestTagFilterSql(
+    projectTagFilter(params.projectId, includePretend),
+    "operator_requests",
+  );
+  const projectFilterR = buildOperatorRequestTagFilterSql(projectTagFilter(params.projectId, includePretend), "r");
 
   if (params.view === "bell" || params.view === "waiting") {
     const own = includePretend ? "" : " AND operator_requests.pretend IS NULL";
@@ -402,7 +420,10 @@ function buildInboxTotalCountQuery(params: {
   const nowIso = params.nowIso ?? new Date().toISOString();
   const includePretend = params.includePretend === true;
   const hasProject = Boolean(params.projectId?.trim());
-  const projectFilter = buildOperatorRequestTagFilterSql(projectTagFilter(params.projectId), "operator_requests");
+  const projectFilter = buildOperatorRequestTagFilterSql(
+    projectTagFilter(params.projectId, includePretend),
+    "operator_requests",
+  );
   const recipientFilter = buildOperatorRequestRecipientFilterSql(params.recipient, {
     tableAlias: "operator_requests",
     hasLeadingTagIn: hasProject,
@@ -455,7 +476,10 @@ export function buildInboxUnreadCountQuery(params: {
   const nowIso = params.nowIso ?? new Date().toISOString();
   const includePretend = params.includePretend === true;
   const hasProject = Boolean(params.projectId?.trim());
-  const projectFilter = buildOperatorRequestTagFilterSql(projectTagFilter(params.projectId), "operator_requests");
+  const projectFilter = buildOperatorRequestTagFilterSql(
+    projectTagFilter(params.projectId, includePretend),
+    "operator_requests",
+  );
   const recipientFilter = buildOperatorRequestRecipientFilterSql(params.recipient, {
     tableAlias: "operator_requests",
     // Suppress the broad recipient index so SQLite drives from the selective partial

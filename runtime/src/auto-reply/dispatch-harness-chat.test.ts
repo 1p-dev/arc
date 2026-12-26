@@ -15,6 +15,7 @@ import {
   withTempHome,
 } from "./reply.directive.directive-behavior.e2e-harness.js";
 import { dispatchReplyFromConfig } from "./reply/dispatch-from-config.js";
+import { CONTACT_FAILURE_TEXT } from "./reply/failure-reply.js";
 import type { ReplyDispatcher } from "./reply/reply-dispatcher.js";
 import { buildTestCtx } from "./reply/test-ctx.js";
 import { createAcpSessionMeta } from "./reply/test-fixtures/acp-runtime.js";
@@ -26,7 +27,26 @@ import type { ReplyPayload } from "./types.js";
  * command handlers are the real ones, and the chat is a harness's by its stored row; only what starts a model is
  * replaced.
  */
-const starts = vi.hoisted(() => ({ btw: vi.fn(), compact: vi.fn(), spawn: vi.fn(), transcribe: vi.fn() }));
+const starts = vi.hoisted(() => ({
+  btw: vi.fn(),
+  compact: vi.fn(),
+  spawn: vi.fn(),
+  transcribe: vi.fn(),
+  harness: vi.fn(),
+  /** The owner's card, which keeps the reason a contact is not told. */
+  card: vi.fn(async (_params: Record<string, unknown>) => ({ ok: true })),
+}));
+vi.mock("../acp/control-plane/manager.js", async (importOriginal) => {
+  const original = await importOriginal<typeof import("../acp/control-plane/manager.js")>();
+  return {
+    ...original,
+    getAcpSessionManager: () => {
+      const manager = original.getAcpSessionManager();
+      manager.runTurn = starts.harness;
+      return manager;
+    },
+  };
+});
 vi.mock("../agents/btw.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../agents/btw.js")>()),
   runBtwSideQuestion: starts.btw,
@@ -43,6 +63,10 @@ vi.mock("../gateway/server-methods/agent-audio-transcription.js", async (importO
   ...(await importOriginal<typeof import("../gateway/server-methods/agent-audio-transcription.js")>()),
   transcribeAudioAttachments: starts.transcribe,
 }));
+vi.mock("../gateway/chat-request-failure.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../gateway/chat-request-failure.js")>()),
+  persistChatRequestFailureInSessionLane: starts.card,
+}));
 vi.mock("../jobs/model/coordination-context.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../jobs/model/coordination-context.js")>()),
   resolveWorkspaceIdForLocalPathSync: () => "ws-test",
@@ -50,7 +74,9 @@ vi.mock("../jobs/model/coordination-context.js", async (importOriginal) => ({
 
 const HARNESS_CHAT = "agent:main:harness-chat-1";
 const PLAIN_CHAT = "agent:main:plain-chat-1";
-/** What the harness's own door answers a plain message from outside with. */
+/** How the answer to the operator's command with a message after it starts. */
+const COMMAND_ANSWER = "Your message was not sent to Codex, and no setting was changed.";
+/** Why the harness's own door refuses a message from outside: on the owner's card, never in the reply. */
 const HARNESS_ANSWER = "the harness was not given it";
 const OWNER = { SessionOwnerAuthority: true, CommandAuthorized: true } as const;
 const CONTACT = { CommandAuthorized: false } as const;
@@ -71,6 +97,8 @@ async function send(params: {
     acp: createAcpSessionMeta(),
   });
   mockEmbeddedTextResult("model answer");
+  starts.harness.mockReset().mockResolvedValue(undefined);
+  starts.card.mockClear();
   starts.btw.mockReset().mockResolvedValue({ text: "side answer" });
   starts.compact.mockReset().mockResolvedValue({ status: "joined", episodeId: "episode-1" });
   starts.spawn.mockReset().mockResolvedValue({ status: "accepted", childSessionKey: "agent:main:x", runId: "run-1" });
@@ -115,6 +143,19 @@ function expectNoModelStarted() {
   expect(starts.transcribe).not.toHaveBeenCalled();
 }
 
+/** The harness's own door refused it: the sender reads one plain sentence, and the reason is on the owner's card. */
+function expectRefusedByHarness(finals: string[]) {
+  expect(finals).toEqual([CONTACT_FAILURE_TEXT]);
+  expect(starts.card).toHaveBeenCalledOnce();
+  expect(starts.card).toHaveBeenCalledWith(
+    expect.objectContaining({
+      sessionKey: HARNESS_CHAT,
+      cardOnly: true,
+      rawError: expect.stringContaining(HARNESS_ANSWER),
+    }),
+  );
+}
+
 async function writeVoiceNote(): Promise<string> {
   const saved = await saveMediaBuffer(Buffer.from("voice-note-bytes"), "audio/ogg", "inbound", undefined, "note.ogg");
   return saved.path;
@@ -157,18 +198,20 @@ describe("a chat on a coding harness hands outside messages to the harness alone
       "/think high\nwhat is the plan?",
       { ...OWNER, InputProvenance: { kind: "inter_session", sourceSessionKey: "agent:main:other" } },
     ],
-  ] as Array<[string, string, Partial<MsgContext>]>)("%s gets the harness's own answer", async (_name, text, who) => {
-    await withTempHome(async (home) => {
-      const { finals } = await send({ home, text, who });
+  ] as Array<[string, string, Partial<MsgContext>]>)(
+    "%s is refused by the harness's own door",
+    async (_name, text, who) => {
+      await withTempHome(async (home) => {
+        const { finals } = await send({ home, text, who });
 
-      expect(finals).toHaveLength(1);
-      expect(finals[0]).toContain(HARNESS_ANSWER);
-      expect(finals[0]).not.toContain("use the web chat");
-      expectNoModelStarted();
-    });
-  });
+        expectRefusedByHarness(finals);
+        expect(starts.card.mock.calls[0]?.[0]?.rawError).not.toContain("use the web chat");
+        expectNoModelStarted();
+      });
+    },
+  );
 
-  it("an outside voice note sent with a command gets the harness's own answer", async () => {
+  it("an outside voice note sent with a command is refused by the harness's own door", async () => {
     await withTempHome(async (home) => {
       const voicePath = await writeVoiceNote();
       const { finals } = await send({
@@ -177,8 +220,7 @@ describe("a chat on a coding harness hands outside messages to the harness alone
         who: { ...CONTACT_WITH_COMMANDS, MediaPath: voicePath, MediaType: "audio/ogg" },
       });
 
-      expect(finals).toHaveLength(1);
-      expect(finals[0]).toContain(HARNESS_ANSWER);
+      expectRefusedByHarness(finals);
       expectNoModelStarted();
     });
   });
@@ -192,8 +234,7 @@ describe("a chat on a coding harness hands outside messages to the harness alone
       const text = "/skill demo-skill write the plan";
       const { finals, ctx } = await send({ home, text, who, defaults: SKILL_ALIAS_DEFAULTS });
 
-      expect(finals).toHaveLength(1);
-      expect(finals[0]).toContain(HARNESS_ANSWER);
+      expectRefusedByHarness(finals);
       expect(ctx.BodyForAgent).toBe(text);
       expectNoModelStarted();
     });
@@ -219,35 +260,38 @@ describe("a chat on a coding harness hands outside messages to the harness alone
 
       expect(finals).toHaveLength(1);
       expect(finals[0]).not.toBe("");
-      expect(finals[0]).not.toContain(HARNESS_ANSWER);
+      expect(finals[0]).not.toBe(CONTACT_FAILURE_TEXT);
+      expect(starts.card).not.toHaveBeenCalled();
       expectNoModelStarted();
     });
   });
 });
 
-describe("what a harness chat's hand-over leaves as it was", () => {
+describe("the owner's commands in a chat on a coding harness", () => {
   installDirectiveBehaviorE2EHooks();
 
-  it("the owner's command with text", async () => {
+  it.each([
+    ["/think, on one line", "/think high what is the plan?"],
+    ["/think, on two lines", "/think high\nwhat is the plan?"],
+    ["/model", `/model ${TEST_MODEL_REF}\nwhat is the plan?`],
+    ["/verbose", "/verbose on what is the plan?"],
+  ])("answers %s with a message after it with what to send, and changes nothing", async (_name, text) => {
     await withTempHome(async (home) => {
-      const { finals } = await send({ home, text: "/think high\nwhat is the plan?", who: OWNER });
+      const { finals } = await send({ home, text, who: OWNER });
 
-      expect(runEmbeddedPiAgentMock).toHaveBeenCalledOnce();
-      expect(finals).toEqual(["model answer"]);
+      expect(finals).toHaveLength(1);
+      expect(finals[0]).toContain(COMMAND_ANSWER);
+      expect(finals[0]).toContain("send the command first, then your message");
+      expectNoModelStarted();
+      expect(starts.harness).not.toHaveBeenCalled();
+      const row = SessionStore.get(sessionStorePath(home), HARNESS_CHAT);
+      expect(row?.thinkingLevel).toBeUndefined();
+      expect(row?.verboseLevel).toBeUndefined();
+      expect(row?.modelOverride).toBeUndefined();
     });
   });
 
-  it("the owner's /skill", async () => {
-    await withTempHome(async (home) => {
-      await writeDemoSkill(home);
-      await send({ home, text: "/skill demo-skill write the plan", who: OWNER, defaults: SKILL_ALIAS_DEFAULTS });
-
-      expect(runEmbeddedPiAgentMock).toHaveBeenCalledOnce();
-      expect(runEmbeddedPiAgentMock.mock.calls[0]?.[0]?.prompt).toContain('Use the "demo-skill" skill');
-    });
-  });
-
-  it("the owner's voice note", async () => {
+  it("answers a voice note sent with one the same way, without reading the recording", async () => {
     await withTempHome(async (home) => {
       const voicePath = await writeVoiceNote();
       const { finals } = await send({
@@ -256,12 +300,85 @@ describe("what a harness chat's hand-over leaves as it was", () => {
         who: { ...OWNER, MediaPath: voicePath, MediaType: "audio/ogg" },
       });
 
-      expect(starts.transcribe).toHaveBeenCalledOnce();
-      expect(runEmbeddedPiAgentMock).toHaveBeenCalledOnce();
-      expect(runEmbeddedPiAgentMock.mock.calls[0]?.[0]?.prompt).toContain("spoken plan");
-      expect(finals).toEqual(["model answer"]);
+      expect(finals).toHaveLength(1);
+      expect(finals[0]).toContain(COMMAND_ANSWER);
+      expectNoModelStarted();
     });
   });
+
+  it("gives the harness the text of a skill, once", async () => {
+    await withTempHome(async (home) => {
+      await writeDemoSkill(home);
+      const { finals } = await send({
+        home,
+        text: "/skill demo-skill write the plan",
+        who: OWNER,
+        defaults: SKILL_ALIAS_DEFAULTS,
+      });
+
+      expect(starts.harness).toHaveBeenCalledOnce();
+      const sent = starts.harness.mock.calls[0]?.[0]?.text;
+      expect(sent).toContain('Use the "demo-skill" skill');
+      expect(sent).toContain("write the plan");
+      expect(finals).toEqual([]);
+      expectNoModelStarted();
+    });
+  });
+
+  it("gives the harness the text of a skill together with the document sent with it", async () => {
+    await withTempHome(async (home) => {
+      await writeDemoSkill(home);
+      const document = Buffer.from("The launch is on Monday.");
+      const saved = await saveMediaBuffer(document, "text/plain", "inbound", undefined, "notes.txt");
+      await send({
+        home,
+        text: "/skill demo-skill write the plan",
+        who: { ...OWNER, MediaPath: saved.path, MediaType: "text/plain" },
+        defaults: SKILL_ALIAS_DEFAULTS,
+      });
+
+      expect(starts.harness).toHaveBeenCalledOnce();
+      const sent = starts.harness.mock.calls[0]?.[0]?.text;
+      expect(sent).toContain('Use the "demo-skill" skill');
+      expect(sent).toContain("write the plan");
+      expect(sent).toContain("The launch is on Monday.");
+      expect(sent).not.toContain("/skill");
+      expectNoModelStarted();
+    });
+  });
+
+  it("says so when no skill has the name", async () => {
+    await withTempHome(async (home) => {
+      await writeDemoSkill(home);
+      const { finals } = await send({
+        home,
+        text: "/skill other-skill write the plan",
+        who: OWNER,
+        defaults: SKILL_ALIAS_DEFAULTS,
+      });
+
+      expect(finals).toEqual([expect.stringContaining("no skill of this agent has that name")]);
+      expectNoModelStarted();
+      expect(starts.harness).not.toHaveBeenCalled();
+    });
+  });
+
+  it.each(["/etc/hosts has a wrong line", "what is the plan?"])(
+    "gives the harness %s, which is no command",
+    async (text) => {
+      await withTempHome(async (home) => {
+        await send({ home, text, who: OWNER });
+
+        expect(starts.harness).toHaveBeenCalledOnce();
+        expect(starts.harness.mock.calls[0]?.[0]?.text).toBe(text);
+        expectNoModelStarted();
+      });
+    },
+  );
+});
+
+describe("what a harness chat's hand-over leaves as it was", () => {
+  installDirectiveBehaviorE2EHooks();
 
   it("the owner's /btw", async () => {
     await withTempHome(async (home) => {

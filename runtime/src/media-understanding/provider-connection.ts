@@ -59,7 +59,7 @@ export async function resolveMediaConnection(params: {
         "no-connection",
         currentTurnUseScope() !== undefined && effectiveTurnUseContext(undefined).outside
           ? "The account this entry names cannot serve now."
-          : `The account ${pinned} this entry names cannot serve now. Check it on the Accounts page (Admin → Accounts).`,
+          : `The account ${pinned} this entry names cannot serve now. Check it on the Accounts page (Admin → Accounts & Pools).`,
         "unavailable",
       );
     }
@@ -71,7 +71,12 @@ export async function resolveMediaConnection(params: {
       ...(params.entry.model ? { modelId: params.entry.model } : {}),
     });
     if (!status.ok) {
-      throw new MediaUnderstandingSkipError("no-connection", describeAccessRefusal(status), status.reason);
+      throw new MediaUnderstandingSkipError(
+        "no-connection",
+        describeAccessRefusal(status),
+        status.reason,
+        status.lacksKind,
+      );
     }
     if (voiceProxy.ok) {
       checkPlayerOneVoiceProxyCooldown(voiceProxy.baseUrl);
@@ -105,7 +110,7 @@ export async function resolveMediaConnection(params: {
       "no-connection",
       currentTurnUseScope() !== undefined && effectiveTurnUseContext(undefined).outside
         ? "The account this entry names cannot serve now."
-        : `The account ${pinned} this entry names cannot serve now. Check it on the Accounts page (Admin → Accounts).`,
+        : `The account ${pinned} this entry names cannot serve now. Check it on the Accounts page (Admin → Accounts & Pools).`,
       "unavailable",
     );
   }
@@ -117,5 +122,10 @@ export async function resolveMediaConnection(params: {
       ...(access.fetch ? { fetch: access.fetch } : {}),
     };
   }
-  throw new MediaUnderstandingSkipError("no-connection", describeAccessRefusal(access), access.reason);
+  throw new MediaUnderstandingSkipError(
+    "no-connection",
+    describeAccessRefusal(access),
+    access.reason,
+    access.lacksKind,
+  );
 }

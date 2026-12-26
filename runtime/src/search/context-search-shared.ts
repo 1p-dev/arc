@@ -337,6 +337,32 @@ export class SourceNotSearchedError extends Error {
   }
 }
 
+/** What a proxy answers for a Fold server that is stopped, with nothing from Fold in the body. */
+const FOLD_DOWN_STATUSES: ReadonlySet<number> = new Set([404, 502, 503, 504]);
+
+/**
+ * Whether a Fold search failed because no Fold server answered: the connection
+ * failed, or something in front of Fold answered for it. Fold's own refusals
+ * carry a code or a message, which the client puts after the status. Read by
+ * name, as the other classes are.
+ */
+function isFoldServerDown(reason: unknown): boolean {
+  if (!(reason instanceof Error)) {
+    return false;
+  }
+  if (reason.name === "TypeError") {
+    return reason.message === "fetch failed";
+  }
+  const { status, code } = reason as { status?: unknown; code?: unknown };
+  return (
+    reason.name === "FoldApiError" &&
+    !code &&
+    typeof status === "number" &&
+    FOLD_DOWN_STATUSES.has(status) &&
+    reason.message.endsWith(`failed (${status})`)
+  );
+}
+
 /**
  * The one line a strand gets when it did not return results, for every class
  * of not-returning there is. Classified by error NAME, not `instanceof`: gate
@@ -359,6 +385,9 @@ export function describeStrandFailure(label: string, reason: unknown, timeoutMs:
   }
   if (isFoldEmbeddingUnavailableError(reason)) {
     return `[${label}] ${FOLD_EMBEDDING_UNAVAILABLE_MESSAGE}`;
+  }
+  if (isFoldServerDown(reason)) {
+    return `[${label}] not searched: its Fold server is not answering. Try it again later`;
   }
   const message = reason instanceof Error ? reason.message : String(reason);
   if (name === "SourceNotSearchedError") {

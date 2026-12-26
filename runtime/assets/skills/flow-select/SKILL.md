@@ -1,6 +1,6 @@
 ---
 name: flow-select
-description: "Picks a flow's shape before it is built or run, by who owns the control loop: state-machine (fixed steps, compiled, auditable), llm-stepped (AI judgment at each step on enforced rails) or agent (an open conversation with people, the concierge pattern). Applies once work-router decides the work is a flow, or when asked what kind of flow fits. Then hands off to flow-router, llm-stepped-flow-router or agent-flow-router; it never authors or runs a flow itself."
+description: "Picks a flow's shape before it is built or run, by who owns the control loop: state-machine (fixed steps, compiled, auditable) or agent (an open conversation with people, the concierge pattern). Also says where to go for an llm-stepped flow, a kind agents can't run at the moment. Applies once work-router decides the work is a flow, or when asked what kind of flow fits. Then hands off to flow-router or agent-flow-router; it never authors or runs a flow itself."
 color: violet
 emoji: "🧭"
 vibe: The single front door for flow work — choose the shape, then hand off to that shape's router.
@@ -22,12 +22,11 @@ shape's router for the build/run path. Everything operators touch — triggers,
 the catalogue, runs, the viewer — is the same across shapes; only build +
 execution differ.
 
-## The three shapes
+## The shapes to pick from
 
 | Shape | Who owns the loop | Pick it when | Router |
 |---|---|---|---|
 | **state-machine** | a compiled artifact | the process is deterministic: fixed steps, fixed branches, must run the same way every time, auditable per transition | `flow-router` |
-| **llm-stepped** | the LLM, but a step harness forces the order | the work needs LLM judgement at each step yet must stay on rails / auditable step by step (the harness says "do this step, not the next") | `llm-stepped-flow-router` |
 | **agent** | the LLM, over a durable backbone | open-ended back-and-forth with people where the LLM decides who/what/when (reach out → gather → decide); the concierge pattern | `agent-flow-router` |
 
 The spectrum runs deterministic → LLM-driven. A state machine is the shared
@@ -39,7 +38,7 @@ sub-flow; a state-machine step can hand work to an agent).
 1. Are the steps and branches fixed and must they run identically every time?
    → **state-machine**.
 2. Does it need LLM judgement per step but a tight, enforced order / audit trail?
-   → **llm-stepped**.
+   → **state-machine**, with an agent step wherever a step needs judgement.
 3. Is it an open conversation with one or more people, the LLM deciding the moves?
    → **agent**.
 
@@ -48,7 +47,7 @@ auditable. If reliability-critical logic is involved, keep that part in a
 state-machine (or the agent backbone) and let the LLM own only the judgement.
 
 A flow declares its choice in the `## Shape` section of its `FLOW.md`
-(```state-machine``` | ```agent``` | ```llm-stepped```). Absent ⇒ state-machine.
+(```state-machine``` | ```agent```). Absent ⇒ state-machine.
 
 ## Route to the shape's router
 
@@ -59,15 +58,12 @@ A flow declares its choice in the `## Shape` section of its `FLOW.md`
 - **agent** → read `agent-flow-router`. The agent shape instantiates the
   concierge backbone behind a charter rather than compiling an artifact; the
   protocol-level companion is the `concierge` skill.
-- **llm-stepped** → read `llm-stepped-flow-router`. The LLM follows declared
-  steps under a harness that enforces order and scope (the `flow_step` tool; the
-  driving contract is `flowdown-executor`). It runs inline, not as a spawned run.
+- **llm-stepped** → agents can't run this kind at the moment, so never pick or
+  suggest it for a new flow. When the operator already has one, or asks for one by
+  name, read `llm-stepped-flow-router`.
 
-> Build status: all three shapes are built — **state-machine** (v5 lifecycle via
-> `flow-router`), **agent** (`agent-flow-router` + the concierge backbone, proven
-> live for email), and **llm-stepped** (`llm-stepped-flow-router` + the
-> `flow_step` stepper). State-machine remains the default for anything that can
-> be expressed deterministically.
+> State-machine remains the default for anything that can be expressed
+> deterministically.
 
 ## After the build — test it with the user (all shapes)
 

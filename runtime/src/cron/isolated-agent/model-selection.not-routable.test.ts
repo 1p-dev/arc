@@ -20,6 +20,7 @@ vi.mock("../../agents/model-catalog.js", async (importOriginal) => ({
 import { saveAuthProfileStore } from "../../agents/auth-profiles.js";
 import { formatTerminalModelFailureForUser, noRoutableModelFailure } from "../../agents/model-fallback-failure.js";
 import { setProvidersDbPathForTests, upsertProvider } from "../../agents/providers/store.js";
+import { writeAccountPool } from "../../agents/routing/pools-store.js";
 import { _routerInternals, flushRouterCaches } from "../../agents/routing/router.js";
 import { setRoutingDbPathForTests } from "../../agents/routing/store.js";
 import type { PlayerOneConfig } from "../../config/config.js";
@@ -98,6 +99,24 @@ describe("a cron fire with nothing routable to run on", () => {
         payload: { kind: "agentTurn", message: "digest", model: "anthropic/flag-a" } as never,
       });
       expect(result).toMatchObject({ ok: true, provider: "anthropic", model: "flag-a" });
+    });
+  });
+
+  it("names Default Pool when it is empty and the only account is in another pool", async () => {
+    await withStateDirEnv("cron-empty-default-pool-", async () => {
+      saveAuthProfileStore({
+        version: 1,
+        profiles: { "anthropic:work": { type: "api_key", provider: "anthropic", key: "sk-a" } }, // secret-scan-ok
+      });
+      const pool = { strategy: { kind: "inherit" as const } };
+      writeAccountPool({ ...pool, id: "default", name: "Default Pool", isDefault: true, accountOrder: [] });
+      writeAccountPool({ ...pool, id: "pool-2", name: "Pool #2", isDefault: false, accountOrder: ["anthropic:work"] });
+      flushRouterCaches();
+      prime();
+      await expect(selection()).resolves.toEqual({
+        ok: false,
+        error: expect.stringContaining('Account pool "Default Pool" has no accounts configured for chat.'),
+      });
     });
   });
 });

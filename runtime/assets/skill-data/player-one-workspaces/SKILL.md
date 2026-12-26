@@ -91,7 +91,7 @@ In the web chat, the `panels` tool shows workspace content in tabs beside the co
 
 ### `hosting(action, workspaceId, dirPath?, ttlMinutes?, interactive?)`
 
-Publishes a workspace directory at `/__files__/<guid>/`. Multi-file HTML/CSS/JS/images served live from the workspace — edits show up on next browser reload, no rebuild step. Open the returned address in a `url` tab with the mount's `workspaceId`, and the tab reloads whenever a file in that workspace changes.
+Publishes a workspace directory at `/__files__/<guid>/`. Multi-file HTML/CSS/JS/images served live from the workspace — edits show up on next browser reload, no rebuild step. Open the returned address in a `url` tab with the mount's `workspaceId`, and the tab reloads when you edit the page, or a stylesheet, script or picture it links.
 
 - **When to use over a file tab**: the page needs scripts that fetch or `import` other files at run time, pages that link to each other, browser storage, forms or pop-ups, results posted back into chat (`interactive-page`), or a link to share. A file tab runs the page sandboxed.
 - **Always-relative paths** — the page lives under `/__files__/<guid>/`, not at the domain root. Every `href`, `src`, `import`, and `fetch()` must be relative (no leading slash) or it 404s.

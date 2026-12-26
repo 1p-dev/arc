@@ -45,6 +45,26 @@ describe("compaction and only-when-picked accounts (T-1207)", () => {
     ).toEqual({ skip: "account_unavailable" });
   });
 
+  it("a picked account off in Arc: no other only-when-picked account compacts the chat, one on for Chat may", () => {
+    const decide = (other: "routable" | "not_routable", personsOwnChat: boolean) => {
+      mockState.store = {
+        ...franksStore(),
+        accountPlace: { "xai:default": "not_routable", "xai:api-key": other },
+      };
+      return resolveCompactionAccount({
+        cfg: {} as PlayerOneConfig,
+        entry: { ...entry, authProfileOverride: "xai:default", authProfileOverrideSource: "user" },
+        provider: "xai",
+        agentDir: "/tmp/t1207-compaction",
+        personsOwnChat,
+      });
+    };
+    expect(decide("not_routable", true)).toEqual({ skip: "account_unavailable" });
+    expect(decide("not_routable", false)).toEqual({ skip: "account_unavailable" });
+    // The compactor chooses among the accounts that are on for Chat.
+    expect(decide("routable", true)).toEqual({});
+  });
+
   it("pi's fallback credential for the provider is not the only-when-picked key", () => {
     expect(resolvePiCredentialMapFromStore(franksStore()).xai).toBeUndefined();
   });

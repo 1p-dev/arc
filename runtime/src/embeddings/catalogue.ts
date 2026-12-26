@@ -88,7 +88,7 @@ export function resolveEmbeddingModel(params: { provider: string; model: string;
     const fallback = defaultEmbeddingModelFor(params.provider);
     if (!fallback) {
       throw new Error(
-        `No ${params.provider} embedding model: none was named and the model catalogue names none; place one on Admin > Embedding Models`,
+        `No ${params.provider} embedding model: none was named and the model catalogue names none; place one on Admin > Routing & Models > Other Uses > Memory search`,
       );
     }
     return fallback;

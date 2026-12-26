@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { resolveTurnOrigin } from "../../sessions/message-origin.js";
+import { GATEWAY_CLIENT_IDS } from "../protocol/client-info.js";
 import { agentHandlers } from "./agent.js";
 import type { GatewayRequestContext } from "./types.js";
 
@@ -47,6 +48,11 @@ vi.mock("../../jobs/store/task-sessions.js", async (importOriginal) => ({
 vi.mock("../../chat-catalog/store.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../chat-catalog/store.js")>()),
   recordExternalUserActivity: mocks.recordExternalUserActivity,
+}));
+
+vi.mock("../../sidebar/operator-participation.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../sidebar/operator-participation.js")>()),
+  recordOperatorParticipation: vi.fn(async () => null),
 }));
 
 vi.mock("../active-runs.js", () => ({
@@ -256,5 +262,78 @@ describe("PR #208: a connection cannot state the runtime's own entry", () => {
     );
     expect(respond).toHaveBeenCalledWith(false, undefined, expect.objectContaining({ code: "INVALID_REQUEST" }));
     expect(mocks.agentCommand).not.toHaveBeenCalled();
+  });
+});
+
+describe("what the operator typed to start a turn", () => {
+  const TYPED = "Join https://owner.example/__a2a__/join/abc, please.";
+  const connection = (over: { id?: string; scopes?: string[]; internal?: Record<string, unknown> } = {}) =>
+    ({
+      connect: {
+        role: "operator",
+        scopes: over.scopes ?? ["operator.admin", "operator.write"],
+        client: { id: over.id ?? GATEWAY_CLIENT_IDS.CONTROL_UI, mode: "ui" },
+      },
+      ...(over.internal ? { internal: over.internal } : {}),
+    }) as unknown as AgentHandlerArgs["client"];
+
+  /** What the door hands the run for this message, sent on this connection. */
+  async function started(client: AgentHandlerArgs["client"], over: Record<string, unknown> = {}) {
+    mockMainSessionEntry({});
+    mocks.agentCommand.mockClear();
+    mocks.agentCommand.mockResolvedValue({ payloads: [{ text: "ok" }] });
+    const respond = await invokeAgent(
+      {
+        message: TYPED,
+        agentId: "main",
+        sessionKey: "agent:main:main",
+        idempotencyKey: `typed-${Math.random()}`,
+        typedInComposer: true,
+        ...over,
+      } as AgentParams,
+      { client },
+    );
+    const run = mocks.agentCommand.mock.calls.at(-1)?.[0] as Record<string, unknown> | undefined;
+    return { run, respond };
+  }
+
+  it("reaches the run from their own dashboard connection, as they typed it", async () => {
+    const { run, respond } = await started(connection());
+    expect(respond).toHaveBeenCalledWith(true, expect.anything(), undefined, expect.anything());
+    // The door calls every web message an external user's, so that alone says nothing about who typed it.
+    expect(run?.inputProvenance).toMatchObject({ kind: "external_user", sourceChannel: "webchat" });
+    expect(run?.operatorTypedText).toBe(TYPED);
+  });
+
+  it.each<[string, AgentHandlerArgs["client"]]>([
+    ["a page without the owner's scope", connection({ scopes: ["operator.write"] })],
+    ["the runtime's own connection, as a queued message is sent", connection({ internal: {} })],
+    [
+      "an Arc app that acts as the owner",
+      connection({ internal: { app: { source: "arc", name: "arc-live", mintedByOwner: true } } }),
+    ],
+    ["an API key", connection({ internal: { apiKeyCaller: { scopes: [] } } })],
+    ["a client that is no chat page", connection({ id: "cli" })],
+    ["no connection", null],
+  ])("is not recorded for the same words from %s", async (_name, client) => {
+    const { run } = await started(client);
+    expect(run?.message ?? TYPED).toContain(TYPED);
+    expect(run?.operatorTypedText).toBeUndefined();
+  });
+
+  it("is not recorded for text their own page sends for them, which does not say it was typed", async () => {
+    for (const typedInComposer of [undefined, false]) {
+      const { run, respond } = await started(connection(), { typedInComposer });
+      expect(respond).toHaveBeenCalledWith(true, expect.anything(), undefined, expect.anything());
+      expect(run?.operatorTypedText).toBeUndefined();
+    }
+  });
+
+  it.each([
+    ["an external user's", { kind: "external_user", sourceChannel: "webchat" }],
+    ["another session's", { kind: "inter_session", sourceSessionKey: "agent:main:other" }],
+  ])("is not recorded when the message states it is %s", async (_name, inputProvenance) => {
+    const { run } = await started(connection(), { inputProvenance });
+    expect(run?.operatorTypedText).toBeUndefined();
   });
 });

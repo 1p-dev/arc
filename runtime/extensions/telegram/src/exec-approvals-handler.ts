@@ -1,7 +1,11 @@
 import type { PlayerOneConfig } from "player-one/plugin-sdk/config-runtime";
-import { GatewayClient } from "player-one/plugin-sdk/gateway-runtime";
-import { createOperatorApprovalsGatewayClient } from "player-one/plugin-sdk/gateway-runtime";
-import type { EventFrame } from "player-one/plugin-sdk/gateway-runtime";
+import {
+  createOperatorApprovalsGatewayClient,
+  GatewayClient,
+  isChannelOperatorIdentity,
+  isGroupChannelConversation,
+  type EventFrame,
+} from "player-one/plugin-sdk/gateway-runtime";
 import { resolveExecApprovalCommandDisplay } from "player-one/plugin-sdk/infra-runtime";
 import {
   buildExecApprovalPendingReplyPayload,
@@ -176,6 +180,22 @@ function dedupeTargets(targets: TelegramApprovalTarget[]): TelegramApprovalTarge
   return deduped;
 }
 
+function getTelegramOperatorApprovers(params: { cfg: PlayerOneConfig; accountId: string }): string[] {
+  return getTelegramExecApprovalApprovers(params).filter((approver) =>
+    isChannelOperatorIdentity({
+      cfg: params.cfg,
+      channel: "telegram",
+      accountId: params.accountId,
+      senderId: approver,
+      isGroup: false,
+    }),
+  );
+}
+
+function normalizeTelegramTargetId(to: string): string {
+  return to.replace(/^telegram:/i, "").trim();
+}
+
 export class TelegramExecApprovalHandler {
   private gatewayClient: GatewayClient | null = null;
   private pending = new Map<string, PendingApproval>();
@@ -196,11 +216,19 @@ export class TelegramExecApprovalHandler {
   }
 
   shouldHandle(request: ExecApprovalRequest): boolean {
-    return matchesFilters({
-      cfg: this.opts.cfg,
-      accountId: this.opts.accountId,
-      request,
-    });
+    if (
+      !matchesFilters({
+        cfg: this.opts.cfg,
+        accountId: this.opts.accountId,
+        request,
+      })
+    ) {
+      return false;
+    }
+    if (request.request.operatorOnly === true) {
+      return getTelegramOperatorApprovers({ cfg: this.opts.cfg, accountId: this.opts.accountId }).length > 0;
+    }
+    return true;
   }
 
   async start(): Promise<void> {
@@ -243,6 +271,20 @@ export class TelegramExecApprovalHandler {
       return;
     }
 
+    const operatorOnly = request.request.operatorOnly === true;
+    const approvers = operatorOnly
+      ? getTelegramOperatorApprovers({
+          cfg: this.opts.cfg,
+          accountId: this.opts.accountId,
+        })
+      : getTelegramExecApprovalApprovers({
+          cfg: this.opts.cfg,
+          accountId: this.opts.accountId,
+        });
+    if (approvers.length === 0) {
+      return;
+    }
+
     const targetMode = resolveTelegramExecApprovalTarget({
       cfg: this.opts.cfg,
       accountId: this.opts.accountId,
@@ -255,17 +297,19 @@ export class TelegramExecApprovalHandler {
     });
     let fallbackToDm = false;
     if (targetMode === "channel" || targetMode === "both") {
-      if (sourceTarget) {
+      const normalizedSourceTo = sourceTarget ? normalizeTelegramTargetId(sourceTarget.to) : "";
+      const canUseSourceTarget =
+        sourceTarget !== null &&
+        (!operatorOnly ||
+          (!isGroupChannelConversation("telegram", normalizedSourceTo) && approvers.includes(normalizedSourceTo)));
+      if (canUseSourceTarget && sourceTarget) {
         targets.push(sourceTarget);
       } else {
         fallbackToDm = true;
       }
     }
     if (targetMode === "dm" || targetMode === "both" || fallbackToDm) {
-      for (const approver of getTelegramExecApprovalApprovers({
-        cfg: this.opts.cfg,
-        accountId: this.opts.accountId,
-      })) {
+      for (const approver of approvers) {
         targets.push({ to: approver });
       }
     }

@@ -38,6 +38,7 @@ const COVERAGE: ReadonlyArray<{ type: string; skill: SkillName }> = [
   { type: "FinishChecklistKind", skill: "backup-restore" },
   { type: "ImportStatusV7", skill: "backup-restore" },
   { type: "ImportPhase", skill: "backup-restore" },
+  { type: "StoppedRestoreLeft", skill: "backup-restore" },
   { type: "MoveRefusal", skill: "backup-move" },
   { type: "MoveCodeError", skill: "backup-move" },
   { type: "MoveSourceState", skill: "backup-move" },

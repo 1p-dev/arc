@@ -3,6 +3,7 @@ import { normalizeTargetForProvider } from "../infra/outbound/target-normalizati
 import { mediaKindFromMime } from "../media/constants.js";
 import { isAudioFileName, mimeFromFilePath } from "../media/mime.js";
 import { splitMediaFromOutput } from "../media/parse.js";
+import { readExternalContentInside } from "../security/external-content.js";
 import { PLAYED_SOUND_KEY } from "../sessions/played-sound-key.js";
 import { truncateUtf16Safe } from "../utils.js";
 import { collectTextContentBlocks } from "./content-blocks.js";
@@ -23,8 +24,10 @@ function truncateToolText(text: string): string {
   return `${truncateUtf16Safe(text, TOOL_RESULT_MAX_CHARS)}\n…(truncated)…`;
 }
 
+/** The first line of an error: its reason. An outside server's error is fenced, and its reason stands inside. */
 function normalizeToolErrorText(text: string): string | undefined {
-  const trimmed = text.trim();
+  const outer = text.trim();
+  const trimmed = (readExternalContentInside(outer) ?? outer).trim();
   if (!trimmed) {
     return undefined;
   }

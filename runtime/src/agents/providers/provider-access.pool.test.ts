@@ -8,8 +8,10 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { PLAYER_ONE_VOICE_PROFILE_ID, PLAYER_ONE_VOICE_PROVIDER_ID } from "../../canon/player-one-voice.js";
 import { closePlayerOneDb } from "../../player-one-db/database.js";
+import { resolveAuthProfileOrder } from "../auth-profiles/order.js";
 import type { AuthProfileStore } from "../auth-profiles/types.js";
 import { resolveApiKeyForProvider } from "../model-auth.js";
 import * as poolFenceSeen from "../routing/pool-fence-seen.js";
@@ -186,6 +188,84 @@ describe("the provider access seam follows the turn's account pool", () => {
         providerAccessStatus({ provider: "tavily", kind, turnContext: { ...INSIDE, poolId: "g1" } }, deps(held)),
       ).toMatchObject({ ok: false, reason: "not-in-pool" });
     }
+  });
+
+  describe("Player One Voice, the included transcription", () => {
+    const VOICE_KEY = "fixture-voice-key"; // secret-scan-ok: inert fixture
+    const held = () =>
+      store({
+        profiles: {
+          ...store().profiles,
+          [PLAYER_ONE_VOICE_PROFILE_ID]: {
+            type: "api_key",
+            provider: PLAYER_ONE_VOICE_PROVIDER_ID,
+            key: VOICE_KEY,
+            metadata: { vaultManaged: "managed-infrastructure-groq" },
+          },
+        },
+        accountKindPlaces: { [PLAYER_ONE_VOICE_PROFILE_ID]: { places: { transcription: "routable" } } },
+      } as never);
+    const ask = (poolId: string, turn = INSIDE) =>
+      resolveProviderAccess(
+        {
+          provider: PLAYER_ONE_VOICE_PROVIDER_ID,
+          kind: "transcription",
+          automatic: true,
+          turnContext: { ...turn, poolId },
+        },
+        { ...providerAccessDepsForStore(held()), providerRow: () => undefined },
+      );
+
+    beforeEach(() => {
+      vi.stubEnv("PLAYER_ONE_VOICE_BASE_URL", "");
+      seedPools();
+    });
+    afterEach(() => vi.unstubAllEnvs());
+
+    it("serves a chat on any pool, its key included, though no pool lists it", async () => {
+      for (const poolId of ["g1", "default"]) {
+        for (const turn of [INSIDE, OUTSIDER]) {
+          expect(await ask(poolId, turn)).toMatchObject({
+            ok: true,
+            profileId: PLAYER_ONE_VOICE_PROFILE_ID,
+            apiKey: VOICE_KEY,
+          });
+        }
+      }
+    });
+
+    it("is refused in a pool that has transcription switched off", async () => {
+      seedPools({ g1Kinds: { transcription: true } });
+      expect(await ask("g1")).toMatchObject({ ok: false, reason: "not-in-pool", lacksKind: true });
+      // The order holds it back for a caller that names no kind, too.
+      expect(resolveAuthProfileOrder({ store: held(), provider: PLAYER_ONE_VOICE_PROVIDER_ID, poolId: "g1" })).toEqual(
+        [],
+      );
+    });
+
+    it("is refused in a pool that no longer exists or can't be read", async () => {
+      expect(await ask("gone")).toMatchObject({ ok: false, reason: "not-in-pool" });
+      expect(await ask(poolsStore.UNREADABLE_ACCOUNT_POOL_ID)).toMatchObject({ ok: false, reason: "unavailable" });
+      const read = vi.spyOn(poolsStore, "readAccountPool").mockImplementation(() => {
+        throw new Error("routing.db is busy");
+      });
+      try {
+        expect(await ask("g1")).toMatchObject({ ok: false, reason: "unavailable" });
+      } finally {
+        read.mockRestore();
+      }
+    });
+
+    it("never joins a pool's order for chat", () => {
+      expect(
+        resolveAuthProfileOrder({
+          store: held(),
+          provider: PLAYER_ONE_VOICE_PROVIDER_ID,
+          poolId: "g1",
+          routableFor: "chat",
+        }),
+      ).toEqual([]);
+    });
   });
 
   it("keeps Default when no pool is known: no pool in the context, no turn, a call outside any turn", () => {

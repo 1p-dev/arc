@@ -7,6 +7,14 @@ const MAX_TRACE_ID_LENGTH = 160;
 const MAX_UPSTREAM_ERROR_LENGTH = 240;
 const FORBIDDEN_MODEL_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 
+/** Why a router rests an account on one model when that is no usage limit: no sign-in for it, or a model it doesn't serve. */
+const NO_LIMIT_REASONS = new Set(["auth_unavailable", "auth_not_found", "upstream_404_served_model"]);
+
+/** Whether a router's refusal or rest with this reason is no usage limit. */
+export function isNoLimitReason(reason: string | undefined): boolean {
+  return reason !== undefined && NO_LIMIT_REASONS.has(reason.trim().toLowerCase());
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
 }
@@ -40,6 +48,7 @@ function parseEntry(raw: unknown, now: number): ProfileModelCooldown | undefined
   const upstreamError = sanitizeText(raw.upstreamError, MAX_UPSTREAM_ERROR_LENGTH);
   return {
     until,
+    ...(raw.untilGiven === true ? { untilGiven: true as const } : {}),
     reason,
     ...(traceId ? { traceId } : {}),
     ...(upstreamError ? { upstreamError } : {}),
@@ -132,6 +141,7 @@ export function applyModelCooldownUpdate(
   params: {
     modelId: string;
     until: number;
+    untilGiven?: boolean;
     reason: string;
     traceId?: string;
     upstreamError?: string;
@@ -152,10 +162,12 @@ export function applyModelCooldownUpdate(
   const pruned = pruneModelCooldowns(existing?.modelCooldowns, params.now) ?? {};
   const current = Object.hasOwn(pruned, key) ? pruned[key] : undefined;
   const nextUntil = current && current.until > params.until ? current.until : params.until;
+  const given = nextUntil === params.until ? params.untilGiven : current?.untilGiven;
   const traceId = sanitizeText(params.traceId, MAX_TRACE_ID_LENGTH) ?? current?.traceId;
   const upstreamError = sanitizeText(params.upstreamError, MAX_UPSTREAM_ERROR_LENGTH) ?? current?.upstreamError;
   pruned[key] = {
     until: nextUntil,
+    ...(given ? { untilGiven: true as const } : {}),
     reason: sanitizeText(params.reason, MAX_REASON_LENGTH) ?? current?.reason ?? "cooldown",
     ...(traceId ? { traceId } : {}),
     ...(upstreamError ? { upstreamError } : {}),

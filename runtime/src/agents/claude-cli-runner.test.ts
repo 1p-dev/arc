@@ -1,6 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { runClaudeCliAgent } from "./claude-cli-runner.js";
 
+/** The owner's own turn: a command-line model may run for it. */
+const OWNER_TURN = { origin: { origin: "operator" as const, passedOn: false } };
+
 const mocks = vi.hoisted(() => ({
   spawn: vi.fn(),
 }));
@@ -89,6 +92,7 @@ describe("runClaudeCliAgent", () => {
     );
 
     await runClaudeCliAgent({
+      turn: OWNER_TURN,
       sessionId: "player-one-session",
       sessionFile: "/tmp/session.jsonl",
       workspaceDir: "/tmp",
@@ -113,6 +117,7 @@ describe("runClaudeCliAgent", () => {
     );
 
     await runClaudeCliAgent({
+      turn: OWNER_TURN,
       sessionId: "player-one-session",
       sessionFile: "/tmp/session.jsonl",
       workspaceDir: "/tmp",
@@ -140,6 +145,7 @@ describe("runClaudeCliAgent", () => {
       .mockResolvedValueOnce(createManagedRun(secondDeferred.promise));
 
     const firstRun = runClaudeCliAgent({
+      turn: OWNER_TURN,
       sessionId: "s1",
       sessionFile: "/tmp/session.jsonl",
       workspaceDir: "/tmp",
@@ -150,6 +156,7 @@ describe("runClaudeCliAgent", () => {
     });
 
     const secondRun = runClaudeCliAgent({
+      turn: OWNER_TURN,
       sessionId: "s2",
       sessionFile: "/tmp/session.jsonl",
       workspaceDir: "/tmp",

@@ -293,7 +293,7 @@ export type ReadonlyPageMode = {
   now?: number;
 };
 
-const SITE_NAME = "Player One";
+const SITE_NAME = "Arc";
 
 /**
  * The page's head: the one stylesheet, never indexed, no referrer. A Live page
@@ -376,7 +376,7 @@ ${renderShared(ctx)}
 <div class="thread">
 ${items || '<p class="empty">No messages yet.</p>'}
 </div>
-<footer>A read-only view of a Player One chat. Replies are not possible here.</footer>
+<footer>A read-only view of an Arc chat. Replies are not possible here.</footer>
 </main>
 ${followScript()}</body>
 </html>

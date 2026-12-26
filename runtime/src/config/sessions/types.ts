@@ -13,7 +13,9 @@ import type { ScheduledJobMakers } from "../../sessions/turn-scheduled-jobs.js";
 import type { DeliveryContext } from "../../utils/delivery-context.js";
 import type { HarnessKeyRef } from "../../vault/harness-key-refs.js";
 import type { CompactionSettings } from "../compaction-settings.js";
+import type { RoutingPredicate } from "../types.model-routing.js";
 import type { TtsAutoMode } from "../types.tts.js";
+import { fastModeAfterReset } from "./chat-fast-mode.js";
 
 /**
  * Player One-owned session metadata version. This is separate from Pi's transcript
@@ -110,7 +112,7 @@ export type HarnessContextFill = {
   used?: number;
   /** Its context window, from the same update. */
   size?: number;
-  /** When the fill last changed (ms since the epoch). */
+  /** When the harness last reported `used` or `size` (ms since the epoch); before it has, when the fill was begun. */
   at: number;
   /** When it last called Arc's `context_search` (its definition's `acp.memorySearchCall`). */
   memorySearchAt?: number;
@@ -195,6 +197,12 @@ export type SessionAcpMeta = {
    * entry beats it while an explicit user pick beats both (`manager.runtime-controls.ts`). Absent for an explicit pick.
    */
   effortFromAgentDefault?: true;
+  /**
+   * Whether a person named the account in the stored model (`provider/model@account`), decided once and kept for as long
+   * as the session holds that model, though its agent's default changes (`acp/model-account-record.ts`). Absent for a
+   * model that names no account, and until the session's next turn for a model just set.
+   */
+  modelAccount?: { model: string; byPerson: boolean };
 };
 
 export type AcpSessionRuntimeOptions = {
@@ -266,8 +274,14 @@ export type SessionParticipant = {
   isAgent?: boolean;
 };
 
-/** Who chose a chat's pinned model when it was not the operator: an agent through its `models` tool, or Auto. */
-export type ModelInitiatedBy = "agent" | "auto";
+/**
+ * Who chose a chat's pinned model when it was not the operator: an agent through its `models` tool, Auto, or the
+ * routing entry (a rule's or the agent's routing profile's) its harness start took.
+ */
+export type ModelInitiatedBy = "agent" | "auto" | "rule";
+
+/** The routing rule a harness start took its model from, as it stood then. */
+export type ModelRule = { ruleId: string; when: RoutingPredicate[] };
 
 /** Who assigned a session's account pool (`operator`, `agent`, or `inherited` from a delegating parent). */
 export type SessionPoolAssignedBy = "operator" | "agent" | "inherited";
@@ -342,6 +356,11 @@ export type SessionTargetSignInRef = {
   profileId: string;
   /** Optional sign-in home folder name (`isMachineSignInHome`); absent means the computer account's own home. */
   home?: string;
+  /**
+   * The account's identity anchor when the session started (its email): a resume on another account is refused, so a
+   * chat never moves to a replacement sign-in. Absent on targets recorded before it, and on accounts with none yet.
+   */
+  expectedEmail?: string;
 };
 
 export type SessionTargetBase = {
@@ -376,6 +395,19 @@ export type HarnessSessionTarget = SessionTargetBase & {
  * and are never duplicated here as authority.
  */
 export type SessionTarget = NativeSessionTarget | HarnessSessionTarget;
+
+/** What chose the harness a chat runs on, as its start decided it (`sessions/harness-chosen-by.ts`). */
+export type HarnessChosenBy =
+  /** The operator picked it for this chat. */
+  | { by: "you" }
+  /** An agent named it for a chat it started. */
+  | { by: "agent" }
+  /** A routing rule's entry named it. */
+  | { by: "rule"; ruleId: string }
+  /** The agent's own setup: nothing else named one. */
+  | { by: "agent-default" }
+  /** The start asked for Auto. */
+  | { by: "auto" };
 
 export type SessionEntry = {
   /**
@@ -522,7 +554,15 @@ export type SessionEntry = {
   abortCutoffTimestamp?: number;
   chatType?: SessionChatType;
   thinkingLevel?: string;
+  /** Read it with `config/sessions/chat-fast-mode.ts`: an "on" counts only with `fastModeCostShown`. */
   fastMode?: boolean;
+  /** Fast mode was turned on where its cost was shown. */
+  fastModeCostShown?: true;
+  /**
+   * The accounts whose cost it was turned on at, and when that was settled (epoch ms): it doesn't follow the chat from a
+   * plan onto one that bills per use. Written through `config/sessions/fast-mode-account.ts`.
+   */
+  fastModeFor?: { accounts: string[]; at: number };
   verboseLevel?: string;
   reasoningLevel?: string;
   elevatedLevel?: string;
@@ -541,9 +581,12 @@ export type SessionEntry = {
    * executes on the new model can stamp the actor onto its model snapshot and
    * the divider can say who moved the session (old tracker #331).
    * Absent means the operator did it, which is the ordinary case. `auto` is
-   * Auto's choice for a chat started on Auto (agents/auto-model).
+   * Auto's choice for a chat started on Auto (agents/auto-model). `rule` is
+   * the model of the routing entry a harness start took.
    */
   modelInitiatedBy?: ModelInitiatedBy;
+  /** Beside `modelInitiatedBy: "rule"`: the rule; absent when the entry was the agent's routing profile's. */
+  modelRule?: ModelRule;
   /**
    * The chat was started on Auto and has not chosen yet: its next turn asks
    * the decision model for its model and effort before it runs, pins the
@@ -568,10 +611,11 @@ export type SessionEntry = {
    * (whoami): an operator's route matched it and serves it (`route`, nothing
    * pinned), the decision model matched the work to a route (`classified`),
    * or Auto chose by itself (`auto`). `model` is `provider/model`; `route` is
-   * the route's name for a person (agents/auto-model/precedence.ts). Cleared
-   * with any pin that is not Auto's.
+   * the route's name for a person (agents/auto-model/precedence.ts); `rule` is
+   * the id of the routing rule whose models Auto chose from. Cleared with any
+   * pin that is not Auto's.
    */
-  autoModelChoice?: { via: "route" | "classified" | "auto"; model: string; route?: string };
+  autoModelChoice?: { via: "route" | "classified" | "auto"; model: string; route?: string; rule?: string };
   /**
    * The pin was moved from a key's row to a plan serving the same model
    * (sessions/subscription-preferred-pin.ts): `from` is the row the pick
@@ -587,6 +631,12 @@ export type SessionEntry = {
    * (sessions/model-overrides.ts).
    */
   modelPromotedFrom?: string;
+  /**
+   * The account written in `modelOverride` (`model@account`) came with a move Arc made to the default, whose entry
+   * names it (sessions/reconcile-model-pin.ts): no person picked it. Cleared by any other writer of the pin
+   * (sessions/model-overrides.ts).
+   */
+  modelAccountByArc?: true;
   authProfileOverride?: string;
   authProfileOverrideSource?: "auto" | "user";
   authProfileOverrideCompactionCount?: number;
@@ -598,9 +648,11 @@ export type SessionEntry = {
   /**
    * The session's last move between accounts of one provider (account placement, part 6): the placer's choice when
    * its account hit a limit (`limit`), when its cache had gone cold on an account past its stop point (`cache_cold`),
-   * when an auto-placed session moved off a plan past its own early stop while warm (`plan_stop`),
-   * or when an overflow compaction could only run on another account (`overflow`). `authProfileOverride` holds the
-   * account it moved to; this says why, and from where.
+   * when an auto-placed session moved off a plan past its own early stop while warm (`plan_stop`), when a compaction
+   * could only run on another account (`compaction`), when its account could not serve for any other reason, a short
+   * overload included (`unavailable`), or when it went back from an account that bills per use to its plan
+   * (`back_to_plan`). `started_in_place` is no move: the session started on an account that bills per use while the
+   * plans in `from` and `leftBefore` could not serve. `authProfileOverride` holds the account it moved to; this says why, and from where.
    */
   authProfileMove?: SessionAccountMove;
   /**
@@ -610,6 +662,11 @@ export type SessionEntry = {
    * `sessions/session-account.ts` is its one reader.
    */
   harnessAccounts?: Record<string, SessionHarnessAccount>;
+  /**
+   * The model a routing rule named for the harness this chat's agent already runs on, kept from the start until the
+   * chat's first reply, which says in one line that another model answers (`agents/harness-chat-model/ignored-rule-model.ts`).
+   */
+  ignoredRuleModel?: IgnoredRuleModel;
   /**
    * Account pool bound to this session/task (`routing.db` `account_pools.id`).
    * Absent inherits from parent task/agent/project/Default Pool.
@@ -780,6 +837,10 @@ export type SessionEntry = {
     newModel: string;
     reason: string;
     at: number;
+    /** Only the picked account was cleared: the model is the same on both sides, and `reason` says it all. */
+    accountOnly?: true;
+    /** The chat keeps the choice it had, on another account: its pin still reads as chosen by whoever chose it. */
+    keepsChoice?: true;
   };
   /**
    * `repinNotice.at` of the last notice a channel or API reply carried (`sessions/repin-notice-delivery.ts`).
@@ -823,6 +884,11 @@ export type SessionEntry = {
   participants?: SessionParticipant[];
   cliSessionIds?: Record<string, string>;
   claudeCliSessionId?: string;
+  /**
+   * The program sessions this runtime started itself for this chat, by provider (`agents/cli-session.ts`): a session
+   * only ever resumed here is not among them. Kept on the entry's JSON document, so it needed no migration.
+   */
+  cliSessionMarks?: Record<string, string>;
   /** Saved chat title, overlaid from the dedicated sessions.db authority column. */
   title?: string | null;
   /** Positive provenance for the saved title. Null means legacy or otherwise unknown. */
@@ -859,6 +925,11 @@ export type SessionEntry = {
    * its next turn, the resume (`gateway/session-lifecycle-state.ts`).
    */
   haltedAt?: number;
+  /**
+   * The row was made only to keep the chat's refused first message: where the chat runs is not settled yet
+   * (`sessions/chat-started.ts`). Dropped when a message starts the chat.
+   */
+  startRefused?: true;
   haltedBy?: string;
   /**
    * When this session last sent its own lead a message (`teammate` start or
@@ -958,6 +1029,8 @@ export type SessionEntry = {
    * so the live row owns it (`merge-load-state.ts`). Absent on legacy sessions.
    */
   sessionTarget?: SessionTarget;
+  /** What chose that target's harness, written with it. Absent on a chat started before it was recorded, or not known. */
+  harnessChosenBy?: HarnessChosenBy;
   /**
    * G1 fork extension (tiered-tools-visibility): names of tools the agent
    * has loaded via `tools_load` this session, in load order. Read by the
@@ -1019,6 +1092,24 @@ export type SessionEntry = {
       reason?: string;
     }>;
   };
+  /**
+   * The conversation's named TODO lists, beside the unnamed one in `todos`
+   * (`sessions/todo-lists.ts`). `hidden` keeps a list from being drawn; it is
+   * not an access rule. Written and cleared wherever `todos` is.
+   */
+  todoLists?: Array<{
+    name: string;
+    hidden: boolean;
+    revision: number;
+    updatedAt: number | null;
+    items: Array<{
+      id: string;
+      text: string;
+      status: "pending" | "in_progress" | "completed" | "failed";
+      detail?: string;
+      reason?: string;
+    }>;
+  }>;
 };
 
 export type SessionTitleSource = "user" | "auto" | "derived" | "system";
@@ -1280,6 +1371,7 @@ export function resetSessionConversationAccounting<T extends Partial<SessionEntr
 ): T & Partial<SessionEntry> {
   return {
     ...invalidateSessionTokenUsage(entry),
+    ...fastModeAfterReset(entry),
     estimatedCostUsd: undefined,
     contextTokens: undefined,
     compactionCount: 0,
@@ -1295,6 +1387,8 @@ export function resetSessionConversationAccounting<T extends Partial<SessionEntr
     // Harness account pins belong to one conversation; a reset lets the next
     // conversation pick fresh on the harness pool (unlike harnessKeys).
     harnessAccounts: undefined,
+    // The line about a rule's model belongs to the conversation that started with it.
+    ignoredRuleModel: undefined,
     // An after-compaction check hold belongs to one conversation; a reset clears it.
     postCompactionHold: undefined,
   };
@@ -1388,7 +1482,14 @@ export type SessionLastRequest = {
 };
 
 /** Why a session's account last moved (`SessionEntry.authProfileMove`). */
-export type SessionAccountMoveCause = "limit" | "cache_cold" | "plan_stop" | "compaction" | "unavailable";
+export type SessionAccountMoveCause =
+  | "limit"
+  | "cache_cold"
+  | "plan_stop"
+  | "compaction"
+  | "unavailable"
+  | "back_to_plan"
+  | "started_in_place";
 
 /** A session's move from one account to another, and when (epoch ms). */
 export type SessionAccountMove = {
@@ -1396,14 +1497,29 @@ export type SessionAccountMove = {
   to: string;
   at: number;
   cause: SessionAccountMoveCause;
+  /** The accounts left on earlier moves, newest first (`account-move.ts`): a chat goes back only to a plan among them. */
+  leftBefore?: string[];
+  /** The plans the chat left for an account that bills per use, by profile id (`agents/auth-profiles/plan-reset.ts`). */
+  plans?: Record<string, PlanDeparture>;
 };
+
+/** How often a chat left a plan for an account that bills per use, when it last did, and when the plan resets, if known. */
+export type PlanDeparture = { left: number; at: number; resetsAt?: number };
 
 /**
  * The account a harness session's key is on, for one provider, and when the pool last wrote it (epoch ms). With
  * `conversation`, the harness's own conversation id the pin was made for (account placement part 5: Claude Code's
  * session id); absent for a harness pinned by its key alone (Codex, and every harness whose id is not proven).
  */
-export type SessionHarnessAccount = { profileId: string; at: number; conversation?: string };
+export type SessionHarnessAccount = {
+  profileId: string;
+  at: number;
+  conversation?: string;
+  /** The accounts the session fell over from on its way here, newest first: it goes back only to a plan among them. */
+  left?: string[];
+  /** As on a chat's own move (`SessionAccountMove`). */
+  plans?: Record<string, PlanDeparture>;
+};
 
 /**
  * A session's last measured turn as its row stores it. `turn` is the run's
@@ -1517,3 +1633,12 @@ export type SessionSystemPromptReport = {
 };
 
 export const DEFAULT_IDLE_MINUTES = 0;
+
+/** A routing rule's model that a harness chat did not start on (`SessionEntry.ignoredRuleModel`); refs are `provider/model`. */
+export type IgnoredRuleModel = {
+  harness: HarnessId;
+  /** The model the rule names. */
+  model: string;
+  /** The agent's own model when the chat started; absent when it had none. */
+  agentModel?: string;
+};

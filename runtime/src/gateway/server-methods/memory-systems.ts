@@ -40,6 +40,7 @@ import {
 import { memorySpaceRef } from "../../memory-space-registry/ref.js";
 import { MemorySpaceRefusal } from "../../memory-space-registry/refusal.js";
 import { listInstanceMemorySpaces } from "../../memory-space-registry/registry.js";
+import { isOwnerOperatorCaller } from "./agent-config-writer.js";
 import type { GatewayRequestHandlers } from "./types.js";
 
 /**
@@ -215,7 +216,11 @@ export const memorySystemsHandlers: GatewayRequestHandlers = {
     }
   },
 
-  "memory_systems.settings_set": async ({ params, respond }: any) => {
+  "memory_systems.settings_set": async ({ params, respond, client }: any) => {
+    if (client && !isOwnerOperatorCaller(client)) {
+      respond(false, { error: "owner_only", message: "Only an owner connection may update memory system settings." });
+      return;
+    }
     const p = (params ?? {}) as { slug?: string; settings?: MemorySystemSettings };
     if (!p.slug || !p.settings) {
       respond(false, { error: "slug and settings are required" });
@@ -241,7 +246,11 @@ export const memorySystemsHandlers: GatewayRequestHandlers = {
     }
   },
 
-  "memory_systems.sleep_trigger": async ({ params, respond }: any) => {
+  "memory_systems.sleep_trigger": async ({ params, respond, client }: any) => {
+    if (client && !isOwnerOperatorCaller(client)) {
+      respond(false, { error: "owner_only", message: "Only an owner connection may trigger memory sleep." });
+      return;
+    }
     const { slug } = (params ?? {}) as { slug?: string };
     if (!slug) {
       respond(false, { error: "missing slug" });
@@ -256,7 +265,11 @@ export const memorySystemsHandlers: GatewayRequestHandlers = {
   },
 
   // --- Register (called by v0.2.2 update + the create-skill once it ships) ---
-  "memory_systems.register": async ({ params, respond }: any) => {
+  "memory_systems.register": async ({ params, respond, client }: any) => {
+    if (client && !isOwnerOperatorCaller(client)) {
+      respond(false, { error: "owner_only", message: "Only an owner connection may register memory systems." });
+      return;
+    }
     const p = (params ?? {}) as {
       slug?: string;
       workspace_path?: string;
@@ -293,7 +306,11 @@ export const memorySystemsHandlers: GatewayRequestHandlers = {
   },
 
   // --- Update access (toggle r/w/s, edit owners — called by the Access editor) ---
-  "memory_systems.update_access": async ({ params, respond }: any) => {
+  "memory_systems.update_access": async ({ params, respond, client }: any) => {
+    if (client && !isOwnerOperatorCaller(client)) {
+      respond(false, { error: "owner_only", message: "Only an owner connection may update memory system access." });
+      return;
+    }
     const p = (params ?? {}) as { slug?: string; access?: AccessJson; actor?: string };
     if (!p.slug || !p.access) {
       respond(false, { error: "slug and access are required" });
@@ -349,7 +366,14 @@ export const memorySystemsHandlers: GatewayRequestHandlers = {
     }
   },
 
-  "memory_systems.global_access_set": async ({ params, respond }: any) => {
+  "memory_systems.global_access_set": async ({ params, respond, client }: any) => {
+    if (client && !isOwnerOperatorCaller(client)) {
+      respond(false, {
+        error: "owner_only",
+        message: "Only an owner connection may update global memory system access.",
+      });
+      return;
+    }
     const p = (params ?? {}) as {
       slug?: unknown;
       enabled?: unknown;
@@ -396,7 +420,11 @@ export const memorySystemsHandlers: GatewayRequestHandlers = {
 
   // --- Delete (operator-initiated; default unregisters only, `trash: true`
   //     also moves <root>/ to <workspace>/.trash/memory-systems/<slug>-<ts>/) ---
-  "memory_systems.delete": async ({ params, respond }: any) => {
+  "memory_systems.delete": async ({ params, respond, client }: any) => {
+    if (client && !isOwnerOperatorCaller(client)) {
+      respond(false, { error: "owner_only", message: "Only an owner connection may delete memory systems." });
+      return;
+    }
     const { slug, trash, delete_fold_project } = (params ?? {}) as {
       slug?: string;
       trash?: boolean;
@@ -489,7 +517,11 @@ export const memorySystemsHandlers: GatewayRequestHandlers = {
 
   // --- Scan (operator-triggered reconciliation: the Memories page's Rescan
   //     button; the `memory_system_rescan` tool is the other caller) ---
-  "memory_systems.scan": async ({ params, respond }: any) => {
+  "memory_systems.scan": async ({ params, respond, client }: any) => {
+    if (client && !isOwnerOperatorCaller(client)) {
+      respond(false, { error: "owner_only", message: "Only an owner connection may scan for memory systems." });
+      return;
+    }
     const p = (params ?? {}) as { workspace_paths?: string[] };
     const paths = Array.isArray(p.workspace_paths) ? p.workspace_paths.filter((x) => typeof x === "string") : [];
     if (paths.length === 0) {
@@ -533,7 +565,11 @@ export const memorySystemsHandlers: GatewayRequestHandlers = {
   },
 
   // --- Trash purge (permanent delete; rm -rf the trashed directory) ---
-  "memory_systems.trash_purge": async ({ params, respond }: any) => {
+  "memory_systems.trash_purge": async ({ params, respond, client }: any) => {
+    if (client && !isOwnerOperatorCaller(client)) {
+      respond(false, { error: "owner_only", message: "Only an owner connection may purge trashed memory systems." });
+      return;
+    }
     const p = (params ?? {}) as { workspace_path?: string; dir_name?: string };
     if (!p.workspace_path || !p.dir_name) {
       respond(false, { error: "workspace_path and dir_name are required" });
@@ -555,7 +591,11 @@ export const memorySystemsHandlers: GatewayRequestHandlers = {
   // --- Set the Fold attachment on an existing memory system. Accepts the
   //     full robust binding (slug + UUID + endpoint URL + token-var name).
   //     Passing `fold_project: null` clears the attachment entirely. ---
-  "memory_systems.set_fold_project": async ({ params, respond }: any) => {
+  "memory_systems.set_fold_project": async ({ params, respond, client }: any) => {
+    if (client && !isOwnerOperatorCaller(client)) {
+      respond(false, { error: "owner_only", message: "Only an owner connection may update Fold project links." });
+      return;
+    }
     const p = (params ?? {}) as {
       slug?: string;
       fold_project?: string | null;
@@ -717,7 +757,11 @@ export const memorySystemsHandlers: GatewayRequestHandlers = {
     }
   },
 
-  "memory_systems.fold_pause": async ({ params, respond, context }: any) => {
+  "memory_systems.fold_pause": async ({ params, respond, context, client }: any) => {
+    if (client && !isOwnerOperatorCaller(client)) {
+      respond(false, { error: "owner_only", message: "Only an owner connection may pause Fold indexing." });
+      return;
+    }
     const slug = typeof params?.slug === "string" ? params.slug.trim() : "";
     if (!slug) {
       respond(false, { error: "slug_required", message: "slug is required" });
@@ -752,7 +796,11 @@ export const memorySystemsHandlers: GatewayRequestHandlers = {
     }
   },
 
-  "memory_systems.fold_resume": async ({ params, respond, context }: any) => {
+  "memory_systems.fold_resume": async ({ params, respond, context, client }: any) => {
+    if (client && !isOwnerOperatorCaller(client)) {
+      respond(false, { error: "owner_only", message: "Only an owner connection may resume Fold indexing." });
+      return;
+    }
     const slug = typeof params?.slug === "string" ? params.slug.trim() : "";
     if (!slug) {
       respond(false, { error: "slug_required", message: "slug is required" });
@@ -776,7 +824,11 @@ export const memorySystemsHandlers: GatewayRequestHandlers = {
     }
   },
 
-  "memory_systems.fold_reindex": async ({ params, respond, context }: any) => {
+  "memory_systems.fold_reindex": async ({ params, respond, context, client }: any) => {
+    if (client && !isOwnerOperatorCaller(client)) {
+      respond(false, { error: "owner_only", message: "Only an owner connection may reindex Fold memory spaces." });
+      return;
+    }
     const slug = typeof params?.slug === "string" ? params.slug.trim() : "";
     if (!slug) {
       respond(false, { error: "slug_required", message: "slug is required" });
@@ -802,7 +854,11 @@ export const memorySystemsHandlers: GatewayRequestHandlers = {
   //     Wraps the verify-and-heal attach (stale root → relocate; dead
   //     project → replace; half-binding → row repair; shared/adoptable
   //     roots → adopt) and then triggers + verifies initial indexing. ---
-  "memory_systems.attach_fold": async ({ params, respond }: any) => {
+  "memory_systems.attach_fold": async ({ params, respond, client }: any) => {
+    if (client && !isOwnerOperatorCaller(client)) {
+      respond(false, { error: "owner_only", message: "Only an owner connection may attach Fold memory spaces." });
+      return;
+    }
     const { slug } = (params ?? {}) as { slug?: string };
     if (!slug) {
       respond(false, { error: "missing slug" });

@@ -728,7 +728,7 @@ export async function stageReceivedPart(
       return {
         ok: false,
         code: "not_a_backup_part",
-        message: "this file is not a part of a Player One backup",
+        message: "this file is not a part of an Arc backup",
       };
     }
     if (found.kind !== "sealedManifest" && outOfRange(found)) {
@@ -736,7 +736,7 @@ export async function stageReceivedPart(
       return {
         ok: false,
         code: "not_a_backup_part",
-        message: "this file names more parts than a Player One backup has",
+        message: "this file names more parts than an Arc backup has",
       };
     }
     const expectedExportId = index.exportId ?? rec.exportId;

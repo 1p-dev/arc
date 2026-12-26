@@ -3,6 +3,7 @@ import type { AgentSession } from "@earendil-works/pi-coding-agent/core/agent-se
 import { SessionManager } from "@earendil-works/pi-coding-agent/core/session-manager";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { buildSystemEntryMessage } from "../../../sessions/system-entry.js";
+import { MID_TURN_MESSAGE_CUSTOM_TYPE } from "../../../sessions/transcript-records.js";
 import type { ModelFallbackTransition } from "../../model-fallback.js";
 import { validateAnthropicTurns, validateGeminiTurns } from "../../pi-embedded-helpers.js";
 import { prepareSystemMessagesForModel } from "../../system-message-context.js";
@@ -753,6 +754,54 @@ describe("fallback continuation", () => {
       "Fallback continuation requires its typed system entry and an actionable current turn",
     );
     expect(harness.continueRun).not.toHaveBeenCalled();
+  });
+
+  describe("a message that joined the turn, behind an answer that is finished", () => {
+    const answered = {
+      role: "assistant",
+      content: [{ type: "text", text: "the first answer" }],
+      stopReason: "stop",
+      timestamp: 2,
+    } as unknown as AgentMessage;
+    const joined = (source: string) =>
+      ({
+        role: "custom",
+        customType: MID_TURN_MESSAGE_CUSTOM_TYPE,
+        content: "and the second question",
+        display: false,
+        details: { source },
+        timestamp: 3,
+      }) as unknown as AgentMessage;
+
+    it.each(["user", "inter_session", "remote_peer"])("is answered on the next model (from: %s)", async (source) => {
+      const switched = createHarness([userMessage, answered, joined(source)]);
+      await continueFailedTurn(switched.session);
+      expect(switched.continueRun).toHaveBeenCalledOnce();
+
+      const fellBack = createHarness([userMessage, answered, joined(source)]);
+      const entry = appendFallbackTransitionSystemEntry({
+        session: fellBack.session,
+        sessionManager: fellBack.sessionManager,
+        transition,
+        runId: "run-joined",
+        resumeFailedTurn: true,
+      });
+      await continueFailedTurn(fellBack.session, entry.idempotencyKey);
+      expect(fellBack.continueRun).toHaveBeenCalledOnce();
+    });
+
+    it("is not asked again once it has its own answer, nor is a runtime event", async () => {
+      for (const messages of [
+        [userMessage, answered, joined("user"), answered],
+        [userMessage, answered, joined("runtime")],
+      ]) {
+        const harness = createHarness(messages);
+        await expect(continueFailedTurn(harness.session)).rejects.toThrow(
+          "Failed-turn continuation requires an actionable current turn",
+        );
+        expect(harness.continueRun).not.toHaveBeenCalled();
+      }
+    });
   });
 });
 

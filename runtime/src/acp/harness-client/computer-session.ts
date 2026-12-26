@@ -13,6 +13,7 @@
 
 import type { HarnessComputerFacts } from "../../agents/harness-permissions/index.js";
 import type { HarnessDefinition } from "../../canon/harnesses/index.js";
+import { ownSignInStoreEnv } from "../../gateway/harness-pool/machine-sign-in-probe.js";
 import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
 import { releaseRemoteHarnessKeyFiles } from "../../vault/harness-key-files-remote.js";
 import { AcpRuntimeError } from "../runtime/errors.js";
@@ -43,16 +44,27 @@ export type HarnessComputerDeps = {
   writeFolder?: typeof writeRemoteHarnessFolder;
   removeFolder?: (params: { harness: string; folder: string }) => Promise<boolean>;
   launchEnv?: () => Promise<Readonly<Record<string, string>>>;
+  /** Tests give their own; production asks the Machines tab's probe. */
+  signInStoreEnv?: typeof ownSignInStoreEnv;
 };
 
 /** The session the side belongs to. */
 type SessionView = { sessionKey: string; definition: HarnessDefinition };
 
-/** Where the session runs on the computer: the agent's folder, and where a shared adapter runs. */
-export type ComputerPlace = { cwd: string; processCwd: string; reach: "folder" | "computer" };
+/**
+ * Where the session runs on the computer: the agent's folder, where a shared adapter runs, and the folder that holds
+ * Arc's folders for harnesses there (`remote-folder.ts`).
+ */
+export type ComputerPlace = {
+  cwd: string;
+  processCwd: string;
+  harnessesRoot: string;
+  reach: "folder" | "computer";
+};
 
 export class HarnessComputerSide {
   private home: string | undefined;
+  private storeEnv: Readonly<Record<string, string>> | undefined;
   private readonly keySink: RemoteKeyFileSink;
   /** The connection currently feeding `keySink`, so detaching a stale one never clobbers a newer stream. */
   private attached: HarnessConnection | undefined;
@@ -127,15 +139,17 @@ export class HarnessComputerSide {
         `The computer check for ${this.computer.name} returned no reach, so ${definition.displayName} was not started there.`,
       );
     }
+    // Before the first helper runs there: finding the folders below already starts processes on the computer.
+    this.refuseSignInHomeOnWindows();
     this.home ??= await this.where.ensureAgentHome(resolveAgentIdFromSessionKey(sessionKey));
-    // `<home>/.player-one/agents/<id>` less `agents/<id>`: `.player-one`, which every agent's folder there is under.
+    // `<root>/.player-one/agents/<id>` less `agents/<id>`: the `.player-one` this agent's folder is under.
     const processCwd = this.where.paths.join(this.home, ...REMOTE_AGENTS_FOLDER.map(() => ".."));
-    return { cwd: this.home, processCwd, reach: verdict.reach };
-  }
-
-  /** The folder that holds Arc's folders for harnesses on the computer, beside the agents' own (`remote-folder.ts`). */
-  harnessesRoot(place: ComputerPlace): string {
-    return this.where.paths.join(place.processCwd, REMOTE_HARNESSES_FOLDER[REMOTE_HARNESSES_FOLDER.length - 1]);
+    // Arc's own small files stay in the account's home, where a Windows agent's folder may not be (`remote-home.ts`).
+    const harnessesRoot =
+      this.where.facts.os === "windows"
+        ? this.where.paths.join(await this.where.home(), ...REMOTE_HARNESSES_FOLDER)
+        : this.where.paths.join(processCwd, REMOTE_HARNESSES_FOLDER[REMOTE_HARNESSES_FOLDER.length - 1]);
+    return { cwd: this.home, processCwd, harnessesRoot, reach: verdict.reach };
   }
 
   /**
@@ -155,14 +169,21 @@ export class HarnessComputerSide {
 
   /**
    * The environment of the agent's sign-in home there (`AcpRuntimeComputer.home`), or none when it runs in the
-   * account's own home. Refused on Windows, before anything starts.
+   * account's own home. Refused on Windows, as `place` does before anything starts.
    */
   async signInHomeEnv(): Promise<Record<string, string> | undefined> {
     const home = this.computer.home;
     if (!home) {
       return undefined;
     }
-    if (this.where.facts.os === "windows") {
+    this.refuseSignInHomeOnWindows();
+    return signInHomeEnv({ accountHome: await this.where.home(), home }, this.where.paths);
+  }
+
+  /** Throws when the agent has a sign-in home and the computer runs Windows, where one is not supported. */
+  private refuseSignInHomeOnWindows(): void {
+    const home = this.computer.home;
+    if (home && this.where.facts.os === "windows") {
       throw new AcpRuntimeError(
         "ACP_SESSION_INIT_FAILED",
         signInHomeWindowsRefusal({
@@ -172,7 +193,21 @@ export class HarnessComputerSide {
         }),
       );
     }
-    return signInHomeEnv({ accountHome: await this.where.home(), home }, this.where.paths);
+  }
+
+  /**
+   * The environment that starts the session on the coders' own sign-in store there (`ownSignInStoreEnv`), or none when
+   * that store holds no sign-in or the harness needs none. Once found it is kept while this session is held, so a
+   * sign-in that lapses there does not move a running session to another account.
+   */
+  async signInStoreEnv(): Promise<Readonly<Record<string, string>> | undefined> {
+    this.storeEnv ??= await (this.deps.signInStoreEnv ?? ownSignInStoreEnv)({
+      definition: this.plan.definition,
+      machineName: this.computer.name,
+      nodeId: this.computer.nodeId,
+      platform: this.where.facts.os,
+    });
+    return this.storeEnv;
   }
 
   /**

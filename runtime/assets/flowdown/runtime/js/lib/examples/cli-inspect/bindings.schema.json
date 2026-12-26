@@ -3,13 +3,13 @@
   "type": "object",
   "additionalProperties": false,
   "properties": {
-    "logLevel": { "type": "string", "enum": ["debug", "info", "warn", "error"], "default": "info", "description": "Verbosity. Crank to debug for a noisy run without recompiling." },
+    "logLevel": { "type": "string", "enum": ["debug", "info", "warn", "error"], "default": "info", "description": "Verbosity. Crank to debug without a code change; an edit takes effect once a new build is accepted." },
     "skills": { "type": "array", "items": { "type": "string" }, "default": [], "description": "Skill names threaded into every LLM call." },
     "reasoningAgentId": { "type": "string", "default": "", "description": "Optional named reasoning agent. Leave empty for passthrough; set one only when its tools, workspace or memory are required." },
     "operatorUrgency": { "type": "string", "enum": ["low", "normal", "high"], "default": "normal" },
     "allowedTools": {
       "type": "object",
-      "description": "THE SAFETY ALLOWLIST. The complete set of local commands this flow may run. Operator text is matched to one of these NAMES by the LLM router; the bin+args here are run verbatim via execFile (no shell). Operator text NEVER becomes a bin or an arg. To permit a new check, add an entry — no recompile.",
+      "description": "THE SAFETY ALLOWLIST. The complete set of local commands this flow may run. Operator text is matched to one of these NAMES by the LLM router; the bin+args here are run verbatim via execFile (no shell). Operator text NEVER becomes a bin or an arg. To permit a new check, add an entry; it takes effect once a new build is accepted.",
       "additionalProperties": {
         "type": "object",
         "additionalProperties": false,

@@ -85,6 +85,15 @@ describe("providers connect: one-time confirm for replacing CLIProxyAPI (T-1212)
     expect(sent).toEqual([{}]);
   });
 
+  it("says how many chats are set to the router's accounts, and names them", async () => {
+    const { request } = gateway({
+      ...PASTED_FACTS,
+      chats: { total: 2, helpers: 1, named: [{ sessionKey: "agent:main:a", title: "Budget" }] },
+    });
+    const answer = await answerOf(connectWithRouterReplaceConfirm({ request, toolParams: CALL, ctx: CTX }));
+    expect(answer.message).toContain("2 chats are set to them now: “Budget” and 1 started by another chat.");
+  });
+
   it("points to connect_router rotate: true when the existing connection holds an Arc-managed key", async () => {
     const { request } = gateway(MINTED_FACTS);
     const answer = await answerOf(connectWithRouterReplaceConfirm({ request, toolParams: CALL, ctx: CTX }));

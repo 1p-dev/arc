@@ -8,6 +8,7 @@ import type { Model } from "@earendil-works/pi-ai";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AuthProfileStore } from "../agents/auth-profiles/types.js";
 import { KNOWN_PROVIDERS } from "../agents/providers/known-providers.js";
+import { setProvidersDbPathForTests, upsertProvider } from "../agents/providers/store.js";
 import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../player-one-db/database.js";
 import { closeUsageDb, setUsageDbPathForTests } from "./usage-db/database.js";
 
@@ -174,6 +175,44 @@ afterEach(() => {
   setUsageDbPathForTests(null);
   setPlayerOneDbPathForTests(null);
   rmSync(directory, { recursive: true, force: true });
+});
+
+describe("the strict endpoint, with the provider's switch", () => {
+  beforeEach(() => setProvidersDbPathForTests(join(directory, "providers.db")));
+  afterEach(() => setProvidersDbPathForTests(null));
+  const flip = (enabled: boolean) =>
+    upsertProvider({ id: "anthropic", type: "anthropic", enabled, discovery: false }, "operator");
+
+  it.each(["anthropic:key", "anthropic:sign-in"])(
+    "sends nothing upstream on %s while it is off, and serves again once it is on",
+    async (profileId) => {
+      state.rows = [claudeAt(KNOWN_PROVIDERS.anthropic.baseUrl)];
+      state.store = {
+        version: 1,
+        profiles: { [profileId]: state.store.profiles[profileId] },
+      } as unknown as AuthProfileStore;
+      const sent = stubUpstream(200);
+      flip(true);
+      expect((await forward()).statusCode).toBe(200);
+      expect(sent).toHaveLength(1);
+
+      flip(false);
+      expect((await forward()).statusCode).toBe(403);
+      expect(sent).toHaveLength(1);
+
+      flip(true);
+      expect((await forward()).statusCode).toBe(200);
+      expect(sent).toHaveLength(2);
+    },
+  );
+
+  it("answers 403, not 404, when the switch is why the model isn't served", async () => {
+    state.rows = [];
+    const sent = stubUpstream(200);
+    flip(false);
+    expect((await forward()).statusCode).toBe(403);
+    expect(sent).toHaveLength(0);
+  });
 });
 
 describe("the strict endpoint's account walk holds a sign-in to its provider's own service", () => {

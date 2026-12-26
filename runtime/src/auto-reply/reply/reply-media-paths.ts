@@ -49,7 +49,10 @@ export function createReplyMediaPathNormalizer(params: {
 
   const isOtherChatsUploadForThisChat = (resolved: string, sandboxRoot: string): boolean => {
     jailedChat ??=
-      params.sessionKey && isAgentJailed(resolveSessionAgentId({ sessionKey: params.sessionKey, config: params.cfg }))
+      params.sessionKey &&
+      isAgentJailed(resolveSessionAgentId({ sessionKey: params.sessionKey, config: params.cfg }), {
+        sessionKey: params.sessionKey,
+      })
         ? { ownFolder: chatUploadFolderName(params.sessionKey) }
         : null;
     if (jailedChat === null || !isPathInside(sandboxRoot, resolved)) {

@@ -8,6 +8,7 @@ import {
 } from "../../canon/paths.js";
 import { VAULT_IMPORT_CAPABILITY_HEADER, VAULT_IMPORT_RUNTIME_HEADER } from "../../canon/wire-headers.js";
 import { issueDeviceBootstrapToken } from "../../infra/device-bootstrap.js";
+import { getDevicePairingEpoch } from "../../infra/device-pairing-cache-epoch.js";
 import { resolveManagedPlayerOneTmpDir } from "../../infra/managed-temp.js";
 import { INBOUND_MEDIA_RELATIVE_DIR } from "../../sessions/generated-media-destination.js";
 import { getCardVaultTickets, isCardVaultTicket } from "../../ui-cards/vault-tickets.js";
@@ -44,7 +45,7 @@ const getConfigPath = (): string => resolvePlayerOneConfigPath();
 // eslint-disable-next-line -- verbatim-move alias for the seam name
 const statePath = playerOneStatePath;
 import { createHash, createHmac, randomUUID, timingSafeEqual } from "crypto";
-import { readFileSync } from "fs";
+import { readFileSync, statSync } from "fs";
 import {
   appendFile,
   lstat,
@@ -208,36 +209,101 @@ function hmacHex(secret: string, message: string): string {
 }
 
 // Resolve a device's current operator token from the runtime's paired-devices
-// store, so signed media URLs can be verified with the PER-DEVICE token instead
-// of the shared master token (which is no longer handed to browsers). Cached
-// briefly to avoid a disk read per file request; revoked tokens are skipped (so
-// a revoked device's previously-signed URLs stop resolving).
+// store, so signed media URLs can be verified with the per-device token instead
+// of the shared master token. Cached against both the in-process pairing epoch
+// and on-disk file signatures for paired.json and revoked.json so revocations
+// take effect immediately.
 type DeviceOperatorToken = { token: string; scopes: string[] };
-let cachedDeviceTokens: { at: number; map: Record<string, DeviceOperatorToken> } | null = null;
-function loadDeviceTokenMap(): Record<string, DeviceOperatorToken> {
-  const now = Date.now();
-  if (!cachedDeviceTokens || now - cachedDeviceTokens.at > 5000) {
-    const map: Record<string, DeviceOperatorToken> = {};
-    try {
-      const pairedPath = join(getStateDir(), "devices", "paired.json");
-      const parsed = JSON.parse(readFileSync(pairedPath, "utf-8")) as Record<
-        string,
-        { tokens?: { operator?: { token?: unknown; scopes?: unknown; revokedAtMs?: unknown } } }
-      >;
-      for (const [id, d] of Object.entries(parsed)) {
-        const tok = d?.tokens?.operator;
-        if (typeof tok?.token === "string" && tok.token && !tok.revokedAtMs) {
-          const scopes = Array.isArray(tok.scopes)
-            ? tok.scopes.filter((scope): scope is string => typeof scope === "string")
-            : [];
-          map[id] = { token: tok.token, scopes };
-        }
-      }
-    } catch {
-      // no paired devices / unreadable -- empty map
-    }
-    cachedDeviceTokens = { at: now, map };
+let cachedDeviceTokens: {
+  stateDir: string;
+  epoch: number;
+  pairedSig: string;
+  revokedSig: string;
+  map: Record<string, DeviceOperatorToken>;
+} | null = null;
+
+function fileStatSignature(filePath: string): string {
+  try {
+    const st = statSync(filePath);
+    return `${st.ino}:${st.mtimeMs}:${st.ctimeMs}:${st.size}`;
+  } catch {
+    return "missing";
   }
+}
+
+export function invalidateDeviceTokenCache(): void {
+  cachedDeviceTokens = null;
+}
+
+function loadDeviceTokenMap(): Record<string, DeviceOperatorToken> {
+  const stateDir = getStateDir();
+  const pairedPath = join(stateDir, "devices", "paired.json");
+  const revokedPath = join(stateDir, "devices", "revoked.json");
+  const epoch = getDevicePairingEpoch();
+  const pairedSig = fileStatSignature(pairedPath);
+  const revokedSig = fileStatSignature(revokedPath);
+  if (
+    cachedDeviceTokens &&
+    cachedDeviceTokens.stateDir === stateDir &&
+    cachedDeviceTokens.epoch === epoch &&
+    cachedDeviceTokens.pairedSig === pairedSig &&
+    cachedDeviceTokens.revokedSig === revokedSig
+  ) {
+    return cachedDeviceTokens.map;
+  }
+
+  const revokedIds = new Set<string>();
+  try {
+    const parsedRevoked = JSON.parse(readFileSync(revokedPath, "utf-8")) as unknown;
+    if (!Array.isArray(parsedRevoked)) {
+      // Fail closed on malformed revocation store so revoked tokens are never admitted.
+      cachedDeviceTokens = { stateDir, epoch, pairedSig, revokedSig, map: {} };
+      return cachedDeviceTokens.map;
+    }
+    for (const entry of parsedRevoked) {
+      if (typeof entry === "string" && entry.trim()) {
+        revokedIds.add(entry.trim());
+      }
+    }
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException | null)?.code;
+    if (code !== "ENOENT") {
+      // Fail closed on read or JSON parse errors in revoked.json.
+      cachedDeviceTokens = { stateDir, epoch, pairedSig, revokedSig, map: {} };
+      return cachedDeviceTokens.map;
+    }
+  }
+
+  const map: Record<string, DeviceOperatorToken> = {};
+  try {
+    const parsed = JSON.parse(readFileSync(pairedPath, "utf-8")) as Record<
+      string,
+      {
+        platformSignIn?: { deviceId?: unknown };
+        tokens?: { operator?: { token?: unknown; scopes?: unknown; revokedAtMs?: unknown } };
+      }
+    >;
+    for (const [id, d] of Object.entries(parsed)) {
+      const normalizedId = id.trim();
+      if (!normalizedId || revokedIds.has(normalizedId)) {
+        continue;
+      }
+      const platformDeviceId = typeof d?.platformSignIn?.deviceId === "string" ? d.platformSignIn.deviceId.trim() : "";
+      if (platformDeviceId && revokedIds.has(`platform:${platformDeviceId}`)) {
+        continue;
+      }
+      const tok = d?.tokens?.operator;
+      if (typeof tok?.token === "string" && tok.token && !tok.revokedAtMs) {
+        const scopes = Array.isArray(tok.scopes)
+          ? tok.scopes.filter((scope): scope is string => typeof scope === "string")
+          : [];
+        map[normalizedId] = { token: tok.token, scopes };
+      }
+    }
+  } catch {
+    // no paired devices / unreadable -- empty map
+  }
+  cachedDeviceTokens = { stateDir, epoch, pairedSig, revokedSig, map };
   return cachedDeviceTokens.map;
 }
 
@@ -1664,37 +1730,6 @@ async function handleAgentVaultImport(req: IncomingMessage, res: ServerResponse)
   }
 }
 
-async function ensureCapturedItemProjectAccess(
-  service: Awaited<ReturnType<typeof getVaultService>>,
-  context: VaultAuthorizationContext,
-  itemId: string,
-): Promise<void> {
-  const item = await service.getManagedItem(context, itemId);
-  if (!item.projectId) {
-    return;
-  }
-  const grants = await service.listItemGrants(context, itemId);
-  if (
-    grants.some(
-      (grant) =>
-        grant.principalType === "project" &&
-        grant.principalId === item.projectId &&
-        grant.projectId === item.projectId &&
-        grant.actions.includes("discover") &&
-        grant.actions.includes("use"),
-    )
-  ) {
-    return;
-  }
-  await service.grantItem(context, {
-    itemId,
-    principalType: "project",
-    principalId: item.projectId,
-    projectId: item.projectId,
-    actions: ["discover", "use"],
-  });
-}
-
 async function handleVault(req: IncomingMessage, res: ServerResponse, url: URL): Promise<void> {
   const action = url.pathname.slice(VAULT_BASE_PATH.length + 1); // e.g. "store" or "invalidate"
   if (action === "import") {
@@ -1718,8 +1753,8 @@ async function handleVault(req: IncomingMessage, res: ServerResponse, url: URL):
     return;
   }
 
-  // A header token only; a paired device must hold the write scope.
-  if (!checkBearerAuth(req, { deviceScope: WRITE_SCOPE })) {
+  // A header token only; a paired device must hold the admin scope.
+  if (!checkBearerAuth(req, { deviceScope: ADMIN_SCOPE })) {
     json(res, 401, { error: "unauthorized", message: "Missing or invalid operator token" });
     return;
   }
@@ -1835,9 +1870,6 @@ async function handleVault(req: IncomingMessage, res: ServerResponse, url: URL):
         if (persistent) {
           persisted = { name: saved.name, ref: saved.ref, secretRef: saved.ref };
         }
-      }
-      if (capture.intent.operation === "create" || capture.intent.operation === "replace") {
-        await ensureCapturedItemProjectAccess(service, context, item.id);
       }
       json(res, 200, {
         receipt: captureReceipt(capture.captureId, item),

@@ -9,6 +9,8 @@ const hoisted = vi.hoisted(() => ({
   createHeadlessAgentSession: vi.fn(),
   sessionManagerOpen: vi.fn(),
   sessionManager: null as Record<string, unknown> | null,
+  /** The handle the run registers, which a mid-turn message is steered through. */
+  setActiveEmbeddedRun: vi.fn(),
 }));
 
 vi.mock("@earendil-works/pi-coding-agent", () => {
@@ -139,7 +141,7 @@ vi.mock("../wait-for-idle-before-flush.js", async (importOriginal) => {
 });
 vi.mock("../runs.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../runs.js")>()),
-  setActiveEmbeddedRun: () => {},
+  setActiveEmbeddedRun: (...args: unknown[]) => hoisted.setActiveEmbeddedRun(...args),
   clearActiveEmbeddedRun: () => {},
   updateActiveEmbeddedRunSnapshot: () => {},
 }));
@@ -470,7 +472,16 @@ describe("runEmbeddedAttempt: interrupted-turn closer runs before history repair
       thinkLevel: "off",
       timeoutMs: 10_000,
       runId: "run-after-limit-refusal",
+      turnStartId: "turn-after-limit-refusal",
     });
+
+    // The run's handle names its turn, which a limit counted per turn reads.
+    expect(hoisted.setActiveEmbeddedRun).toHaveBeenCalledWith(
+      "interrupted-turn-repair-session",
+      expect.objectContaining({ runId: "run-after-limit-refusal", turnStartId: "turn-after-limit-refusal" }),
+      "agent:main:main",
+      undefined,
+    );
 
     expect(capturedAtPrompt, `promptError=${String(result.promptError)}`).toBeDefined();
     const sent = capturedAtPrompt!;

@@ -19,8 +19,8 @@
  * (`agents/tools/inside-turn.ts`) before it reads.
  */
 
-import { appConnectionOf } from "../../apps/permissions/index.js";
-import { isOperatorCaller } from "../../gateway/server-methods/agent-config-writer.js";
+import { appConnectionOf, appIsTheOperator } from "../../apps/permissions/index.js";
+import { isOwnerOperatorCaller } from "../../gateway/server-methods/agent-config-writer.js";
 import type { GatewayClient } from "../../gateway/server-methods/types.js";
 
 export type RecordsCaller = { kind: "operator" } | { kind: "app"; projectId: string | null };
@@ -33,15 +33,17 @@ export const RECORDS_APP_OTHER_PROJECT =
 
 /** The caller as this method sees it, or null for one it never answers. */
 export function recordsCallerOf(client: GatewayClient | null | undefined): RecordsCaller | null {
-  // An app's connection is never the operator's (`isOperatorCaller`), so the app is looked for first.
   const app = appConnectionOf(client);
   if (app) {
+    if (appIsTheOperator(client) !== true) {
+      return null;
+    }
     if (app.source === "arc") {
       return { kind: "app", projectId: null };
     }
     return app.projectId ? { kind: "app", projectId: app.projectId } : null;
   }
-  return isOperatorCaller(client) ? { kind: "operator" } : null;
+  return isOwnerOperatorCaller(client) ? { kind: "operator" } : null;
 }
 
 export type ChatAccess = "read" | "refused" | "unknown";

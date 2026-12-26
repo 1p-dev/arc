@@ -20,7 +20,7 @@ import {
   getOrchestrationDb,
   setOrchestrationDbPathForTests,
 } from "../player-one-db/orchestration-store.js";
-import { createProject } from "../projects/store.js";
+import { createProject, listProjects } from "../projects/store.js";
 import { DEFAULT_PROJECT_ID, DEFAULT_PROJECT_NAME } from "../projects/types.js";
 import { VERSION } from "../version.js";
 import {
@@ -43,7 +43,8 @@ import { runAppliedStagingSweep } from "./applied-staging-sweep.js";
 import { instanceApplier } from "./apply-instance.js";
 import { listAudit } from "./audit.js";
 import { RESTORE_OUTCOME_PATH, applyPendingRestore } from "./boot-restore.js";
-import type { FreshCheckSources } from "./fresh-check.js";
+import { checkFresh, UNREADABLE_STORE_EXAMPLE } from "./fresh-check.js";
+import type { FreshCheckOwnTraces, FreshCheckSources } from "./fresh-check.js";
 import {
   INSTANCE_ARCHIVE_PATHS,
   PENDING_RESTORE_JOURNAL_PATH,
@@ -52,7 +53,7 @@ import {
   type InstanceBundle,
   type PendingRestoreJournal,
 } from "./full-contracts.js";
-import type { BackupStatusToolOutput } from "./full-contracts.js";
+import type { BackupStatusToolOutput, FreshCheckResult } from "./full-contracts.js";
 import { registerBackupGatewayMethods } from "./gateway.js";
 import {
   INSTANCE_ENTITY_KEY,
@@ -69,7 +70,12 @@ import { importStagingPath } from "./import-staging-dir.js";
 import { createImportRecord, importStagingDir, onPartUploaded } from "./import-staging.js";
 import { putPull } from "./move/store.js";
 import { flowArchiveSegment } from "./pack.js";
-import { getImport, listAppliedImportsWithStaging, updateImportStatus } from "./registry.js";
+import {
+  getImport,
+  listAppliedImportsWithStaging,
+  setImportStartedBySessionKeyIfUnset,
+  updateImportStatus,
+} from "./registry.js";
 import { mergeStagedConfigKeys } from "./restore-config-merge.js";
 import { goLive } from "./restore-golive.js";
 import { RestoreHoldCollector, heldCodeStagingDir } from "./restore-hold.js";
@@ -90,6 +96,19 @@ vi.mock("./import-unlock.js", async (importOriginal) => {
       forgotten.push(importId);
       actual.forgetImportUnlock(importId);
     },
+  };
+});
+
+// What the fresh check answers when the import's status asks it (it passes no sources); every other call is the real one.
+const statusFreshCheck = vi.hoisted(() => ({
+  answer: null as ((ownTraces?: FreshCheckOwnTraces) => Promise<FreshCheckResult>) | null,
+}));
+vi.mock("./fresh-check.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./fresh-check.js")>();
+  return {
+    ...actual,
+    checkFresh: (...args: Parameters<typeof actual.checkFresh>) =>
+      args[0] === undefined && statusFreshCheck.answer ? statusFreshCheck.answer(args[2]) : actual.checkFresh(...args),
   };
 });
 
@@ -479,6 +498,7 @@ describe("background apply of a full restore", () => {
       "reissueApiKey",
       "reindexing",
     ]);
+    expect(status.checklist[0].label).toBe("Make sure the old Arc is stopped, then press Go live");
     expect(listAudit(10, 0, { action: "import.restart", targetId: id })).toHaveLength(1);
 
     const journal = JSON.parse(
@@ -1129,6 +1149,190 @@ describe("the hold marker is always released", () => {
   });
 });
 
+describe("what a stopped full restore left here", () => {
+  const holding = (example: string): FreshCheckResult => ({
+    fresh: false,
+    checkedAt: "2026-09-30T12:00:00.000Z",
+    findings: [{ area: { kind: "entity", entityType: "chat" }, count: 1, examples: [example] }],
+  });
+
+  beforeEach(() => {
+    statusFreshCheck.answer = async () => holding("Quarterly plan");
+  });
+  afterEach(() => {
+    statusFreshCheck.answer = null;
+  });
+
+  const left = async (id: string) => (await buildImportStatusResponse(getImport(id)!)).stoppedRestoreLeft;
+
+  async function applyWhole(id: string): Promise<void> {
+    const plan = planImportV7(id, everything);
+    await startApply(
+      id,
+      { resolution: everything, planDigest: plan.planDigest },
+      { requestRestart: async () => "restarting" as const, now: at, checks: previewOptions() },
+    );
+    await settledBackgroundWork(id);
+  }
+
+  /** A full restore whose items were saved, but whose restart could not be scheduled. */
+  async function stoppedBeforeRestart(): Promise<string> {
+    const id = await previewed();
+    mkdirSync(join(stateDir(), `${PENDING_RESTORE_JOURNAL_PATH}.tmp-${process.pid}`), { recursive: true });
+    await applyWhole(id);
+    expect(getImport(id)?.status).toBe("needs_attention");
+    return id;
+  }
+
+  it("is the items when the restart could not be scheduled", async () => {
+    expect(await left(await stoppedBeforeRestart())).toBe("items");
+  });
+
+  it("is the items when the boot step refused the rest", async () => {
+    const id = await previewed();
+    await applyWhole(id);
+    expect(await left(id)).toBeUndefined();
+    writeFileSync(join(stateDir(), PENDING_RESTORE_JOURNAL_PATH), "not json");
+    await applyPendingRestore({ runtimeVersion: VERSION, log: quiet });
+    await reconcileRestoreAfterBoot();
+    expect(getImport(id)?.status).toBe("failed");
+    expect(await left(id)).toBe("items");
+  });
+
+  it("is most of the backup when only some steps failed after the restart", async () => {
+    const id = await previewed();
+    await applyWhole(id);
+    const outcome = await applyPendingRestore({
+      runtimeVersion: VERSION,
+      oldestMigrationRelease: async () => null,
+      mergeConfig: async () => {
+        throw new Error("config is read-only");
+      },
+      log: quiet,
+    });
+    expect(outcome?.failedSteps.map((step) => step.kind)).toEqual(["mergeConfig"]);
+    const reconciled = await reconcileRestoreAfterBoot({
+      reindexChatSearch: async () => {},
+      foldConfigured: async () => false,
+    });
+    await reconciled?.rebuilds;
+    expect(getImport(id)?.status).toBe("needs_attention");
+    expect(await left(id)).toBe("most");
+  });
+
+  it("is not known when a restart cut the apply short and a project it created stayed", async () => {
+    statusFreshCheck.answer = () => checkFresh({ ...world(), projects: () => listProjects() });
+    const id = createImportRecord("operator").id;
+    patchRestoreState(id, { phase: "applying", fullRestoreBegan: true });
+    updateImportStatus(id, "applying");
+    settleInterruptedImports();
+    expect(getImport(id)?.status).toBe("needs_attention");
+    // Nothing stayed: another full restore can start here.
+    expect(await left(id)).toBeUndefined();
+    createProject({ name: "Studio" });
+    expect(await left(id)).toBe("unknown");
+  });
+
+  it("is not known when the restart's outcome was not recorded", async () => {
+    const id = await previewed();
+    await applyWhole(id);
+    rmSync(join(stateDir(), PENDING_RESTORE_JOURNAL_PATH));
+    await reconcileRestoreAfterBoot();
+    expect(getImport(id)?.status).toBe("needs_attention");
+    expect(await left(id)).toBe("unknown");
+  });
+
+  it("is not said when an undone restore left this instance empty", async () => {
+    statusFreshCheck.answer = () => checkFresh(world());
+    const id = await previewed({ tamperLogo: true });
+    await applyWhole(id);
+    expect(getImport(id)?.status).toBe("failed");
+    expect(await left(id)).toBeUndefined();
+  });
+
+  it("leaves out the chat and set-up an agent's restore may stand beside, and nothing for the page's", async () => {
+    const asked: Array<FreshCheckOwnTraces | undefined> = [];
+    statusFreshCheck.answer = async (ownTraces) => {
+      asked.push(ownTraces);
+      return holding("Quarterly plan");
+    };
+    for (const startedBySessionKey of [undefined, "agent:main:aa:restore"]) {
+      const id = createImportRecord("operator").id;
+      if (startedBySessionKey) {
+        setImportStartedBySessionKeyIfUnset(id, startedBySessionKey);
+      }
+      patchRestoreState(id, { fullRestoreBegan: true });
+      updateImportStatus(id, "failed");
+      expect(await left(id)).toBe("unknown");
+    }
+    expect(asked).toEqual([undefined, { chatSessionKey: "agent:main:aa:restore", allowSetupTraces: true }]);
+  });
+
+  it("sends a restore an agent started back to its chat while that chat can try again, and only then", async () => {
+    const status = async (id: string) => await buildImportStatusResponse(getImport(id)!);
+    const stopped = (startedBySessionKey?: string) => {
+      const id = createImportRecord("operator").id;
+      if (startedBySessionKey) {
+        setImportStartedBySessionKeyIfUnset(id, startedBySessionKey);
+      }
+      patchRestoreState(id, { fullRestoreBegan: true });
+      updateImportStatus(id, "failed");
+      return id;
+    };
+    const byAgent = stopped("agent:main:aa:restore");
+    const byPage = stopped();
+    expect(await status(byAgent)).toMatchObject({ stoppedRestoreLeft: "unknown" });
+    expect(await status(byAgent)).not.toHaveProperty("tryAgainInChat");
+    statusFreshCheck.answer = async () => ({ fresh: true, checkedAt: "2026-09-30T12:00:00.000Z" });
+    const answer = await status(byAgent);
+    expect(answer.tryAgainInChat).toBe(true);
+    expect(JSON.stringify(answer)).not.toContain("aa:restore");
+    expect(await status(byPage)).not.toHaveProperty("tryAgainInChat");
+    // Chosen items never began a full restore.
+    patchRestoreState(byAgent, { fullRestoreBegan: undefined });
+    expect(await status(byAgent)).not.toHaveProperty("tryAgainInChat");
+  });
+
+  it("runs one check for callers that ask at the same time, and a new one afterwards", async () => {
+    const id = await stoppedBeforeRestart();
+    const answer = vi.fn(async () => holding("Quarterly plan"));
+    statusFreshCheck.answer = answer;
+    expect(await Promise.all([left(id), left(id), left(id)])).toEqual(["items", "items", "items"]);
+    expect(answer).toHaveBeenCalledTimes(1);
+    await left(id);
+    expect(answer).toHaveBeenCalledTimes(2);
+  });
+
+  it("reaches an agent through backup_status", async () => {
+    const id = await stoppedBeforeRestart();
+    const result = await createBackupStatusTool().execute("call-stopped", { importId: id });
+    const text = (result as { content: Array<{ text: string }> }).content[0].text;
+    expect((JSON.parse(text) as BackupStatusToolOutput).imports[0].stoppedRestoreLeft).toBe("items");
+  });
+
+  it("is not said while another full restore could start here, or when that can't be checked", async () => {
+    const id = await stoppedBeforeRestart();
+    statusFreshCheck.answer = async () => ({ fresh: true, checkedAt: "2026-09-30T12:00:00.000Z" });
+    expect(await left(id)).toBeUndefined();
+    statusFreshCheck.answer = async () => holding(UNREADABLE_STORE_EXAMPLE);
+    expect(await left(id)).toBeUndefined();
+    statusFreshCheck.answer = async () => {
+      throw new Error("the store is locked");
+    };
+    expect(await left(id)).toBeUndefined();
+  });
+
+  it("is not said for chosen items", async () => {
+    const id = await previewed({ inUse: true });
+    const chosen: ImportResolutionV7 = { ...everything, selection: { mode: "all", except: [INSTANCE_ENTITY_KEY] } };
+    await startApply(id, { resolution: chosen, planDigest: planImportV7(id, chosen).planDigest });
+    await settledBackgroundWork(id);
+    expect(getImport(id)?.status).toBe("applied");
+    updateImportStatus(id, "needs_attention");
+    expect(await left(id)).toBeUndefined();
+  });
+});
+
 describe("the staging of applied imports", () => {
   it("is deleted by the applied-staging sweep when an earlier applied import left it, and only then", async () => {
     const staged = (status: "applied" | "failed" | "needs_attention" | "previewed") => {
@@ -1301,6 +1505,7 @@ describe("an agent's import of a full backup", () => {
       "busy",
       "plan_changed",
       "invalid_resolution",
+      "chat_project_unknown",
       "passphrase_required",
       "wrong_passphrase",
       "missing_parts",
@@ -1324,6 +1529,13 @@ describe("an agent's import of a full backup", () => {
     const cancelled = Object.assign(new Error("import not previewed: cancelled"), { code: "not_previewed" });
     expect(remedyFor(cancelled)).toMatch(/cancelled/);
     expect(remedyFor(cancelled)).not.toMatch(/preview has not finished/);
+    // A failed one may have left this Arc unable to take the whole backup: that is read before anything is staged.
+    const failed = Object.assign(new Error("import not previewed: failed"), { code: "not_previewed" });
+    const failedRemedy = remedyFor(failed);
+    expect(failedRemedy).toBe(
+      "The import is failed, not previewed, so it cannot be planned: read it with backup_status first. If stoppedRestoreLeft is set, this Arc refuses the whole backup, and a new Arc may refuse it too in this version. If the old Arc still exists, tell the user to stop this one and go on with the old one, without deleting this one. If only the backup file is left, tell them to keep the file and its passphrase outside this Arc, not to delete this Arc, and to contact support. If stoppedRestoreLeft is not set, stage the backup again with import_archive if it is still wanted.",
+    );
+    expect(failedRemedy).not.toMatch(/page|\/|http/i);
   });
 });
 

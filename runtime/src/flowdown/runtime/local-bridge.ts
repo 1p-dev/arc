@@ -1,7 +1,8 @@
 import http from "node:http";
+import { shortenOwnerFailureIn } from "../../sessions/owner-failure-text.js";
 import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
 import { appendRuntimeEvent } from "../store/runs.js";
-import { type FlowRuntimeGrantRefusal, validateFlowRuntimeGrant } from "./grants.js";
+import { type FlowRuntimeGrantRefusal, type FlowRuntimeGrantWarning, validateFlowRuntimeGrant } from "./grants.js";
 import { validateFlowProviderGrant } from "./provider-grants.js";
 
 export type FlowRuntimeMethodHandler = (params: Record<string, unknown>) => Promise<unknown>;
@@ -137,6 +138,9 @@ export function startFlowRuntimeLocalBridge(
           }
           writeJson(res, grantCheck.status, { ok: false, error: { message: grantCheck.message } });
           return;
+        }
+        if (grantCheck.warning) {
+          recordGrantWarning(grantCheck.warning);
         }
         const handler = bridgeState().bridge?.handlers.get(method);
         if (!handler) {
@@ -282,14 +286,29 @@ function recordGrantRefusal(refusal: FlowRuntimeGrantRefusal, status: number, me
   }
 }
 
+/** Note on the run that a call went past a limit of its grant. Best effort: the call goes ahead either way. */
+function recordGrantWarning(warning: FlowRuntimeGrantWarning): void {
+  try {
+    appendRuntimeEvent(warning.runId, "runtime_log", {
+      level: "warn",
+      message: warning.message,
+      data: { method: warning.method },
+    });
+  } catch {
+    // the run row has gone; the call is still answered
+  }
+}
+
 function validateBridgeGrant(params: {
   grantId: string;
   method: string;
   payload: Record<string, unknown>;
-}): { ok: true } | { ok: false; status: number; message: string; refusal?: FlowRuntimeGrantRefusal } {
+}):
+  | { ok: true; warning?: FlowRuntimeGrantWarning }
+  | { ok: false; status: number; message: string; refusal?: FlowRuntimeGrantRefusal } {
   const runtime = validateFlowRuntimeGrant(params);
   if (runtime.ok) {
-    return { ok: true };
+    return { ok: true, warning: runtime.warning };
   }
   const provider = validateFlowProviderGrant(params);
   if (provider.ok) {
@@ -324,7 +343,7 @@ async function readRequestBody(req: http.IncomingMessage): Promise<string> {
 function writeJson(res: http.ServerResponse, status: number, payload: unknown): void {
   res.statusCode = status;
   res.setHeader("Content-Type", "application/json");
-  res.end(JSON.stringify(payload));
+  res.end(JSON.stringify(shortenOwnerFailureIn(payload)));
 }
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {

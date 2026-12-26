@@ -136,7 +136,7 @@ describe("installPluginFromClawHub", () => {
     await expect(installPluginFromClawHub({ spec: "clawhub:demo" })).resolves.toMatchObject({
       ok: false,
       code: CLAWHUB_INSTALL_ERROR_CODE.INCOMPATIBLE_PLUGIN_API,
-      error: 'Plugin "demo" requires plugin API >=2026.3.22, but this Player One runtime exposes 2026.3.21.',
+      error: 'Plugin "demo" requires plugin API >=2026.3.22, but this Arc runtime exposes 2026.3.21.',
     });
   });
 

@@ -21,6 +21,7 @@
  * The runner is loaded lazily (`assemble.runtime.ts`), so `rpc.ts` and
  * everything importing it stay light.
  */
+import { isOwnerOperatorCaller } from "../../gateway/server-methods/agent-config-writer.js";
 import type { GatewayRequestHandlerOptions } from "../../gateway/server-methods/types.js";
 import { estimateTokensFromText } from "../../sessions/tokenizer-calibration.js";
 import type { AssembledPromptInput, AssembledPromptTool } from "../pi-embedded-runner/run/prompt-dry-run.js";
@@ -131,7 +132,18 @@ function readSurface(value: unknown): PromptAssembleSurface | undefined {
   return PROMPT_ASSEMBLE_SURFACES.find((surface) => surface === value);
 }
 
-export async function handlePromptConfigAssemble({ params, respond }: GatewayRequestHandlerOptions): Promise<void> {
+export async function handlePromptConfigAssemble({
+  params,
+  respond,
+  client,
+}: GatewayRequestHandlerOptions): Promise<void> {
+  if (client && !isOwnerOperatorCaller(client)) {
+    respond(false, {
+      error: "owner_only",
+      message: "Only an owner connection may assemble agent system prompts.",
+    });
+    return;
+  }
   const agentId = typeof params?.agentId === "string" ? params.agentId.trim() : "";
   if (!agentId) {
     respond(false, { error: "missing_agent_id" });

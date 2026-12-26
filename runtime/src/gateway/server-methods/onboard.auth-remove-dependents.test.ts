@@ -15,6 +15,7 @@ import { closeProvidersStore, setProvidersDbPathForTests } from "../../agents/pr
 import { readRemovedAccounts } from "../../agents/routing/removed-accounts.js";
 import {
   closeRoutingStore,
+  readRoutingTable,
   retargetRoutingReferences,
   setRoutingDbPathForTests,
   writeRoutingTable,
@@ -182,6 +183,36 @@ describe("onboard.auth.remove of one of several accounts", () => {
     expect(readRemovedAccounts().has("anthropic:first")).toBe(false);
   });
 
+  it.each([
+    ["cliproxy:default", "cliproxy", "CLIProxyAPI"],
+    ["openai:default", "openai", "OpenAI"],
+    ["xai:default", "xai", "xAI"],
+  ])("calls the account %s what the Accounts page calls it", async (profileId, provider, name) => {
+    fs.writeFileSync(
+      path.join(agentDir, "auth-profiles.json"),
+      JSON.stringify({
+        version: 1,
+        profiles: { [profileId]: { type: "api_key", provider, key: "k" } }, // secret-scan-ok -- inert test fixture
+      }),
+      "utf8",
+    );
+    clearRuntimeAuthProfileStoreSnapshots();
+    chats.rows = {
+      "agent:main:aa:1": {
+        sessionId: "s1",
+        updatedAt: 1,
+        authProfileOverride: profileId,
+        authProfileOverrideSource: "user",
+      },
+    };
+
+    const [ok, asked] = await remove({ profileId });
+    expect(ok).toBe(false);
+    expect(asked).toMatchObject({ error: "account_dependents_left", refuses: false });
+    expect(String(asked?.message)).toContain(`Confirm to remove ${name}.`);
+    expect(String(asked?.message)).not.toContain(profileId);
+  });
+
   it("lets the only account on the install go on the confirms even while a rule and the saved default name it", async () => {
     fs.writeFileSync(
       path.join(agentDir, "auth-profiles.json"),
@@ -228,6 +259,45 @@ describe("onboard.auth.remove of one of several accounts", () => {
     expect(done).toBe(true);
     clearRuntimeAuthProfileStoreSnapshots();
     expect(loadAuthProfileStore().profiles["anthropic:only"]).toBeUndefined();
+  });
+
+  it("leaves an Auto rule limited to the only account's models with no models, not with every model", async () => {
+    fs.writeFileSync(
+      path.join(agentDir, "auth-profiles.json"),
+      JSON.stringify({
+        version: 1,
+        profiles: { "anthropic:only": { type: "api_key", provider: "anthropic", key: "k" } }, // secret-scan-ok -- inert test fixture
+      }),
+      "utf8",
+    );
+    clearRuntimeAuthProfileStoreSnapshots();
+    chats.rows = {};
+    writeRoutingTable({
+      rules: [
+        {
+          id: "review",
+          enabled: true,
+          when: [{ provider: "agent", value: "reviewer" }],
+          use: { auto: true, models: ["anthropic/claude-opus-5-5", "anthropic/claude-sonnet-5-5"] },
+        },
+      ],
+    });
+
+    // The owner confirms each question the removal asks, with the answer's own fingerprint.
+    const confirms: Record<string, unknown> = {};
+    let removed = false;
+    for (let call = 0; call < 3 && !removed; call += 1) {
+      const [ok, asked] = await remove({ profileId: "anthropic:only", ...confirms });
+      removed = ok;
+      if (!ok) {
+        expect(asked).toMatchObject({ refuses: false });
+        const field = asked?.error === "references_left" ? "acknowledgeReferences" : "acknowledgeDependents";
+        confirms[field] = (asked?.check as { fingerprint: string } | undefined)?.fingerprint;
+      }
+    }
+
+    expect(removed).toBe(true);
+    expect(readRoutingTable().rules?.[0]?.use).toEqual({ models: [] });
   });
 
   it("removes an account nothing depends on at once", async () => {

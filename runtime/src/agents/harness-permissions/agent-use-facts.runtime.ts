@@ -13,6 +13,7 @@ import {
   resolveHarnessScopeForSession,
   resolveHarnessScopeForStart,
 } from "../../gateway/harness-pool/effective-pool.js";
+import { HarnessSettingsUnreadableError } from "../../gateway/harness-pool/settings-fault.js";
 import { readMachine } from "../../machines/store.js";
 import { readSessionTarget } from "../../sessions/session-target.js";
 import { getAgentHarness } from "../agent-harness/store.js";
@@ -131,10 +132,16 @@ export async function readHarnessAgentUseFacts(
       cfg,
     });
     listed = listedAccounts.filter((account) => !account.needsOk).map((account) => account.profileId);
-  } catch {
+  } catch (error) {
     // Fail closed when the session's pool, project setting, or auth store cannot be read:
     // never pass the early check on a guess.
-    return { kind: "pooled", harness: harnessName, anyAllowed: false, unreadable: true };
+    return {
+      kind: "pooled",
+      harness: harnessName,
+      anyAllowed: false,
+      unreadable: true,
+      ...(error instanceof HarnessSettingsUnreadableError ? { settingsFault: error.words } : {}),
+    };
   }
   if (listed.length === 0) {
     return { kind: "untouched" };

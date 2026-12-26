@@ -2,7 +2,9 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { CONTACT_FAILURE_TEXT } from "../../canon/contact-failure.js";
 import type { PlayerOneConfig } from "../../config/config.js";
+import { keepRunFailureReason } from "../../gateway/run-failure-reason.js";
 import { TEAM_CHAT_MAX_CAUSAL_HOPS } from "../../sessions/team-chat.js";
 import type { DeliverSessionInputParams } from "../session-input/types.js";
 import { __testing, createAgentChatRuntime } from "./runtime.js";
@@ -812,6 +814,67 @@ describe("agent chat runtime", () => {
       method: "agent.wait",
       params: { runId: "timed-out-run", timeoutMs: 1_000 },
     });
+  });
+
+  it("tells a sandboxed agent's waiting call nothing of the accounts", async () => {
+    const thread = openPair();
+    recordTeamChatRun(thread.threadId, "failed-run");
+    keepRunFailureReason("failed-run", { status: "error", error: "Work hit its weekly limit", ownerFailure: true });
+    const execute = createAgentChatRuntime({
+      agentSessionKey: "agent:main:main",
+      sandboxed: true,
+      config: config(),
+      callGateway: (async () => ({ status: "error", error: CONTACT_FAILURE_TEXT })) as never,
+    });
+    const result = await execute({ action: "wait", threadId: thread.threadId, timeoutSeconds: 1 });
+    expect(JSON.stringify(result.details)).not.toContain("weekly limit");
+  });
+
+  it("tells an outside/non-owner waiting call and software caller nothing of the accounts, and rejects unrelated runIds", async () => {
+    const thread = openPair();
+    recordTeamChatRun(thread.threadId, "failed-run-outside");
+    keepRunFailureReason("failed-run-outside", {
+      status: "error",
+      error: "Work hit its weekly limit",
+      ownerFailure: true,
+    });
+    keepRunFailureReason("foreign-run", {
+      status: "error",
+      error: "Foreign account hit its weekly limit",
+      ownerFailure: true,
+    });
+
+    const nonOwnerExecute = createAgentChatRuntime({
+      agentSessionKey: "agent:main:main",
+      senderIsOwner: false,
+      operatorDeviceTurn: { origin: { origin: "api", passedOn: false } },
+      config: config(),
+      loadSessionEntry: (key) =>
+        ({
+          cfg: config(),
+          storePath: "",
+          canonicalKey: key,
+          entry: key === thread.targetSessionKey ? { spawnedBy: "agent:main:main", messageOrigin: "api" } : undefined,
+        }) as never,
+      callGateway: (async () => ({ status: "error", error: CONTACT_FAILURE_TEXT })) as never,
+    });
+    const nonOwnerWait = await nonOwnerExecute({ action: "wait", threadId: thread.threadId, timeoutSeconds: 1 });
+    expect(nonOwnerWait.details).toMatchObject({ status: "error", error: CONTACT_FAILURE_TEXT });
+    expect(JSON.stringify(nonOwnerWait.details)).not.toContain("weekly limit");
+
+    const ownerExecute = createAgentChatRuntime({
+      agentSessionKey: "agent:main:main",
+      config: config(),
+      callGateway: (async () => ({ status: "error", error: CONTACT_FAILURE_TEXT })) as never,
+    });
+    const foreignWait = await ownerExecute({
+      action: "wait",
+      threadId: thread.threadId,
+      runId: "foreign-run",
+      timeoutSeconds: 1,
+    });
+    expect(foreignWait.details).toMatchObject({ status: "error" });
+    expect(JSON.stringify(foreignWait.details)).not.toContain("Foreign account");
   });
 
   it("says a waited-on turn is still queued for a slot, and behind how many", async () => {

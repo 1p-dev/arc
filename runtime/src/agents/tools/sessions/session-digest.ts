@@ -17,6 +17,7 @@
 import * as fs from "fs/promises";
 import { redactRunNoticeEntry } from "../../../run-notice/redact.js";
 import { isOperatorMessage, userSpeakerLabel } from "../../../sessions/message-speaker.js";
+import { filterTranscriptMessageForNonOwner } from "../../../sessions/owner-failure-redaction.js";
 import { PUBLIC_CHATS_PARAM, UNTRUSTED_CHAT_NOTICE } from "../../../sessions/public-chat.js";
 import {
   findDeletedTranscriptById,
@@ -32,8 +33,15 @@ import {
 } from "../../../sessions/system-entry-reader.js";
 import { readTranscript, type TranscriptEntry } from "../../../sessions/transcript-read.js";
 import { SessionDigestInput } from "../registry/tool-schemas.js";
+import { isOutsideSessionToolTurn } from "../sessions-access.js";
 import { historyMessageSpeaker } from "../sessions-history-format.js";
-import { fenceExternalSenderText, fencePublicChatText, publicChatMessageLabel } from "../sessions-public-chat.js";
+import {
+  containsEmbeddedUntrustedContent,
+  fenceExternalSenderText,
+  fencePublicChatText,
+  isPublicChatOwnerPrivateMessage,
+  publicChatMessageLabel,
+} from "../sessions-public-chat.js";
 import { gateChatRead, resolveSessionTranscriptFile, transcriptFileAgentId } from "../transcript-read-gate.js";
 
 // ---------------------------------------------------------------------------
@@ -113,6 +121,7 @@ function buildDigest(
     // flow's, an app's or a remote peer's row (round 2, S3).
     const external =
       !publicChatKey && !systemEntry && msg.role === "user" ? historyMessageSpeaker(msg, sessionKey) : undefined;
+    const ownerPrivateInPublicChat = Boolean(publicChatKey && isPublicChatOwnerPrivateMessage(msg));
     const label = publicChatKey
       ? publicChatMessageLabel(msg, publicChatKey)
       : external?.untrusted
@@ -127,7 +136,9 @@ function buildDigest(
     // Fenced after any cut, so no cut drops the fence's end.
     const shown = (value: string) =>
       publicChatKey
-        ? fencePublicChatText(value, label, publicChatKey)
+        ? ownerPrivateInPublicChat && !containsEmbeddedUntrustedContent(value)
+          ? value
+          : fencePublicChatText(value, label, publicChatKey)
         : external?.untrusted
           ? fenceExternalSenderText(value, label, sessionKey ?? fenceKey ?? "agent:unknown:transcript")
           : value;
@@ -165,7 +176,11 @@ function buildDigest(
  * refused unless it passes `publicChats: true`, and then comes fenced
  * (`transcript-read-gate.ts`, audit item A3).
  */
-export function createSessionDigestTool(callerSessionKey: string | undefined, requesterAgentId: string) {
+export function createSessionDigestTool(
+  callerSessionKey: string | undefined,
+  requesterAgentId: string,
+  opts?: { senderIsOwner?: boolean; runId?: string },
+) {
   return {
     name: "session_digest",
     label: "Session Digest",
@@ -289,9 +304,11 @@ export function createSessionDigestTool(callerSessionKey: string | undefined, re
 
       // --- Read and digest ---
 
+      const nonOwnerReader = opts?.senderIsOwner === false || isOutsideSessionToolTurn(opts?.runId);
       const { entries: rawEntries, total } = await readTranscript(filePath, {
         limit: 10_000, // Read all messages
         roles: ["user", "assistant"], // Skip system and tool at the read level
+        ...(nonOwnerReader ? { transformMessage: filterTranscriptMessageForNonOwner } : {}),
       });
       const entries = rawEntries.map(redactRunNoticeEntry);
 

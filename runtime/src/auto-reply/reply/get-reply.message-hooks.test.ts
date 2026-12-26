@@ -146,6 +146,24 @@ describe("getReplyFromConfig message hooks", () => {
     expect(mocks.triggerInternalHook).toHaveBeenCalledTimes(2);
   });
 
+  it("waits for what its caller does once the chat's row is saved, before it reads the message further", async () => {
+    const steps: string[] = [];
+    mocks.initSessionState.mockImplementationOnce(async () => {
+      steps.push("row saved");
+      return { sessionCtx: {}, sessionEntry: {}, sessionStore: {}, sessionKey: "agent:main:main", sessionId: "s-1" };
+    });
+    mocks.resolveReplyDirectives.mockImplementationOnce(async () => {
+      steps.push("message read");
+      return { kind: "reply", reply: { text: "ok" } };
+    });
+    const onSessionRowSaved = async () => {
+      await new Promise((resolve) => setImmediate(resolve));
+      steps.push("told");
+    };
+    await getReplyFromConfig(buildCtx(), { onSessionRowSaved }, {});
+    expect(steps).toEqual(["row saved", "told", "message read"]);
+  });
+
   it("emits only preprocessed when no transcript is produced", async () => {
     mocks.applyMediaUnderstanding.mockImplementationOnce(async (...args: unknown[]) => {
       const { ctx } = args[0] as { ctx: MsgContext };

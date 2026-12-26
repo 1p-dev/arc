@@ -12,6 +12,7 @@ import { blankShellData } from "./data-regions.js";
 import { looselyDeletesRecursively } from "./loose-delete-scan.js";
 import { pinnedToPlainDelete } from "./pinned-arguments.js";
 import { ATTACHED_REDIRECT, BARE_REDIRECT, FIND_EXEC_ACTIONS, programPlaces } from "./program-places.js";
+import { isRmSubcommand } from "./rm-subcommand.js";
 import type { ClassOperands, ConfirmLine, ExecConfirmClass } from "./types.js";
 
 /**
@@ -131,6 +132,24 @@ function matchesRecursiveForceDelete(line: ConfirmLine): boolean {
 }
 
 /**
+ * What to call a held line. Many are held only because an rm argument, or the
+ * line itself, cannot be read before it runs (`rm -f $a $b` with two `mktemp`
+ * names); calling those recursive sent agents looking for a `-r` that was not
+ * there (mai, December 2026).
+ */
+function labelOf(line: ConfirmLine): string {
+  if (
+    mentionsRecursiveForceDelete(blankShellData(line.command)) ||
+    line.segments?.some((segment) => isRecursiveForceDelete(argvOf(segment)))
+  ) {
+    return "recursive forced delete";
+  }
+  return line.segments === null
+    ? "delete in a line that could not be read in full"
+    : "delete that may be recursive and forced";
+}
+
+/**
  * A segment's raw text as it reads in the blanked line. The parse records no
  * offset for a segment, and its raw text drops backslash-newlines, so the place
  * is taken only when the raw text occurs exactly once in the line; otherwise
@@ -225,7 +244,10 @@ function recursiveForceDeleteOperands(words: readonly string[], segment?: ExecCo
   if (fromFind) {
     notes.push("find passes the paths it finds, which are known only when it runs");
   }
-  if (!isRecursiveForceDelete(["rm", ...flags]) && segment?.argDynamic !== true) {
+  // An argument known only at run time could be a flag, but not for `docker rm
+  // $id` or `git rm $f`: beside a real delete, those are no targets of it.
+  const mayBeFlagged = segment?.argDynamic === true && !isRmSubcommand(rest, program);
+  if (!isRecursiveForceDelete(["rm", ...flags]) && !mayBeFlagged) {
     return null;
   }
   return { operands, notes };
@@ -233,7 +255,7 @@ function recursiveForceDeleteOperands(words: readonly string[], segment?: ExecCo
 
 export const RECURSIVE_FORCE_DELETE: ExecConfirmClass = {
   id: "recursive-force-delete",
-  label: "recursive forced delete",
+  labelOf,
   matches: matchesRecursiveForceDelete,
   operandsOf: recursiveForceDeleteOperands,
   checklist: [

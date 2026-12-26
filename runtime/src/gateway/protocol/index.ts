@@ -252,6 +252,8 @@ import {
   ProvidersSetAccountUseParamsSchema,
   type ProvidersPauseInRouterParams,
   ProvidersPauseInRouterParamsSchema,
+  type ProvidersUseLimitResetParams,
+  ProvidersUseLimitResetParamsSchema,
   type ProvidersRetargetParams,
   ProvidersRetargetParamsSchema,
   type ProvidersSetBillingParams,
@@ -613,6 +615,9 @@ export const validateProvidersSetAccountUseParams = compileLazily<ProvidersSetAc
 );
 export const validateProvidersPauseInRouterParams = compileLazily<ProvidersPauseInRouterParams>(
   ProvidersPauseInRouterParamsSchema,
+);
+export const validateProvidersUseLimitResetParams = compileLazily<ProvidersUseLimitResetParams>(
+  ProvidersUseLimitResetParamsSchema,
 );
 export const validateProvidersRetargetParams = compileLazily<ProvidersRetargetParams>(ProvidersRetargetParamsSchema);
 export const validateProvidersSetBillingParams = compileLazily<ProvidersSetBillingParams>(

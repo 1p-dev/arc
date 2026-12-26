@@ -4,6 +4,7 @@ import { probeJudgementModel } from "../../judge/probe.js";
 import { judgementAdapterProviders } from "../../judge/service.js";
 import { redactSensitiveText } from "../../logging/redact.js";
 import { ErrorCodes, errorShape } from "../protocol/index.js";
+import { isOwnerOperatorCaller } from "./agent-config-writer.js";
 import type { GatewayRequestHandlers } from "./types.js";
 
 const MAX_MODEL_ID_CHARS = 200;
@@ -20,7 +21,15 @@ function requiredString(value: unknown): string {
  * `providers.probe`. Write scope, because it spends a request.
  */
 export const judgeProbeHandlers: GatewayRequestHandlers = {
-  "judge.probe": async ({ params, respond }) => {
+  "judge.probe": async ({ params, respond, client }) => {
+    if (client && !isOwnerOperatorCaller(client)) {
+      respond(
+        false,
+        undefined,
+        errorShape(ErrorCodes.INVALID_REQUEST, "Only an owner connection may probe decision models."),
+      );
+      return;
+    }
     const provider = requiredString(params.provider);
     const model = requiredString(params.model);
     if (!provider || !model) {

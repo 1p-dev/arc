@@ -5,7 +5,8 @@
 
 import { harnessDefinitionOf } from "../../canon/harnesses/index.js";
 import type { HarnessChatModels } from "./chat-models.js";
-import { isHarnessModelRef } from "./model-ref.js";
+import { displayHarnessModelRef, isHarnessModelRef } from "./model-ref.js";
+import { harnessStartModelRef } from "./own-chat-models.js";
 
 /**
  * Why a harness chat may not change to `ref`, or undefined when it may: a ref that is no `provider/model` of a model
@@ -22,7 +23,8 @@ export function harnessChatModelRefusal(models: HarnessChatModels, ref: string):
     return `Model not changed: the models this chat on ${name} can use cannot be read now. Try again in a moment.`;
   }
   if (models.modelFixed && !models.models.includes(ref)) {
-    return `Model not changed: ${name} keeps the model a session starts on for the whole session${models.models[0] ? `, here ${models.models[0]}` : ""}. Start a new chat to use another.`;
+    const fixed = displayHarnessModelRef(models.models[0]);
+    return `Model not changed: ${name} keeps the model a session starts on for the whole session${fixed ? `, here ${fixed}` : ""}. Start a new chat to use another.`;
   }
   if (models.models.length === 0) {
     return `Model not changed: this chat on ${name} has no models to choose from now.`;
@@ -30,14 +32,23 @@ export function harnessChatModelRefusal(models: HarnessChatModels, ref: string):
   if (models.models.includes(ref)) {
     return undefined;
   }
-  return `Model not changed: ${ref} is not one of the models this chat on ${name} can use (${models.models.join(", ")}).`;
+  const shownRef = displayHarnessModelRef(ref) ?? "that model";
+  const allowed = [
+    ...new Set(models.models.map(displayHarnessModelRef).filter((item): item is string => Boolean(item))),
+  ];
+  return allowed.length > 0
+    ? `Model not changed: ${shownRef} is not one of the models this chat on ${name} can use (${allowed.join(", ")}).`
+    : `Model not changed: ${shownRef} is not one of the models this chat on ${name} can use.`;
 }
 
-/** A bare id written for a harness chat, read as the one model of its list it names; unchanged otherwise. */
+/**
+ * A model written for a harness chat, as its list spells it: a bare id is the one model of the list it names, and a model
+ * of the harness's own list named another way is the harness's own ref (`harnessStartModelRef`). Unchanged otherwise.
+ */
 export function harnessChatModelRef(models: HarnessChatModels, raw: string): string {
   const ref = raw.trim();
   if (ref.includes("/")) {
-    return ref;
+    return harnessStartModelRef(models.harness, ref);
   }
   const matches = models.models.filter((candidate) => candidate.slice(candidate.indexOf("/") + 1) === ref);
   return matches.length === 1 ? matches[0] : ref;

@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { noteBrowserActionTab } from "../action-steps.js";
 import { withAgentBrowserExecution } from "../agent-activity.js";
+import { browserStopKey, trackBrowserStop } from "../browser-stops.js";
 import { BrowserTabNotFoundError } from "../errors.js";
 import { findRecoveryClosedTarget } from "../recovery-closed-tabs.js";
 import type { BrowserRouteContext } from "../server-context.js";
@@ -168,6 +169,29 @@ describe("browser action watchdog wiring", () => {
     expect(stopRunningBrowser).toHaveBeenCalledTimes(1);
     expect(String((result.body as { error: string }).error)).toContain("the browser was stopped");
     expect(warnings.join("\n")).toContain("recovery=browser-restarted restartReason=silent-after-tab-close");
+  });
+
+  it("closes and stops nothing while the browser is already being stopped", async () => {
+    let finish!: () => void;
+    const stopping = trackBrowserStop(
+      browserStopKey({ name: "player-one", cdpUrl: "http://127.0.0.1:18800" }),
+      () =>
+        new Promise<void>((resolve) => {
+          finish = resolve;
+        }),
+    );
+    const dispatcher = createBrowserRouteDispatcher(makeCtx(WATCHDOG));
+    const result = await dispatcher.dispatch({ method: "POST", path: "/act", body: { kind: "click", targetId: "T1" } });
+    finish();
+    await stopping;
+
+    expect(result.status).toBe(504);
+    expect(closeTab).not.toHaveBeenCalled();
+    expect(stopRunningBrowser).not.toHaveBeenCalled();
+    const message = String((result.body as { error: string }).error);
+    expect(message).toContain("already being stopped or restarted, so nothing was closed for this call");
+    expect(message).toContain("Try the same call again");
+    expect(warnings.join("\n")).toContain("recovery=already-stopping");
   });
 
   it("restarts the browser when the tab will not close", async () => {

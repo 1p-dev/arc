@@ -3,6 +3,7 @@ import { SessionManager } from "@earendil-works/pi-coding-agent/core/session-man
 import { flushSessionManagerWithoutAssistant } from "../../agents/pi-embedded-runner/session-manager-init.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { APPENDED_WITHOUT_RUN_FIELD } from "../../sessions/appended-without-run.js";
+import { HARNESS_REFUSAL_FIELD } from "../../sessions/harness-refusal-row.js";
 import { SCHEDULED_TASK_POST_FIELD } from "../../sessions/scheduled-task-post.js";
 import { emitSessionTranscriptUpdate } from "../../sessions/transcript-events.js";
 import { refuseTranscriptLink } from "../../sessions/transcript-file.js";
@@ -64,6 +65,8 @@ export function buildGatewayInjectedAssistantMessage(params: {
   scheduledTask?: Record<string, unknown>;
   /** The model that did write it, when one did: a coding harness's reply on the `chat.send` path. */
   model?: { provider: string; model: string };
+  /** Arc's sentence on a message a coding harness refused: its mark, under `HARNESS_REFUSAL_FIELD`. */
+  harnessRefusal?: boolean;
   now?: number;
 }): AppendMessageArg & Record<string, unknown> {
   const now = params.now ?? Date.now();
@@ -107,6 +110,7 @@ export function buildGatewayInjectedAssistantMessage(params: {
     ...(params.system ? { playerOneSystem: params.system } : {}),
     ...(params.remoteLiveVoice ? { remoteLiveVoice: params.remoteLiveVoice } : {}),
     ...(params.scheduledTask ? { [SCHEDULED_TASK_POST_FIELD]: params.scheduledTask } : {}),
+    ...(params.harnessRefusal ? { [HARNESS_REFUSAL_FIELD]: true } : {}),
   };
 }
 
@@ -124,6 +128,8 @@ export function appendInjectedAssistantMessageToTranscript(params: {
   scheduledTask?: Record<string, unknown>;
   /** The model that did write it, when one did (`buildGatewayInjectedAssistantMessage`). */
   model?: { provider: string; model: string };
+  /** Arc's sentence on a message a coding harness refused (`buildGatewayInjectedAssistantMessage`). */
+  harnessRefusal?: boolean;
   /**
    * The session this transcript belongs to, named on the live push only.
    *

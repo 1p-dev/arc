@@ -141,6 +141,8 @@ For a single default account, omit `accountId`. For a named or multi-account cha
 
 Approval updates the pairing allow-list without channel credentials or config edits. It does not replay the blocked DM or notify the sender, so ask them to send a new message after approval. Non-owner agents should hand the channel, account and code to the owner-facing main agent.
 
+Being approved to message the agent does not make a sender the owner. When a channel is first connected in the web app, the approval step there can also name the sender as owner. `channel_pairing` cannot. On a channel already connected, the owner is named in `commands.ownerAllowFrom`, which the operator can ask their main agent for in the web app (see `config-session-commands`).
+
 ### Slack specifics
 
 ```

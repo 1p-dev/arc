@@ -3,6 +3,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { ICONS } from "../canon/a2ui-chat-catalogue.mjs";
 import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../player-one-db/database.js";
+import { onUiPrefsUpdated } from "../ui-prefs/events.js";
 import { readUiPrefs, updateUiPref } from "../ui-prefs/store.js";
 import { createAppCredentialStore } from "./app-credential.js";
 import { goodFiles, PROJECT_A, tempAppRoots, writeAppFolder } from "./apps.test-helpers.js";
@@ -150,6 +151,40 @@ describe("the apps service", () => {
     }
     expect(revs).toHaveLength(2);
     expect(revs[1]).toBeGreaterThan(revs[0] ?? Infinity);
+  });
+
+  it("announces every changed page and placement as apps.changed, and only there", async () => {
+    const service = createAppsService({ roots: fixture.roots });
+    const pulse = { source: "arc" as const, name: "pulse" };
+    let changes = 0;
+    const prefKeys: string[] = [];
+    const offApps = onAppsChanged(() => {
+      changes += 1;
+    });
+    const offPrefs = onUiPrefsUpdated((event) => prefKeys.push(...Object.keys(event.prefs)));
+    const steps: Array<[string, () => Promise<{ ok: boolean }>]> = [
+      ["place", () => service.place({ ref: pulse, place: "page" })],
+      ["unplace", () => service.unplace({ ref: pulse })],
+      ["create", () => service.createPage({ id: "ops", title: "Ops" })],
+      ["update", () => service.updatePage({ id: "ops", onMenu: false })],
+      ["delete", () => service.deletePage({ id: "ops" })],
+      ["edit dashboard", () => service.updatePage({ id: "dashboard", items: [] })],
+      ["reset dashboard", () => service.resetPage()],
+    ];
+    try {
+      for (const [name, step] of steps) {
+        const before = changes;
+        expect(await step(), name).toMatchObject({ ok: true });
+        expect(changes, name).toBe(before + 1);
+      }
+      expect(prefKeys).toEqual([]);
+      // Control: a preference without a change event of its own is still announced with the preferences.
+      updateUiPref("density", () => "compact");
+      expect(prefKeys).toEqual(["density"]);
+    } finally {
+      offApps();
+      offPrefs();
+    }
   });
 
   it("emits nothing for a place or unplace that changed nothing", async () => {

@@ -18,6 +18,9 @@
  *   the vendor's own quota/usage endpoint, with the router substituting `$TOKEN$`. Because `api-call` can forward the
  *   token to any URL, no caller passes a URL: only the fixed endpoints in `CLIPROXY_VENDOR_USAGE_TARGETS` (matching
  *   CLIProxyAPI v8.0.52's `#/quota` panel, excluding paid inference pings like `POST /v1/chat/completions`) are allowed.
+ * - The same relay as `vendorLimitReset`: a request about limit resets that the account's own provider plugin declared
+ *   (`ProviderLimitResetSupport`). No caller passes a body: it is made here from the declaration, and goes only to the
+ *   vendor host this table already reads for that account type. One that uses a reset is sent only on the operator's yes.
  * - `GET /v0/management/debug`: read-only running-version probe (verified on CLIProxyAPI v8.0.52 and v8.1.14;
  *   returns `{"debug": bool}` in memory with zero disk/network side effects or secrets, while management middleware
  *   sets `X-CPA-VERSION`, `X-CPA-COMMIT`, and `X-CPA-BUILD-DATE` for Open Management version checks).
@@ -29,6 +32,8 @@
  * address, and a redirect is an error, never followed.
  */
 
+import { fillLimitResetCall, type ProviderLimitResetCall } from "player-one/plugin-sdk/provider-usage";
+
 export const CLIPROXY_MANAGEMENT_ROUTES = Object.freeze({
   credentials: Object.freeze({ method: "GET", path: "/v8/management/credentials" }), // secret-scan-ok: a route name, not a credential
   credentialModels: Object.freeze({ method: "GET", path: "/v8/management/credentials/models" }),
@@ -38,6 +43,7 @@ export const CLIPROXY_MANAGEMENT_ROUTES = Object.freeze({
   }),
   quotaFetch: Object.freeze({ method: "POST", path: "/v0/management/quota/fetch" }),
   vendorUsageApiCall: Object.freeze({ method: "POST", path: "/v8/management/requests/api-call" }),
+  vendorLimitReset: Object.freeze({ method: "POST", path: "/v8/management/requests/api-call" }),
   serverVersion: Object.freeze({ method: "GET", path: "/v0/management/debug" }),
   credentialPrefix: Object.freeze({ method: "PATCH", path: "/v8/management/credentials/fields" }),
   authFiles: Object.freeze({ method: "GET", path: "/v0/management/auth-files" }),
@@ -112,6 +118,16 @@ export const CLIPROXY_VENDOR_USAGE_TARGETS = Object.freeze({
   codex: Object.freeze({
     method: "GET",
     url: "https://chatgpt.com/backend-api/wham/usage",
+    bodyKind: "none",
+    headers: Object.freeze({
+      Authorization: "Bearer $TOKEN$",
+      "User-Agent": "CodexBar",
+      Accept: "application/json",
+    }),
+  }),
+  codexResetCredits: Object.freeze({
+    method: "GET",
+    url: "https://chatgpt.com/backend-api/wham/rate-limit-reset-credits",
     bodyKind: "none",
     headers: Object.freeze({
       Authorization: "Bearer $TOKEN$",
@@ -202,6 +218,8 @@ export const CLIPROXY_VENDOR_USAGE_TARGETS = Object.freeze({
 export type CliProxyVendorUsageTarget = keyof typeof CLIPROXY_VENDOR_USAGE_TARGETS;
 
 const CODEX_ACCOUNT_ID_HEADER = "ChatGPT-Account-Id";
+/** The ChatGPT reads that may carry the account's workspace id. */
+const CODEX_ACCOUNT_ID_TARGETS: ReadonlySet<CliProxyVendorUsageTarget> = new Set(["codex", "codexResetCredits"]);
 const XAI_USER_ID_HEADER = "x-userid";
 const MAX_TRANSIENT_HEADER_TOKEN_LENGTH = 256;
 const ANTIGRAVITY_PROJECT_ID_RE = /^[A-Za-z0-9._:/-]{1,256}$/u;
@@ -322,7 +340,7 @@ function assertAllowedVendorUsageApiCallBody(body: Record<string, unknown> | und
       }
       continue;
     }
-    if (matched.vendor === "codex" && key === CODEX_ACCOUNT_ID_HEADER) {
+    if (CODEX_ACCOUNT_ID_TARGETS.has(matched.vendor) && key === CODEX_ACCOUNT_ID_HEADER) {
       if (!isValidHeaderToken(value)) {
         throw new CliProxyManagementError(`Vendor usage invalid ${CODEX_ACCOUNT_ID_HEADER} header`);
       }
@@ -336,6 +354,31 @@ function assertAllowedVendorUsageApiCallBody(body: Record<string, unknown> | und
     }
     throw new CliProxyManagementError(`Vendor usage header not allowed: ${key}`);
   }
+}
+
+export type CliProxyLimitResetVendor = "claude" | "codex";
+
+/** The relay body for a declared request: only the router's own token marker and the account's handle are added. */
+function limitResetRelayBody(
+  params: NonNullable<Parameters<typeof requestCliProxyManagement>[0]["limitReset"]>,
+): Record<string, unknown> {
+  const authIndex = params.authIndex.trim();
+  if (!authIndex) {
+    throw new CliProxyManagementError("Limit reset request requires auth_index");
+  }
+  const usage = CLIPROXY_VENDOR_USAGE_TARGETS[params.vendor];
+  const request = fillLimitResetCall(params.provider, params.call, {
+    origin: new URL(usage.url).origin,
+    ids: params.ids,
+    ...(params.accountId ? { accountId: params.accountId } : {}),
+  });
+  return {
+    auth_index: authIndex,
+    method: request.method,
+    url: request.url,
+    header: { ...request.headers, Authorization: usage.headers.Authorization },
+    ...(request.body ? { data: request.body } : {}),
+  };
 }
 
 const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]", "::1"]);
@@ -420,6 +463,15 @@ export async function requestCliProxyManagement(params: {
   signal: AbortSignal;
   query?: Record<string, string>;
   body?: Record<string, unknown>;
+  /** `vendorLimitReset` only, which takes no `body`: the declared request, filled and wrapped for the relay here. */
+  limitReset?: {
+    vendor: CliProxyLimitResetVendor;
+    provider: string;
+    authIndex: string;
+    call: ProviderLimitResetCall;
+    ids: Readonly<Record<string, string>>;
+    accountId?: string;
+  };
 }): Promise<Response> {
   const route = Object.hasOwn(CLIPROXY_MANAGEMENT_ROUTES, params.route)
     ? CLIPROXY_MANAGEMENT_ROUTES[params.route]
@@ -427,6 +479,13 @@ export async function requestCliProxyManagement(params: {
   if (!route) {
     throw new CliProxyManagementError(`Route not allowed: ${String(params.route)}`);
   }
+  if (
+    (params.route === "vendorLimitReset") !== (params.limitReset !== undefined) ||
+    (params.limitReset && params.body)
+  ) {
+    throw new CliProxyManagementError("A limit reset request goes on its own route, as its provider declared it");
+  }
+  const body = params.limitReset ? limitResetRelayBody(params.limitReset) : params.body;
   if (params.route === "vendorUsageApiCall") {
     assertAllowedVendorUsageApiCallBody(params.body);
   } else if (params.route === "authFileStatus") {
@@ -455,9 +514,9 @@ export async function requestCliProxyManagement(params: {
     headers: {
       Authorization: `Bearer ${managementKey}`,
       Accept: "application/json",
-      ...(params.body ? { "Content-Type": "application/json" } : {}),
+      ...(body ? { "Content-Type": "application/json" } : {}),
     },
-    ...(params.body ? { body: JSON.stringify(params.body) } : {}),
+    ...(body ? { body: JSON.stringify(body) } : {}),
     redirect: "error",
     signal: params.signal,
   });
@@ -478,7 +537,7 @@ export async function requestCliProxyVendorUsage(params: {
   managementKey: string;
   fetchFn: typeof fetch;
   signal: AbortSignal;
-  /** Optional transient Codex workspace id (`ChatGPT-Account-Id`), forwarded only on `codex` reads. */
+  /** Optional transient Codex workspace id (`ChatGPT-Account-Id`), forwarded only on `codex*` reads. */
   accountId?: string;
   /** Optional transient Antigravity GCP project id, forwarded only on Antigravity quota summary POSTs. */
   projectId?: string;
@@ -497,7 +556,7 @@ export async function requestCliProxyVendorUsage(params: {
   }
   const trimmedAccountId = typeof params.accountId === "string" ? params.accountId.trim() : "";
   const codexAccountId =
-    params.vendor === "codex" && isValidHeaderToken(trimmedAccountId) ? trimmedAccountId : undefined;
+    CODEX_ACCOUNT_ID_TARGETS.has(params.vendor) && isValidHeaderToken(trimmedAccountId) ? trimmedAccountId : undefined;
   const trimmedUserId = typeof params.userId === "string" ? params.userId.trim() : "";
   const xaiUserId =
     (params.vendor === "xaiBillingCredits" || params.vendor === "xaiBilling") && isValidHeaderToken(trimmedUserId)

@@ -1,6 +1,7 @@
 import { parseProjectSkillEntityId, projectSkillEntityId } from "../projects/skills-store.js";
 import { assertProjectId, type ResourceAccessPolicy } from "../projects/store.js";
 import { chatKindOf } from "../sessions/session-key-utils.js";
+import type { ImportAccountPools } from "./full-contracts.js";
 import { INSTANCE_ENTITY_ID, INSTANCE_ENTITY_TYPE, type ImportChatKind } from "./full-contracts.js";
 import { connectedMemoryIdsToRestore, plannedConnectedMemoryPlaces } from "./import-connected-memories.js";
 import { isManifestGlobalLinkEntityType, parseDepId, validateManifestProjectIds } from "./manifest.js";
@@ -40,6 +41,33 @@ export type PlannedEntity = {
   operation: EntityImportOperation;
   addedBy: "selection" | "dependency";
   dependencyReason?: string;
+  /** A workspace that comes without its agent, which is here and works elsewhere (`import-items-here.ts`). */
+  ownerless?: true;
+  /**
+   * Set when the agent's pack writes only what defines the agent and its
+   * skills: "definition" for one that is here, when the backup has its
+   * workspace as an item and the import does not write that into its folder,
+   * and "missing", only what is not there yet, for a new one whose folder is in
+   * use here (`import-placements.ts`). Absent: all it carries, also when the
+   * backup has no workspace item, since nothing else brings its files.
+   */
+  workspaceFiles?: "definition" | "missing";
+  /** Comes into a folder that was gone or empty (`ItemsHere.emptied`): a file that is there by then stays. */
+  onlyMissing?: true;
+  /** Its folder here, worked out for the whole plan (`import-folders.ts`). Its applier writes there and nowhere else. */
+  folder?: string;
+  /** Folders inside it that its files leave alone, because what is there is not replaced; "" is all of it. */
+  leaves?: string[];
+  /** The Memory Space that is this whole folder and is not replaced, so nothing is written there. */
+  heldBy?: string;
+  /** Different flows here that a flow is written over. */
+  replaces?: string[];
+  /** Agents here that work in the same folder and are not replaced. */
+  sharedWith?: string[];
+  /** A workspace that is overwritten: the agents working in it that are not. Their own files and skills there stay. */
+  agentsStay?: string[];
+  /** The agent is one of this instance's, also with a damaged registration or none. */
+  agentHere?: true;
 };
 
 export type PlannedMembership = {
@@ -92,7 +120,20 @@ export type ImportWarning = {
     | "duplicate_target"
     | "fold_source_missing"
     | "fold_source_ambiguous"
-    | "project_home_unlinked";
+    | "project_home_unlinked"
+    | "contact_list_other_id"
+    | "flow_provider_other_id"
+    | "flow_provider_new_id"
+    | "agent_files_replaced"
+    | "agent_joins_folder"
+    | "agent_joins_replaced"
+    | "flow_replaces_other"
+    | "agent_memory_taken"
+    | "workspace_beside"
+    | "agent_shares_folder"
+    | "workspace_is_memory"
+    | "agent_in_memory"
+    | "agent_stays";
   entityKey?: string;
   dependencyKey?: string;
   sourceProjectId?: string;
@@ -102,6 +143,13 @@ export type ImportWarning = {
   sourceName?: string;
   candidateSourceIds?: string[];
   candidateProjects?: Array<{ id: string; name: string }>;
+  /** No flow the warning is about was ever built. */
+  neverBuilt?: true;
+  /** Different flows here whose folder the backup's flow is written to. */
+  replacedFlows?: string[];
+  /** The agent and the Memory Space here that the warning is about. */
+  agentName?: string;
+  memoryName?: string;
   blocking: boolean;
 };
 
@@ -132,6 +180,8 @@ export type ImportPlan = {
   activeJobCount?: number;
   /** Explicit external delivery channels across planned scheduled tasks, counted by channel (covered by planDigest). */
   scheduledTaskDeliveryChannels?: Record<string, number>;
+  /** What chosen items do to who pays (`import-account-pools.ts`), here so the plan's digest covers it. */
+  accountPools?: ImportAccountPools;
   warnings: ImportWarning[];
 };
 
@@ -213,7 +263,8 @@ function entityKey(entity: Pick<ManifestEntity, "type" | "id">): string {
   return `${entity.type}:${entity.id}`;
 }
 
-function membershipEntityKey(membership: Pick<ManifestMembership, "entityType" | "sourceEntityId">): string {
+/** The key of the item a link in the archive names. */
+export function membershipEntityKey(membership: Pick<ManifestMembership, "entityType" | "sourceEntityId">): string {
   // The archive's project entity types. A `team` link is never exported; one
   // in a crafted archive keys no planned entity, so it is never applied.
   const typeByProjectType: Record<ProjectEntityType, EntityType> = {

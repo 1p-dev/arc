@@ -75,12 +75,13 @@ export function buildAntigravityHarnessSignIn(params?: { logInfo?: (line: string
       steer: { mode: "session-prompt", cutsToolCalls: false },
     },
     accountFor: (target, ctx) => ctx.readAccount(target),
-    restingRefusal: ({ computer, now, refused }, ctx) => {
+    restingRefusal: ({ computer, now, refused, redactLocations }, ctx) => {
       const { resting } = ctx.accountState(computer, now);
       if (!resting) {
         return undefined;
       }
-      return `${ANTIGRAVITY_DISPLAY_NAME} on ${whereOf(computer)} is at its Google limit until ${new Date(resting.until).toISOString()}, as Accounts shows, so ${refused === "start" ? "its session was not started" : "this turn was not sent"}. It can run again after that time.`;
+      const where = redactLocations ? "" : ` on ${whereOf(computer)}`;
+      return `${ANTIGRAVITY_DISPLAY_NAME}${where} is at its Google limit until ${new Date(resting.until).toISOString()}, as Accounts & Pools shows, so ${refused === "start" ? "its session was not started" : "this turn was not sent"}. It can run again after that time.`;
     },
     watch: ({ sessionKey, computer, now, write }, ctx) => {
       const writeAccount = write ?? ctx.writeAccount;
@@ -99,6 +100,13 @@ export function buildAntigravityHarnessSignIn(params?: { logInfo?: (line: string
         turnFailed: (error) => {
           quota.noteSignInFailure(error);
           quota.afterFailure(isAgyLimitFailure(error), agyLimitResetMs(error));
+        },
+        limitOf: (error) => {
+          if (!isAgyLimitFailure(error)) {
+            return undefined;
+          }
+          const resetInMs = agyLimitResetMs(error);
+          return resetInMs === undefined ? {} : { resetsAt: now() + resetInMs };
         },
         turnSucceeded: () => quota.afterSuccess(),
         details: (at) => {

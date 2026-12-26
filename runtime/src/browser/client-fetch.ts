@@ -137,7 +137,7 @@ export function resolveBrowserRateLimitMessage(url: string): string {
 function resolveBrowserFetchOperatorHint(url: string): string {
   const isLocal = !isAbsoluteHttp(url);
   return isLocal
-    ? `Restart the Player One gateway (or run \`${formatCliCommand("1p gateway")}\`).`
+    ? `Restart the Arc gateway (or run \`${formatCliCommand("1p gateway")}\`).`
     : "If this is a sandboxed session, ensure the sandbox browser is running.";
 }
 
@@ -193,13 +193,11 @@ function enhanceBrowserFetchError(url: string, err: unknown, timeoutMs: number):
   if (looksLikeTimeout) {
     return new Error(
       appendBrowserToolModelHint(
-        `Can't reach the Player One browser control service (timed out after ${timeoutMs}ms). ${operatorHint}`,
+        `Can't reach the Arc browser control service (timed out after ${timeoutMs}ms). ${operatorHint}`,
       ),
     );
   }
-  return new Error(
-    appendBrowserToolModelHint(`Can't reach the Player One browser control service. ${operatorHint} (${msg})`),
-  );
+  return new Error(appendBrowserToolModelHint(`Can't reach the Arc browser control service. ${operatorHint} (${msg})`));
 }
 
 async function fetchHttpJson<T>(url: string, init: RequestInit & { timeoutMs?: number }): Promise<T> {

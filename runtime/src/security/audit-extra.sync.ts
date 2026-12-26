@@ -31,6 +31,7 @@ import type { AgentToolsConfig } from "../config/types.tools.js";
 import { resolveGatewayAuth } from "../gateway/auth.js";
 import { resolveAllowedAgentIds } from "../gateway/hooks-policy.js";
 import { DEFAULT_DANGEROUS_NODE_COMMANDS, resolveNodeCommandAllowlist } from "../gateway/node-command-policy.js";
+import { listSessionExecOverrides, listStoredThreadBindings } from "../infra/channel-state-review.js";
 import { inferParamBFromIdOrName } from "../shared/model-param-b.js";
 import { pickSandboxToolPolicy } from "./audit-tool-policy.js";
 
@@ -1336,10 +1337,75 @@ export function collectLikelyMultiUserSetupFindings(cfg: PlayerOneConfig): Secur
       "Heuristic signals indicate this gateway may be reachable by multiple users:\n" +
       signals.map((signal) => `- ${signal}`).join("\n") +
       `\n${impactLine}\n${riskyContextsDetail}\n` +
-      "Player One's default security model is personal-assistant (one trusted operator boundary), not hostile multi-tenant isolation on one shared gateway.",
+      "Arc's default security model is personal-assistant (one trusted operator boundary), not hostile multi-tenant isolation on one shared gateway.",
     remediation:
       'If users may be mutually untrusted, split trust boundaries (separate gateways + credentials, ideally separate OS users/hosts). If you intentionally run shared-user access, set agents.list[].sandbox.mode="all" on exposed non-default agents, keep tools.fs.workspaceOnly=true, deny runtime/fs/web tools unless required, and keep personal/private identities + credentials off that runtime.',
   });
 
   return findings;
+}
+
+export function collectStoredThreadBindingFindings(
+  cfg: PlayerOneConfig,
+  stateDir: string,
+  env: NodeJS.ProcessEnv = process.env,
+): SecurityAuditFinding[] {
+  const bindings = listStoredThreadBindings({ stateDir, cfg, env });
+  const notable = bindings.filter((b) => !b.isOwnerBound || b.targetsMain || b.indefinite);
+  if (notable.length === 0) {
+    return [];
+  }
+  const hasKnownNonOwner = notable.some((b) => b.isKnownNonOwner);
+  const lines = notable.slice(0, 10).map((b) => {
+    const flags = [
+      b.isKnownNonOwner ? `boundBy=${b.boundBy ?? "unknown"} (non-owner)` : b.boundBy ? `boundBy=${b.boundBy}` : null,
+      b.targetsMain ? "targets=main" : `target=${b.targetSessionKey}`,
+      b.indefinite ? "indefinite" : null,
+    ].filter(Boolean);
+    return `- ${b.channel}:${b.conversationId} (${flags.join(", ")})`;
+  });
+  const suffix = notable.length > 10 ? `\n... and ${notable.length - 10} more` : "";
+  return [
+    {
+      checkId: "security.channels.stored_thread_bindings",
+      severity: hasKnownNonOwner ? "warn" : "info",
+      title: `Stored channel session bindings need review (${notable.length})`,
+      detail:
+        "Persisted channel bindings route messages from a conversation directly to a target session:\n" +
+        lines.join("\n") +
+        suffix,
+      remediation:
+        "Review active bindings in Admin → Security → Devices or run `/unfocus list` and `/unfocus <channel>:<conversationId>` as an owner to undo any binding you did not intend.",
+    },
+  ];
+}
+
+export function collectSessionExecOverrideFindings(stateDir: string): SecurityAuditFinding[] {
+  const overrides = listSessionExecOverrides({ stateDir }).filter((o) => o.loosened);
+  if (overrides.length === 0) {
+    return [];
+  }
+  const lines = overrides.slice(0, 10).map((o) => {
+    const parts = [
+      o.execHost ? `host=${o.execHost}` : null,
+      o.execSecurity ? `security=${o.execSecurity}` : null,
+      o.execAsk ? `ask=${o.execAsk}` : null,
+      o.execNode ? `node=${o.execNode}` : null,
+    ].filter(Boolean);
+    return `- ${o.sessionKey} (${parts.join(", ")})`;
+  });
+  const suffix = overrides.length > 10 ? `\n... and ${overrides.length - 10} more` : "";
+  return [
+    {
+      checkId: "security.sessions.exec_overrides",
+      severity: "warn",
+      title: `Sessions with loosened exec approval overrides (${overrides.length})`,
+      detail:
+        "Stored session entries override exec host, security, or ask prompts to more permissive values:\n" +
+        lines.join("\n") +
+        suffix,
+      remediation:
+        "Review and reset session exec overrides in Admin → Security → Devices (or via `/exec` / `sessions.patch` clearing execHost, execSecurity, execAsk, and execNode).",
+    },
+  ];
 }

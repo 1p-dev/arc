@@ -38,7 +38,8 @@ import { WEB_CHAT_UPLOADS_DIR } from "./inbound-media-dir.js";
  * copy (`placeInboundFile` reuses a file with the same content).
  *
  * WHO MAY ASK. Only the chat UI's own send calls this, at the three doors the
- * web chat sends through (`chat.appendMessage`, `agent`, `chat.send`), and
+ * web chat sends through (`chat.appendMessage`, `agent`, `chat.send`), and the
+ * operator's reply in an Inbox entry (`gateway/inbox-reply-files.ts`), and
  * never for a card press (A4 review, round 3): a channel's press reaches the
  * `agent` door with an operator client, and a press never carries an upload.
  * A manifest here is the browser's; a visitor's words never come through this,
@@ -65,7 +66,7 @@ export async function placeJailedChatWebUploads(params: {
     return params.message;
   }
   const agentId = resolveSessionAgentId({ sessionKey, config: params.cfg });
-  if (!isAgentJailed(agentId)) {
+  if (!isAgentJailed(agentId, { sessionKey })) {
     return params.message;
   }
   const extracted = extractAttachmentManifestFromText(params.message);

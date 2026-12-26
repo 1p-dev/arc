@@ -1,6 +1,6 @@
 ---
 name: flowdown-revise
-description: "Apply a correction to an ALREADY-BUILT Flowdown flow by editing the existing build in place, not recompiling from scratch. Use when an accepted build needs a code-level change: a new branch, a fixed condition, a reworded hard-coded step. Not for config-only changes, and not for structural ones such as steps, triggers, RUN SKILL or schema shape, which need a full compile. Runs as one compiler task after the original job, then the run resumes."
+description: "Apply a correction to an ALREADY-BUILT Flowdown flow by editing the existing build in place, not recompiling from scratch. Use when an accepted build needs a code-level change: a new branch, a fixed condition, a reworded hard-coded step, or a changed value in bindings.json. Not for structural changes such as steps, triggers, RUN SKILL or schema shape, which need a full compile. Runs as one compiler task after the original job, then the run resumes."
 color: indigo
 emoji: "✏️"
 disable-model-invocation: true
@@ -23,17 +23,14 @@ The previous review hash protects the previous input snapshot; it is not a reaso
 
 - **Use revise** for a CODE-level correction to a flow with an accepted build (new
   calculation branch, fixed condition, changed wording that lives in code, a new
-  field in the output).
-- **NOT config** — a list id, threshold, tone, timeout, data-source path, any value
-  in `bindings.json`: that's `flow_patch` ({workspaceId, flowName, set:{…}, note}),
-  which re-accepts in seconds with no edit. If the correction is only a config value,
-  stop and use `flow_patch`.
+  field in the output), or for a changed setting: a value already in `bindings.json`
+  (a list id, threshold, tone, timeout, data-source path).
 - **NOT structural** — steps added/removed/reordered, a trigger-kind change, the
   first `RUN SKILL`/`RUN FLOW` in a step, a change to whether the flow owns the
   messages it triggers on, an ask-schema shape change, a template
   switch: that's a full compile via `flowdown-compile` (it re-derives the plan).
 
-Call `flow_patch` once with the latest accepted build. If it reports that the candidate changed after its acceptance snapshot, do not retry the same patch, edit and restore source files, widen a typed binding with a different identity type, or change the agent's tool policy. The integrity guard detected drift: reload current flow/build state, then use the original job's revise or full-compile route as the correction requires. Keep binding types honest, for example an email-address list contains addresses, not contact ids.
+Keep binding types honest, for example an email-address list contains addresses, not contact ids.
 
 Success = the correction is live and correct, the build re-accepted, and everything
 you did not change is byte-stable.
@@ -48,7 +45,7 @@ All in `flows/<flow>/`, alongside `FLOW.md`:
 | `business-logic.mjs` | the pure logic — where most corrections land |
 | `artifact.mjs` | the runtime shell — rarely changes for a logic correction |
 | `manifest.json` | the compiled contract, incl. `entryPoint.inputSchema` |
-| `bindings.json` | runtime config the artifact reads (config corrections go here via flow_patch) |
+| `bindings.json` | runtime config the artifact reads; a changed setting goes here |
 | `scenarios.test.mjs` | behavioural tests |
 | `build-info.json` | the last accepted build's provenance |
 | `backups/<timestamp>.FLOW.md` | auto-snapshotted FLOW.md history — every accepted build writes one here if the FLOW.md content changed. Read-only audit trail; revert by copying back to `FLOW.md`. You don't manage this. |
@@ -63,7 +60,9 @@ Apply the `REVIEW.md` correction by changing ONLY what it requires:
 
 1. Confirm the sealed correction is already recorded in `REVIEW.md`, then add one scenario that pins the corrected behaviour. Do not change `FLOW.md` or `REVIEW.md` after the revision seal, and do not create or copy a plan.
 2. Edit `business-logic.mjs` (and `artifact.mjs` only if the change reaches the
-   runtime shell).
+   runtime shell). For a changed setting, edit only its value in `bindings.json`.
+   If the flow has a `bindings.smoke.json`, the acceptance run reads that file, so a
+   pass doesn't show that the new value works.
 3. Add/adjust the `scenarios.test.mjs` case for the corrected behaviour.
 4. `flow_build` to re-accept. Verify the correction (run the changed scenario, or a
    direct probe).

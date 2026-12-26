@@ -51,10 +51,10 @@ function skippedUpdateReminder(fromVersion: string, toVersion: string): string {
   return `Update from ${clean(fromVersion)} -> ${clean(toVersion)} ${SKIPPED_UPDATE_REMINDER_SUFFIX}`;
 }
 
-async function writeFileAtomic(filePath: string, content: string): Promise<void> {
+async function writeFileAtomic(filePath: string, content: Buffer): Promise<void> {
   await fs.mkdir(path.dirname(filePath), { recursive: true });
   const temporary = `${filePath}.${process.pid}.${Date.now()}.tmp`;
-  await fs.writeFile(temporary, content, "utf-8");
+  await fs.writeFile(temporary, content);
   try {
     await fs.rename(temporary, filePath);
   } catch {
@@ -70,9 +70,12 @@ async function prependSkippedUpdateReminder(params: {
 }): Promise<string> {
   const agentsPath = path.join(params.mainWorkspace, "AGENTS.md");
   const reminder = skippedUpdateReminder(params.fromVersion, params.toVersion);
+  // Handled as latin1, one character per byte, so a file in any encoding keeps
+  // its bytes. Refusing one that is not UTF-8 would leave the update unskippable.
+  const reminderLine = Buffer.from(reminder, "utf8").toString("latin1");
   let existing = "";
   try {
-    existing = await fs.readFile(agentsPath, "utf-8");
+    existing = await fs.readFile(agentsPath, "latin1");
   } catch (err: any) {
     if (err?.code !== "ENOENT") {
       throw err;
@@ -81,11 +84,11 @@ async function prependSkippedUpdateReminder(params: {
 
   const withoutDuplicate = existing
     .split(/\r?\n/)
-    .filter((line) => line.trim() !== reminder)
+    .filter((line) => line.trim() !== reminderLine)
     .join("\n")
     .replace(/^\n+/, "");
-  const next = withoutDuplicate ? `${reminder}\n${withoutDuplicate}` : `${reminder}\n`;
-  await writeFileAtomic(agentsPath, next);
+  const next = withoutDuplicate ? `${reminderLine}\n${withoutDuplicate}` : `${reminderLine}\n`;
+  await writeFileAtomic(agentsPath, Buffer.from(next, "latin1"));
   return reminder;
 }
 

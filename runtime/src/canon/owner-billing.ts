@@ -25,6 +25,7 @@
 
 import type { AccountKind } from "./account-kind.js";
 import type { BillingPhrase } from "./billing-phrase.js";
+import { isRoutingKind, type RoutingKind } from "./routing-kinds.js";
 
 export const OWNER_BILLING_MODES = ["pay_per_use", "flat_rate", "free"] as const;
 export type OwnerBillingMode = (typeof OWNER_BILLING_MODES)[number];
@@ -64,6 +65,12 @@ export const OWNER_BILLING_MAX_MODELS_PER_ACCOUNT = 200;
 const FORBIDDEN_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 
 /**
+ * The operator's yes to one Pay per use model being used by itself, on an account that otherwise adds nothing to a
+ * bill: when, and whether on a card or on a page.
+ */
+export type OwnerBillingModelYes = { at: number; via: "model-allow" | "page" };
+
+/**
  * One recorded billing choice (connection default or a single model override): the operator's from Accounts, or an
  * agent's confirmed call, which also names the confirming `session` and its `reason`. A flat shape, so the UI's copy
  * (strictNullChecks off) reads it the same way.
@@ -81,6 +88,11 @@ export type OwnerBillingEntry = {
    * clear holds and read as costing nothing, which is the operator's yes to give.
    */
   allowedBy?: "operator";
+  /**
+   * A Pay per use model's own yes, by use. Kept on the entry it was given for, so setting the model's billing again, to
+   * the same value included, asks again.
+   */
+  yes?: Partial<Record<RoutingKind, OwnerBillingModelYes>>;
 };
 
 /** Stored operator billing intent for one account profile in auth-profiles.json. */
@@ -176,17 +188,37 @@ function boundedText(value: unknown, max: number): string | undefined {
   return trimmed;
 }
 
+/** A Pay per use entry's stored yes, use by use; a malformed one is dropped, so that use asks again. */
+function parseModelYes(mode: OwnerBillingMode, value: unknown): Pick<OwnerBillingEntry, "yes"> {
+  if (mode !== "pay_per_use" || !value || typeof value !== "object" || Array.isArray(value)) {
+    return {};
+  }
+  const yes: Partial<Record<RoutingKind, OwnerBillingModelYes>> = {};
+  for (const [kind, raw] of Object.entries(value as Record<string, unknown>)) {
+    const { at, via } = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+    if (
+      isRoutingKind(kind) &&
+      typeof at === "number" &&
+      Number.isFinite(at) &&
+      (via === "model-allow" || via === "page")
+    ) {
+      yes[kind] = { at, via };
+    }
+  }
+  return Object.keys(yes).length > 0 ? { yes } : {};
+}
+
 /** Parse one stored entry; returns undefined for anything malformed (degrades to Not set). */
 export function parseOwnerBillingEntry(value: unknown): OwnerBillingEntry | undefined {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
     return undefined;
   }
-  const { mode, by, at, session, reason, allowedBy } = value as Record<string, unknown>;
+  const { mode, by, at, session, reason, allowedBy, yes } = value as Record<string, unknown>;
   if (!isOwnerBillingMode(mode) || typeof at !== "string" || !Number.isFinite(Date.parse(at))) {
     return undefined;
   }
   if (by === OWNER_BILLING_BY_OPERATOR) {
-    return { mode, by: OWNER_BILLING_BY_OPERATOR, at };
+    return { mode, by: OWNER_BILLING_BY_OPERATOR, at, ...parseModelYes(mode, yes) };
   }
   if (by !== OWNER_BILLING_BY_AGENT) {
     return undefined;
@@ -204,6 +236,7 @@ export function parseOwnerBillingEntry(value: unknown): OwnerBillingEntry | unde
     session: confirmedIn,
     ...(why ? { reason: why } : {}),
     ...(allowedBy === OWNER_BILLING_BY_OPERATOR ? { allowedBy: OWNER_BILLING_BY_OPERATOR } : {}),
+    ...parseModelYes(mode, yes),
   };
 }
 

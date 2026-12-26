@@ -30,6 +30,7 @@ describe("compaction hook wiring", () => {
       getGlobalHookRunner: () => hookMocks.runner,
     }));
     vi.doMock("../infra/agent-events.js", () => ({
+      QUEUED_LIFECYCLE_PHASE: "queued",
       emitAgentEvent: hookMocks.emitAgentEvent,
     }));
     ({ handleAutoCompactionStart, handleAutoCompactionEnd } =

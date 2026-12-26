@@ -10,6 +10,7 @@ import {
   clearSignInProbeCache,
   listHarnessMachineSignIns,
   probeSignInHome,
+  recheckSignInIdentity,
   refreshHarnessMachineSignIns,
 } from "./machine-sign-in-probe.js";
 import { clearActiveReauthsForTests, startHarnessMachineSignInReauth } from "./machine-sign-in-reauth.js";
@@ -289,5 +290,41 @@ describe("sign-in re-auth per sign-in home", () => {
     expect(onWindows).toMatchObject({ ok: false, code: "invalid_store" });
     expect(findCli).not.toHaveBeenCalled();
     expect(open).not.toHaveBeenCalled();
+  });
+});
+
+describe("a start's identity recheck after a restore", () => {
+  it("reads the store fresh, past the cache, and records the email it saw", async () => {
+    const calls: ProbeCall[] = [];
+    const recordProbedHome = vi.fn(async () => undefined);
+    const deps = { now: () => NOW, placeFor: posixPlaceFor(calls), recordProbedHome };
+    const target = { harness: "antigravity", machineName: "dev-wsl", nodeId: "node-wsl", home: HOME_DIR };
+    expect(await recheckSignInIdentity(target, deps)).toBe("checked");
+    expect(await recheckSignInIdentity(target, deps)).toBe("checked");
+    // Two starts, two reads: a recheck never answers from the cache.
+    expect(calls).toHaveLength(2);
+    expect(calls[0]?.env).toMatchObject(HOME_ENV);
+    expect(recordProbedHome).toHaveBeenCalledWith(
+      expect.objectContaining({ home: HOME_DIR, change: { kind: "probed", email: "home-coder@example.test" } }), // pii-ok
+    );
+  });
+
+  it("is unreachable when the computer is not connected or the sign-in is not read", async () => {
+    expect(
+      await recheckSignInIdentity(
+        { harness: "antigravity", machineName: "dev-wsl", nodeId: "node-wsl" },
+        { now: () => NOW, nodeRegistry: { get: () => undefined, invoke: vi.fn() } as never },
+      ),
+    ).toBe("unreachable");
+    const signedOut = (computer: { name: string; nodeId: string }) => ({
+      ...posixPlaceFor([])(computer),
+      run: async () => ({ code: 1, answer: "Not signed in\n" }),
+    });
+    expect(
+      await recheckSignInIdentity(
+        { harness: "antigravity", machineName: "dev-wsl", nodeId: "node-wsl", home: HOME_DIR },
+        { now: () => NOW, placeFor: signedOut, recordProbedHome: vi.fn(async () => undefined) },
+      ),
+    ).toBe("unreachable");
   });
 });

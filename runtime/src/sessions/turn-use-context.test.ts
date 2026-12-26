@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { TurnOrigin } from "./message-origin.js";
-import { isPersonsTypedEntry, turnUseContext } from "./turn-use-context.js";
+import { isPersonsInsideMessage, isPersonsTypedEntry, turnUseContext } from "./turn-use-context.js";
 
 const own: TurnOrigin = { origin: "operator", passedOn: false };
 
@@ -75,5 +75,15 @@ describe("isPersonsTypedEntry", () => {
     expect(isPersonsTypedEntry({ inputProvenance: { kind: "remote_peer" } })).toBe(false);
     expect(isPersonsTypedEntry({ systemEntries: [{}] })).toBe(false);
     expect(isPersonsTypedEntry({ inputProvenance: { kind: "external_user" } })).toBe(true);
+  });
+});
+
+describe("isPersonsInsideMessage", () => {
+  it("is true only for a message a person typed whose own turn is inside", () => {
+    const typed = { inputProvenance: { kind: "external_user" as const } };
+    expect(isPersonsInsideMessage(own, typed)).toBe(true);
+    expect(isPersonsInsideMessage({ ...own, origin: "contact" }, typed)).toBe(false);
+    expect(isPersonsInsideMessage(own, { inputProvenance: { kind: "inter_session" } })).toBe(false);
+    expect(isPersonsInsideMessage(own, { ...typed, systemEntries: [{}] })).toBe(false);
   });
 });

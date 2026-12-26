@@ -1,4 +1,5 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
+import { hasOperatorJoinedRun } from "../../channels/operator/operator-answer-run-gate.js";
 import { diagnosticLogger as diag, logMessageQueued, logSessionStateChange } from "../../logging/diagnostic.js";
 import { hasQueuedOperatorCommand } from "../../process/command-queue.js";
 import { normalizeAgentId, resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
@@ -80,6 +81,8 @@ export type EmbeddedSteerWithdrawal = "withdrawn" | "read" | "stopping" | "unava
  */
 export type EmbeddedRunSteeringClosure = "owner-turn" | "scheduled-task" | "passive-system-entry" | "compaction";
 
+export type OwnerTurnRefusal = boolean | "unless-teammate-started";
+
 type EmbeddedSteerOptions = {
   origin?: EmbeddedRunOrigin;
   /** Canonical session key supplied by an already-authorized session-scoped caller. */
@@ -99,14 +102,23 @@ type EmbeddedSteerOptions = {
    * Set for a message from a harness SESSION, which has no operator
    * delegation behind it: joined into an owner turn it would be read by a model
    * that holds the owner's tools, so it takes a turn of its own instead.
+   *
+   * `unless-teammate-started` is an inside teammate's message that no scheduled job sent: it joins an owner turn that a
+   * teammate's message started too (`teammateStartedOwnerTurn`), since a turn of its own would hold the same authority.
    */
-  refuseOwnerTurn?: boolean;
+  refuseOwnerTurn?: OwnerTurnRefusal;
   /**
    * The message's own stamp is not positively inside (`steerInputIsOutside`, `agents/steering.ts`). The run that would
    * take it decides at push: it is refused unless that run's OWN held turn is known to be outside
    * (`outsideMessageRefusedBy`), so it takes a turn of its own, which carries its stamp (T-inside-rule, items 30-34).
    */
   outsideMessage?: boolean;
+  /**
+   * What a member of a share sent (its words, a share notice, a file note): the one outside input that joins a running
+   * turn whatever that turn's origin or tools. Set by sharing's own delivery alone (`sharing/member-input.ts`), never
+   * read from an origin, an entry type or a text. Every other check still applies, `closedToSteering` among them.
+   */
+  shareMember?: boolean;
   /**
    * A job's stop to a running worker (`job-cancelled-stop`). It reaches a run that holds the owner's tools in the
    * runtime's own fixed words (`ownerTurnMessages`), and only when those are given. Every other check still applies.
@@ -120,6 +132,8 @@ type EmbeddedSteerOptions = {
    * origin, rather than joining a turn that may not act for the operator (A-1126-08).
    */
   insideMessage?: boolean;
+  /** The operator's own user message: refused from joining an owner-withheld turn so it gets its own turn with owner rights. */
+  operatorUserMessage?: boolean;
   /**
    * Runs synchronously after every active-run and authority gate has passed and
    * immediately before pushing to the handle. Returning null aborts the push
@@ -162,13 +176,38 @@ type EmbeddedPiQueueHandle = {
   /**
    * The run is the owner's turn: it holds the owner's authority and tools
    * (`senderIsOwner` on its params). Unlike `closedToSteering` this closes the
-   * run only to the messages that ask to be refused by it (`refuseOwnerTurn`),
-   * so a teammate's reply still joins it.
+   * run only to the messages that ask to be refused by it (`refuseOwnerTurn`).
    */
   ownerTurn?: boolean;
+  /**
+   * The owner's authority of this turn is its session's own stamp (`session-owner-authority.ts`), which every inside
+   * teammate's message to the session gets, and not the connection's or the one message's that started it.
+   */
+  ownerBySessionStamp?: boolean;
   /** The run this handle is (`queue-handle.ts`); a handle with none holds no origin the steer check can read. */
   runId?: string;
+  /** The turn's own start id: new for each turn, kept by a run that resumes it (`turnStartIdForRun`). */
+  turnStartId?: string;
 };
+
+/**
+ * Whether an inside message from another session started this owner turn, and it holds the owner's authority by its
+ * session's stamp alone. Read from the turn the run itself holds: a run whose turn this process does not hold is not.
+ * Nor is one whose message was sent for a scheduled job: that job judges the turn, and would judge what joined it.
+ * Nor one the operator has joined since: it may then do what only a turn with the operator's own words may
+ * (`operator_answer`), which a teammate's message must not steer.
+ */
+function teammateStartedOwnerTurn(handle: EmbeddedPiQueueHandle): boolean {
+  const held = handle.runId ? readHeldRunTurnOrigin(handle.runId) : undefined;
+  return (
+    handle.ownerBySessionStamp === true &&
+    held !== undefined &&
+    held.passedOn &&
+    turnIsInside(held) &&
+    !held.receivedScheduledJobs?.length &&
+    !hasOperatorJoinedRun(handle.runId)
+  );
+}
 
 /**
  * Whether this run refuses a message whose stamp is not positively inside: unless the turn the run ITSELF holds is
@@ -177,7 +216,8 @@ type EmbeddedPiQueueHandle = {
  * enqueue.
  *
  * A run that holds the owner's tools (`ownerTurn`) refuses it too, whatever its turn's origin: outside input, a message
- * or a notice, from whoever sent it, never joins such a run. It takes a turn of its own.
+ * or a notice, never joins such a run. It takes a turn of its own. What a share member sent is not asked here
+ * (`EmbeddedSteerOptions.shareMember`).
  */
 function outsideMessageRefusedBy(handle: EmbeddedPiQueueHandle, runtimeStop: boolean): boolean {
   if (handle.ownerTurn === true && !runtimeStop) {
@@ -194,6 +234,11 @@ function outsideMessageRefusedBy(handle: EmbeddedPiQueueHandle, runtimeStop: boo
 function insideMessageRefusedBy(handle: EmbeddedPiQueueHandle): boolean {
   const held = handle.runId ? readHeldRunTurnOrigin(handle.runId) : undefined;
   return held !== undefined && !turnIsInside(held);
+}
+
+function ownerWithheldRun(handle: EmbeddedPiQueueHandle): boolean {
+  const held = handle.runId ? readHeldRunTurnOrigin(handle.runId) : undefined;
+  return held?.ownerAuthorityWithheld === true;
 }
 
 export type ActiveEmbeddedRunSnapshot = {
@@ -221,12 +266,19 @@ type EmbeddedRunWaiter = {
  */
 const EMBEDDED_RUN_STATE_KEY = Symbol.for("player-one.embeddedRunState");
 
+/**
+ * A turn with no attempt running that is not over: it waits out a router's rest, or for a slot after it
+ * (`run/router-rest-wait.ts`). Every way of stopping a run goes by session id through this module, so each reaches it.
+ */
+export type WaitingTurn = { runId: string; sessionKey?: string; stop: (reason?: unknown) => void };
+
 const embeddedRunState = resolveGlobalSingleton(EMBEDDED_RUN_STATE_KEY, () => ({
   activeRuns: new Map<string, EmbeddedPiQueueHandle>(),
   runInfo: new Map<string, ActiveEmbeddedRunInfo>(),
   runSubscribers: new Set<ActiveEmbeddedRunSubscriber>(),
   snapshots: new Map<string, ActiveEmbeddedRunSnapshot>(),
   waiters: new Map<string, Set<EmbeddedRunWaiter>>(),
+  waitingTurns: new Map<string, WaitingTurn>(),
   pendingTurns: new Map<string, number>(),
   /** The handle each steered message was pushed through, so a withdrawal reaches that run's queue. */
   steerOwners: new WeakMap<object, EmbeddedPiQueueHandle>(),
@@ -238,6 +290,7 @@ const ACTIVE_EMBEDDED_RUN_INFO = embeddedRunState.runInfo;
 const ACTIVE_EMBEDDED_RUN_SUBSCRIBERS = embeddedRunState.runSubscribers;
 const ACTIVE_EMBEDDED_RUN_SNAPSHOTS = embeddedRunState.snapshots;
 const EMBEDDED_RUN_WAITERS = embeddedRunState.waiters;
+const WAITING_TURNS = embeddedRunState.waitingTurns;
 const PENDING_SESSION_TURNS = embeddedRunState.pendingTurns;
 const STEER_OWNERS = embeddedRunState.steerOwners;
 const LAST_STEER_REFUSAL_BY_ID = embeddedRunState.lastSteerRefusalById;
@@ -343,7 +396,15 @@ type EmbeddedSteerGateRefusal = {
 
 type EmbeddedSteerGateOptions = Pick<
   EmbeddedSteerOptions,
-  "origin" | "sessionKey" | "refuseOwnerTurn" | "outsideMessage" | "runtimeStop" | "ownerTurnMessages" | "insideMessage"
+  | "origin"
+  | "sessionKey"
+  | "refuseOwnerTurn"
+  | "outsideMessage"
+  | "shareMember"
+  | "runtimeStop"
+  | "ownerTurnMessages"
+  | "insideMessage"
+  | "operatorUserMessage"
 >;
 
 /**
@@ -364,7 +425,7 @@ function refusalForEmbeddedSteer(
   // an outside message is never armed, so it queues as a turn of its own at once, and never holds the session's place
   // ahead of the operator's later steers (the #208 second look, item 16, against #224b).
   const runtimeStop = opts?.runtimeStop === true && opts.ownerTurnMessages !== undefined;
-  if (opts?.outsideMessage && outsideMessageRefusedBy(handle, runtimeStop)) {
+  if (opts?.outsideMessage && opts.shareMember !== true && outsideMessageRefusedBy(handle, runtimeStop)) {
     return {
       reason: "origin_mismatch",
       detail:
@@ -378,8 +439,13 @@ function refusalForEmbeddedSteer(
   if (opts?.insideMessage && insideMessageRefusedBy(handle)) {
     return { reason: "origin_mismatch", detail: " (inside input, outside turn)" };
   }
+  if (opts?.operatorUserMessage && ownerWithheldRun(handle)) {
+    return { reason: "origin_mismatch", detail: " (operator input, owner-withheld turn)" };
+  }
   if (opts?.refuseOwnerTurn && handle.ownerTurn) {
-    return { reason: "origin_mismatch", detail: " (owner turn)" };
+    if (opts.refuseOwnerTurn !== "unless-teammate-started" || !teammateStartedOwnerTurn(handle)) {
+      return { reason: "origin_mismatch", detail: " (owner turn)" };
+    }
   }
   if (!handle.isStreaming()) {
     return { reason: "not_streaming" };
@@ -640,7 +706,14 @@ export function abortEmbeddedPiRunFor(
 ): { runId?: string; sessionKey?: string } | undefined {
   const handle = ACTIVE_EMBEDDED_RUNS.get(sessionId);
   if (!handle) {
-    return undefined;
+    const waiting = WAITING_TURNS.get(sessionId);
+    if (!waiting) {
+      return undefined;
+    }
+    const stopped = { runId: waiting.runId, sessionKey: waiting.sessionKey };
+    beforeAbort?.(stopped);
+    stopWaitingTurn(sessionId, reason);
+    return stopped;
   }
   const stopped = { runId: handle.runId, sessionKey: ACTIVE_EMBEDDED_RUN_INFO.get(sessionId)?.sessionKey };
   beforeAbort?.(stopped);
@@ -660,6 +733,8 @@ export function abortEmbeddedPiRunFor(
  */
 export function findActiveEmbeddedRunForChat(
   sessionKeys: readonly string[],
+  /** A turn that waits between two tries too (`WaitingTurn`): for a caller that stops it, never one that steers it. */
+  opts?: { orWaiting?: boolean },
 ): { sessionId: string; runId?: string; sessionKey: string } | undefined {
   const keys = new Set(sessionKeys.map((key) => key.trim()).filter(Boolean));
   for (const [sessionId, handle] of ACTIVE_EMBEDDED_RUNS) {
@@ -668,15 +743,48 @@ export function findActiveEmbeddedRunForChat(
       return { sessionId, ...(handle.runId ? { runId: handle.runId } : {}), sessionKey };
     }
   }
+  for (const [sessionId, turn] of opts?.orWaiting ? WAITING_TURNS : []) {
+    if (turn.sessionKey && keys.has(turn.sessionKey)) {
+      return { sessionId, runId: turn.runId, sessionKey: turn.sessionKey };
+    }
+  }
   return undefined;
+}
+
+/** Holds a turn that waits between two tries, or for the second to start; the release ends it for whoever waits on it. */
+export function holdWaitingTurn(sessionId: string, turn: WaitingTurn): () => void {
+  WAITING_TURNS.set(sessionId, turn);
+  return () => {
+    if (WAITING_TURNS.get(sessionId) !== turn) {
+      return;
+    }
+    WAITING_TURNS.delete(sessionId);
+    if (!ACTIVE_EMBEDDED_RUNS.has(sessionId)) {
+      notifyEmbeddedRunEnded(sessionId);
+    }
+  };
+}
+
+function stopWaitingTurn(sessionId: string, reason?: unknown): boolean {
+  const waiting = WAITING_TURNS.get(sessionId);
+  if (!waiting) {
+    return false;
+  }
+  diag.debug(`stopping waiting turn: sessionId=${sessionId} runId=${waiting.runId}`);
+  waiting.stop(reason);
+  return true;
 }
 
 export function abortEmbeddedPiRun(sessionId: string): boolean;
 export function abortEmbeddedPiRun(sessionId: undefined, opts: { mode: "all" | "compacting" }): boolean;
 export function abortEmbeddedPiRun(sessionId?: string, opts?: { mode?: "all" | "compacting" }): boolean {
   if (typeof sessionId === "string" && sessionId.length > 0) {
+    const stoppedWaiting = stopWaitingTurn(sessionId);
     const handle = ACTIVE_EMBEDDED_RUNS.get(sessionId);
     if (!handle) {
+      if (stoppedWaiting) {
+        return true;
+      }
       diag.debug(`abort failed: sessionId=${sessionId} reason=no_active_run`);
       return false;
     }
@@ -710,6 +818,9 @@ export function abortEmbeddedPiRun(sessionId?: string, opts?: { mode?: "all" | "
 
   if (mode === "all") {
     let aborted = false;
+    for (const id of WAITING_TURNS.keys()) {
+      aborted = stopWaitingTurn(id) || aborted;
+    }
     for (const [id, handle] of ACTIVE_EMBEDDED_RUNS) {
       diag.debug(`aborting run: sessionId=${id}`);
       try {
@@ -767,12 +878,22 @@ export function hasPendingSessionTurn(sessionKey: string): boolean {
   return key ? (PENDING_SESSION_TURNS.get(key) ?? 0) > 0 : false;
 }
 
-export function isEmbeddedPiRunActive(sessionId: string): boolean {
-  const active = ACTIVE_EMBEDDED_RUNS.has(sessionId);
+export function isEmbeddedPiRunActive(
+  sessionId: string,
+  /** A turn that waits between two tries too: for a caller that asks whether the chat's turn is over. */
+  opts?: { orWaiting?: boolean },
+): boolean {
+  const active = ACTIVE_EMBEDDED_RUNS.has(sessionId) || (opts?.orWaiting === true && WAITING_TURNS.has(sessionId));
   if (active) {
     diag.debug(`run active check: sessionId=${sessionId} active=true`);
   }
   return active;
+}
+
+/** The turn the session's active run is, for a limit counted per turn: its start id, else its run id. */
+export function getActiveEmbeddedTurnId(sessionId: string): string | undefined {
+  const handle = ACTIVE_EMBEDDED_RUNS.get(sessionId);
+  return handle?.turnStartId ?? handle?.runId;
 }
 
 export function isEmbeddedPiRunStreaming(sessionId: string): boolean {
@@ -861,7 +982,8 @@ export async function waitForActiveEmbeddedRuns(
 }
 
 export function waitForEmbeddedPiRunEnd(sessionId: string, timeoutMs = 15_000): Promise<boolean> {
-  if (!sessionId || !ACTIVE_EMBEDDED_RUNS.has(sessionId)) {
+  const goesOn = () => ACTIVE_EMBEDDED_RUNS.has(sessionId) || WAITING_TURNS.has(sessionId);
+  if (!sessionId || !goesOn()) {
     return Promise.resolve(true);
   }
   diag.debug(`waiting for run end: sessionId=${sessionId} timeoutMs=${timeoutMs}`);
@@ -883,7 +1005,7 @@ export function waitForEmbeddedPiRunEnd(sessionId: string, timeoutMs = 15_000): 
     };
     waiters.add(waiter);
     EMBEDDED_RUN_WAITERS.set(sessionId, waiters);
-    if (!ACTIVE_EMBEDDED_RUNS.has(sessionId)) {
+    if (!goesOn()) {
       waiters.delete(waiter);
       if (waiters.size === 0) {
         EMBEDDED_RUN_WAITERS.delete(sessionId);
@@ -967,7 +1089,10 @@ export function clearActiveEmbeddedRun(sessionId: string, handle: EmbeddedPiQueu
     if (!sessionId.startsWith("probe-")) {
       diag.debug(`run cleared: sessionId=${sessionId} totalActive=${ACTIVE_EMBEDDED_RUNS.size}`);
     }
-    notifyEmbeddedRunEnded(sessionId);
+    // A turn that waited holds its place until the whole of it is over.
+    if (!WAITING_TURNS.has(sessionId)) {
+      notifyEmbeddedRunEnded(sessionId);
+    }
     signalEmbeddedRunSteerabilityChange(sessionId);
   } else {
     diag.debug(`run clear skipped: sessionId=${sessionId} reason=handle_mismatch`);
@@ -983,6 +1108,7 @@ export const __testing = {
       }
     }
     EMBEDDED_RUN_WAITERS.clear();
+    WAITING_TURNS.clear();
     ACTIVE_EMBEDDED_RUNS.clear();
     ACTIVE_EMBEDDED_RUN_INFO.clear();
     ACTIVE_EMBEDDED_RUN_SUBSCRIBERS.clear();

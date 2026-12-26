@@ -24,7 +24,7 @@ import { isValidAgentId } from "../routing/session-key.js";
 
 /** Where what the retired settings did went, for the boot's change log. */
 export const RETIRED_MEMORY_INDEX_NOTE =
-  "the per-agent memory index was removed; the embedding models are ordered on Admin > Embedding Models";
+  "the per-agent memory index was removed; the embedding models are ordered on Admin > Routing & Models > Other Uses > Memory search";
 
 /** The retired keys under the top-level `memory` block. */
 export const RETIRED_MEMORY_BACKEND_KEYS = ["backend", "qmd"] as const;

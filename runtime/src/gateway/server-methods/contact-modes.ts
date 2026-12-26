@@ -13,13 +13,10 @@
  *   contacts.modes.switch - { contactId?, modeId?, override?, endsAt?, setBy? } -> { active, previous, warnings }
  *   contacts.modes.end    - { contactId? } -> { active, ended }
  *
- * The five writes on the primary operator card (also when `contactId` is left out) ask the owner flag
- * (`isOwnerOperatorCaller`): the card's modes decide where the operator's alerts go, so a write-only device or an app
- * no owner minted can't switch, end or rewrite them.
+ * The five write methods require the owner's own connection (`isOwnerOperatorCaller`).
  */
 
 import { appCallerKey, appResolverName } from "../../apps/permissions/index.js";
-import { isPrimaryOperatorContactId } from "../../flowdown/runtime/contacts.js";
 import type { ModeActor } from "../../notifications/modes-contract.js";
 import {
   ContactModeError,
@@ -28,7 +25,6 @@ import {
   endContactMode,
   getContactMode,
   listContactModes,
-  resolveModeContactId,
   switchContactMode,
   updateContactMode,
   type ModeOverrideInput,
@@ -72,19 +68,13 @@ function handleError(respond: RespondFn, error: unknown, fallbackCode: string): 
 }
 
 /**
- * Refuse a caller without the owner flag when the write targets the primary operator card (the default when
- * `contactId` is left out). Throws `ContactModeError` for an unknown contact, as the store would.
+ * Refuse a caller without the owner's own connection on contact mode writes.
  */
-function refusedOnOperatorCard(
-  params: Record<string, unknown>,
-  client: GatewayClient | null,
-  respond: RespondFn,
-): boolean {
-  const contactId = resolveModeContactId(optionalString(params, "contactId"));
-  if (!isPrimaryOperatorContactId(contactId) || isOwnerOperatorCaller(client)) {
+function refusedWithoutOwnerCaller(client: GatewayClient | null, respond: RespondFn): boolean {
+  if (isOwnerOperatorCaller(client)) {
     return false;
   }
-  fail(respond, "owner_only", "Only the owner's own connection can change the operator's alert modes");
+  fail(respond, "owner_only", "Only the owner's own connection can change contact modes");
   return true;
 }
 
@@ -141,7 +131,7 @@ export const contactModesHandlers: GatewayRequestHandlers = {
   "contacts.modes.create": async ({ params: raw, respond, client }) => {
     const params = readParamsObject(raw);
     try {
-      if (refusedOnOperatorCard(params, client, respond)) {
+      if (refusedWithoutOwnerCaller(client, respond)) {
         return;
       }
       const result = createContactMode({
@@ -158,15 +148,15 @@ export const contactModesHandlers: GatewayRequestHandlers = {
 
   "contacts.modes.update": async ({ params: raw, respond, client }) => {
     const params = readParamsObject(raw);
+    if (refusedWithoutOwnerCaller(client, respond)) {
+      return;
+    }
     const modeId = optionalString(params, "modeId");
     if (!modeId) {
       fail(respond, "missing_field", "modeId is required");
       return;
     }
     try {
-      if (refusedOnOperatorCard(params, client, respond)) {
-        return;
-      }
       const result = updateContactMode({
         contactId: optionalString(params, "contactId"),
         modeId,
@@ -182,15 +172,15 @@ export const contactModesHandlers: GatewayRequestHandlers = {
 
   "contacts.modes.delete": async ({ params: raw, respond, client }) => {
     const params = readParamsObject(raw);
+    if (refusedWithoutOwnerCaller(client, respond)) {
+      return;
+    }
     const modeId = optionalString(params, "modeId");
     if (!modeId) {
       fail(respond, "missing_field", "modeId is required");
       return;
     }
     try {
-      if (refusedOnOperatorCard(params, client, respond)) {
-        return;
-      }
       const result = deleteContactMode({
         contactId: optionalString(params, "contactId"),
         modeId,
@@ -204,7 +194,7 @@ export const contactModesHandlers: GatewayRequestHandlers = {
   "contacts.modes.switch": async ({ params: raw, respond, client }) => {
     const params = readParamsObject(raw);
     try {
-      if (refusedOnOperatorCard(params, client, respond)) {
+      if (refusedWithoutOwnerCaller(client, respond)) {
         return;
       }
       const result = switchContactMode({
@@ -223,7 +213,7 @@ export const contactModesHandlers: GatewayRequestHandlers = {
   "contacts.modes.end": async ({ params: raw, respond, client }) => {
     const params = readParamsObject(raw);
     try {
-      if (refusedOnOperatorCard(params, client, respond)) {
+      if (refusedWithoutOwnerCaller(client, respond)) {
         return;
       }
       const result = endContactMode({

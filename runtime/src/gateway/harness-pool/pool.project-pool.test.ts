@@ -11,11 +11,17 @@ import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
 import { resolveCompactionAccount } from "../../agents/compaction-account.js";
 import { DEFAULT_ACCOUNT_POOL_ID, writeAccountPool, writeAgentPool } from "../../agents/routing/pools-store.js";
 import { closeRoutingStore } from "../../agents/routing/store.js";
+import { SessionStore } from "../../config/sessions.js";
+import { closeSessionsDb, setSessionsDbPathForTests } from "../../config/sessions/sessions-db.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
 import { closePlayerOneDb, getPlayerOneDb, setPlayerOneDbPathForTests } from "../../player-one-db/database.js";
 import { readSessionProjectId } from "../../projects/pool-read.js";
 import type { SeatKeyRow } from "../../seat-keys/types.js";
+import { createSessionTarget } from "../../sessions/session-target.js";
 import { createAccountWalk } from "../protocol-proxy-account-walk.js";
+import { buildGatewaySessionRow } from "../session-utils.js";
+import { loadSessionEntry } from "../session-utils.lookup.js";
+import { applySessionsPatchToStore } from "../sessions-patch.js";
 import { type HarnessCaller, resolveHarnessCaller } from "./caller.js";
 import { writeHarnessPoolRecord } from "./list-store.js";
 import { harnessPoolRoutingAccount } from "./plan-account.js";
@@ -473,6 +479,144 @@ describe("T-1210: harness sessions honour session, project and agent pools (fail
     });
     expect(served.provider).toBe("anthropic");
     expect(served.main).toBe("claude-opus-5-5");
+  });
+
+  it("names on the chat's row the account that served last, after a move to another provider and back", async () => {
+    const store = makeRealMaiLikeStore();
+    const sessionKey = "agent:claude:acp:there-and-back";
+    const claude = "anthropic:via:cliproxy:a5";
+    const codex = "openai-codex:via:cliproxy:a6";
+    setSessionsDbPathForTests(join(stateDir, "sessions.db"));
+    try {
+      const { storePath } = loadSessionEntry(sessionKey);
+      await SessionStore.mutate(storePath, sessionKey, () => ({ sessionId: "s-there-and-back", updatedAt: 1 }));
+      const seat: SeatKeyRow = {
+        keyId: "ak_there_and_back",
+        claimId: `harness-session:${sessionKey}`,
+        resource: "harness:claude",
+        sessionKey,
+        agentId: "claude",
+        projectId: "one-p",
+        vaultItemId: "",
+        createdAt: 1,
+        expiresAt: 2,
+      };
+      const open = (provider: string) =>
+        openHarnessPool({
+          apiKeyId: seat.keyId,
+          provider,
+          caller: resolveHarnessCaller(seat.keyId, {
+            seatOf: () => seat,
+            entryOf: (key) => loadSessionEntry(key).entry,
+          }),
+          store: () => store,
+        });
+      const shown = () =>
+        buildGatewaySessionRow({
+          cfg: {},
+          storePath,
+          store: {},
+          key: sessionKey,
+          entry: loadSessionEntry(sessionKey).entry,
+          includeRelationships: false,
+          includeTranscriptUsageFallback: false,
+        }).providerAccount?.profileId;
+
+      await open("anthropic").served(claude);
+      await vi.waitFor(() => expect(shown()).toBe(claude));
+      await open("openai-codex").served(codex);
+      await vi.waitFor(() => expect(shown()).toBe(codex));
+
+      const back = open("anthropic");
+      expect(back.walkOptions.preferredProfile).toBe(claude);
+      await back.served(claude);
+      await vi.waitFor(() => expect(shown()).toBe(claude));
+    } finally {
+      closeSessionsDb();
+      setSessionsDbPathForTests(null);
+    }
+  });
+
+  it("pays the next request of an ordinary agent's running harness chat from the pool the operator changes it to", async () => {
+    const store = makeRealMaiLikeStore();
+    const sessionKey = "agent:scout:aa:pool-changed";
+    const oldAccount = "anthropic:via:cliproxy:a5";
+    const target = createSessionTarget({
+      sessionKey,
+      agentId: "scout",
+      kind: "harness",
+      harness: "claude",
+      place: { kind: "gateway" },
+    });
+    if (!target.ok) {
+      throw new Error(target.error);
+    }
+    setSessionsDbPathForTests(join(stateDir, "sessions.db"));
+    try {
+      const { storePath } = loadSessionEntry(sessionKey);
+      const row = () => loadSessionEntry(sessionKey).entry;
+      await SessionStore.mutate(storePath, sessionKey, () => ({
+        sessionId: "s-pool-changed",
+        updatedAt: 1,
+        sessionTarget: target.target,
+      }));
+      // One key for the whole session: nothing about it changes with the pool.
+      const seat: SeatKeyRow = {
+        keyId: "ak_pool_changed",
+        claimId: `harness-session:${sessionKey}`,
+        resource: "harness:claude",
+        sessionKey,
+        agentId: "scout",
+        projectId: "one-p",
+        vaultItemId: "",
+        createdAt: 1,
+        expiresAt: 9e12,
+      };
+      const nextRequest = () =>
+        openHarnessPool({
+          apiKeyId: seat.keyId,
+          provider: "anthropic",
+          caller: resolveHarnessCaller(seat.keyId, { seatOf: () => seat, entryOf: row }),
+          store: () => store,
+        });
+      const changePool = async (poolId: string | null) => {
+        const applied = await applySessionsPatchToStore({
+          cfg: {},
+          store: { [sessionKey]: row()! },
+          storeKey: sessionKey,
+          patch: { key: sessionKey, poolId },
+        });
+        if (!applied.ok) {
+          throw new Error(applied.error.message);
+        }
+        await SessionStore.mutate(storePath, sessionKey, () => applied.entry, { preserveLoadState: false });
+      };
+
+      const before = nextRequest();
+      expect(before.walkOptions.poolId).toBe(DEFAULT_ACCOUNT_POOL_ID);
+      await before.served(oldAccount);
+      await vi.waitFor(() => expect(row()?.harnessAccounts?.anthropic?.profileId).toBe(oldAccount));
+
+      await changePool("g1");
+      const g1 = ["anthropic:default", "anthropic:via:cliproxy:a2"];
+      const after = nextRequest();
+      expect(after.walkOptions.poolId).toBe("g1");
+      expect(after.walkOptions.listed).toEqual(g1);
+      // The account it was on isn't in the new pool, so it is left, in memory and on the row.
+      expect(g1).toContain(after.walkOptions.preferredProfile);
+      await vi.waitFor(() => expect(row()?.harnessAccounts?.anthropic?.profileId).not.toBe(oldAccount));
+
+      // A pool that is gone serves nothing, and another pick gets the chat going again.
+      await changePool("gone");
+      expect(nextRequest().walkOptions).toMatchObject({ poolId: "gone", listed: [] });
+      await changePool(null);
+      const cleared = nextRequest();
+      expect(cleared.walkOptions.poolId).toBe(DEFAULT_ACCOUNT_POOL_ID);
+      expect(cleared.walkOptions.listed).toContain(oldAccount);
+    } finally {
+      closeSessionsDb();
+      setSessionsDbPathForTests(null);
+    }
   });
 
   it("keeps idle compaction and harness compaction strictly on the session's own account inside its pool", () => {

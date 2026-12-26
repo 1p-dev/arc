@@ -39,6 +39,7 @@ import {
 import type { PlayerOneConfig } from "../config/config.js";
 import type { SessionEntry } from "../config/sessions.js";
 import { isSpawnedAccountPin } from "../config/sessions/account-pin-source.js";
+import { countedChatFastMode, shownChatFastMode } from "../config/sessions/chat-fast-mode.js";
 import { applySessionsPatchToStore } from "./sessions-patch.js";
 
 const SUBAGENT_MODEL = "synthetic/hf:moonshotai/Kimi-K2.5";
@@ -235,18 +236,61 @@ describe("gateway sessions patch", () => {
     expect(entry.fastMode).toBe(false);
   });
 
-  test("persists fastMode=true", async () => {
-    const entry = expectPatchOk(
-      await runPatch({
-        patch: { key: MAIN_SESSION_KEY, fastMode: true },
-      }),
-    );
-    expect(entry.fastMode).toBe(true);
+  test("persists fastMode=true from a sender that showed its cost, and from no other", async () => {
+    const turnOn = async (row: Partial<SessionEntry>, shown: { fastModeCostShown?: true }) => {
+      const store = { [MAIN_SESSION_KEY]: { sessionId: "s", updatedAt: 1, ...row } as SessionEntry };
+      const { fastMode, fastModeCostShown } = expectPatchOk(
+        await runPatch({ store, patch: { key: MAIN_SESSION_KEY, fastMode: true, ...shown } }),
+      );
+      return { fastMode, fastModeCostShown };
+    };
+    const counted = { fastMode: true, fastModeCostShown: true };
+
+    expect(await turnOn({}, { fastModeCostShown: true })).toEqual(counted);
+    // A page left open from before the cost was shown sends the switch alone.
+    expect(shownChatFastMode(await turnOn({}, {}))).toBe(false);
+    expect(countedChatFastMode(await turnOn({}, {}))).toBeUndefined();
+    expect(await turnOn({ fastMode: true }, {})).toEqual({ fastMode: true, fastModeCostShown: undefined });
+    expect(await turnOn({ fastMode: false }, {})).toEqual({ fastMode: false, fastModeCostShown: undefined });
+    expect(await turnOn({ fastMode: true, fastModeCostShown: true }, {})).toEqual(counted);
+  });
+
+  test("a switch turned on earlier starts to count once it is turned on again", async () => {
+    const applied = await runPatch({
+      store: { [MAIN_SESSION_KEY]: { sessionId: "s", updatedAt: 1, fastMode: true } as SessionEntry },
+      patch: { key: MAIN_SESSION_KEY, fastMode: true, fastModeCostShown: true },
+    });
+    expect(expectPatchOk(applied)).toMatchObject({ fastMode: true, fastModeCostShown: true });
+    expect(applied.ok && applied.changes?.fastMode).toEqual({ from: undefined, to: true });
+  });
+
+  test("turns fast mode on for the account the chat had when it was picked, and leaves Arc's move on record", async () => {
+    const onKey = {
+      authProfileOverride: "openai:key",
+      authProfileOverrideSource: "auto" as const,
+      authProfileMove: { from: "openai:plan", to: "openai:key", at: 5, cause: "limit" as const },
+    };
+    const accounts = async (pickedAt?: number) => {
+      const entry = expectPatchOk(
+        await applySessionsPatchToStore({
+          cfg: EMPTY_CFG,
+          store: { [MAIN_SESSION_KEY]: { sessionId: "s", updatedAt: 1, ...onKey } },
+          storeKey: MAIN_SESSION_KEY,
+          patch: { key: MAIN_SESSION_KEY, fastMode: true, fastModeCostShown: true },
+          ...(pickedAt !== undefined ? { pickedAt } : {}),
+        }),
+      );
+      expect(entry).toMatchObject(onKey);
+      return entry.fastModeFor?.accounts;
+    };
+    expect(await accounts(4)).toEqual(["openai:plan", "openai:key"]);
+    expect(await accounts(6)).toEqual(["openai:key"]);
+    expect(await accounts()).toEqual(["openai:key"]);
   });
 
   test("clears fastMode when patch sets null", async () => {
     const store: Record<string, SessionEntry> = {
-      [MAIN_SESSION_KEY]: { fastMode: true } as SessionEntry,
+      [MAIN_SESSION_KEY]: { fastMode: true, fastModeCostShown: true } as SessionEntry,
     };
     const entry = expectPatchOk(
       await runPatch({
@@ -255,6 +299,7 @@ describe("gateway sessions patch", () => {
       }),
     );
     expect(entry.fastMode).toBeUndefined();
+    expect(entry.fastModeCostShown).toBeUndefined();
   });
 
   test("persists elevatedLevel=off (does not clear)", async () => {
@@ -425,6 +470,35 @@ describe("gateway sessions patch", () => {
     }
   });
 
+  test("refuses an older id that is sent as an ignored model, naming the ignored one", async () => {
+    const older = realCatalogue.superseded("anthropic");
+    const dbDir = fs.mkdtempSync(path.join(os.tmpdir(), "patch-older-ignored-"));
+    setRoutingDbPathForTests(path.join(dbDir, "routing.db"));
+    try {
+      flagModelUnavailable({
+        modelKey: older.successor.ref,
+        reason: "operator_ignored",
+        catalogSignature: "",
+      });
+      const result = await runPatch({
+        store: { "agent:main:main": { sessionId: "sess", updatedAt: 1 } as SessionEntry },
+        patch: { key: MAIN_SESSION_KEY, model: older.ref },
+        loadGatewayModelCatalog: async () => [
+          { provider: older.provider, id: older.id, name: older.id },
+          { provider: older.provider, id: older.successor.id, name: older.successor.id },
+        ],
+      });
+      expect(expectPatchOk(result).modelOverride).toBeUndefined();
+      expect(result.ok && result.modelRefused).toMatchObject({
+        kind: "MODEL_IGNORED",
+        candidate: older.successor.ref,
+      });
+    } finally {
+      setRoutingDbPathForTests(null);
+      fs.rmSync(dbDir, { recursive: true, force: true });
+    }
+  });
+
   test("refuses a pin on a switched-off provider at write time, keeping the current model (#488)", async () => {
     const dbDir = fs.mkdtempSync(path.join(os.tmpdir(), "patch-provider-off-"));
     setProvidersDbPathForTests(path.join(dbDir, "providers.db"));
@@ -450,7 +524,8 @@ describe("gateway sessions patch", () => {
       expect(result.ok && result.modelRefused).toMatchObject({
         kind: "PROVIDER_SWITCHED_OFF",
         candidate: "openai/gpt-5.2",
-        message: 'Provider "openai" is switched off. Re-enable it under Admin → Accounts to use "openai/gpt-5.2".',
+        message:
+          'Provider "openai" is switched off. Re-enable it under Admin → Accounts & Pools to use "openai/gpt-5.2".',
       });
 
       // Switched back on: the same patch is accepted.
@@ -1003,6 +1078,25 @@ describe("an agent's pin is strict about the catalogue; the operator's is not", 
     expect(entry.autoModelPending).toBe(true);
     // Only agents start a chat on Auto through sessions.patch, and their start never overrides the operator's rule.
     expect(entry.autoModelStartedByAgent).toBe(true);
+  });
+
+  test.each([
+    ["routing's own", null],
+    ["a named", "anthropic/claude-opus-4-8"],
+  ])("%s model ends a start on Auto that no turn has used yet", async (_name, model) => {
+    const started = { sessionId: "s1", updatedAt: 1, autoModelPending: true, autoModelStartedByAgent: true } as const;
+    const change = async (patch: Record<string, unknown>) =>
+      expectPatchOk(
+        await runPatch({
+          store: { [MAIN_SESSION_KEY]: { ...started } },
+          patch: { key: MAIN_SESSION_KEY, ...patch },
+          loadGatewayModelCatalog: CATALOG,
+        }),
+      );
+    const entry = await change({ model });
+    expect(entry).not.toHaveProperty("autoModelPending");
+    expect(entry).not.toHaveProperty("autoModelStartedByAgent");
+    expect(await change({ thinkingLevel: null })).toMatchObject({ autoModelPending: true });
   });
 
   test("autoModel is refused beside a named model or effort", async () => {

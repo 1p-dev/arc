@@ -7,9 +7,11 @@ import type {
   RoutingRule,
 } from "../../config/types.model-routing.js";
 import { notRoutableChainDiagnostics } from "./diagnostics-not-routable.js";
+import { routerNameDiagnostics } from "./diagnostics-router-name.js";
 import { compilePredicate, matchesPredicate, ROUTING_PREDICATE_PROVIDERS } from "./providers.js";
 import type { RoutingContext } from "./providers.js";
 import { isKnownRole, MODEL_ROLES } from "./roles.js";
+import type { RouterNameCheck } from "./router-name-entries.js";
 
 const FLOWDOWN_PLANNER_CONTEXT: RoutingContext = {
   agentId: "flowdown-compiler",
@@ -381,8 +383,13 @@ export function diagnoseRoutingTable(
   table: ModelRoutingConfig,
   /** The operator's Not routable models (canon/model-routability.ts); absent: none. */
   notRoutableModels: ReadonlySet<string> = new Set(),
+  /** Which providers are routers that answer through their accounts only (router-name-entries.ts); absent: none. */
+  isRouterName: RouterNameCheck = () => false,
 ): RoutingDiagnostic[] {
-  const diagnostics: RoutingDiagnostic[] = notRoutableChainDiagnostics(table, notRoutableModels);
+  const diagnostics: RoutingDiagnostic[] = [
+    ...notRoutableChainDiagnostics(table, notRoutableModels),
+    ...routerNameDiagnostics(table, isRouterName),
+  ];
   const rules = table.rules ?? [];
   const seenRuleIds = new Map<string, number>();
 

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { appendAttachmentManifestToText } from "../../sessions/chat-attachment-manifest-codec.js";
 import type { InboxThreadPointer } from "./inbox-conversation-contract.js";
 import {
   extractPointedTurnMessages,
@@ -273,6 +274,42 @@ describe("the agent's own 'Recent inbox thread' lines", () => {
     expect(summarizeRecentThreadForPrompt(turn)).toEqual([
       "Operator: we dont support gemini anymore!",
       `Agent: ${ANSWER}`,
+    ]);
+  });
+});
+
+describe("an Inbox reply with files", () => {
+  const PDF = { workspaceId: "ws", path: "attachments/a.pdf", fileName: "a.pdf", mimeType: "application/pdf", size: 9 };
+  const PICTURE = { workspaceId: "ws", path: "attachments/b.png", fileName: "b.png", mimeType: "image/png", size: 9 };
+  const pdfPart = { type: "file", url: "", ...PDF };
+  const picturePart = {
+    type: "image",
+    workspaceId: "ws",
+    path: "attachments/b.png",
+    fileName: "b.png",
+    mimeType: "image/png",
+  };
+  const held = { type: "image", data: "aGVsbG8=", mimeType: "image/png" };
+  const read = (content: unknown) =>
+    extractPointedTurnMessages({
+      pointer,
+      transcriptMessages: [{ ...operatorLine, playerOneSystem: undefined, provenance: undefined, content }],
+    });
+  const text = (words: string, refs = [PDF]) => ({ type: "text", text: appendAttachmentManifestToText(words, refs) });
+
+  it("holds the files, never the block that names them", () => {
+    expect(read(text("").text)[0].parts).toEqual([pdfPart]);
+    expect(read([text("The brief.")])[0].parts).toEqual([{ type: "text", text: "The brief." }, pdfPart]);
+  });
+
+  it("shows a picture once: the row's own, or by name when the row doesn't hold it", () => {
+    expect(read([text("", [PDF, PICTURE]), held])[0].parts).toEqual([held, pdfPart]);
+    expect(read([text("", [PDF, PICTURE])])[0].parts).toEqual([pdfPart, picturePart]);
+  });
+
+  it("gives the agent's next reply a count of files, not the block", () => {
+    expect(summarizeRecentThreadForPrompt(read(text("The brief.").text))).toEqual([
+      "Operator: The brief. [1 attachment]",
     ]);
   });
 });

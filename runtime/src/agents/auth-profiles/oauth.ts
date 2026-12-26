@@ -3,7 +3,11 @@ import { loadConfig, type PlayerOneConfig } from "../../config/config.js";
 import { coerceSecretRef, type SecretRef } from "../../config/types.secrets.js";
 import { type Deadline, deadlineSignal } from "../../infra/timeout.js";
 import { formatProviderAuthProfileApiKeyWithPlugin } from "../../plugins/provider-runtime.runtime.js";
-import { resolveSecretRefString, type SecretRefResolveCache } from "../../secrets/resolve.js";
+import {
+  resolveSecretRefString,
+  type SecretRefResolveCache,
+  type VaultSecretRefResolver,
+} from "../../secrets/resolve.js";
 import {
   isVaultBackedOAuthCredential,
   resolveOAuthCredential,
@@ -18,7 +22,11 @@ import { getVirtualAccountAdapter } from "../providers/virtual-account-adapter.j
 import { log } from "./constants.js";
 import { resolveTokenExpiryState } from "./credential-state.js";
 import { formatAuthDoctorHint } from "./doctor.js";
-import { isCredentialExtensionInstalled, isOAuthExtensionInstalled } from "./extension-ready.js";
+import {
+  isCredentialExtensionInstalled,
+  isOAuthExtensionInstalled,
+  mayCredentialExtensionServe,
+} from "./extension-ready.js";
 import { writeOAuthDiagnosticEvent } from "./oauth-debug-log.js";
 import {
   beginOAuthRefreshAttempt,
@@ -264,6 +272,8 @@ type ResolveApiKeyForProfileParams = {
   /** Operator-interactive resolution (a Test button, a doctor command): force
    * one real exchange through any active backoff instead of deferring. */
   force?: boolean;
+  /** Only this account may answer: a sign-in that can't be refreshed fails, and no other sign-in stands in for it. */
+  exactProfile?: boolean;
   /**
    * Passive display-only resolution (e.g. secondary agent stores during usage
    * enumeration): never adopt credentials from the main agent's store and never
@@ -917,6 +927,17 @@ async function tryResolveOAuthProfile(
   });
 }
 
+/** The Vault reader for an account's key, asking as the provider that holds it (`secretProviderForProfile`). */
+export function vaultResolverForProfileSecret(provider: string): VaultSecretRefResolver {
+  const integrationId = `provider:${provider.trim().toLowerCase()}`;
+  return createVaultSecretRefResolver({
+    principalType: "integration",
+    principalId: integrationId,
+    consumer: integrationId,
+    purpose: "provider authentication",
+  });
+}
+
 async function resolveProfileSecretString(params: {
   profileId: string;
   provider: string;
@@ -928,13 +949,7 @@ async function resolveProfileSecretString(params: {
   inlineFailureMessage: string;
   refFailureMessage: string;
 }): Promise<string | undefined> {
-  const integrationId = `provider:${params.provider.trim().toLowerCase()}`;
-  const vaultResolver = createVaultSecretRefResolver({
-    principalType: "integration",
-    principalId: integrationId,
-    consumer: integrationId,
-    purpose: "provider authentication",
-  });
+  const vaultResolver = vaultResolverForProfileSecret(params.provider);
   const resolveRef = async (ref: SecretRef, failureMessage: string): Promise<string | undefined> => {
     // A reference to the environment is not a connection (operator,
     // 2026-11-13): a key in the environment is only ever imported, so dispatch
@@ -1087,7 +1102,7 @@ export async function resolveApiKeyForProfile(
   if (!cred || cred.type === "machine") {
     return null;
   }
-  if (!isCredentialExtensionInstalled(cred)) {
+  if (!mayCredentialExtensionServe(cred)) {
     return null;
   }
   if (
@@ -1203,12 +1218,14 @@ export async function resolveApiKeyForProfile(
         email: refreshed.email ?? cred.email,
       });
     }
-    const fallbackProfileId = suggestOAuthProfileIdForLegacyDefault({
-      cfg,
-      store: refreshedStore,
-      provider: cred.provider,
-      legacyProfileId: profileId,
-    });
+    const fallbackProfileId = params.exactProfile
+      ? null
+      : suggestOAuthProfileIdForLegacyDefault({
+          cfg,
+          store: refreshedStore,
+          provider: cred.provider,
+          legacyProfileId: profileId,
+        });
     if (fallbackProfileId && fallbackProfileId !== profileId) {
       try {
         const fallbackResolved = await tryResolveOAuthProfile({

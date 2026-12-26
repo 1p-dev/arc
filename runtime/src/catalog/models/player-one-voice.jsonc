@@ -24,7 +24,7 @@
   "transcription": {
     "models": [
       // Groq's whisper-large-v3-turbo ("$0.04 Multilingual" per hour on Groq's speech-to-text page), which the platform
-      // pays for: it costs the customer nothing, so it records $0 as a plan does.
+      // pays for on an installation it hosts, so it records $0 as a plan does. A self-hosted owner's own key pays Groq.
       {
         "id": "whisper-large-v3-turbo",
         "name": "Whisper Large v3 Turbo",

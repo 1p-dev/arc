@@ -36,6 +36,11 @@ export function harnessAgentUseConfirmRefusal(
     runId: string;
     profileId: string;
     account: string;
+    /**
+     * The account id the chat's record of the confirm names: a sandboxed caller's stand-in, with `profileId` kept for
+     * the operator's card. `profileId` when left out.
+     */
+    recordedProfileId?: string;
     /** Off only: turning the switch on is the operator's yes on a card (`tools/account-use-card.ts`), never a token. */
     allowed: false;
   },
@@ -68,10 +73,11 @@ export function harnessAgentUseConfirmRefusal(
           kind: HARNESS_AGENT_USE_CONFIRM_KIND,
           tool: confirm.tool,
           summary: `that this would ${does} ${params.account}`,
+          ...(params.recordedProfileId ? { operatorSummary: `that this would ${does} ${profileId}` } : {}),
           reason,
           sessionKey,
           runId: params.runId,
-          data: { profileId, allowed },
+          data: { profileId: params.recordedProfileId ?? profileId, allowed },
         });
       return { ok: true, by: `${sessionKey || "an agent"}: ${reason}`, recordConfirmed };
     }

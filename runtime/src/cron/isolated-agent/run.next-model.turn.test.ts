@@ -148,7 +148,7 @@ describe("an unattended run whose first model fails", () => {
   }
 
   /** One run on the saved list, from the scheduler or a webhook; the tools it ran, and how it ended. */
-  async function run(from: "scheduler" | "webhook", fallbacks?: string[], model?: string) {
+  async function run(from: "scheduler" | "webhook", fallbacks?: string[], model?: string, inChat?: string) {
     runs += 1;
     const now = Date.now();
     const send = vi.fn();
@@ -189,7 +189,7 @@ describe("an unattended run whose first model fails", () => {
       },
       message: "Send the daily report.",
       lane: "cron",
-      sessionKey: from === "webhook" ? `hook:${runs}` : `cron:job-${runs}`,
+      sessionKey: inChat ?? (from === "webhook" ? `hook:${runs}` : `cron:job-${runs}`),
       ...(from === "webhook"
         ? { messageOrigin: "hook" as const, inputProvenance: HOOK_STAMP, deliveryContract: "shared" as const }
         : {}),
@@ -364,6 +364,49 @@ describe("an unattended run whose first model fails", () => {
   );
 
   it(
+    "goes on down a rule for scheduled jobs when the job runs in a chat, whose own route has no fallback",
+    async () => {
+      modules.routing.writeRoutingTable({
+        rules: [
+          {
+            id: "scheduled-jobs",
+            when: [{ provider: "scope", value: "cron" }],
+            use: { models: [FIRST.ref, SECOND.ref] },
+          },
+        ],
+        default: { models: [FIRST.ref] },
+      });
+      expect(await run("scheduler", undefined, undefined, "agent:main:webchat:job-chat")).toMatchObject({
+        status: "ok",
+      });
+      expect([...new Set(requests.map((request) => request.model))]).toEqual([FIRST.id, SECOND.id]);
+    },
+    RUN_BUDGET_MS,
+  );
+
+  it(
+    "goes on from the job's own model to the default when the default has no fallback",
+    async () => {
+      modules.routing.writeRoutingTable({ default: { models: [SECOND.ref] } });
+      expect(await run("scheduler", undefined, FIRST.ref)).toMatchObject({ status: "ok" });
+      expect([...new Set(requests.map((request) => request.model))]).toEqual([FIRST.id, SECOND.id]);
+    },
+    RUN_BUDGET_MS,
+  );
+
+  it(
+    "goes on to the next model when the account picked for the job is at its limit",
+    async () => {
+      const store = modules.authStore.ensureAuthProfileStore(undefined, { allowKeychainPrompt: false });
+      const picked = Object.keys(store.profiles).find((id) => id.includes("in-pool")) ?? "";
+      expect(await run("scheduler", undefined, `${FIRST.ref}@${picked}`)).toMatchObject({ status: "ok" });
+      expect(requests[0]).toMatchObject({ model: FIRST.id, credential: "sk-ant-api03-in-pool" }); // secret-scan-ok: inert fixture
+      expect([...new Set(requests.map((request) => request.model))]).toEqual([FIRST.id, SECOND.id]);
+    },
+    RUN_BUDGET_MS,
+  );
+
+  it(
     "doesn't make a tool call again that the first model had made",
     async () => {
       firstModel = ["tool-call"];
@@ -377,6 +420,42 @@ describe("an unattended run whose first model fails", () => {
     },
     RUN_BUDGET_MS,
   );
+
+  describe("whose job names an account that is off in Arc", () => {
+    /** Runs the job on its named account, with the pool's other one on for Chat or only when picked. */
+    async function runNamed(other: "routable" | "not_routable") {
+      limited = new Set();
+      const store = modules.authStore.ensureAuthProfileStore(undefined, { allowKeychainPrompt: false });
+      const ids = Object.keys(store.profiles);
+      const named = ids.find((id) => id.includes("in-pool")) ?? "";
+      const rest = ids.find((id) => id.includes("outside")) ?? "";
+      modules.authStore.saveAuthProfileStore({
+        ...store,
+        arcUse: { ...store.arcUse, [named]: { allowed: false, by: "operator", at: "2026-12-01T00:00:00Z" } },
+        accountPlace: { [named]: "not_routable", [rest]: other },
+      });
+      modules.pools.writeAccountPool({
+        id: "default",
+        name: "Default",
+        isDefault: true,
+        strategy: { kind: "inherit" },
+        accountOrder: [rest, named],
+      });
+      modules.router.flushRouterCaches();
+      return await run("scheduler", [], `${FIRST.ref}@${named}`);
+    }
+
+    it(
+      "asks no account that is only when picked",
+      async () => {
+        const { status, error } = await runNamed("not_routable");
+        expect(requests).toEqual([]);
+        expect(status).toBe("error");
+        expect(error).toContain("is not used in Arc");
+      },
+      RUN_BUDGET_MS,
+    );
+  });
 
   describe("when the first model is resting, so the second gets the prompt", () => {
     beforeEach(async () => {

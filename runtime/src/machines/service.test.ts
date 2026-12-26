@@ -8,6 +8,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { defaultAgentHarnessRow, setAgentHarness } from "../agents/agent-harness/store.js";
 import { setLockServiceDepsForTests } from "../locks/service-state.js";
 import { claimLock } from "../locks/service.js";
 import { stopLockService } from "../locks/sweeper.js";
@@ -268,6 +269,21 @@ describe("seats", () => {
     expect(getMachineView("box", deps)).toMatchObject({ seats: [{ agent: "main" }], queued: 1 });
     now += 11 * MIN;
     expect(getMachineView("box", deps)?.seats).toEqual([]);
+  });
+
+  it("count a harness agent's seat of its own name on the machine the agent runs on, held and waiting", async () => {
+    await addMachine(add(), "main", deps);
+    const own = { resource: "machine:box-codex", seats: 1, onFull: "queue" as const };
+    await setAgentHarness({ ...defaultAgentHarnessRow("coder", "codex"), machine: "box", seat: own });
+    await setAgentHarness({ ...defaultAgentHarnessRow("docs", "codex"), seat: { ...own, resource: "machine:here" } });
+    await seat(coder, "box-codex", { seats: 1 });
+    await seat({ sessionKey: "agent:coder:w2", agentId: "coder" }, "box-codex", { seats: 1, queue: true });
+    await seat({ sessionKey: "agent:docs:w1", agentId: "docs" }, "here");
+    // A claim on that name by an agent with no such seat stays off the machine.
+    await seat(main, "box-codex", { seats: 1, queue: true });
+    expect(getMachineView("box", deps)).toMatchObject({ seats: [{ session: "agent:coder:w1" }], queued: 1 });
+    expect(getMachineView("local", deps)?.seats.map((held) => held.session)).toEqual(["agent:docs:w1"]);
+    expect(listMachineViews({ agent: "coder" }, deps).map((view) => view.machine.name)).toEqual(["box"]);
   });
 
   it("narrow the list by division, agent and task, all on one seat, and by harness installed", async () => {

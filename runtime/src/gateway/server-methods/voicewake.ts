@@ -2,6 +2,7 @@ import { loadVoiceWakeConfig, setVoiceWakeTriggers } from "../../infra/voicewake
 import { ErrorCodes, errorShape } from "../protocol/index.js";
 import { normalizeVoiceWakeTriggers } from "../server-utils.js";
 import { formatForLog } from "../ws-log.js";
+import { isOwnerOperatorCaller } from "./agent-config-writer.js";
 import type { GatewayRequestHandlers } from "./types.js";
 
 export const voicewakeHandlers: GatewayRequestHandlers = {
@@ -13,7 +14,15 @@ export const voicewakeHandlers: GatewayRequestHandlers = {
       respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, formatForLog(err)));
     }
   },
-  "voicewake.set": async ({ params, respond, context }) => {
+  "voicewake.set": async ({ params, respond, context, client }) => {
+    if (client && !isOwnerOperatorCaller(client)) {
+      respond(
+        false,
+        undefined,
+        errorShape(ErrorCodes.INVALID_REQUEST, "Only an owner connection may update voice wake triggers."),
+      );
+      return;
+    }
     if (!Array.isArray(params.triggers)) {
       respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, "voicewake.set requires triggers: string[]"));
       return;

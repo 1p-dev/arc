@@ -56,12 +56,15 @@ export function buildTranscriptionSessionUpdate(options: {
   } as const;
 }
 
+/** Reads the OpenAI key a call's session runs on. */
+export type KeyForCall = (providerCallId: string) => Promise<string>;
+
 /**
  * Configuration for OpenAI Realtime STT.
  */
 export interface RealtimeSTTConfig {
-  /** The OpenAI key, read when a session connects: OpenAI's connection's (webhook.ts). */
-  apiKey: () => Promise<string>;
+  /** The OpenAI key for a call, read when its session connects: OpenAI's connection's (webhook.ts). */
+  apiKey: KeyForCall;
   /** Model to use. Default: the model catalogue's OpenAI live transcription model. */
   model?: string;
   /** Silence duration in ms before considering speech ended (default: 800) */
@@ -97,7 +100,7 @@ export interface RealtimeSTTSession {
  */
 export class OpenAIRealtimeSTTProvider {
   readonly name = "openai-realtime";
-  private apiKey: () => Promise<string>;
+  private apiKey: KeyForCall;
   private model: string;
   private silenceDurationMs: number;
   private vadThreshold: number;
@@ -119,10 +122,11 @@ export class OpenAIRealtimeSTTProvider {
   }
 
   /**
-   * Create a new realtime transcription session.
+   * Create a new realtime transcription session for a call.
    */
-  createSession(): RealtimeSTTSession {
-    return new OpenAIRealtimeSTTSession(this.apiKey, this.model, this.silenceDurationMs, this.vadThreshold);
+  createSession(providerCallId: string): RealtimeSTTSession {
+    const apiKey = () => this.apiKey(providerCallId);
+    return new OpenAIRealtimeSTTSession(apiKey, this.model, this.silenceDurationMs, this.vadThreshold);
   }
 }
 

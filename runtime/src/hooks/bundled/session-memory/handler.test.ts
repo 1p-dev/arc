@@ -3,6 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { PlayerOneConfig } from "../../../config/config.js";
+import { resetLogger, setLoggerOverride } from "../../../logging/logger.js";
 import {
   AGENT_FIRST,
   AGENT_SECOND,
@@ -16,6 +17,7 @@ import {
 } from "../../../test-helpers/typed-entry-transcript.js";
 import { writeWorkspaceFile } from "../../../test-helpers/workspace.js";
 import { createHookEvent } from "../../hooks.js";
+import { generateSlugViaLLM } from "../../llm-slug-generator.js";
 import {
   findPreviousSessionFile,
   getRecentSessionContent,
@@ -245,6 +247,41 @@ describe("session-memory hook", () => {
     expect(files.length).toBe(1);
     expect(memoryContent).toContain("user: Please reset and keep notes");
     expect(memoryContent).toContain("assistant: Captured before reset");
+  });
+
+  it("hands the chat's row on as stored, so its file name is paid for as the chat is", async () => {
+    const { tempDir, sessionFile } = await writeSessionTranscript({
+      name: "child.jsonl",
+      content: createMockSessionContent([{ role: "user", content: "Name this file" }]),
+    });
+    const previousSessionEntry = {
+      sessionId: "s-child",
+      sessionFile,
+      spawnedBy: "agent:main:aa:parent",
+      poolId: "client-b",
+      poolAssignedBy: "inherited",
+    };
+    setLoggerOverride({ level: "silent" });
+    // The hook asks no model under a test runner's environment.
+    vi.stubEnv("VITEST", "");
+    vi.stubEnv("NODE_ENV", "development");
+    vi.stubEnv("PLAYER_ONE_TEST_FAST", "");
+    try {
+      await runNewWithPreviousSessionEntry({
+        tempDir,
+        previousSessionEntry,
+        action: "reset",
+        sessionKey: "agent:main:subagent:child",
+      });
+    } finally {
+      vi.unstubAllEnvs();
+      setLoggerOverride(null);
+      resetLogger();
+    }
+
+    expect(vi.mocked(generateSlugViaLLM)).toHaveBeenCalledWith(
+      expect.objectContaining({ sessionKey: "agent:main:subagent:child", sessionRow: previousSessionEntry }),
+    );
   });
 
   it("prefers workspaceDir from hook context when sessionKey points at main", async () => {

@@ -37,6 +37,7 @@ const ROWS: Row[] = [
   { reason: "not_in_catalog", headline: "Selected model not in the model catalogue" },
   { reason: "unparseable", headline: "Selected model reference invalid" },
   { reason: "provider_not_connected", headline: "Selected model's provider not connected" },
+  { reason: "router_name", headline: "Selected model names the router, not one of its accounts" },
   { reason: "not_allowed", headline: "Selected model not allowed for this agent" },
   { reason: "auth", headline: "Selected model signed out on every usable account" },
   { reason: "auth_permanent", headline: "Selected model rejected on every usable account" },

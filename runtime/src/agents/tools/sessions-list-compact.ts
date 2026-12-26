@@ -56,7 +56,7 @@ export function compactSessionRow(params: {
   node?: SessionTreeNode;
 }): CompactSessionRow {
   const { node } = params;
-  const runActive = Boolean(params.sessionId && isEmbeddedPiRunActive(params.sessionId));
+  const runActive = Boolean(params.sessionId && isEmbeddedPiRunActive(params.sessionId, { orWaiting: true }));
   const hold = !node && !runActive ? getTurnHoldForSession(params.internalKey) : undefined;
   const base: SessionTreeNode = node
     ? { ...node, key: params.key, parentKey: params.parentKey }

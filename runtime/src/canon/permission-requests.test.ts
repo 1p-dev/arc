@@ -40,6 +40,9 @@ describe("what a request can ask for", () => {
     [{ kind: "tools", allow: ["exec"], deny: ["exec"] }, "both allowed and denied"],
     [{ kind: "tools", allow: ["*"] }, "lists of tool names"],
     [{ kind: "tools", allow: "exec" }, "lists of tool names"],
+    [{ kind: "tools", profile: "main" }, "worker or coding"],
+    [{ kind: "tools", profile: "coding", allow: ["exec"] }, "on its own"],
+    [{ kind: "tools", profile: "coding", group: "main" }, "on its own"],
     [{ kind: "workspaces" }, "at least one workspace"],
     [{ kind: "sandbox-admin" }, "true or false"],
     [{ kind: "config" }, "kind must be"],
@@ -79,6 +82,21 @@ describe("the question on the card", () => {
     expect(describePermissionRequest(forHelper, { kind: "sandbox-admin", enabled: true })).toBe(
       "Nova asks to let Helper manage other sandboxes as admin",
     );
+  });
+});
+
+describe("a change of an agent's type", () => {
+  const change = { kind: "tools" as const, profile: "coding" as const, allow: [], deny: [] };
+
+  it("is taken by its name alone, and asked and answered in its own words", () => {
+    expect(normalizePermissionRequestChange({ kind: "tools", profile: "coding" })).toEqual({ ok: true, change });
+    expect(describePermissionRequest(forHelper, change)).toBe("Nova asks to make Helper a coding agent");
+    expect(describePermissionRequest(nova, { ...change, profile: "worker" })).toBe("Nova asks to become a worker");
+    expect(describePermissionRequestOutcome(forHelper, change, "approved")).toBe(
+      "The operator approved your request: Helper is now a coding agent, from the next message. Continue the task.",
+    );
+    expect(describePermissionRequestOutcome(forHelper, change, "denied")).toContain("Nothing changed");
+    expect(describePermissionRequestOutcome(forHelper, change, "expired")).toContain("nothing changed");
   });
 });
 

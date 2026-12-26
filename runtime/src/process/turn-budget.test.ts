@@ -1,4 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { __testing as queueMetrics, readQueueWindows } from "../infra/queue-metrics.js";
+import { CommandLaneWithdrawnError } from "./command-queue.js";
 import {
   acquireTurnSlot,
   configureTurnBudget,
@@ -10,9 +12,11 @@ import {
   resetTurnBudgetForTests,
   resetTurnBudgetRuntime,
   setTurnBackgroundHold,
+  TURN_SLOT_INTERACTIVE_SERIES,
   withTurnSlot,
   type TurnHoldClearedEvent,
   type TurnHeldEvent,
+  type TurnSlotRequest,
 } from "./turn-budget.js";
 
 const tick = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
@@ -255,6 +259,114 @@ describe("turn budget", () => {
     expect(getTurnBudgetSnapshot().executing.total).toBe(0);
     const passthrough = async () => "ok";
     expect(withTurnSlot(null, passthrough)).toBe(passthrough);
+  });
+});
+
+describe("a turn withdrawn while it waits for a slot", () => {
+  const SESSION = "agent:test:waiting-chat";
+  const operatorFirst = { budget: 1, reservedInteractive: 0, mode: "global", operatorFirst: true } as const;
+
+  beforeEach(() => {
+    resetTurnBudgetForTests();
+  });
+  afterEach(() => {
+    resetTurnBudgetForTests();
+  });
+
+  it.each<[string, TurnSlotRequest]>([
+    ["an operator's", { class: "interactive", operator: true }],
+    ["an interactive", { class: "interactive" }],
+    ["a priority background", { class: "background", priority: true }],
+    ["a background", { class: "background" }],
+  ])("%s waiter leaves nothing behind, and the next one gets the slot", async (_name, request) => {
+    configureTurnBudget(operatorFirst);
+    const release = await acquireTurnSlot({ class: "interactive" });
+    const stop = new AbortController();
+    const withdrawn = acquireTurnSlot({ ...request, sessionKey: SESSION }, stop.signal);
+    // The same session's other waiter keeps its place and its count.
+    const next = acquireTurnSlot({ ...request, sessionKey: SESSION, runId: "next" });
+
+    stop.abort();
+    expect(getTurnBudgetSnapshot().waiting.map((waiter) => waiter.runId)).toEqual(["next"]);
+    expect(isSessionWaitingInTurnBudget(SESSION)).toBe(true);
+    await expect(withdrawn).rejects.toBeInstanceOf(CommandLaneWithdrawnError);
+
+    release();
+    const releaseNext = await next;
+    expect(isSessionWaitingInTurnBudget(SESSION)).toBe(false);
+    setTurnBackgroundHold("operator", "paused by the operator");
+    expect(getTurnHoldForSession(SESSION)).toBeUndefined();
+    expect(getTurnBudgetSnapshot().executing.total).toBe(1);
+    releaseNext();
+    expect(getTurnBudgetSnapshot().executing.total).toBe(0);
+  });
+
+  it("is found where a limit change moved it, and after a runtime reset dropped it", async () => {
+    configureTurnBudget(operatorFirst);
+    await acquireTurnSlot({ class: "interactive" });
+    const moved = new AbortController();
+    const first = acquireTurnSlot({ class: "interactive", operator: true, sessionKey: SESSION }, moved.signal);
+    configureTurnBudget({ budget: 1, reservedInteractive: 0 });
+    moved.abort();
+    await expect(first).rejects.toBeInstanceOf(CommandLaneWithdrawnError);
+    expect(getTurnBudgetSnapshot().waiting).toEqual([]);
+
+    const dropped = new AbortController();
+    const second = acquireTurnSlot({ class: "interactive", sessionKey: SESSION }, dropped.signal);
+    resetTurnBudgetRuntime();
+    await acquireTurnSlot({ class: "interactive" });
+    const fresh = acquireTurnSlot({ class: "interactive", sessionKey: SESSION });
+    dropped.abort();
+    await expect(second).rejects.toBeInstanceOf(CommandLaneWithdrawnError);
+    // The waiter that joined after the reset is still counted.
+    expect(isSessionWaitingInTurnBudget(SESSION)).toBe(true);
+    void fresh;
+  });
+
+  it("keeps a slot granted at the moment of the stop, for the caller to give back", async () => {
+    configureTurnBudget({ budget: 1, reservedInteractive: 0 });
+    const release = await acquireTurnSlot({ class: "interactive" });
+    const stop = new AbortController();
+    const granted = acquireTurnSlot({ class: "interactive", sessionKey: SESSION }, stop.signal);
+    release();
+    stop.abort();
+
+    const releaseGranted = await granted;
+    expect(getTurnBudgetSnapshot().executing.total).toBe(1);
+    releaseGranted();
+    expect(getTurnBudgetSnapshot().executing.total).toBe(0);
+  });
+
+  it("never takes a slot once its signal has aborted", async () => {
+    configureTurnBudget({ budget: 1, reservedInteractive: 0 });
+    await expect(acquireTurnSlot({ class: "interactive" }, AbortSignal.abort())).rejects.toBeInstanceOf(
+      CommandLaneWithdrawnError,
+    );
+    expect(getTurnBudgetSnapshot().executing.total).toBe(0);
+  });
+
+  it("counts as dropped from the queue, never as started", async () => {
+    queueMetrics.reset();
+    configureTurnBudget({ budget: 1, reservedInteractive: 0 });
+    const release = await acquireTurnSlot({ class: "interactive" });
+    const stop = new AbortController();
+    let ran = false;
+    const task = withTurnSlot(
+      { class: "interactive", sessionKey: SESSION },
+      async () => {
+        ran = true;
+      },
+      () => stop.signal,
+    )();
+    stop.abort();
+    await expect(task).rejects.toBeInstanceOf(CommandLaneWithdrawnError);
+    release();
+    await tick();
+
+    expect(ran).toBe(false);
+    expect(readQueueWindows()).toEqual([
+      expect.objectContaining({ name: TURN_SLOT_INTERACTIVE_SERIES, depth: 0, enqueued: 1, started: 0, dropped: 1 }),
+    ]);
   });
 });
 

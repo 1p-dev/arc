@@ -1,6 +1,6 @@
 import { foldSourcesRefusal } from "../../knowledge/fold-sources/store-errors.js";
 import { MemorySpaceRefusal } from "../../memory-space-registry/refusal.js";
-import { isOperatorCaller } from "./agent-config-writer.js";
+import { isInternalLoopbackToolCaller, isOwnerOperatorCaller } from "./agent-config-writer.js";
 import { MEMORY_ACCOUNTS_REFUSALS, withRefusalLog } from "./refusal-log.js";
 import type { GatewayRequestHandlers } from "./types.js";
 
@@ -62,7 +62,11 @@ const handlers: GatewayRequestHandlers = {
     }
   },
 
-  "memory_accounts.add": async ({ params, respond }) => {
+  "memory_accounts.add": async ({ params, respond, client }) => {
+    if (client && !isOwnerOperatorCaller(client) && !isInternalLoopbackToolCaller(client)) {
+      respond(false, { error: "owner_only", message: "Only an owner connection may add memory accounts." });
+      return;
+    }
     try {
       const p = paramsOf(params);
       const { addMemoryAccount } = await accounts();
@@ -81,7 +85,11 @@ const handlers: GatewayRequestHandlers = {
   },
 
   // An Arc app is refused `confirm` and `place: "automatic"` at the gate, before this (`apps/permissions/`).
-  "memory_accounts.set_place": async ({ params, respond }) => {
+  "memory_accounts.set_place": async ({ params, respond, client }) => {
+    if (client && !isOwnerOperatorCaller(client) && !isInternalLoopbackToolCaller(client)) {
+      respond(false, { error: "owner_only", message: "Only an owner connection may change memory account places." });
+      return;
+    }
     const p = paramsOf(params);
     try {
       const { setMemoryAccountPlace } = await accounts();
@@ -91,7 +99,11 @@ const handlers: GatewayRequestHandlers = {
     }
   },
 
-  "memory_accounts.remove": async ({ params, respond }) => {
+  "memory_accounts.remove": async ({ params, respond, client }) => {
+    if (client && !isOwnerOperatorCaller(client) && !isInternalLoopbackToolCaller(client)) {
+      respond(false, { error: "owner_only", message: "Only an owner connection may remove memory accounts." });
+      return;
+    }
     try {
       const { removeMemoryAccount } = await accounts();
       respond(true, await removeMemoryAccount(paramsOf(params).id));
@@ -100,7 +112,11 @@ const handlers: GatewayRequestHandlers = {
     }
   },
 
-  "memory_accounts.spaces": async ({ params, respond }) => {
+  "memory_accounts.spaces": async ({ params, respond, client }) => {
+    if (client && !isOwnerOperatorCaller(client) && !isInternalLoopbackToolCaller(client)) {
+      respond(false, { error: "owner_only", message: "Only an owner connection may list memory account spaces." });
+      return;
+    }
     try {
       const { listMemoryAccountSpaces } = await accounts();
       respond(true, { spaces: await listMemoryAccountSpaces(paramsOf(params).id) });
@@ -109,7 +125,11 @@ const handlers: GatewayRequestHandlers = {
     }
   },
 
-  "memory_accounts.connect": async ({ params, respond }) => {
+  "memory_accounts.connect": async ({ params, respond, client }) => {
+    if (client && !isOwnerOperatorCaller(client) && !isInternalLoopbackToolCaller(client)) {
+      respond(false, { error: "owner_only", message: "Only an owner connection may connect memory spaces." });
+      return;
+    }
     try {
       const p = paramsOf(params);
       const { connectMemory } = await memories();
@@ -129,7 +149,11 @@ const handlers: GatewayRequestHandlers = {
     }
   },
 
-  "memory_accounts.update_connection": async ({ params, respond }) => {
+  "memory_accounts.update_connection": async ({ params, respond, client }) => {
+    if (client && !isOwnerOperatorCaller(client) && !isInternalLoopbackToolCaller(client)) {
+      respond(false, { error: "owner_only", message: "Only an owner connection may update memory connections." });
+      return;
+    }
     try {
       const p = paramsOf(params);
       const { updateMemoryConnection } = await memories();
@@ -151,7 +175,11 @@ const handlers: GatewayRequestHandlers = {
     }
   },
 
-  "memory_accounts.disconnect": async ({ params, respond }) => {
+  "memory_accounts.disconnect": async ({ params, respond, client }) => {
+    if (client && !isOwnerOperatorCaller(client) && !isInternalLoopbackToolCaller(client)) {
+      respond(false, { error: "owner_only", message: "Only an owner connection may disconnect memory spaces." });
+      return;
+    }
     try {
       const { disconnectMemory } = await memories();
       respond(true, await disconnectMemory(paramsOf(params).source));
@@ -170,7 +198,7 @@ const handlers: GatewayRequestHandlers = {
   },
 
   "memory_accounts.copy_start": async ({ params, respond, client }) => {
-    if (!isOperatorCaller(client)) {
+    if (!isOwnerOperatorCaller(client)) {
       respond(false, {
         error: "operator_only",
         message:

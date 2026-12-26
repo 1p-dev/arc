@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
+import { UNREADABLE_ACCOUNT_POOL_ID } from "../agents/routing/pools-store.js";
 import { MemorySpacePermanentFaultError } from "../memory-spaces/provider.js";
+import { UNREADABLE_PROJECT_ID } from "../projects/pool-read.js";
 import { DEFAULT_PROJECT_ID } from "../projects/types.js";
 import {
   describeEngramSleepPoolsDiffer,
@@ -149,7 +151,23 @@ describe("routingProjectIdForSession", () => {
         },
         sessionDeps,
       ),
-    ).toBeUndefined();
+    ).toBe(UNREADABLE_PROJECT_ID);
+  });
+
+  it("throws, to be tried again, rather than route a sleep whose space's pools can't be read", () => {
+    // Every pool unreadable would otherwise look like projects that agree.
+    const unread = { ...sessionDeps, projectPoolId: () => UNREADABLE_ACCOUNT_POOL_ID };
+    let thrown: unknown;
+    try {
+      routingProjectIdForSession("agent:engram:sleep:mixed:q-1", () => DEFAULT_PROJECT_ID, unread);
+    } catch (error) {
+      thrown = error;
+    }
+    expect((thrown as { engramFailure?: unknown }).engramFailure).toMatchObject({
+      permanence: "transient",
+      code: "project_pools_unreadable",
+      remediation: expect.stringContaining("choose its pools again under Account pools"),
+    });
   });
 
   it("throws rather than route a sleep whose space's pools differ", () => {

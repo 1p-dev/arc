@@ -55,9 +55,11 @@ import { isEffectiveSandboxActive } from "../sandbox/sandboxed-agents.js";
 import { buildFlowEditorDirective, isFlowEditorSession } from "../session-directives/flow-editor.js";
 import { buildForgeSessionDirective, isForgeSession } from "../session-directives/forge.js";
 import { resolveSkillWithContext } from "../skills/resolution.js";
+import { buildTrustedContactContext } from "../team-chat/trusted-contact.js";
 import { consumeNotFoundWarning } from "../tools/policy/failure-loop-tracker.js";
 import { resolveToolVisibility } from "../tools/policy/turn-visibility.js";
 import { isOrchestrationAgent } from "../tools/registry/tool-schemas.js";
+import { readHeldRunTurnUseContext, readRunTurnOrigin } from "../turn-origin.js";
 import { buildBootstrapBlock } from "./bootstrap-section.js";
 import { DISK_SAFEGUARD_SKILL, buildDiskSafeguardDirective } from "./disk-safeguard-section.js";
 // Moved out of `plugin/src/hooks/prompt-builder.ts` by plugin-migration chunk 22, body verbatim:
@@ -82,6 +84,7 @@ import {
   buildOperatorPromptBlock,
   buildOperatorTimeZoneLine,
   isUnconfirmedPinHoldingSession,
+  memoryNotesWithheldLine,
   withholdsMemoryNotes,
   withholdsOperatorFacts,
 } from "./operator-section.js";
@@ -262,7 +265,7 @@ export function installPromptBuilderHook(api: PlayerOnePluginApi): void {
       config: runtimeConfig,
     });
 
-    const sandboxed = isAgentJailed(agentId);
+    const sandboxed = isAgentJailed(agentId, { sessionKey });
     const promptConfig = await getPromptConfigCached(workspaceDir, resolveRoleHint(agentId));
 
     // Large attachments: if a big/archive upload recently landed in this
@@ -292,6 +295,17 @@ export function installPromptBuilderHook(api: PlayerOnePluginApi): void {
     // govern it. Constant for the chat, and on the tail because a reminder
     // belongs next to what it is about, not because it moves.
     const hostedTurnContext = buildA2aHostedTurnContext(sessionKey);
+
+    // A trusted contact's own turn: how to pass their words on, and which questions await them.
+    const trustedContactContext =
+      sessionKey && typeof ctx.runId === "string"
+        ? buildTrustedContactContext({
+            sessionKey,
+            sandboxed,
+            origin: readRunTurnOrigin(ctx.runId),
+            startedByPerson: readHeldRunTurnUseContext(ctx.runId)?.unattended === false,
+          })
+        : "";
 
     // The tabs beside the chat (private-repo/1p/plans/panels/ B15): what the person has on
     // screen now. State, so on the tail with the surfaces, never in the prefix.
@@ -354,14 +368,9 @@ export function installPromptBuilderHook(api: PlayerOnePluginApi): void {
         workspaceDir,
       })
     ) {
-      const greetingAgentName = agentNameFrom({
-        agentId: agentEntry?.id ?? agentId,
-        card: readAgentCardName(agentEntry?.id ?? agentId),
-      });
       const greetingTimeZoneLine = operatorFactsWithheld ? "" : buildOperatorTimeZoneLine();
       return buildOnboardingGreetingPrompt({
         hostRulesRun: promptFileRun(renderHostRuleBlocks(getOperatorExtensions().packages)),
-        agentFriendlyName: greetingAgentName,
         agentId,
         promptSource,
         channel: gatewayChannel ?? promptSource,
@@ -416,7 +425,10 @@ export function installPromptBuilderHook(api: PlayerOnePluginApi): void {
       }
     }
     const diskSafeguardSkillPrompt = diskSafeguardSkillEntry ? buildForceLoadedSection([diskSafeguardSkillEntry]) : "";
-    const primaryMemoryReadSection = memoryNotesWithheld ? "" : await buildPrimaryMemoryReadSection(agentId);
+    // Where the notes are withheld, a group or contact chat has one line in their place.
+    const primaryMemorySection: PromptSection = memoryNotesWithheld
+      ? memoryNotesWithheldLine(sessionKey)
+      : promptFileRun(await buildPrimaryMemoryReadSection(agentId));
 
     // The zone the agent gives the operator local times in: the card's, else
     // the browser's marked as a hint, never this host's. It changes only when
@@ -456,8 +468,7 @@ export function installPromptBuilderHook(api: PlayerOnePluginApi): void {
       const quotedTail = [openOperatorQuestionsSection, heldOperatorQuestionsSection].filter(Boolean).join("\n\n");
       return {
         systemPrompt: joinPromptSections([hostRulesRun, updateGateDirective, customBase]),
-        appendFinalSystemContext:
-          joinPromptSections([operatorTimeZoneLine, promptFileRun(primaryMemoryReadSection)]) || undefined,
+        appendFinalSystemContext: joinPromptSections([operatorTimeZoneLine, primaryMemorySection]) || undefined,
         ...(rulesTail ? { appendTrailingModelContext: rulesTail } : {}),
         ...(quotedTail ? { appendTrailingQuotedContext: quotedTail } : {}),
       };
@@ -636,6 +647,10 @@ export function installPromptBuilderHook(api: PlayerOnePluginApi): void {
       rendersHierarchy,
       operatorBlock,
       omitMemoryFile: memoryNotesWithheld,
+      // Never for a sandboxed agent, another agent that has a BOOTSTRAP.md, or
+      // a turn somebody other than the operator started: `onboarding_complete`
+      // would refuse them too.
+      includeFirstRunSetup: isDefaultAgent && !sandboxed && !operatorFactsWithheld,
     });
     subStages.push(`bootstrap=${Date.now() - tBootstrap}ms`);
 
@@ -760,6 +775,7 @@ export function installPromptBuilderHook(api: PlayerOnePluginApi): void {
     ): Pick<PluginHookBeforePromptBuildResult, "appendTrailingModelContext" | "appendTrailingQuotedContext"> => {
       const quoted = [
         surfaceContext,
+        trustedContactContext, // names the person
         openTabsContext,
         sharedContext,
         jobContextText,
@@ -843,7 +859,7 @@ export function installPromptBuilderHook(api: PlayerOnePluginApi): void {
         runtimeFooter,
         customAppend,
         promptFileRun(agentSpecificSkillsPrompt),
-        promptFileRun(primaryMemoryReadSection),
+        primaryMemorySection,
       ];
       const joined = joinPromptSections(sections);
       if (!joined) {

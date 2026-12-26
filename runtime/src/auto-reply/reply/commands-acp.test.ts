@@ -538,6 +538,32 @@ function createAllowlistedContactParams(commandBody: string) {
   return params;
 }
 
+/** The operator sending a command in their own direct message chat on a messaging channel. */
+function createOwnerDirectMessageParams(
+  commandBody: string,
+  options?: { channel?: string; senderId?: string; originatingTo?: string; cfg?: PlayerOneConfig },
+) {
+  const channel = options?.channel ?? "discord";
+  const senderId = options?.senderId ?? "user-1";
+  const originatingTo =
+    options?.originatingTo ?? (channel === "telegram" ? `telegram:${senderId}` : `user:${senderId}`);
+  const params = buildCommandTestParams(commandBody, options?.cfg ?? baseCfg, {
+    Provider: channel,
+    Surface: channel,
+    OriginatingChannel: channel,
+    OriginatingTo: originatingTo,
+    AccountId: "default",
+    ChatType: "direct",
+    SenderId: senderId,
+  });
+  params.command.channel = channel;
+  params.command.senderId = senderId;
+  params.command.isAuthorizedSender = true;
+  params.command.senderIsOwner = true;
+  params.command.ownerAuthoritySource = "connection";
+  return params;
+}
+
 /** The operator, signed in on the dashboard: the internal channel with operator.admin. */
 function createOperatorParams(commandBody: string) {
   const params = buildCommandTestParams(commandBody, baseCfg, {
@@ -1185,7 +1211,7 @@ describe("/acp command", () => {
       },
     });
 
-    const result = await runDiscordAcpCommand("/acp sessions", baseCfg);
+    const result = await handleAcpCommand(createOwnerDirectMessageParams("/acp sessions"), true);
 
     expect(result?.reply?.text).toContain("ACP sessions:");
     expect(result?.reply?.text).toContain("codex-main");
@@ -1246,7 +1272,7 @@ describe("/acp command", () => {
     expect(result?.reply?.text).toContain("requires operator.admin");
   });
 
-  it("keeps read-only /acp actions available to internal operator.write clients", async () => {
+  it("blocks /acp sessions for internal operator.write clients and allows operator.admin", async () => {
     hoisted.listAcpSessionEntriesMock.mockResolvedValue([
       createAcpSessionEntry({
         identity: {
@@ -1259,13 +1285,19 @@ describe("/acp command", () => {
       }),
     ]);
 
-    const result = await runInternalAcpCommand({
+    const denied = await runInternalAcpCommand({
       commandBody: "/acp sessions",
       scopes: ["operator.write"],
     });
+    expect(denied?.shouldContinue).toBe(false);
+    expect(denied?.reply?.text).toContain("requires operator.admin");
 
-    expect(result?.shouldContinue).toBe(false);
-    expect(result?.reply?.text).toContain("ACP sessions");
+    const allowed = await runInternalAcpCommand({
+      commandBody: "/acp sessions",
+      scopes: ["operator.admin"],
+    });
+    expect(allowed?.shouldContinue).toBe(false);
+    expect(allowed?.reply?.text).toContain("ACP sessions");
   });
 
   it("allows mutating /acp actions for internal operator.admin clients", async () => {
@@ -1327,6 +1359,72 @@ describe("/acp command", () => {
       expect(hoisted.upsertAcpSessionMetaMock).not.toHaveBeenCalled();
     },
   );
+
+  it.each(["/acp model", "/acp set model"])(
+    "points to /model for an account named with %s in a Claude Code chat, and writes nothing",
+    async (command) => {
+      mockBoundThreadSession();
+      const base = createAcpSessionEntry();
+      hoisted.readAcpSessionEntryMock.mockReturnValue({ ...base, acp: { ...base.acp, agent: "claude" } });
+
+      const result = await handleAcpCommand(
+        createOperatorParams(`${command} anthropic/claude-opus-5-5@anthropic:work ${defaultAcpSessionKey}`),
+        true,
+      );
+
+      expect(result?.reply?.text).toBe(
+        `Nothing was changed: /acp sets the model alone. To name the account as well, send /model <provider/model>@<account> in the chat on Claude Code. To change only the model, send ${command} anthropic/claude-opus-5-5 ${defaultAcpSessionKey}`,
+      );
+      expect(hoisted.setConfigOptionMock).not.toHaveBeenCalled();
+    },
+  );
+
+  describe("on a chat the operator named an account for", () => {
+    const row: Partial<SessionEntry> = {};
+    const endsPick = () => {
+      delete row.authProfileOverride;
+      delete row.authProfileOverrideSource;
+    };
+    beforeEach(() => {
+      Object.assign(row, {
+        providerOverride: "anthropic",
+        modelOverride: "claude-opus-5-5",
+        authProfileOverride: "anthropic:sam@example.com", // pii-ok
+        authProfileOverrideSource: "user",
+      });
+      mockBoundThreadSession();
+      const base = createAcpSessionEntry();
+      hoisted.readAcpSessionEntryMock.mockImplementation(() => ({
+        ...base,
+        acp: { ...base.acp, agent: "claude" },
+        entry: { ...row, acp: { ...base.acp, agent: "claude" } },
+      }));
+    });
+
+    it.each(["/acp model claude-sonnet-5", "/acp set model claude-sonnet-5", "/acp reset-options"])(
+      "says that %s ended it, without the account's id or email",
+      async (command) => {
+        hoisted.setConfigOptionMock.mockImplementationOnce(async () => endsPick());
+        hoisted.resetOptionsMock.mockImplementationOnce(endsPick);
+
+        const result = await handleAcpCommand(createOperatorParams(`${command} ${defaultAcpSessionKey}`), true);
+
+        expect(result?.reply?.text).toContain("✅");
+        expect(result?.reply?.text).toContain("no longer applies: its pool's accounts pay now");
+        expect(result?.reply?.text).not.toContain("sam@example.com"); // pii-ok
+      },
+    );
+
+    it("says nothing of it when another option is set", async () => {
+      const result = await handleAcpCommand(
+        createOperatorParams(`/acp set thought_level high ${defaultAcpSessionKey}`),
+        true,
+      );
+
+      expect(result?.reply?.text).toContain("Updated ACP config option");
+      expect(result?.reply?.text).not.toContain("no longer applies");
+    });
+  });
 
   it("reads the chat under the key the session manager writes to when an account is named", async () => {
     mockSessionsResolveByKey();
@@ -1408,7 +1506,7 @@ describe("/acp command", () => {
       );
     });
 
-    const result = await runDiscordAcpCommand("/acp doctor", baseCfg);
+    const result = await handleAcpCommand(createOwnerDirectMessageParams("/acp doctor"), true);
 
     expect(result?.reply?.text).toContain("ACP doctor:");
     expect(result?.reply?.text).toContain("healthy: no");
@@ -1416,10 +1514,152 @@ describe("/acp command", () => {
   });
 
   it("shows deterministic install instructions via /acp install", async () => {
-    const result = await runDiscordAcpCommand("/acp install", baseCfg);
+    const result = await handleAcpCommand(createOwnerDirectMessageParams("/acp install"), true);
 
     expect(result?.reply?.text).toContain("ACP install:");
     expect(result?.reply?.text).toContain("run:");
     expect(result?.reply?.text).toContain("then: /acp doctor");
+  });
+
+  it.each(["sessions", "doctor", "install"])("keeps /acp %s for the owner in a direct chat", async (action) => {
+    expect(await handleAcpCommand(createAllowlistedContactParams(`/acp ${action}`), true)).toEqual({
+      shouldContinue: false,
+    });
+    const direct = await runDiscordAcpCommand(`/acp ${action}`);
+    expect(direct?.shouldContinue).toBe(false);
+    expect(direct?.reply?.text).toContain(`Only the owner can run /acp ${action} here.`);
+
+    const ownerInGroup = createDiscordParams(`/acp ${action}`);
+    ownerInGroup.command.senderIsOwner = true;
+    ownerInGroup.isGroup = true;
+    ownerInGroup.ctx.ChatType = "group";
+    expect(await handleAcpCommand(ownerInGroup, true)).toEqual({ shouldContinue: false });
+
+    const ownerInChannel = createDiscordParams(`/acp ${action}`);
+    ownerInChannel.command.senderIsOwner = true;
+    ownerInChannel.sessionKey = "agent:main:discord:channel:parent-1";
+    expect(await handleAcpCommand(ownerInChannel, true)).toEqual({ shouldContinue: false });
+
+    const ownerInSandbox = createDiscordParams(`/acp ${action}`, {
+      ...baseCfg,
+      agents: { defaults: { sandbox: { mode: "all" } } },
+    });
+    ownerInSandbox.command.senderIsOwner = true;
+    const sandboxed = await handleAcpCommand(ownerInSandbox, true);
+    expect(sandboxed?.shouldContinue).toBe(false);
+    expect(sandboxed?.reply?.text).toContain(`Only the owner can run /acp ${action} in the web app.`);
+  });
+
+  describe("who may run /acp sessions, doctor, and install", () => {
+    const DIAGNOSTIC_ACTIONS = [
+      ["sessions", "/acp sessions", "ACP sessions:"],
+      ["doctor", "/acp doctor", "ACP doctor:"],
+      ["install", "/acp install", "ACP install:"],
+    ] as const;
+
+    it.each(DIAGNOSTIC_ACTIONS)(
+      "allows the operator to run /acp %s from the dashboard",
+      async (_action, body, heading) => {
+        const result = await handleAcpCommand(createOperatorParams(body), true);
+        expect(result?.reply?.text).toContain(heading);
+      },
+    );
+
+    it.each(DIAGNOSTIC_ACTIONS)(
+      "allows an owner app to run /acp %s on the internal channel",
+      async (_action, body, heading) => {
+        const params = buildCommandTestParams(body, baseCfg, {
+          Provider: INTERNAL_MESSAGE_CHANNEL,
+          Surface: INTERNAL_MESSAGE_CHANNEL,
+          OriginatingChannel: INTERNAL_MESSAGE_CHANNEL,
+          OriginatingTo: "webchat:conversation-1",
+          GatewayClientScopes: ["operator.write"],
+          InputProvenance: { kind: "external_user", sourceChannel: "arc-app", origin: "operator" },
+        });
+        params.command.channel = INTERNAL_MESSAGE_CHANNEL;
+        params.command.isAuthorizedSender = true;
+        params.command.senderIsOwner = false;
+        const result = await handleAcpCommand(params, true);
+        expect(result?.reply?.text).toContain(heading);
+      },
+    );
+
+    it.each(DIAGNOSTIC_ACTIONS)(
+      "allows the operator to run /acp %s from their own channel DM",
+      async (_action, body, heading) => {
+        const result = await handleAcpCommand(
+          createOwnerDirectMessageParams(body, { channel: "telegram", senderId: "123456" }),
+          true,
+        );
+        expect(result?.reply?.text).toContain(heading);
+      },
+    );
+
+    it.each(DIAGNOSTIC_ACTIONS)(
+      "refuses /acp %s from non-owner DM contacts, group chats, IRC, and non-owner internal connections",
+      async (_action, body, heading) => {
+        const contactDm = createOwnerDirectMessageParams(body, { channel: "telegram", senderId: "contact-7" });
+        contactDm.command.senderIsOwner = false;
+        contactDm.command.ownerAuthoritySource = "none";
+
+        const ownerInGroup = createOwnerDirectMessageParams(body, {
+          channel: "telegram",
+          senderId: "123456",
+          originatingTo: "telegram:-100200300",
+        });
+        ownerInGroup.ctx.ChatType = "group";
+        ownerInGroup.isGroup = true;
+
+        const discordGuildChannel = createDiscordParams(body);
+        discordGuildChannel.command.senderIsOwner = true;
+
+        const ircDm = createOwnerDirectMessageParams(body, {
+          channel: "irc",
+          senderId: "nick-1",
+          originatingTo: "irc:nick-1",
+        });
+
+        const nonOwnerInternal = createOperatorParams(body);
+        nonOwnerInternal.ctx.GatewayClientScopes = ["operator.write"];
+        nonOwnerInternal.command.senderIsOwner = false;
+        nonOwnerInternal.command.ownerAuthoritySource = "none";
+
+        expect(await handleAcpCommand(ownerInGroup, true)).toEqual({ shouldContinue: false });
+
+        // Each reads the refusal of the first gate that stops it: the owner gate, then (IRC) the diagnostic gate.
+        for (const [params, refusal] of [
+          [contactDm, `Only the owner can run ${body} here.`],
+          [discordGuildChannel, `Only the owner can run ${body} in the web app.`],
+          [ircDm, "operator"],
+          [nonOwnerInternal, `${body} requires operator.admin.`],
+        ] as const) {
+          const result = await handleAcpCommand(params, true);
+          expect(result?.shouldContinue).toBe(false);
+          expect(result?.reply?.text).not.toContain(heading);
+          expect(result?.reply?.text).toContain(refusal);
+        }
+      },
+    );
+
+    it.each(DIAGNOSTIC_ACTIONS)(
+      "refuses /acp %s from an outside app on the internal channel",
+      async (_action, body, heading) => {
+        const params = buildCommandTestParams(body, baseCfg, {
+          Provider: INTERNAL_MESSAGE_CHANNEL,
+          Surface: INTERNAL_MESSAGE_CHANNEL,
+          OriginatingChannel: INTERNAL_MESSAGE_CHANNEL,
+          OriginatingTo: "webchat:conversation-1",
+          GatewayClientScopes: ["operator.write"],
+          InputProvenance: { kind: "external_user", sourceChannel: "arc-app", origin: "api" },
+          SenderIsApp: true,
+        });
+        params.command.channel = INTERNAL_MESSAGE_CHANNEL;
+        params.command.isAuthorizedSender = true;
+        params.command.senderIsOwner = false;
+        const result = await handleAcpCommand(params, true);
+        expect(result?.shouldContinue).toBe(false);
+        expect(result?.reply?.text ?? "").not.toContain(heading);
+      },
+    );
   });
 });

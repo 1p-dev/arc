@@ -1,12 +1,20 @@
 import crypto from "node:crypto";
+import type { ConfiguredRunModel, RunModelChoice } from "../../agents/agent-scope.js";
 import { ensureAuthProfileStore } from "../../agents/auth-profiles.js";
+import { withoutAgentNamedAccount } from "../../agents/auth-profiles/drop-agent-named-account.js";
+import {
+  isCredentialExtensionNotConfirmedInstalled,
+  mayCredentialExtensionServe,
+} from "../../agents/auth-profiles/extension-ready.js";
 import { resolvePinnedTurnAllowedProfiles } from "../../agents/auth-profiles/payer-affinity.js";
+import { pickedAccountOffAlone } from "../../agents/auth-profiles/picked-account-hold.js";
+import { sessionAccountSource } from "../../agents/auth-profiles/place-session-account.js";
 import { resolveSessionAuthProfileOverride } from "../../agents/auth-profiles/session-override.js";
 import { noteTurnMessage } from "../../agents/bash-tools.exec-wake-other-input.js";
 import type { ExecToolDefaults } from "../../agents/bash-tools.js";
 import { buildAgentRequestTimeContext } from "../../agents/current-time.js";
 import { resolveOwnerExecElevation } from "../../agents/exec-elevation-owner.js";
-import { resolveFastModeState } from "../../agents/fast-mode.js";
+import { chatFastModeOfTurn } from "../../agents/fast-mode.js";
 import { operatorTimeZoneForTurn } from "../../agents/prompt/operator-section.js";
 import {
   resolveActivePoolForContext,
@@ -14,9 +22,15 @@ import {
   sessionRowPoolInput,
   type ResolvedPoolRef,
 } from "../../agents/routing/active-pool.js";
+import {
+  isNamedAccountPinSource,
+  isProfileIdForProvider,
+  namedUserAccountPinOf,
+  removedDirectAccountRecordIfSingleStore,
+} from "../../agents/routing/removed-account-refusal.js";
 import { checkReplyPipelineUserPromptAnswer } from "../../agents/tools/user-prompt-answer-check.js";
 import { appMessageIsOutside } from "../../apps/permissions/index.js";
-import { routeDroppedTraceSteps } from "../../canon/displacement.js";
+import { routeDroppedTraceSteps, shouldAnnounceDisplacement } from "../../canon/displacement.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { resolveGroupSessionKey } from "../../config/sessions/group.js";
 import { resolveSessionFilePath, resolveSessionFilePathOptions } from "../../config/sessions/paths.js";
@@ -96,6 +110,10 @@ function loadSessionUpdatesRuntime() {
 }
 
 type RunPreparedReplyParams = {
+  /** The reply's model is the one the operator set for this channel or for heartbeats, unless the message names another. */
+  configuredModel?: ConfiguredRunModel;
+  /** The channel and surface the message's route was read for. */
+  routedAs?: RunModelChoice["routedAs"];
   ctx: MsgContext;
   sessionCtx: TemplateContext;
   cfg: PlayerOneConfig;
@@ -267,7 +285,9 @@ export async function runPreparedReply(
       logVerbose(`Ignoring unauthorized command from sender: ${command.senderId || "<unknown>"}`);
       return undefined;
     }
-    return { text: buildUnauthorizedCommandRefusal(command.commandBodyNormalized || rawBodyTrimmed) };
+    return {
+      text: buildUnauthorizedCommandRefusal(command.commandBodyNormalized || rawBodyTrimmed),
+    };
   }
   const envelopeOptions = resolveEnvelopeFormatOptions(cfg, { agentId, sessionKey });
   const inboundUserContext = buildInboundUserContextPrefix(
@@ -426,7 +446,10 @@ export async function runPreparedReply(
   // Each attempt below resolves its own level from these inputs and the chain
   // entry for the model it tries. The chat's stored level is the `session`
   // rung; it is not handed to a fallback candidate (see `requestedModel`).
-  const storedThinkLevel = turnThinkLevel ? undefined : resolvedThinkLevel;
+  // A default filled in for the asked model is no level of the chat's: a model
+  // that stands in for that one would run at it instead of its own.
+  const chatHasLevel = sessionEntry?.thinkingLevel !== undefined && !modelState.standsInForPick;
+  const storedThinkLevel = turnThinkLevel || !chatHasLevel ? undefined : resolvedThinkLevel;
   if (!resolvedThinkLevel) {
     resolvedThinkLevel = await modelState.resolveDefaultThinkingLevel();
   }
@@ -507,42 +530,147 @@ export async function runPreparedReply(
         });
         return {
           poolId: resolved.source === "default" && !resolved.pool ? undefined : resolved.poolId,
-          resolvedPool: { poolId: resolved.poolId, source: resolved.source },
+          resolvedPool: {
+            poolId: resolved.poolId,
+            source: resolved.source,
+            ...(resolved.storeUnavailableFenced ? { storeUnavailableFenced: true as const } : {}),
+          },
         };
       })();
   const effectiveTurnPoolId = turnPoolState.poolId;
   const effectiveResolvedPool = turnPoolState.resolvedPool;
-  const authProfileId = await resolveSessionAuthProfileOverride({
-    cfg,
-    provider,
-    modelId: model,
-    agentDir,
-    sessionEntry,
-    sessionStore,
-    sessionKey,
-    storePath,
-    ...(effectiveTurnPoolId ? { poolId: effectiveTurnPoolId } : {}),
-    // Only a turn that starts now may move a cold session (part 6): never a steer or follow-up into an active run.
-    ...(isActive ? {} : { coldMove: { agentId } }),
-  });
-  const authProfileIdSource = sessionEntry?.authProfileOverrideSource;
   // The chat's own pick rotates through every account that serves it before another model (T-15b94974f8f3).
   const pickedModel = modelState.pinned === true && provider === modelState.provider && model === modelState.model;
+  const pickedByAuto = pickedModel ? modelState.pinnedByAuto : undefined;
   // Only the operator's own pick may use a router connection (`isOperatorModelPin`): never Auto's or an agent's pin.
   const operatorPickedModel = pickedModel && modelState.operatorPinned === true;
+  const inheritedPickedModel = pickedModel && modelState.inheritedPickedModel === true;
   const activePinnedProfileId =
     modelState.pinnedProfileId && provider === modelState.provider && model === modelState.model
       ? modelState.pinnedProfileId
       : undefined;
-  const primaryAllowedProfileIds = activePinnedProfileId
+  const sessionPinProfileId = pickedModel ? activePinnedProfileId : undefined;
+  const pinAuthStore = ensureAuthProfileStore(agentDir, { allowKeychainPrompt: false });
+  const removedDirectPinProfileId = !directives.hasModelDirective ? modelState.removedDirectPin?.profileId : undefined;
+  const hasRemovedDirectModelPin = Boolean(
+    removedDirectPinProfileId ||
+    (sessionPinProfileId &&
+      !pinAuthStore.profiles[sessionPinProfileId] &&
+      isProfileIdForProvider(sessionPinProfileId, provider) &&
+      removedDirectAccountRecordIfSingleStore(sessionPinProfileId, (id) => Boolean(pinAuthStore.profiles[id]))),
+  );
+  const missingExtPinProfileId = !directives.hasModelDirective ? modelState.missingExtensionPin?.profileId : undefined;
+  const hasMissingExtensionModelPin = Boolean(
+    !hasRemovedDirectModelPin &&
+    (missingExtPinProfileId ||
+      (sessionPinProfileId &&
+        pinAuthStore.profiles[sessionPinProfileId] &&
+        isProfileIdForProvider(sessionPinProfileId, provider) &&
+        !mayCredentialExtensionServe(pinAuthStore.profiles[sessionPinProfileId]))),
+  );
+  const waitingPickAlone =
+    provider === modelState.provider && model === modelState.model ? modelState.waitingPickAlone : undefined;
+  const effectiveRemovedPinProfileId = removedDirectPinProfileId ?? sessionPinProfileId;
+  const effectiveMissingExtPinProfileId = missingExtPinProfileId ?? sessionPinProfileId;
+  const authProfileId = hasRemovedDirectModelPin
+    ? effectiveRemovedPinProfileId
+    : hasMissingExtensionModelPin
+      ? effectiveMissingExtPinProfileId
+      : (waitingPickAlone ??
+        (await resolveSessionAuthProfileOverride({
+          cfg,
+          provider,
+          modelId: model,
+          agentDir,
+          sessionEntry,
+          sessionStore,
+          sessionKey,
+          storePath,
+          ...(effectiveTurnPoolId ? { poolId: effectiveTurnPoolId } : {}),
+          ...(effectiveResolvedPool?.storeUnavailableFenced ? { poolStoreUnavailableFenced: true } : {}),
+          ...(isSentry ? { preserveStoredOverride: true } : {}),
+          ...(activePinnedProfileId && !modelState.pinned ? { routeProfileId: activePinnedProfileId } : {}),
+          ...(pickedModel && modelState.parentModelAccountId
+            ? { parentModelAccountId: modelState.parentModelAccountId }
+            : {}),
+          // Only a turn that starts now may move a cold session (part 6): never a steer or follow-up into an active run,
+          // or behind a turn that waits between two tries.
+          ...(isEmbeddedPiRunActive(sessionIdFinal, { orWaiting: true }) ? {} : { coldMove: { agentId } }),
+        })));
+  const rawAuthProfileIdSource =
+    authProfileId && authProfileId === sessionEntry?.authProfileOverride
+      ? sessionEntry.authProfileOverrideSource
+      : undefined;
+  const hasRemovedDirectUserPin = Boolean(
+    !hasRemovedDirectModelPin &&
+    authProfileId &&
+    sessionEntry &&
+    authProfileId === sessionEntry.authProfileOverride &&
+    isNamedAccountPinSource(sessionAccountSource(sessionEntry)) &&
+    !pinAuthStore.profiles[authProfileId] &&
+    isProfileIdForProvider(authProfileId, provider) &&
+    removedDirectAccountRecordIfSingleStore(authProfileId, (id) => Boolean(pinAuthStore.profiles[id])),
+  );
+  const hasMissingExtensionUserPin = Boolean(
+    !hasRemovedDirectModelPin &&
+    !hasRemovedDirectUserPin &&
+    !hasMissingExtensionModelPin &&
+    authProfileId &&
+    sessionEntry &&
+    authProfileId === sessionEntry.authProfileOverride &&
+    isNamedAccountPinSource(sessionAccountSource(sessionEntry)) &&
+    pinAuthStore.profiles[authProfileId] &&
+    isProfileIdForProvider(authProfileId, provider) &&
+    isCredentialExtensionNotConfirmedInstalled(pinAuthStore.profiles[authProfileId]),
+  );
+  const hasOffUserPin = Boolean(
+    authProfileId &&
+    (authProfileId === waitingPickAlone ||
+      (sessionEntry &&
+        pickedAccountOffAlone(sessionEntry, pinAuthStore, {
+          cfg,
+          provider,
+          modelId: model,
+          ...(effectiveTurnPoolId ? { poolId: effectiveTurnPoolId } : {}),
+        }) === authProfileId)),
+  );
+  const authProfileIdSource =
+    hasRemovedDirectModelPin ||
+    hasRemovedDirectUserPin ||
+    hasMissingExtensionModelPin ||
+    hasMissingExtensionUserPin ||
+    hasOffUserPin
+      ? "user"
+      : rawAuthProfileIdSource;
+  // The chat's own account comes before one a default or a rule names, also where no other account may take over.
+  const heldTo = modelState.pinned
+    ? activePinnedProfileId
+    : activePinnedProfileId && (authProfileId ?? activePinnedProfileId);
+  const primaryAllowedProfileIds = heldTo
     ? resolvePinnedTurnAllowedProfiles({
-        store: ensureAuthProfileStore(agentDir, { allowKeychainPrompt: false }),
-        profileId: activePinnedProfileId,
+        store: pinAuthStore,
+        profileId: heldTo,
         provider,
         modelId: model,
         ...(effectiveTurnPoolId ? { poolId: effectiveTurnPoolId } : {}),
       })
     : undefined;
+  // Read again as the run starts (`pickedProfileId` of the walk): a thread's row doesn't hold its parent's pick.
+  // A model the message names, or one set for the channel or for heartbeats, isn't held to a pick it doesn't run on.
+  const ownPick = namedUserAccountPinOf(
+    sessionEntry &&
+      withoutAgentNamedAccount(sessionEntry, () => pinAuthStore, {
+        cfg,
+        modelId: model,
+        poolId: effectiveTurnPoolId,
+      }),
+  );
+  const runsOnOwnPick =
+    pickedModel || authProfileId === ownPick || (!directives.hasModelDirective && !params.configuredModel);
+  const pickedAccountId = [
+    runsOnOwnPick ? ownPick : undefined,
+    pickedModel ? modelState.parentPickedAccountId : undefined,
+  ].find((id) => id !== undefined && isProfileIdForProvider(id, provider));
   const enqueuedAt = Date.now();
   const requestSystemContext = [
     // In the operator's zone, except for a sandboxed agent or a chat another
@@ -556,6 +684,20 @@ export async function runPreparedReply(
     .filter((value): value is string => Boolean(value))
     .join("\n\n");
   const priorTrace = routeDroppedTraceSteps(modelState.route?.dropped);
+  // Nobody named this turn's model: it is what answers for the route's first entry.
+  const startsOnStandIn =
+    !pickedModel &&
+    !params.configuredModel &&
+    modelState.route?.primaryStandsInFor !== undefined &&
+    modelState.route.primary.provider === provider &&
+    modelState.route.primary.model === model;
+  // The route passed over its first entry for a reason that is not the operator's own choice.
+  const routeFellBack =
+    !pickedModel &&
+    !params.configuredModel &&
+    modelState.route?.dropped?.some(
+      (entry) => entry.wasPrimary && shouldAnnounceDisplacement({ reason: entry.reason, selection: "default" }),
+    ) === true;
   const followupRun = {
     prompt: queuedBody,
     // Compact time plus optional inbound metadata, injected as a hidden entry
@@ -588,6 +730,7 @@ export async function runPreparedReply(
       senderUsername: sessionCtx.SenderUsername?.trim() || undefined,
       senderE164: sessionCtx.SenderE164?.trim() || undefined,
       senderIsOwner: command.senderIsOwner,
+      ...(command.isAuthorizedSender ? { senderMayCommand: true as const } : {}),
       ownerAuthoritySource: command.ownerAuthoritySource,
       primaryOperatorTurn: undefined as boolean | undefined,
       sessionFile,
@@ -597,10 +740,24 @@ export async function runPreparedReply(
       provider,
       model,
       authProfileId: authProfileId ?? activePinnedProfileId,
-      authProfileIdSource: authProfileId ? authProfileIdSource : activePinnedProfileId ? "user" : authProfileIdSource,
-      ...(pickedModel ? { pickedModel: true } : {}),
+      // An account a default or a rule names is no hand pick: one kept for those (`canon/RULES.md`) stays out.
+      authProfileIdSource:
+        authProfileId || !activePinnedProfileId ? authProfileIdSource : modelState.pinned ? "user" : "auto",
+      ...(effectiveRemovedPinProfileId && hasRemovedDirectModelPin
+        ? { pinnedProfileId: effectiveRemovedPinProfileId }
+        : sessionPinProfileId
+          ? { pinnedProfileId: sessionPinProfileId }
+          : {}),
+      ...(pickedAccountId ? { pickedAccountId } : {}),
+      ...(pickedModel ? { pickedModel: true, ...(pickedByAuto ? { pickedByAuto } : {}) } : {}),
+      ...(params.configuredModel && !pickedModel ? { configuredModel: params.configuredModel } : {}),
+      ...(params.routedAs ? { routedAs: params.routedAs } : {}),
       ...(operatorPickedModel ? { operatorPickedModel: true } : {}),
+      ...(inheritedPickedModel ? { inheritedPickedModel: true } : {}),
       ...(primaryAllowedProfileIds ? { primaryAllowedProfileIds } : {}),
+      ...(activePinnedProfileId && !modelState.pinned
+        ? { routeAccount: { named: activePinnedProfileId, ...(authProfileId ? { own: authProfileId } : {}) } }
+        : {}),
       ...(effectiveTurnPoolId ? { poolId: effectiveTurnPoolId } : {}),
       ...(effectiveResolvedPool ? { resolvedPool: effectiveResolvedPool } : {}),
       thinkLevel: resolvedThinkLevel,
@@ -609,16 +766,17 @@ export async function runPreparedReply(
         agentId,
         explicit: turnThinkLevel,
         session: storedThinkLevel,
+        ...(!turnThinkLevel && !storedThinkLevel ? { askedModelDefault: resolvedThinkLevel } : {}),
         requestedModel: { provider, model },
+        startsOnStandIn,
       },
       ...(priorTrace.length > 0 ? { priorTrace } : {}),
-      fastMode: resolveFastModeState({
-        cfg,
-        provider,
-        model,
-        agentId,
-        sessionEntry,
-      }).enabled,
+      // A heartbeat has nobody waiting for it: it counts as a turn on another model, so only an off switch reaches it.
+      fastMode: chatFastModeOfTurn({
+        entry: sessionEntry,
+        pinRan: pickedModel,
+        onOtherModel: isSentry || startsOnStandIn || routeFellBack,
+      }),
       verboseLevel: resolvedVerboseLevel,
       reasoningLevel: resolvedReasoningLevel,
       elevatedLevel: resolvedElevatedLevel,

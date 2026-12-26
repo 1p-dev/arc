@@ -15,6 +15,10 @@ Channel architecture overview: `docs/technical/subsystems/channels.md`.
 
 `imapflow`, `mailparser` and `nodemailer` are never bundled (`tsdown.config.ts`, `deps.neverBundle`): the image and the bare-metal build both resolve them at runtime from `dist/extensions/email/node_modules`, staged by `runtime-postbuild` because the package sets `player-one.bundle.stageRuntimeDependencies`. Versions are pinned exactly so every deployment runs the same transports.
 
+## Duplicate mail
+
+The Message-IDs of the last 10,000 delivered mails of an account are kept in `handled-mail-<account>.json` in the channel's state folder, so a mail that comes again after a gateway restart is dropped, whether or not the IMAP cursor was saved. A mail whose dispatch failed is not in the file and is tried again (`src/inbound/handled-mail-store.ts`).
+
 ## Startup and enablement
 
 The manifest sets `player-one.startup.registerChannelBeforeConfigured`, so the gateway registers the channel at boot whenever the plugin is enabled, before any account exists; that keeps Email on the Communications page and lets `channels.email` hot-reload when the first account is written. The container reconcile completes `plugins.allow` with `email` and seeds `plugins.entries.email.enabled` when the image ships the extension. A tenant switches the channel off with `plugins.entries.email.enabled: false` or `plugins.deny`.

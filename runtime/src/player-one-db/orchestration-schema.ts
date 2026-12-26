@@ -1814,6 +1814,21 @@ export function ensureOrchestrationSchema(db: DatabaseSync): void {
       previousEndsAt       TEXT,
       updatedAt            TEXT NOT NULL
     );
+
+    -- The Trusted switch of a contact card (flowdown/runtime/contact-trust.ts): the exact channel row, address and
+    -- account the operator turned it on for, and the operator's chat the person's messages reach. A row here is a
+    -- grant, so it is never a contact's own column and never travels with a contact list.
+    CREATE TABLE IF NOT EXISTS contact_trust (
+      contactId         TEXT PRIMARY KEY REFERENCES contacts(id) ON DELETE CASCADE,
+      channelId         TEXT NOT NULL,
+      channel           TEXT NOT NULL,
+      address           TEXT NOT NULL,
+      account           TEXT,
+      messageSessionKey TEXT NOT NULL,
+      grantedAt         TEXT NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_contact_trust_sender ON contact_trust(channel, address);
   `);
 
   // The channel conversation a delivered message was copied into, and when a

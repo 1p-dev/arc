@@ -8,15 +8,21 @@
 import { registerInstanceTransferConsumer } from "../../instance-transfer-host/consumers.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { setShareFilesHooks } from "../files-hooks.js";
+import {
+  dropKeptShareMessagesOfMember,
+  dropKeptShareMessagesOfShare,
+  writeKeptShareMessages,
+} from "../kept-messages.js";
 import { getShareByLocalId } from "../store.js";
 import { noteShareChatArrival, setShareChatAlways, setShareChatBudgetLimit, wakeShareChatNow } from "../wake.js";
 import { admitShareArrivalNow } from "./arrival-admission.js";
-import { settleInboundShareSet } from "./arrival-settle.js";
+import { announceUnwrittenArrivals, settleInboundShareSet } from "./arrival-settle.js";
 import { receiveShareSend } from "./arrival.js";
-import { reserveShareInjectionRow } from "./budget-store.js";
 import { setShareFilesConsumer } from "./consumer-instance.js";
 import { answerShareFetch, requestShareFetch } from "./fetch.js";
+import { readHarnessShareTakeIn } from "./harness-take-in.js";
 import { reconcileShareFiles, settleOutboundShareSet } from "./outbound-settle.js";
+import { reserveShareJoin } from "./running-turn.js";
 import { offerCurrentDocuments, sendShareFile } from "./send.js";
 import { describeShareSendsForContext, listShareSendsView } from "./sends-view.js";
 import { createShareFilesConsumer, type ShareFilesConsumer } from "./transfer-consumer.js";
@@ -35,6 +41,11 @@ function quietly(name: string, work: () => Promise<unknown>): void {
   void work().catch((error: unknown) => log.warn(`evt=share-files-${name}-failed: ${String(error)}`));
 }
 
+/** Nothing is written later all the same: the start asks again (`writeKeptShareMessages`). */
+function keptNotDropped(error: unknown): void {
+  log.warn(`evt=share-kept-messages-not-dropped: ${String(error)}`);
+}
+
 export function installShareFiles(): void {
   if (installed) {
     return;
@@ -43,7 +54,13 @@ export function installShareFiles(): void {
     handlers: () => ({
       inboundSettled: (setId) => quietly("inbound-settle", () => settleInboundShareSet(setId)),
       outboundSettled: (setId) => quietly("outbound-settle", () => settleOutboundShareSet(setId)),
-      bound: () => quietly("reconcile", () => reconcileShareFiles()),
+      bound: () => {
+        quietly("reconcile", async () => {
+          await reconcileShareFiles();
+          await announceUnwrittenArrivals();
+        });
+        quietly("kept-messages", () => writeKeptShareMessages());
+      },
     }),
   });
   setShareFilesConsumer(consumer);
@@ -68,8 +85,9 @@ export function installShareFiles(): void {
     onShareFetchAsked: (params) => answerShareFetch(params),
     noteShareArrival: (params) => noteShareChatArrival(params),
     admitShareArrival: (params) => admitShareArrivalNow(params),
-    reserveShareInjection: (params) => reserveShareInjectionRow({ ...params, now: Date.now() }).catch(() => false),
+    reserveShareInjection: (params) => reserveShareJoin({ ...params, now: Date.now() }),
     readShareChatWakeState: (sessionKey) => readShareChatWakeState(sessionKey),
+    readHarnessTakeIn: (sessionKey) => readHarnessShareTakeIn(sessionKey),
     describeShareSendsForContext: (shareLocalId, filename) => describeShareSendsForContext(shareLocalId, filename),
     onShareMemberApproved: async (params) => {
       await offerCurrentDocuments(params);
@@ -81,6 +99,7 @@ export function installShareFiles(): void {
       const share = getShareByLocalId(params.shareLocalId);
       if (share) {
         await consumer.revokeMember(share, params.participantId).catch(() => undefined);
+        await dropKeptShareMessagesOfMember({ ...share, participantId: params.participantId }).catch(keptNotDropped);
       }
       await clearShareAlwaysForSender(params.shareLocalId, params.senderKey, Date.now());
       await clearShareWakeOfGone({ shareLocalId: params.shareLocalId, senderKey: params.senderKey });
@@ -90,6 +109,7 @@ export function installShareFiles(): void {
       if (share) {
         await consumer.revokeShare(share).catch(() => undefined);
       }
+      await dropKeptShareMessagesOfShare(params.shareLocalId).catch(keptNotDropped);
       await clearShareAlwaysForShare(params.shareLocalId, Date.now());
       await clearShareWakeOfGone({ shareLocalId: params.shareLocalId });
       if (share?.role === "member") {

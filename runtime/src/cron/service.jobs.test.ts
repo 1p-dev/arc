@@ -46,6 +46,22 @@ describe("applyJobPatch", () => {
     });
   };
 
+  it("takes neither of a one-time job's acted marks from a patch, and keeps those it has", () => {
+    const job = createIsolatedAgentTurnJob("job-acted-marks", undefined);
+    job.state.actedAtMs = 5;
+    applyJobPatch(job, { state: { actedAtMs: 9, stoppedAfterActing: true, consecutiveErrors: 2 } });
+    expect(job.state).toMatchObject({ actedAtMs: 5, consecutiveErrors: 2 });
+    expect(job.state.stoppedAfterActing).toBeUndefined();
+  });
+
+  it("takes no record of refusals for unreadable settings from a patch", () => {
+    const job = createIsolatedAgentTurnJob("job-refusal-count", undefined);
+    job.state.settingsUnreadableCount = 2;
+    job.state.settingsUnreadableSinceMs = 5;
+    applyJobPatch(job, { state: { settingsUnreadableCount: 9, settingsUnreadableSinceMs: 9 } });
+    expect(job.state).toMatchObject({ settingsUnreadableCount: 2, settingsUnreadableSinceMs: 5 });
+  });
+
   it("keeps the origin of the turn that set a callback through an update of its text", () => {
     const job = createIsolatedAgentTurnJob("job-callback", undefined, {
       sessionTarget: "session:agent:main:main",

@@ -1,6 +1,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { resolveStateDir } from "../../../config/paths.js";
+import type { ExecApprovalLimitReset, ExecApprovalTurnOn } from "../../../infra/exec-approvals.js";
 import { readJsonFile, writeJsonAtomic } from "../../../infra/json-files.js";
 import { isMessageOrigin, type MessageOrigin } from "../../../sessions/message-origin.js";
 import { normalizeScheduledJobsCarrier, type ScheduledJobMakers } from "../../../sessions/turn-scheduled-jobs.js";
@@ -32,6 +33,11 @@ export type WaitingTakeOnCard = {
   cardSessionKey: string;
   /** The card's sentence. */
   line: string;
+  /**
+   * The card's sentence as the asking agent may read it, when that differs (a sandboxed caller is shown an account's
+   * stand-in, never its owner): what the restart note quotes. `line` when left out.
+   */
+  agentLine?: string;
   expiresAtMs: number;
   /** The asking turn's stamped origin and scheduled jobs, carried onto the restart note. */
   origin?: MessageOrigin;
@@ -39,6 +45,10 @@ export type WaitingTakeOnCard = {
   scheduledJobMakers?: ScheduledJobMakers;
   /** The operator's yes arrived and the work started: its outcome is unknown after a restart. */
   answered?: true;
+  /** The card asked to use a limit reset: its closing entry repeats these and says what came of it. */
+  limitReset?: ExecApprovalLimitReset;
+  /** The card asked to turn a provider or account back on: the same. */
+  turnOn?: ExecApprovalTurnOn;
 };
 
 export type TakeOnCardWaitingStore = {
@@ -97,11 +107,17 @@ function parseCard(value: unknown): WaitingTakeOnCard | null {
     sessionKey,
     cardSessionKey,
     line: raw.line.slice(0, CARD_QUOTE_MAX_CHARS),
+    ...(typeof raw.agentLine === "string" ? { agentLine: raw.agentLine.slice(0, CARD_QUOTE_MAX_CHARS) } : {}),
     expiresAtMs: raw.expiresAtMs,
     ...(isMessageOrigin(raw.origin) ? { origin: raw.origin } : {}),
     ...(jobs.scheduledJobs?.length ? { scheduledJobs: jobs.scheduledJobs } : {}),
     ...(jobs.scheduledJobs?.length && jobs.scheduledJobMakers ? { scheduledJobMakers: jobs.scheduledJobMakers } : {}),
     ...(raw.answered === true ? { answered: true as const } : {}),
+    // Our own file, written from a checked card; the page reads each field on its own.
+    ...(raw.limitReset && typeof raw.limitReset === "object"
+      ? { limitReset: raw.limitReset as ExecApprovalLimitReset }
+      : {}),
+    ...(raw.turnOn && typeof raw.turnOn === "object" ? { turnOn: raw.turnOn as ExecApprovalTurnOn } : {}),
   };
 }
 
@@ -142,7 +158,10 @@ export function keepWaitingTakeOnCard(card: Omit<WaitingTakeOnCard, "answered">,
     sessionKey: card.sessionKey.trim(),
     cardSessionKey: card.cardSessionKey.trim(),
     line: card.line.slice(0, CARD_QUOTE_MAX_CHARS),
+    ...(typeof card.agentLine === "string" ? { agentLine: card.agentLine.slice(0, CARD_QUOTE_MAX_CHARS) } : {}),
     expiresAtMs: card.expiresAtMs,
+    ...(card.limitReset ? { limitReset: card.limitReset } : {}),
+    ...(card.turnOn ? { turnOn: card.turnOn } : {}),
     ...(isMessageOrigin(card.origin) ? { origin: card.origin } : {}),
     ...(jobs.scheduledJobs?.length ? { scheduledJobs: jobs.scheduledJobs } : {}),
     ...(jobs.scheduledJobs?.length && jobs.scheduledJobMakers ? { scheduledJobMakers: jobs.scheduledJobMakers } : {}),
@@ -280,7 +299,8 @@ function bounded(step: () => unknown, timeoutMs: number): Promise<void> {
 }
 
 function restartNoteText(card: WaitingTakeOnCard): string {
-  const quoted = `"${card.line.slice(0, CARD_QUOTE_MAX_CHARS)}"`;
+  // The asking agent's own wording of the card: never more than it may read.
+  const quoted = `"${(card.agentLine ?? card.line).slice(0, CARD_QUOTE_MAX_CHARS)}"`;
   return card.answered
     ? `Arc restarted just after the operator said yes on the card ${quoted}, while what it asked for was being done. ` +
         "It may have been applied, or not: check before you ask again."
@@ -316,6 +336,10 @@ export async function tellTakeOnCardsDroppedOnRestart(
         openCommand: true,
         command,
         host: "gateway",
+        ...(card.limitReset
+          ? { limitReset: card.limitReset, limitResetOutcome: card.answered ? "unknown" : "expired" }
+          : {}),
+        ...(card.turnOn ? { turnOn: card.turnOn, turnOnOutcome: card.answered ? "unknown" : "restarted" } : {}),
       };
       if (!card.answered) {
         const entryData = card.cardSessionKey !== card.sessionKey ? { ...data, cardOnly: true } : data;

@@ -38,7 +38,7 @@ export function resolveConnectionCallbackUrl(adapterId: string, env: NodeJS.Proc
     readConfiguredPublicUrl() ||
     env.PLAYER_ONE_GATEWAY_LISTEN_URL?.trim();
   if (!raw) {
-    throw new Error("This Player One instance has no public gateway URL configured for OAuth callbacks");
+    throw new Error("This Arc instance has no public gateway URL configured for OAuth callbacks");
   }
   const base = canonicalHttpsUrl(raw.replace(/\/+$/u, ""), "public gateway URL");
   return new URL(connectionCallbackPath(adapterId), base).toString();

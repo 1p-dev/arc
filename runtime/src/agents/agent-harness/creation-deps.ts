@@ -18,7 +18,7 @@ export function defaultHarnessCreationDeps(): HarnessCreationDeps {
   return {
     mayStartHarness: sessionMayStartHarness,
     // A jailed agent, by its own block or the instance's default jail, fails closed while unreadable.
-    isSessionSandboxed: (sessionKey) => isAgentJailed(resolveAgentIdFromSessionKey(sessionKey)),
+    isSessionSandboxed: (sessionKey) => isAgentJailed(resolveAgentIdFromSessionKey(sessionKey), { sessionKey }),
     config: loadConfig,
     readMachine,
     listMachines,

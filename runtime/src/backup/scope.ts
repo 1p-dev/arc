@@ -393,7 +393,9 @@ export function scopeRequiredProjectIds(scope: ExportScope, graph: ExportProject
  * the graph's projects. Every project-linked type is present, empty when no
  * project links one, because no membership means none: a Project Bundle of a
  * project without flows exports no flow (it used to export every flow on the
- * instance). An item no project links is reached only by the `instance` scope.
+ * instance). An item no project links is reached only by the `instance` scope,
+ * a scheduled task excepted: `exportProjectGraphFor` adds the unfiled ones to
+ * the Default Project's members.
  */
 export function eligibleIdsByEntityType(graph: ExportProjectGraph): Partial<Record<EntityType, Set<string>>> {
   const result: Partial<Record<EntityType, Set<string>>> = {};

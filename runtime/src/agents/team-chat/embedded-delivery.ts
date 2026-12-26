@@ -13,7 +13,7 @@ import type { InputProvenance } from "../../sessions/input-provenance.js";
 import { turnClassForGlobalLane } from "../pi-embedded-runner/lanes.js";
 import { findActiveEmbeddedRunForChat, getEmbeddedSteerOutlook } from "../pi-embedded-runner/runs.js";
 import { resolveSessionInputTurnLane } from "../session-input/turn-lane.js";
-import { steerInputIsOutside } from "../steering.js";
+import { steerInputIsOutside, teammateOwnerTurnRefusal } from "../steering.js";
 import type { QueuedDeliveryReason } from "./harness-delivery.js";
 
 export type DiskHoldReason = "disk-critical" | "disk-safeguard";
@@ -121,6 +121,7 @@ export function embeddedDeliveryOutlook(params: {
   const outside = steerInputIsOutside("inter_session", params.inputProvenance);
   const outlook = getEmbeddedSteerOutlook(targetSessionId, {
     sessionKey: params.sessionKey,
+    refuseOwnerTurn: teammateOwnerTurnRefusal(params.inputProvenance),
     ...(outside ? { outsideMessage: true } : { insideMessage: true }),
   });
   if (!outlook) {

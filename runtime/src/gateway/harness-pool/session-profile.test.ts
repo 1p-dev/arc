@@ -6,7 +6,12 @@ import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
 import * as harnessModelModule from "../../agents/harness-model.js";
 import * as profilesModule from "../../agents/routing/profiles.js";
 import { harnessPoolRoutingAccount } from "./plan-account.js";
-import { chainEntryCandidate, readHarnessSessionCandidates, type SessionProfileReads } from "./session-profile.js";
+import {
+  chainEntryCandidate,
+  personNamedAccounts,
+  readHarnessSessionCandidates,
+  type SessionProfileReads,
+} from "./session-profile.js";
 
 vi.mock("../../plugins/providers.runtime.js", async (importOriginal) =>
   (await import("../../../test/helpers/bundled-provider-plugins.js")).providersRuntimeStandIn(
@@ -27,6 +32,31 @@ function reads(profiles: Record<string, string[]>, rule?: string, pool: string[]
 }
 
 describe("a harness session's candidate models", () => {
+  it("count an account as an agent's only by the marks of the profile or list its harness's rule uses", () => {
+    const ref = "anthropic/claude-opus-5-5@anthropic:work";
+    const named = (agentNamed: string[]) =>
+      readHarnessSessionCandidates({ harness: "claude" }, { ...reads({}, ref), agentNamed: () => agentNamed }).models;
+    expect(named([ref])).toMatchObject([{ profileId: "anthropic:work", notByPerson: true }]);
+    expect(named([])[0]?.notByPerson).toBeUndefined();
+  });
+
+  it("mark an agent-attached routing profile's named accounts as not by a person even when the list is unmarked", () => {
+    const ref = "anthropic/claude-opus-5-5@anthropic:work";
+    const byAgent = readHarnessSessionCandidates(
+      { harness: "claude", profile: "op-list", profileNotByPerson: true },
+      { ...reads({ "op-list": [ref] }), agentNamed: () => [] },
+    );
+    expect(byAgent.models).toMatchObject([{ profileId: "anthropic:work", notByPerson: true }]);
+    expect(personNamedAccounts(byAgent.models)).toEqual([]);
+
+    const byOperator = readHarnessSessionCandidates(
+      { harness: "claude", profile: "op-list" },
+      { ...reads({ "op-list": [ref] }), agentNamed: () => [] },
+    );
+    expect(byOperator.models[0]?.notByPerson).toBeUndefined();
+    expect(personNamedAccounts(byOperator.models)).toEqual(["anthropic:work"]);
+  });
+
   it("are its agent's profile's chain, entry levels and @profileId payer pins kept, in order, with their providers", () => {
     const out = readHarnessSessionCandidates(
       { harness: "claude", profile: "gpt-coding" },
@@ -100,6 +130,53 @@ describe("a harness session's candidate models", () => {
         reads({ "gpt-coding": ["openai/gpt-6"] }),
       ).builtIn,
     ).toBeUndefined();
+  });
+
+  it("leave out an entry written for another harness, and keep one written for this one or for none", () => {
+    const out = readHarnessSessionCandidates(
+      { harness: "claude", profile: "mixed" },
+      reads({
+        mixed: [
+          "openai-codex/gpt-6.2-sol@openai-codex:work[harness=codex]",
+          "anthropic/claude-opus-5-5@anthropic:work[harness=claude]",
+          "anthropic/claude-sonnet-5-5",
+        ],
+      }),
+    );
+    expect(out.models).toEqual([
+      { provider: "anthropic", id: "claude-opus-5-5", profileId: "anthropic:work" },
+      { provider: "anthropic", id: "claude-sonnet-5-5" },
+    ]);
+    expect(out.providers).toEqual(["anthropic"]);
+  });
+
+  it("keep an entry that names an account and no provider, so none after it and no other rule's answer is used", () => {
+    const own = { provider: "anthropic", id: "claude-opus-5-5", profileId: "anthropic:work" };
+    const models = (entries: string[]) =>
+      readHarnessSessionCandidates(
+        { harness: "claude", profile: "bare" },
+        reads({ bare: entries }, "anthropic/claude-opus-5-5@anthropic:other"),
+      ).models;
+    const next = "anthropic/claude-sonnet-5-5@anthropic:other";
+    expect(models(["claude-opus-5-5@anthropic:work[high]", next])).toEqual([
+      { ...own, thinking: "high" },
+      { provider: "anthropic", id: "claude-sonnet-5-5", profileId: "anthropic:other" },
+    ]);
+    expect(models(["claude-opus-5-5@anthropic:work"])).toEqual([own]);
+    // One the catalogue doesn't know stays too: the start stops there.
+    expect(models(["no-such-model@anthropic:work", next])[0]).toEqual({ ...own, id: "no-such-model" });
+    // A malformed one is passed over, as everywhere.
+    expect(models(["claude-opus-5-5@anthropic:work[harness=bogus]", next])).toHaveLength(1);
+  });
+
+  it("are none when every entry is written for another harness, whatever the harness's rule answers", () => {
+    const entry = "openai-codex/gpt-6.2-sol@openai-codex:work[harness=codex]";
+    expect(
+      readHarnessSessionCandidates(
+        { harness: "claude", profile: "mixed" },
+        reads({ mixed: [entry] }, "openai-codex/gpt-6.2-sol@openai-codex:work", ["anthropic"]),
+      ),
+    ).toMatchObject({ models: [], providers: ["anthropic"] });
   });
 
   it("read a chain entry with no provider as no candidate", () => {

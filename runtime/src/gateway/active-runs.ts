@@ -155,6 +155,11 @@ type InterruptedRunDelivery = {
    * gateway, and its manager is told (`session-end-notices.ts`).
    */
   gaveUp?: (run: { sessionKey: string; runId: string; interruptedAt: number }) => void;
+  /**
+   * Whether a one-time scheduled job's own session is this one: its scheduler decides after a restart (it stops a job
+   * that had acted and starts one that had not, once), so its cut-off turn is not resumed here as well.
+   */
+  scheduledJobDecides?: (sessionKey: string) => boolean | Promise<boolean>;
 };
 
 function activeRunsPath(): string {
@@ -833,6 +838,16 @@ function repairInterruptedCompactions(sessionKey: string): void {
   }
 }
 
+/** The question store is loaded only for a start that finds a cut-off turn. Never throws. */
+async function noticeQuestionsStillOpen(sessionKey: string, runId: string): Promise<void> {
+  try {
+    const { noticeQuestionsOpenAfterRestart } = await import("./question-open-after-restart.js");
+    noticeQuestionsOpenAfterRestart({ sessionKey, runId, transcriptPath: resolveTranscriptPathForSession(sessionKey) });
+  } catch (error) {
+    log.warn(`gateway-restart: could not look for open questions on ${sessionKey}: ${String(error)}`);
+  }
+}
+
 /**
  * Queue one automatic continuation for every session left active by an older
  * runtime process. Restart continuations are consumed atomically when claimed
@@ -880,8 +895,22 @@ export async function recoverInterruptedRuns(delivery: InterruptedRunDelivery): 
       log.info(`gateway-restart: discarded marker for coordinator-owned Engram session ${sessionKey}`);
       continue;
     }
+    let jobDecides = false;
+    try {
+      jobDecides = (await delivery.scheduledJobDecides?.(sessionKey)) === true;
+    } catch {
+      jobDecides = false;
+    }
+    if (jobDecides) {
+      settledSessions.add(sessionKey);
+      summary.suppressed += 1;
+      log.info(`gateway-restart: left ${sessionKey} to its one-time job's scheduler`);
+      continue;
+    }
     const marker = newestRun(sessionRuns);
     const chain = gatewayRestartRecoveryMetadata(marker);
+    // Before the continuation is queued, so the line stands above the resumed turn.
+    await noticeQuestionsStillOpen(sessionKey, marker.runId);
     // Both stops below record the interruption and start nothing. Nothing is
     // lost: the transcript is untouched and the next message continues from
     // the notice. Written before-dispatch because nothing holds the transcript

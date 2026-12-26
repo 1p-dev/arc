@@ -66,7 +66,7 @@ vi.mock("../../gateway/loopback/subagent-backend.js", () => ({
   shouldFallbackToLoopbackSubagent: () => false,
 }));
 
-const { initHostSite, createHostSiteTool, tryServeMountedSite, __resetHostSiteStateForTests } =
+const { initHostSite, createHostSiteTool, hostedSiteFolder, tryServeMountedSite, __resetHostSiteStateForTests } =
   await import("./host-site.js");
 const { PAGE_TRANSITIONS_STYLE } = await import("./host-site-page-transitions.js");
 const { DEVICE_VIEWPORT_TAG, LOCATION_REPORT_SCRIPT } = await import("./host-site-page-head.js");
@@ -487,5 +487,72 @@ describe("making a mount", () => {
     });
 
     expect(JSON.parse(result.content[0].text)).toMatchObject({ dirPath: "site", url: expect.any(String) });
+  });
+});
+
+describe("the folder of a hosted site", () => {
+  const address = `/__files__/${MOUNT_ID}/`;
+  afterEach(() => vi.unstubAllEnvs());
+
+  async function registerEntry(entry: Record<string, unknown>): Promise<void> {
+    const registry = {
+      [MOUNT_ID]: { id: MOUNT_ID, workspaceId: "ws-1", dirPath: "site", createdAt: 1_755_000_000_000, ...entry },
+    };
+    await fs.writeFile(path.join(stateDir, "site-mounts.json"), JSON.stringify(registry), "utf-8");
+    initHostSite(stateDir);
+  }
+
+  it("is relative to its workspace, and told for that workspace alone", async () => {
+    await registerMount("site/");
+    await expect(hostedSiteFolder(address, "ws-1")).resolves.toBe("site");
+    await expect(hostedSiteFolder(`/__files__/${MOUNT_ID}`, "ws-1")).resolves.toBe("site");
+    await expect(hostedSiteFolder(address, "ws-2")).resolves.toBeUndefined();
+    await expect(hostedSiteFolder("/__files__/unknown/", "ws-1")).resolves.toBeUndefined();
+  });
+
+  it("is empty for the workspace's root", async () => {
+    await registerMount("");
+    await expect(hostedSiteFolder(address, "ws-1")).resolves.toBe("");
+  });
+
+  it("is told for this instance's own addresses, and for no other host with the same path", async () => {
+    vi.stubEnv("PLAYER_ONE_PUBLIC_URL", "https://arc.example");
+    vi.stubEnv("PLAYER_ONE_CONTENT_URL", "https://content.example");
+    await registerMount("site");
+    await expect(hostedSiteFolder(`https://content.example${address}`, "ws-1")).resolves.toBe("site");
+    await expect(hostedSiteFolder(`https://arc.example${address}`, "ws-1")).resolves.toBe("site");
+    for (const other of [
+      "https://elsewhere.example",
+      "http://content.example",
+      "//elsewhere.example",
+      "http://same-site.invalid",
+    ]) {
+      await expect(hostedSiteFolder(`${other}${address}`, "ws-1"), other).resolves.toBeUndefined();
+    }
+  });
+
+  it.each(["/etc", "../outside", "site/../../outside"])(
+    "is not told for a registry entry that says %s",
+    async (dirPath) => {
+      await registerMount(dirPath);
+      await expect(hostedSiteFolder(address, "ws-1")).resolves.toBeUndefined();
+    },
+  );
+
+  it("is not told when a link leads it out of the workspace, or the workspace is gone", async () => {
+    await fs.symlink(outsideDir, path.join(workspaceDir, "linked"));
+    await registerMount("linked");
+    await expect(hostedSiteFolder(address, "ws-1")).resolves.toBeUndefined();
+    await registerMount("site");
+    workspaceGet.mockResolvedValue(null);
+    await expect(hostedSiteFolder(address, "ws-1")).resolves.toBeUndefined();
+  });
+
+  it("is not told for a managed app or an expired site", async () => {
+    await registerEntry({ kind: "app" });
+    await expect(hostedSiteFolder(address, "ws-1")).resolves.toBeUndefined();
+    __resetHostSiteStateForTests();
+    await registerEntry({ kind: "static", expiresAt: 1 });
+    await expect(hostedSiteFolder(address, "ws-1")).resolves.toBeUndefined();
   });
 });

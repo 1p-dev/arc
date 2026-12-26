@@ -223,12 +223,13 @@ function modelFor(provider: string, id: string): Model<Api> {
   };
 }
 
-async function compact(params: { accounts: string[]; failing?: string[] }) {
+async function compact(params: { accounts: string[]; failing?: string[]; keepSessionAccount?: true }) {
   const sessionManager = stubSessionManager();
   setCompactionSafeguardRuntime(sessionManager, {
     model: modelFor("anthropic", "claude-test"),
     agentDir: "/tmp/agent",
     authProfileId: params.accounts[0],
+    ...(params.keepSessionAccount ? { keepSessionAccount: true } : {}),
     activeOperationId: "test-operation",
     sessionKey: "agent:main:chat:moves",
   });
@@ -280,5 +281,12 @@ describe("turn-end compaction runs on the turn's own account, and moves only whe
       to: "anthropic:d1",
       cause: "compaction",
     });
+  });
+
+  it("moves for a run with its own model too, and leaves the chat's row as it is", async () => {
+    const result = await compact({ accounts: ACCOUNTS, failing: ["anthropic:d2"], keepSessionAccount: true });
+    expect(result.cancel).not.toBe(true);
+    expect(state.servedOn).toBe("anthropic:d1");
+    expect(persistMove).not.toHaveBeenCalled();
   });
 });

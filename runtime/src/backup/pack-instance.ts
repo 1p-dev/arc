@@ -80,6 +80,7 @@ import {
   measureTableRows,
   openDatabaseCopy,
   redactDatabaseCopy,
+  stripReplacedHarnessSettingsFromSnapshot,
   stripUsageServedModelFromSnapshot,
 } from "./instance-databases.js";
 import { packVaultForBackup } from "./instance-vault.js";
@@ -700,6 +701,9 @@ async function packDatabaseSnapshots(state: PackState, roots: InstanceRoots, tem
     const { userVersion } = await createSqliteSnapshot(source, copy);
     if (root === "state" && path === "usage.db") {
       stripUsageServedModelFromSnapshot(copy);
+    }
+    if (root === "state" && path === "routing.db") {
+      stripReplacedHarnessSettingsFromSnapshot(copy);
     }
     let maskedValues = 0;
     if (ctx.includeSecrets) {

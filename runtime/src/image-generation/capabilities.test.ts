@@ -52,6 +52,19 @@ describe("findImageGenerationCapabilityIssue", () => {
     ).toBe("test-provider generate size must be one of 1024x1024, 1536x1024.");
   });
 
+  it("says to leave size out where the mode does not take it, for a provider that takes it in the other", () => {
+    const generateOnlySize = makeProvider({
+      generate: { maxCount: 1, supportsSize: true },
+      edit: { enabled: true, maxInputImages: 5, supportsSize: false },
+      geometry: { sizes: ["1024x1024"] },
+    });
+    const request = { count: 1, size: "1024x1024" };
+    expect(findImageGenerationCapabilityIssue(generateOnlySize, { ...request, inputImageCount: 0 })).toBeNull();
+    expect(findImageGenerationCapabilityIssue(generateOnlySize, { ...request, inputImageCount: 1 })).toBe(
+      "test-provider edit does not support size overrides. Call again without size.",
+    );
+  });
+
   it("rejects edits when the provider cannot edit", () => {
     expect(findImageGenerationCapabilityIssue(sizeOnly, { count: 1, inputImageCount: 1 })).toBe(
       "test-provider does not support reference-image edits.",

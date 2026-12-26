@@ -180,6 +180,24 @@ describe("audio_say names why no voice can serve", () => {
     }
   });
 
+  it("reports a resting account in the pool by its real reason instead of missing from the pool", () => {
+    writePool("g1", "G1", ["openai:default", "brave:g1"]);
+    const restingStore = {
+      ...VOICE_STORE,
+      usageStats: {
+        "openai:default": { cooldownUntil: Date.now() + 60_000 },
+      },
+    } as unknown as AuthProfileStore;
+    const refusal = refusalOf(
+      resolveAudioSay({ agentId: "main", request: {} }, sayDeps(restingStore, { ...INSIDE, poolId: "g1" })),
+    );
+    expect(refusal.code).toBe("provider_not_connected");
+    expect(refusal.details).toEqual({ provider: "openai", reason: "unavailable" });
+    expect(refusal.message).toContain("OpenAI has no account that can serve right now");
+    expect(refusal.message).not.toContain("has no speech account");
+    expect(JSON.stringify(refusal)).not.toMatch(ACCOUNT_IDS);
+  });
+
   it("keeps today's words when no voice provider is connected anywhere", () => {
     const refusal = refusalOf(
       resolveAudioSay({ agentId: "main", request: {} }, sayDeps(EMPTY_STORE, { ...INSIDE, poolId: "g1" })),

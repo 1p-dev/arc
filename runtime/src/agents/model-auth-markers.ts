@@ -40,6 +40,12 @@ const KNOWN_ENV_API_KEY_MARKERS = new Set([
   ...AWS_SDK_ENV_MARKERS,
 ]);
 
+/** Whether a key is the stand-in a local server is connected with: it is no secret, and nothing is billed for it. */
+export function isLocalStandInApiKey(value: string): boolean {
+  const trimmed = value.trim();
+  return trimmed === OLLAMA_LOCAL_AUTH_MARKER || trimmed === CUSTOM_LOCAL_AUTH_MARKER;
+}
+
 export function isAwsSdkAuthMarker(value: string): boolean {
   return AWS_SDK_ENV_MARKERS.has(value.trim());
 }

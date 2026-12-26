@@ -18,6 +18,7 @@ import { isProfileInCooldown } from "../auth-profiles/usage.js";
 import { FailoverError } from "../failover-error.js";
 import { formatTerminalModelFailureForUser, isModelFallbackFailureError } from "../model-fallback-failure.js";
 import { runWithModelFallback } from "../model-fallback.js";
+import { noteTurnRunStarts } from "../no-answer/turn-acted.js";
 import {
   clearVirtualAccountAdaptersForTests,
   registerVirtualAccountAdapter,
@@ -877,15 +878,20 @@ describe("router model-scoped 429 isolation (T-1209)", () => {
           model: "gpt-6.2-astra",
           agentDir: tempDir,
           fallbacksOverride: [],
+          runId: "run-names-the-limit",
+          ownMessage: true,
           turnContext: { unattended: false, outside: false },
-          run: async (prov, model) =>
-            await callFakeRouter({
+          run: async (prov, model) => {
+            // As the embedded runner does: this turn did nothing before it was refused.
+            noteTurnRunStarts("run-names-the-limit", false);
+            return await callFakeRouter({
               provider: prov,
               model,
               profileId,
               store,
               agentDir: tempDir,
-            }),
+            });
+          },
         });
       } catch (err) {
         caught = err;
@@ -896,10 +902,24 @@ describe("router model-scoped 429 isolation (T-1209)", () => {
         continue;
       }
       const userMessage = formatTerminalModelFailureForUser(caught);
-      expect(userMessage).toContain(`${provider}/gpt-6.2-astra`);
-      expect(userMessage).toContain("(default)");
-      expect(userMessage).toMatch(/resets (?:on \d{4}-\d{2}-\d{2} )?at \d{2}:\d{2} UTC/);
-      expect(userMessage).toContain("pick another model");
+      if (provider === "player-one-provider") {
+        // A Player One plan has no such card: its failure keeps the walk's own words.
+        expect(userMessage).toContain(`${provider}/gpt-6.2-astra`);
+        expect(userMessage).toContain("(default)");
+        expect(userMessage).toMatch(/resets (?:on \d{4}-\d{2}-\d{2} )?at \d{2}:\d{2} UTC/);
+        expect(userMessage).toContain("pick another model");
+      } else {
+        expect(userMessage).toContain("gpt-6.2-astra can't answer right now");
+        expect(userMessage).toMatch(
+          /Your .+ account: usage limit for this model reached, back (?:on \d{4}-\d{2}-\d{2} )?at \d{2}:\d{2} UTC\./,
+        );
+        expect(userMessage).toContain("Send your message again after that, or pick another model.");
+        // Which connection the model and the account are on stands in the card.
+        expect(caught.presentation.noAnswer).toMatchObject({
+          model: { ref: `${provider}/gpt-6.2-astra` },
+          accounts: [{ profileId, reason: "usage_limit", scope: "model", resetAt: expect.any(Number) }],
+        });
+      }
 
       // Unavailable-account wording also names the model rather than blaming the whole account.
       const unavailable = describeUnavailableAccounts({

@@ -35,6 +35,7 @@ vi.mock("../gateway/call.js", () => ({
 }));
 
 vi.mock("../infra/agent-events.js", () => ({
+  QUEUED_LIFECYCLE_PHASE: "queued",
   onAgentEvent: vi.fn().mockReturnValue(() => {}),
 }));
 

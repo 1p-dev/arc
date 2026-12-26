@@ -40,12 +40,9 @@ import * as fs from "fs/promises";
 import { createHash } from "node:crypto";
 import { StringDecoder } from "node:string_decoder";
 import * as path from "path";
-import {
-  playerOneStatePath as statePath,
-  resolvePlayerOneConfigHome as getConfigHome,
-  resolvePlayerOneCustomSkillsDir as getCustomSkillsDir,
-} from "../../canon/paths.js";
+import { resolvePlayerOneCustomSkillsDir as getCustomSkillsDir } from "../../canon/paths.js";
 import { writeFileAtomic } from "../../infra/atomic-write.js";
+import { decodeUtf8ForEdit } from "../../infra/utf8-text-edit.js";
 import {
   SKILL_NOTES_MAX_BYTES,
   checkSkillNotesLimit,
@@ -119,6 +116,24 @@ async function readIfExists(p: string): Promise<string | null> {
   }
 }
 
+/**
+ * The notes an entry is about to be added to, or null when there are none yet.
+ * Unlike a read for display, a file that is there and cannot be read, or is not
+ * UTF-8, throws: the entry would otherwise be written over it.
+ */
+async function readNotesForAppend(notesPath: string): Promise<string | null> {
+  let bytes: Buffer;
+  try {
+    bytes = await fs.readFile(notesPath);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+      return null;
+    }
+    throw error;
+  }
+  return decodeUtf8ForEdit(bytes, `${path.basename(path.dirname(notesPath))}/NOTES.md`);
+}
+
 /** Shared home for a skill's notes: `~/.1p/custom-skills/<name>/`. */
 export function sharedSkillNotesDir(skillName: string): string {
   return path.join(getCustomSkillsDir(), skillName);
@@ -174,7 +189,9 @@ export async function readSkillNoteSources(
 /** Strip the leading `- <date> [<kind>]` boilerplate so dedup compares the lesson text only. */
 export function extractLessonBody(line: string): string | null {
   const trimmed = line.trim();
-  if (!trimmed.startsWith("-")) return null;
+  if (!trimmed.startsWith("-")) {
+    return null;
+  }
   // Remove leading "- ", optional date, optional [kind]
   return trimmed
     .replace(/^-\s*/, "")
@@ -202,9 +219,15 @@ export function lessonOverlap(a: string, b: string): number {
   const tokenise = (s: string) => new Set(s.split(/[^a-z0-9_]+/i).filter((t) => t.length >= 3));
   const setA = tokenise(a);
   const setB = tokenise(b);
-  if (setA.size === 0 || setB.size === 0) return 0;
+  if (setA.size === 0 || setB.size === 0) {
+    return 0;
+  }
   let intersect = 0;
-  for (const t of setA) if (setB.has(t)) intersect++;
+  for (const t of setA) {
+    if (setB.has(t)) {
+      intersect++;
+    }
+  }
   const union = setA.size + setB.size - intersect;
   return union === 0 ? 0 : intersect / union;
 }
@@ -212,13 +235,21 @@ export function lessonOverlap(a: string, b: string): number {
 /** True when a near-identical lesson already exists in any of `contents`. */
 function isDuplicateLesson(entry: string, contents: Array<string | null>): boolean {
   const lessonBody = extractLessonBody(entry);
-  if (!lessonBody) return false;
+  if (!lessonBody) {
+    return false;
+  }
   for (const existing of contents) {
-    if (!existing) continue;
+    if (!existing) {
+      continue;
+    }
     for (const line of existing.split("\n")) {
       const lineBody = extractLessonBody(line);
-      if (!lineBody) continue;
-      if (lessonOverlap(lessonBody, lineBody) >= 0.6) return true;
+      if (!lineBody) {
+        continue;
+      }
+      if (lessonOverlap(lessonBody, lineBody) >= 0.6) {
+        return true;
+      }
     }
   }
   return false;
@@ -252,7 +283,7 @@ export async function appendSkillNote(
 ): Promise<SkillNoteWriteResult> {
   const notesPath = path.join(dir, "NOTES.md");
   return withFileLock(notesPath, async () => {
-    const existing = await readIfExists(notesPath);
+    const existing = await readNotesForAppend(notesPath);
     if (isDuplicateLesson(entry, [existing, ...dedupAgainst])) {
       return { written: false, reason: "duplicate_lesson_recent", path: notesPath };
     }
@@ -330,10 +361,14 @@ function withFileLock<T>(key: string, fn: () => Promise<T>): Promise<T> {
   // and drop the entry once this is the last writer to bound the map.
   const tail = run.then(
     () => {
-      if (fileLocks.get(key) === tail) fileLocks.delete(key);
+      if (fileLocks.get(key) === tail) {
+        fileLocks.delete(key);
+      }
     },
     () => {
-      if (fileLocks.get(key) === tail) fileLocks.delete(key);
+      if (fileLocks.get(key) === tail) {
+        fileLocks.delete(key);
+      }
     },
   );
   fileLocks.set(key, tail);
@@ -380,13 +415,19 @@ function parseEntryDateIso(line: string): string | null {
   const friendly = line.match(/^-\s*([A-Za-z]{3,9})\s+(\d{1,2})(?:st|nd|rd|th)?\s+(\d{4})/);
   if (friendly) {
     const month = MONTH_NUMBER[friendly[1].slice(0, 3).toLowerCase()];
-    if (!month) return null;
+    if (!month) {
+      return null;
+    }
     candidate = `${friendly[3]}-${month}-${friendly[2].padStart(2, "0")}`;
   } else {
     const iso = line.match(/^-\s*(\d{4}-\d{2}-\d{2})/);
-    if (iso) candidate = iso[1];
+    if (iso) {
+      candidate = iso[1];
+    }
   }
-  if (!candidate) return null;
+  if (!candidate) {
+    return null;
+  }
   return Number.isNaN(Date.parse(candidate)) ? null : candidate;
 }
 
@@ -402,7 +443,9 @@ function parseNoteEntries(content: string): NoteEntry[] {
   let current: string[] = [];
   const flush = () => {
     const text = current.join("\n").trimEnd();
-    if (text.trim()) entries.push({ text, date: parseEntryDate(text.trimStart()) });
+    if (text.trim()) {
+      entries.push({ text, date: parseEntryDate(text.trimStart()) });
+    }
     current = [];
   };
   for (const line of content.split("\n")) {
@@ -433,10 +476,16 @@ export function mergeNoteContents(existing: string, incoming: string): string {
   // Stable sort: dated entries newest-first, undated ones after them.
   const sorted = combined
     .map((e, i) => ({ ...e, i }))
-    .sort((a, b) => {
-      if (a.date === null && b.date === null) return a.i - b.i;
-      if (a.date === null) return 1;
-      if (b.date === null) return -1;
+    .toSorted((a, b) => {
+      if (a.date === null && b.date === null) {
+        return a.i - b.i;
+      }
+      if (a.date === null) {
+        return 1;
+      }
+      if (b.date === null) {
+        return -1;
+      }
       return b.date - a.date || a.i - b.i;
     });
   return sorted.map((e) => e.text).join("\n") + "\n";
@@ -474,9 +523,13 @@ export function readSkillNoteEntries(content: string): SkillNoteEntry[] {
     const line = entry.text.trimStart();
     const date = parseEntryDateIso(line);
     let text = line.replace(/^-\s*/, "");
-    if (date) text = text.replace(ENTRY_DATE_PREFIX, "");
+    if (date) {
+      text = text.replace(ENTRY_DATE_PREFIX, "");
+    }
     text = text.trim();
-    if (text) entries.push({ text, date });
+    if (text) {
+      entries.push({ text, date });
+    }
   }
   return entries;
 }
@@ -495,9 +548,13 @@ export function groupSkillNoteSources(sources: SkillNoteSources): SkillNoteSourc
     ["project", sources.project],
   ];
   for (const [kind, content] of homes) {
-    if (!content?.trim()) continue;
+    if (!content?.trim()) {
+      continue;
+    }
     const entries = readSkillNoteEntries(content);
-    if (entries.length > 0) groups.push({ kind, entries });
+    if (entries.length > 0) {
+      groups.push({ kind, entries });
+    }
   }
   return groups;
 }

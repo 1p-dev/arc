@@ -22,6 +22,7 @@ import {
 } from "node:fs";
 import { basename, dirname, join, sep } from "node:path";
 import { relativeWithin } from "../../canon/paths.js";
+import { decodeUtf8ForEdit } from "../../infra/utf8-text-edit.js";
 import { copyPinnedTree } from "../../workspaces/pinned-copy.js";
 import {
   assertEntryName,
@@ -205,12 +206,27 @@ export function flowEntryExistsSync(rootDir: string, entryPath: string): boolean
   }
 }
 
+/** Read a flow file as text to look at. One about to be changed and written back is `readContainedFlowFileForEditSync`. */
+export function readContainedFlowFileSync(rootDir: string, filePath: string): string | null {
+  return readContainedFlowFileBytesSync(rootDir, filePath)?.toString("utf8") ?? null;
+}
+
 /**
- * Read a UTF-8 regular file inside `rootDir` without following symlinks on any
+ * Read a flow file that is about to be changed in part and written back: one
+ * that is not UTF-8 throws `FileNotUtf8Error`, since writing it back would
+ * replace its bytes. Named by its flow's folder, never by a host path.
+ */
+export function readContainedFlowFileForEditSync(rootDir: string, filePath: string): string | null {
+  const bytes = readContainedFlowFileBytesSync(rootDir, filePath);
+  return bytes && decodeUtf8ForEdit(bytes, `${basename(dirname(filePath))}/${basename(filePath)}`);
+}
+
+/**
+ * Read a regular file inside `rootDir` without following symlinks on any
  * parent segment or the file itself, and refusing hard links (`nlink > 1`).
  * Returns `null` when the file or an ancestor directory does not exist.
  */
-export function readContainedFlowFileSync(rootDir: string, filePath: string): string | null {
+function readContainedFlowFileBytesSync(rootDir: string, filePath: string): Buffer | null {
   let openedDir: { rootReal: string; pin: PinnedDirectory };
   try {
     openedDir = openContainedFlowDirSync(rootDir, dirname(filePath));
@@ -235,7 +251,7 @@ export function readContainedFlowFileSync(rootDir: string, filePath: string): st
       throw error;
     }
     try {
-      return readDescriptorRangeSync(held.fd, 0, held.stat.size).toString("utf8");
+      return readDescriptorRangeSync(held.fd, 0, held.stat.size);
     } finally {
       closeSync(held.fd);
     }

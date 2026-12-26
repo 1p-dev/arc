@@ -15,13 +15,25 @@ const hoisted = vi.hoisted(() => {
   const runningTurnOffersSteering = vi.fn();
   const steerTurn = vi.fn();
   const hasLiveTurn = vi.fn(() => false);
+  const isSettingUpTurn = vi.fn((_sessionKey: string) => false);
+  const absentComputerNameOf = vi.fn((): string | undefined => undefined);
   return {
     hasLiveTurn,
+    isSettingUpTurn,
+    absentComputerNameOf,
     resolveSession,
     hasRunningTurn,
     runningTurnOffersSteering,
     steerTurn,
-    manager: { resolveSession, hasRunningTurn, hasLiveTurn, runningTurnOffersSteering, steerTurn },
+    manager: {
+      resolveSession,
+      hasRunningTurn,
+      hasLiveTurn,
+      isSettingUpTurn,
+      absentComputerNameOf,
+      runningTurnOffersSteering,
+      steerTurn,
+    },
     readTurnOrigin: vi.fn(),
     readHarnessTurnOrigin: vi.fn(),
     harnessTurnOutsideRefusal: vi.fn(),
@@ -41,6 +53,7 @@ vi.mock("./control-plane/harness-turn-origin.js", () => ({
 }));
 vi.mock("../agents/turn-origin.js", () => ({
   readTurnOrigin: hoisted.readTurnOrigin,
+  operatorJoinsRun: () => () => {},
 }));
 vi.mock("../agents/harness-permissions/index.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../agents/harness-permissions/index.js")>()),
@@ -91,6 +104,8 @@ function readyHarness(): void {
 beforeEach(() => {
   vi.clearAllMocks();
   hoisted.hasLiveTurn.mockReturnValue(false);
+  hoisted.isSettingUpTurn.mockReset().mockReturnValue(false);
+  hoisted.absentComputerNameOf.mockReturnValue(undefined);
   hoisted.readAcpSessionEntry.mockReturnValue(undefined);
   hoisted.scheduledHarnessTurnRefusal.mockResolvedValue(undefined);
   hoisted.harnessAgentUseRefusal.mockResolvedValue(undefined);
@@ -550,6 +565,13 @@ describe("harnessDeliveryOutlook", () => {
     expect(await outlook()).toEqual({ queued: "busy" });
   });
 
+  it("a harness whose computer is not connected says the message waits for that computer, unless a turn still runs", async () => {
+    hoisted.absentComputerNameOf.mockReturnValue("work-pc");
+    expect(await outlook()).toBe("joins-turn");
+    hoisted.hasRunningTurn.mockReturnValue(false);
+    expect(await outlook()).toEqual({ queued: "computer_away", computerName: "work-pc" });
+  });
+
   it("an idle harness or no harness says nothing", async () => {
     hoisted.hasRunningTurn.mockReturnValue(false);
     expect(await outlook()).toBeUndefined();
@@ -638,6 +660,49 @@ describe("steerIntoHarnessTurnWhenItStarts", () => {
     );
     expect(time.now()).toBeGreaterThanOrEqual(HARNESS_STEER_ARM_MAX_MS);
     expect(time.now()).toBeLessThan(HARNESS_STEER_ARM_MAX_MS + 1_000);
+  });
+
+  it("stays armed for as long as the turn is being set up, past the bound, then joins it", async () => {
+    const time = clock();
+    const setUpMs = HARNESS_STEER_ARM_MAX_MS * 3;
+    hoisted.isSettingUpTurn.mockImplementation(() => time.now() < setUpMs);
+    hoisted.hasRunningTurn.mockImplementation(() => time.now() >= setUpMs);
+    await expect(steerIntoHarnessTurnWhenItStarts(steerInput(), { turnComing: () => true, ...time })).resolves.toBe(
+      "injected",
+    );
+    expect(time.now()).toBeGreaterThanOrEqual(setUpMs);
+    expect(hoisted.steerTurn).toHaveBeenCalledTimes(1);
+  });
+
+  it("offers nothing to a turn whose session is there but whose prompt has not gone", async () => {
+    const time = clock();
+    hoisted.isSettingUpTurn.mockImplementation(() => time.now() < 400);
+    hoisted.steerTurn.mockImplementation(async () => {
+      expect(time.now()).toBeGreaterThanOrEqual(400);
+      return "injected";
+    });
+    await expect(steerIntoHarnessTurnWhenItStarts(steerInput(), { turnComing: () => true, ...time })).resolves.toBe(
+      "injected",
+    );
+    expect(hoisted.steerTurn).toHaveBeenCalledTimes(1);
+  });
+
+  it("a harness whose turn is being set up has not said yet whether it takes messages", async () => {
+    hoisted.runningTurnOffersSteering.mockReturnValue(false);
+    hoisted.isSettingUpTurn.mockReturnValue(true);
+    await expect(steerIntoHarnessTurn(steerInput())).resolves.toBe("no-turn");
+  });
+
+  it("joins nothing once its message was taken back", async () => {
+    const time = clock();
+    hoisted.hasRunningTurn.mockImplementation(() => time.now() >= 400);
+    await expect(
+      steerIntoHarnessTurnWhenItStarts(
+        { ...steerInput(), withdrawn: () => time.now() >= 400 },
+        { turnComing: () => true, ...time },
+      ),
+    ).resolves.toBe("no-turn");
+    expect(hoisted.steerTurn).not.toHaveBeenCalled();
   });
 
   it("does not wait on a refusal: only a missing turn is waited out", async () => {

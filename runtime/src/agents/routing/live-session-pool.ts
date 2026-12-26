@@ -1,8 +1,10 @@
 import { resolveSessionEntryByKey } from "../../config/sessions/store.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
+import { UNREADABLE_PROJECT_ID } from "../../projects/pool-read.js";
 import { getSessionProjectId } from "../../projects/store.js";
 import { resolveActivePoolForContext, sessionRowPoolInput, type ActivePoolResolutionDeps } from "./active-pool.js";
 import { DEFAULT_ACCOUNT_POOL_ID } from "./pools-store.js";
+import { payingPoolIdOf } from "./session-pool-rule.js";
 
 /**
  * Whether two active pool refs denote the same pool: `undefined`, empty, and
@@ -22,7 +24,8 @@ export function sameActivePoolId(a: string | undefined, b: string | undefined): 
  * `routing(action="assign_pool", scope="session")` followed by
  * `models(action="switch")`), an O(1) point-read picks up the updated `poolId`
  * from `sessions.db` so the fallback walk and resumed attempt use the live pool
- * instead of the stale turn-start snapshot.
+ * instead of the stale turn-start snapshot. Pools that cannot be read then give the
+ * id that refuses every stored account, so the switch stops the turn.
  */
 export function resolveLiveSessionPoolId(
   params: {
@@ -68,16 +71,18 @@ export function resolveLiveSessionPoolId(
         const readProject = deps?.readSessionProjectId ?? getSessionProjectId;
         return readProject(sessionKey)?.trim() || undefined;
       } catch {
-        return undefined;
+        return UNREADABLE_PROJECT_ID;
       }
     })();
 
-  return resolveActivePoolForContext(
-    {
-      ...sessionRowPoolInput(entry),
-      agentId: params.agentId,
-      projectId,
-    },
-    deps?.poolDeps,
-  ).poolId;
+  return payingPoolIdOf(
+    resolveActivePoolForContext(
+      {
+        ...sessionRowPoolInput(entry),
+        agentId: params.agentId,
+        projectId,
+      },
+      deps?.poolDeps,
+    ),
+  );
 }

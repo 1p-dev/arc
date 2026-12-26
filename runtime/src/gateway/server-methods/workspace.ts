@@ -90,22 +90,49 @@ import {
 import { revalidateWorkspaceCommit } from "../../workspaces/tools/shared.js";
 import { buildZipFromDir, summarizeDirForZip } from "../../workspaces/zip-builder.js";
 import { signWorkspaceFileUrlForClient } from "../workspace-sign-url.js";
-import type { GatewayRequestHandlers, RespondFn } from "./types.js";
+import { isOwnerOperatorCaller } from "./agent-config-writer.js";
+import type { GatewayClient, GatewayRequestHandlers, RespondFn } from "./types.js";
 
 /**
- * Engram's agent workspace is fixed: every file MUTATION refuses, and
- * `workspace.files.crossMove` checks both ends so its files cannot be moved out
- * either. The refusal travels in the payload, like most of this module's.
+ * Engram's agent workspace is fixed, and any agent workspace (`kind: "agent"` or `agentId`)
+ * may only be mutated by an owner connection. Every file MUTATION refuses, and
+ * `workspace.files.crossMove` checks both ends so files cannot be moved out either.
  */
-function refuseEngramWorkspaceMutation(workspace: { agentId?: string | null }, respond: RespondFn): boolean {
-  if (workspace.agentId !== ENGRAM_AGENT_ID) {
-    return false;
+function refuseEngramWorkspaceMutation(
+  workspace: { kind?: string; agentId?: string | null },
+  respond: RespondFn,
+  client?: GatewayClient | null,
+): boolean {
+  if (workspace.agentId === ENGRAM_AGENT_ID) {
+    respond(false, {
+      error: "protected_system_agent",
+      message: "Engram's agent workspace is fixed. Configure only its Model Router rule.",
+    });
+    return true;
   }
-  respond(false, {
-    error: "protected_system_agent",
-    message: "Engram's agent workspace is fixed. Configure only its Model Router rule.",
-  });
-  return true;
+  if (client && !isOwnerOperatorCaller(client)) {
+    respond(false, {
+      error: "owner_only",
+      message: "Only an owner connection may modify workspace files.",
+    });
+    return true;
+  }
+  return false;
+}
+
+function refuseNonOwnerAgentWorkspaceRead(
+  workspace: { kind?: string; agentId?: string | null },
+  respond: RespondFn,
+  client?: GatewayClient | null,
+): boolean {
+  if (client && (workspace.kind === "agent" || Boolean(workspace.agentId)) && !isOwnerOperatorCaller(client)) {
+    respond(false, {
+      error: "owner_only",
+      message: "Only an owner connection may read an agent workspace.",
+    });
+    return true;
+  }
+  return false;
 }
 
 /**
@@ -201,7 +228,11 @@ function guardedFileBrowserCheck(
 }
 
 export const workspaceHandlers: GatewayRequestHandlers = {
-  "workspace.remotes.list": async ({ params, respond }) => {
+  "workspace.remotes.list": async ({ params, respond, client }) => {
+    if (client && !isOwnerOperatorCaller(client)) {
+      respond(false, { error: "owner_only", message: "Only an owner connection may list workspace remotes." });
+      return;
+    }
     const { jobId, projectId } = (params ?? {}) as { jobId?: string; projectId?: string };
     try {
       const result = await workspaceRemotesList({ jobId, projectId });
@@ -210,7 +241,11 @@ export const workspaceHandlers: GatewayRequestHandlers = {
       respond(false, { error: "workspace_remotes_list_failed", message: parseSyncError(error) });
     }
   },
-  "workspace.remotes.disconnect": async ({ params, respond }) => {
+  "workspace.remotes.disconnect": async ({ params, respond, client }) => {
+    if (client && !isOwnerOperatorCaller(client)) {
+      respond(false, { error: "owner_only", message: "Only an owner connection may disconnect workspace remotes." });
+      return;
+    }
     const { jobId, remoteId, removeConfig, projectId } = params as {
       jobId?: string;
       remoteId: string;
@@ -224,7 +259,11 @@ export const workspaceHandlers: GatewayRequestHandlers = {
       respond(false, { error: "workspace_remotes_disconnect_failed", message: parseSyncError(error) });
     }
   },
-  "workspace.sync": async ({ params, respond }) => {
+  "workspace.sync": async ({ params, respond, client }) => {
+    if (client && !isOwnerOperatorCaller(client)) {
+      respond(false, { error: "owner_only", message: "Only an owner connection may sync workspaces." });
+      return;
+    }
     const { jobId, remoteId, direction, subPath, projectId } = params as {
       jobId: string;
       remoteId: string;
@@ -268,7 +307,11 @@ export const workspaceHandlers: GatewayRequestHandlers = {
       respond(false, { error: "workspace_providers_list_failed", message: parseSyncError(error) });
     }
   },
-  "workspace.remote.connectForm": async ({ params, respond }) => {
+  "workspace.remote.connectForm": async ({ params, respond, client }) => {
+    if (client && !isOwnerOperatorCaller(client)) {
+      respond(false, { error: "owner_only", message: "Only an owner connection may connect workspace remotes." });
+      return;
+    }
     const { provider, values, label, jobId } = params as {
       provider: FormProvider;
       values: Record<string, string>;
@@ -282,7 +325,11 @@ export const workspaceHandlers: GatewayRequestHandlers = {
       respond(false, { error: "workspace_connect_form_failed", message: parseSyncError(error) });
     }
   },
-  "workspace.sharepoint.sites.list": async ({ params, respond }) => {
+  "workspace.sharepoint.sites.list": async ({ params, respond, client }) => {
+    if (client && !isOwnerOperatorCaller(client)) {
+      respond(false, { error: "owner_only", message: "Only an owner connection may list SharePoint sites." });
+      return;
+    }
     const { remoteId, query, projectId } = params as { remoteId: string; query?: string; projectId?: string };
     try {
       const result = await workspaceSharePointSitesList({ remoteId, query, projectId });
@@ -291,7 +338,11 @@ export const workspaceHandlers: GatewayRequestHandlers = {
       respond(false, { error: "workspace_sharepoint_sites_failed", message: parseSyncError(error) });
     }
   },
-  "workspace.sharepoint.attach": async ({ params, respond }) => {
+  "workspace.sharepoint.attach": async ({ params, respond, client }) => {
+    if (client && !isOwnerOperatorCaller(client)) {
+      respond(false, { error: "owner_only", message: "Only an owner connection may attach SharePoint sites." });
+      return;
+    }
     const { remoteId, siteId, projectId } = params as { remoteId: string; siteId: string; projectId?: string };
     try {
       const result = await workspaceSharePointSiteAttach({ remoteId, siteId, projectId });
@@ -300,7 +351,11 @@ export const workspaceHandlers: GatewayRequestHandlers = {
       respond(false, { error: "workspace_sharepoint_attach_failed", message: parseSyncError(error) });
     }
   },
-  "workspace.create": async ({ params, respond }) => {
+  "workspace.create": async ({ params, respond, client }) => {
+    if (client && !isOwnerOperatorCaller(client)) {
+      respond(false, { error: "owner_only", message: "Only an owner connection may create workspaces." });
+      return;
+    }
     const { name, description, isManual, projectIds } = params as {
       name: string;
       description?: string;
@@ -363,7 +418,11 @@ export const workspaceHandlers: GatewayRequestHandlers = {
       respond(false, { error: "workspace_get_default_failed", message: (error as Error).message });
     }
   },
-  "workspace.setDefault": async ({ params, respond }) => {
+  "workspace.setDefault": async ({ params, respond, client }) => {
+    if (client && !isOwnerOperatorCaller(client)) {
+      respond(false, { error: "owner_only", message: "Only an owner connection may set the default workspace." });
+      return;
+    }
     const { id } = params as { id: string };
     try {
       const result = await workspaceSetDefault(id);
@@ -372,7 +431,11 @@ export const workspaceHandlers: GatewayRequestHandlers = {
       respond(false, { error: "workspace_set_default_failed", message: (error as Error).message });
     }
   },
-  "workspace.pin": async ({ params, respond }) => {
+  "workspace.pin": async ({ params, respond, client }) => {
+    if (client && !isOwnerOperatorCaller(client)) {
+      respond(false, { error: "owner_only", message: "Only an owner connection may pin workspaces." });
+      return;
+    }
     const { id, pinned } = params as { id: string; pinned: boolean };
     try {
       const result = await workspaceSetPinned(id, pinned);
@@ -381,7 +444,11 @@ export const workspaceHandlers: GatewayRequestHandlers = {
       respond(false, { error: "workspace_pin_failed", message: (error as Error).message });
     }
   },
-  "workspace.touch": async ({ params, respond }) => {
+  "workspace.touch": async ({ params, respond, client }) => {
+    if (client && !isOwnerOperatorCaller(client)) {
+      respond(false, { error: "owner_only", message: "Only an owner connection may touch workspaces." });
+      return;
+    }
     const { id } = params as { id: string };
     try {
       await workspaceTouch(id);
@@ -390,7 +457,11 @@ export const workspaceHandlers: GatewayRequestHandlers = {
       respond(false, { error: "workspace_touch_failed", message: (error as Error).message });
     }
   },
-  "workspace.delete": async ({ params, respond }) => {
+  "workspace.delete": async ({ params, respond, client }) => {
+    if (client && !isOwnerOperatorCaller(client)) {
+      respond(false, { error: "owner_only", message: "Only an owner connection may delete workspaces." });
+      return;
+    }
     const { id } = params as { id: string };
     try {
       const result = await workspaceDelete(id);
@@ -399,7 +470,11 @@ export const workspaceHandlers: GatewayRequestHandlers = {
       respond(false, { error: "workspace_delete_failed", message: (error as Error).message });
     }
   },
-  "workspace.mount.preflight": async ({ params, respond }) => {
+  "workspace.mount.preflight": async ({ params, respond, client }) => {
+    if (client && !isOwnerOperatorCaller(client)) {
+      respond(false, { error: "owner_only", message: "Only an owner connection may check workspace mount preflight." });
+      return;
+    }
     const { workspaceId, remoteId, remotePaths, direction, projectId } = params as {
       workspaceId: string;
       remoteId: string;
@@ -423,7 +498,11 @@ export const workspaceHandlers: GatewayRequestHandlers = {
       });
     }
   },
-  "workspace.mount.add": async ({ params, respond }) => {
+  "workspace.mount.add": async ({ params, respond, client }) => {
+    if (client && !isOwnerOperatorCaller(client)) {
+      respond(false, { error: "owner_only", message: "Only an owner connection may add workspace mounts." });
+      return;
+    }
     const { workspaceId, remoteId, remotePath, localSubPath, direction, label, projectId, capacityConfirmed } =
       params as {
         workspaceId: string;
@@ -455,7 +534,11 @@ export const workspaceHandlers: GatewayRequestHandlers = {
       respond(false, { error: "workspace_mount_add_failed", message: (error as Error).message });
     }
   },
-  "workspace.mount.remove": async ({ params, respond }) => {
+  "workspace.mount.remove": async ({ params, respond, client }) => {
+    if (client && !isOwnerOperatorCaller(client)) {
+      respond(false, { error: "owner_only", message: "Only an owner connection may remove workspace mounts." });
+      return;
+    }
     const { workspaceId, mountId } = params as { workspaceId: string; mountId: string };
     try {
       const result = await workspaceMountRemove({ workspaceId, mountId });
@@ -473,7 +556,11 @@ export const workspaceHandlers: GatewayRequestHandlers = {
       respond(false, { error: "workspace_mount_list_failed", message: (error as Error).message });
     }
   },
-  "workspace.syncAll": async ({ params, respond }) => {
+  "workspace.syncAll": async ({ params, respond, client }) => {
+    if (client && !isOwnerOperatorCaller(client)) {
+      respond(false, { error: "owner_only", message: "Only an owner connection may sync workspaces." });
+      return;
+    }
     const { workspaceId, jobId, mountId } = params as {
       workspaceId: string;
       jobId?: string;
@@ -490,7 +577,7 @@ export const workspaceHandlers: GatewayRequestHandlers = {
       respond(false, { error: "workspace_sync_all_failed", message: parseSyncError(error) });
     }
   },
-  "workspace.files.list": async ({ params, respond }) => {
+  "workspace.files.list": async ({ params, respond, client }) => {
     const { workspaceId, path, includeHidden } = params as {
       workspaceId: string;
       path?: string;
@@ -499,6 +586,9 @@ export const workspaceHandlers: GatewayRequestHandlers = {
     const ws = await workspaceGet(workspaceId);
     if (!ws) {
       respond(false, { error: "not_found", message: `Workspace ${workspaceId} not found.` });
+      return;
+    }
+    if (refuseNonOwnerAgentWorkspaceRead(ws, respond, client)) {
       return;
     }
     try {
@@ -511,7 +601,7 @@ export const workspaceHandlers: GatewayRequestHandlers = {
       respond(false, { error: "workspace_error", message: workspaceErrorMessage(error) });
     }
   },
-  "workspace.files.search": async ({ params, respond }) => {
+  "workspace.files.search": async ({ params, respond, client }) => {
     const { workspaceId, query, path, limit } = params as {
       workspaceId: string;
       query: string;
@@ -521,6 +611,9 @@ export const workspaceHandlers: GatewayRequestHandlers = {
     const ws = await workspaceGet(workspaceId);
     if (!ws) {
       respond(false, { error: "not_found", message: `Workspace ${workspaceId} not found.` });
+      return;
+    }
+    if (refuseNonOwnerAgentWorkspaceRead(ws, respond, client)) {
       return;
     }
     try {
@@ -551,11 +644,14 @@ export const workspaceHandlers: GatewayRequestHandlers = {
     }
     respond(true, { url: result.url });
   },
-  "workspace.files.download": async ({ params, respond }) => {
+  "workspace.files.download": async ({ params, respond, client }) => {
     const { workspaceId, path } = params as { workspaceId: string; path: string };
     const ws = await workspaceGet(workspaceId);
     if (!ws) {
       respond(false, { error: "not_found", message: `Workspace ${workspaceId} not found.` });
+      return;
+    }
+    if (refuseNonOwnerAgentWorkspaceRead(ws, respond, client)) {
       return;
     }
     try {
@@ -574,11 +670,14 @@ export const workspaceHandlers: GatewayRequestHandlers = {
       respond(false, { error: "workspace_error", message: workspaceErrorMessage(error) });
     }
   },
-  "workspace.files.downloadDir": async ({ params, respond }) => {
+  "workspace.files.downloadDir": async ({ params, respond, client }) => {
     const { workspaceId, path: dirPath } = params as { workspaceId: string; path?: string };
     const ws = await workspaceGet(workspaceId);
     if (!ws) {
       respond(false, { error: "not_found", message: `Workspace ${workspaceId} not found.` });
+      return;
+    }
+    if (refuseNonOwnerAgentWorkspaceRead(ws, respond, client)) {
       return;
     }
     try {
@@ -614,11 +713,14 @@ export const workspaceHandlers: GatewayRequestHandlers = {
       respond(false, { error: "workspace_error", message: "The folder could not be read." });
     }
   },
-  "workspace.files.dirSummary": async ({ params, respond }) => {
+  "workspace.files.dirSummary": async ({ params, respond, client }) => {
     const { workspaceId, path: dirPath } = params as { workspaceId: string; path?: string };
     const ws = await workspaceGet(workspaceId);
     if (!ws) {
       respond(false, { error: "not_found", message: `Workspace ${workspaceId} not found.` });
+      return;
+    }
+    if (refuseNonOwnerAgentWorkspaceRead(ws, respond, client)) {
       return;
     }
     try {
@@ -649,7 +751,7 @@ export const workspaceHandlers: GatewayRequestHandlers = {
       respond(false, { error: "workspace_error", message: "The folder could not be read." });
     }
   },
-  "workspace.files.upload": async ({ params, respond }) => {
+  "workspace.files.upload": async ({ params, respond, client }) => {
     const { workspaceId, path, contentBase64, overwrite } = params as {
       workspaceId: string;
       path: string;
@@ -661,7 +763,7 @@ export const workspaceHandlers: GatewayRequestHandlers = {
       respond(false, { error: "not_found", message: `Workspace ${workspaceId} not found.` });
       return;
     }
-    if (refuseEngramWorkspaceMutation(ws, respond)) {
+    if (refuseEngramWorkspaceMutation(ws, respond, client)) {
       return;
     }
     // The agent page saves AGENTS.md and ROLE.md through here. An always-on
@@ -703,14 +805,14 @@ export const workspaceHandlers: GatewayRequestHandlers = {
       respond(false, { error: "workspace_error", message: workspaceErrorMessage(error) });
     }
   },
-  "workspace.files.mkdir": async ({ params, respond }) => {
+  "workspace.files.mkdir": async ({ params, respond, client }) => {
     const { workspaceId, path } = params as { workspaceId: string; path: string };
     const ws = await workspaceGet(workspaceId);
     if (!ws) {
       respond(false, { error: "not_found", message: `Workspace ${workspaceId} not found.` });
       return;
     }
-    if (refuseEngramWorkspaceMutation(ws, respond)) {
+    if (refuseEngramWorkspaceMutation(ws, respond, client)) {
       return;
     }
     try {
@@ -722,14 +824,14 @@ export const workspaceHandlers: GatewayRequestHandlers = {
       respond(false, { error: "workspace_error", message: workspaceErrorMessage(error) });
     }
   },
-  "workspace.files.delete": async ({ params, respond }) => {
+  "workspace.files.delete": async ({ params, respond, client }) => {
     const { workspaceId, path } = params as { workspaceId: string; path: string };
     const ws = await workspaceGet(workspaceId);
     if (!ws) {
       respond(false, { error: "not_found", message: `Workspace ${workspaceId} not found.` });
       return;
     }
-    if (refuseEngramWorkspaceMutation(ws, respond)) {
+    if (refuseEngramWorkspaceMutation(ws, respond, client)) {
       return;
     }
     const protectedRefusal = destructiveProtectionRefusal(ws, path, "deleted");
@@ -746,14 +848,14 @@ export const workspaceHandlers: GatewayRequestHandlers = {
       respond(false, { error: "workspace_error", message: workspaceErrorMessage(error) });
     }
   },
-  "workspace.files.rename": async ({ params, respond }) => {
+  "workspace.files.rename": async ({ params, respond, client }) => {
     const { workspaceId, path, newName } = params as { workspaceId: string; path: string; newName: string };
     const ws = await workspaceGet(workspaceId);
     if (!ws) {
       respond(false, { error: "not_found", message: `Workspace ${workspaceId} not found.` });
       return;
     }
-    if (refuseEngramWorkspaceMutation(ws, respond)) {
+    if (refuseEngramWorkspaceMutation(ws, respond, client)) {
       return;
     }
     const protectedRefusal = destructiveProtectionRefusal(ws, path, "renamed");
@@ -770,14 +872,14 @@ export const workspaceHandlers: GatewayRequestHandlers = {
       respond(false, { error: "workspace_error", message: workspaceErrorMessage(error) });
     }
   },
-  "workspace.files.move": async ({ params, respond }) => {
+  "workspace.files.move": async ({ params, respond, client }) => {
     const { workspaceId, path, destPath } = params as { workspaceId: string; path: string; destPath: string };
     const ws = await workspaceGet(workspaceId);
     if (!ws) {
       respond(false, { error: "not_found", message: `Workspace ${workspaceId} not found.` });
       return;
     }
-    if (refuseEngramWorkspaceMutation(ws, respond)) {
+    if (refuseEngramWorkspaceMutation(ws, respond, client)) {
       return;
     }
     const protectedRefusal = destructiveProtectionRefusal(ws, path, "moved");
@@ -794,7 +896,7 @@ export const workspaceHandlers: GatewayRequestHandlers = {
       respond(false, { error: "workspace_error", message: workspaceErrorMessage(error) });
     }
   },
-  "workspace.files.copy": async ({ params, respond }) => {
+  "workspace.files.copy": async ({ params, respond, client }) => {
     const { sourceWorkspaceId, sourcePath, destWorkspaceId, destPath } = params as {
       sourceWorkspaceId: string;
       sourcePath: string;
@@ -811,7 +913,7 @@ export const workspaceHandlers: GatewayRequestHandlers = {
       respond(false, { error: "not_found", message: `Destination workspace ${destWorkspaceId} not found.` });
       return;
     }
-    if (refuseEngramWorkspaceMutation(destWs, respond)) {
+    if (refuseEngramWorkspaceMutation(destWs, respond, client)) {
       return;
     }
     const sourceRefusal = copySourceRefusal(srcWs, sourcePath);
@@ -829,7 +931,7 @@ export const workspaceHandlers: GatewayRequestHandlers = {
       respond(false, { error: "workspace_error", message: workspaceErrorMessage(error) });
     }
   },
-  "workspace.files.crossMove": async ({ params, respond }) => {
+  "workspace.files.crossMove": async ({ params, respond, client }) => {
     const { sourceWorkspaceId, sourcePath, destWorkspaceId, destPath } = params as {
       sourceWorkspaceId: string;
       sourcePath: string;
@@ -846,7 +948,10 @@ export const workspaceHandlers: GatewayRequestHandlers = {
       respond(false, { error: "not_found", message: `Destination workspace ${destWorkspaceId} not found.` });
       return;
     }
-    if (refuseEngramWorkspaceMutation(srcWs, respond) || refuseEngramWorkspaceMutation(destWs, respond)) {
+    if (
+      refuseEngramWorkspaceMutation(srcWs, respond, client) ||
+      refuseEngramWorkspaceMutation(destWs, respond, client)
+    ) {
       return;
     }
     const protectedRefusal = destructiveProtectionRefusal(srcWs, sourcePath, "moved");
@@ -865,7 +970,11 @@ export const workspaceHandlers: GatewayRequestHandlers = {
       respond(false, { error: "workspace_error", message: workspaceErrorMessage(error) });
     }
   },
-  "workspace.remote.listDir": async ({ params, respond }) => {
+  "workspace.remote.listDir": async ({ params, respond, client }) => {
+    if (client && !isOwnerOperatorCaller(client)) {
+      respond(false, { error: "owner_only", message: "Only an owner connection may browse remote directories." });
+      return;
+    }
     const { remoteId, path, projectId } = params as { remoteId: string; path?: string; projectId?: string };
     try {
       const remotes = await workspaceRemotesList({ jobId: undefined, projectId });
@@ -883,7 +992,11 @@ export const workspaceHandlers: GatewayRequestHandlers = {
       });
     }
   },
-  "workspace.remote.mkdir": async ({ params, respond }) => {
+  "workspace.remote.mkdir": async ({ params, respond, client }) => {
+    if (client && !isOwnerOperatorCaller(client)) {
+      respond(false, { error: "owner_only", message: "Only an owner connection may create remote directories." });
+      return;
+    }
     const { remoteId, path, projectId } = params as { remoteId: string; path: string; projectId?: string };
     try {
       const remotes = await workspaceRemotesList({ jobId: undefined, projectId });
@@ -901,7 +1014,11 @@ export const workspaceHandlers: GatewayRequestHandlers = {
       });
     }
   },
-  "workspace.cloudDrive.connect": async ({ params, respond }) => {
+  "workspace.cloudDrive.connect": async ({ params, respond, client }) => {
+    if (client && !isOwnerOperatorCaller(client)) {
+      respond(false, { error: "owner_only", message: "Only an owner connection may connect a cloud drive." });
+      return;
+    }
     const { provider, projectId, connectionId } = (params ?? {}) as {
       provider?: unknown;
       projectId?: string;

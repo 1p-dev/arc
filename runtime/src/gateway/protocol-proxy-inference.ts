@@ -2,11 +2,14 @@ import type { StreamFn } from "@earendil-works/pi-agent-core";
 import type { Api, AssistantMessageEventStream, Context, Model, ProviderStreamOptions } from "@earendil-works/pi-ai";
 import { applyAccountPlanCost } from "../agents/account-plan-cost.js";
 import { resolvePlayerOneCodingAgentDir } from "../agents/agent-paths.js";
-import { ensureAuthProfileStore, type AuthProfileStore } from "../agents/auth-profiles.js";
+import { ensureAuthProfileStore, listProfilesForProvider, type AuthProfileStore } from "../agents/auth-profiles.js";
+import { virtualProfileServesModel } from "../agents/auth-profiles/order.js";
+import { profileIdsOfProvider } from "../agents/auth-profiles/routability.js";
 import { isNonSecretApiKeyMarker } from "../agents/model-auth-markers.js";
 import {
   applyLocalNoAuthHeaderOverride,
   getApiKeyForModel,
+  resolveApiKeyForProvider,
   resolveModelAuthMode,
   type ResolvedProviderAuth,
 } from "../agents/model-auth.js";
@@ -17,23 +20,24 @@ import {
   bedrockLeastEffortLevel,
   createBedrockRequestShapeWrapper,
 } from "../agents/pi-embedded-runner/bedrock-request-shape.js";
-import { discoverAuthStorage, discoverModels, type DiscoveredModelRegistry } from "../agents/pi-model-discovery.js";
 import { registerProtocolProxyModelSource } from "../agents/protocol-proxy-model-source.js";
 import { endpointServesProvider, prepareProviderDispatch } from "../agents/providers/provider-dispatch-prepare.js";
 import { onConnectionWire } from "../agents/providers/row-wire.js";
 import { withStreamAuthProfileId } from "../agents/providers/served-model-capture.js";
 import { withRequestContract } from "../agents/request-contract.js";
-import { UNREADABLE_ACCOUNT_POOL_ID } from "../agents/routing/pools-store.js";
+import { readAccountPool, UNREADABLE_ACCOUNT_POOL_ID } from "../agents/routing/pools-store.js";
 import { TEST_HARNESS_PROVIDER_ID } from "../agents/test-harness/catalog.js";
 import { OUTSIDE_ANY_TURN, type TurnContextInput } from "../agents/turn-use-scope.js";
 import { isVoiceOnlyProvider } from "../canon/player-one-voice.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
+import { accountsWaitingForModelYes } from "./harness-pool/model-yes.js";
 import { carriesNonApiKeyCredential, usesCodexWire } from "./protocol-proxy-carried-credentials.js";
 import { parseProtocolProxyModel } from "./protocol-proxy-endpoints.js";
 import { ProtocolRequestError } from "./protocol-proxy-errors.js";
 import { observeProxyUpstreamFetch } from "./protocol-proxy-failure.js";
 import { errorClass, logProxyEventOnce, PROXY_LOG_EVENTS } from "./protocol-proxy-log-events.js";
+import { loadRawRegistry } from "./protocol-proxy-registry.js";
 
 const log = createSubsystemLogger("gateway/protocol-proxy-inference");
 
@@ -51,17 +55,6 @@ export type ProtocolProxyModel = {
   profileId?: string;
   stream: (model: Model<Api>, context: Context, options?: ProviderStreamOptions) => AssistantMessageEventStream;
 };
-
-type RawRegistry = Pick<DiscoveredModelRegistry, "find" | "getAll">;
-
-async function loadRawRegistry(): Promise<RawRegistry> {
-  const agentDir = resolvePlayerOneCodingAgentDir();
-  const credentials = discoverAuthStorage(agentDir);
-  return discoverModels(credentials, agentDir, {
-    apiProviderResolver: getBuiltInApiProvider,
-    refreshProviderDiscovery: false,
-  });
-}
 
 function hasImmutableTransport(model: Model<Api>): boolean {
   return model.provider !== TEST_HARNESS_PROVIDER_ID && getBuiltInApiProvider(model.api) !== undefined;
@@ -81,7 +74,53 @@ function hasImmutableTransport(model: Model<Api>): boolean {
  * the rule lets serve chat by itself is taken before one kept out, and a
  * provider whose every account is kept out still serves the model named.
  */
-async function resolveForwardableAuth(params: {
+async function resolveForwardableAuth(
+  params: ForwardableAuthParams & { modelYesAskedByPool?: boolean },
+): Promise<ResolvedProviderAuth | undefined> {
+  return (await resolveOwnAuth(params)) ?? (params.modelYesAskedByPool ? await resolveWaitingAuth(params) : undefined);
+}
+
+/**
+ * A harness's model that waits for the operator's yes on an account of its pool still resolves, on that account: the
+ * pool, which every route of a harness's key asks before it sends, leaves the account out and asks the operator
+ * (`harness-pool/model-yes.ts`). The credential found here is never sent for a model that waits; for one a person picked,
+ * which needs no yes, the pool may serve with it.
+ */
+async function resolveWaitingAuth(params: ForwardableAuthParams): Promise<ResolvedProviderAuth | undefined> {
+  const { model, cfg, agentDir, poolId, turnContext } = params;
+  try {
+    const store = ensureAuthProfileStore(agentDir, { allowKeychainPrompt: false });
+    const members = poolId ? readAccountPool(poolId)?.accountOrder : undefined;
+    const waiting = accountsWaitingForModelYes(
+      store,
+      profileIdsOfProvider(store, model.provider).filter((id) => !members || members.includes(id)),
+      { provider: model.provider, modelId: model.id },
+    );
+    for (const profileId of waiting) {
+      const auth = await resolveApiKeyForProvider({
+        provider: model.provider,
+        cfg,
+        store,
+        agentDir,
+        profileId,
+        listed: [profileId],
+        ...(poolId ? { poolId } : {}),
+        ...(turnContext ? { turnContext } : {}),
+        allowProviderPlugins: false,
+        ...(carriesNonApiKeyCredential(model, cfg) ? {} : { apiKeyOnly: true }),
+      }).catch(() => undefined);
+      const apiKey = auth?.apiKey?.trim(); // secret-scan-ok -- a resolved runtime credential, never logged
+      if (auth && apiKey && !isNonSecretApiKeyMarker(apiKey)) {
+        return { ...auth, apiKey };
+      }
+    }
+  } catch (error) {
+    log.warn(`evt=harness-waiting-model-unresolved provider=${model.provider} error=${errorClass(error)}`);
+  }
+  return undefined;
+}
+
+type ForwardableAuthParams = {
   model: Model<Api>;
   cfg?: PlayerOneConfig;
   agentDir: string;
@@ -91,7 +130,9 @@ async function resolveForwardableAuth(params: {
   poolId?: string;
   /** The turn the request is for (`ProtocolProxyCaller.turnContext`), or the listing's `OUTSIDE_ANY_TURN`. */
   turnContext?: TurnContextInput;
-}): Promise<ResolvedProviderAuth | undefined> {
+};
+
+async function resolveOwnAuth(params: ForwardableAuthParams): Promise<ResolvedProviderAuth | undefined> {
   const anyKind = carriesNonApiKeyCredential(params.model, params.cfg);
   const knownMode = resolveModelAuthMode(params.model.provider, params.cfg);
   const refusedMode =
@@ -151,7 +192,12 @@ export type ProtocolProxyCaller = {
   poolId?: string;
   /** Optional canonical `provider/model` allowlist for a plain API key (`undefined` = unrestricted). */
   allowedModels?: ReadonlySet<string>;
+  /** A harness's key on a route that keeps `harness` off: its pool asks for a model's yes (`resolveWaitingAuth`). */
+  modelYesAskedByPool?: boolean;
 };
+
+const poolAsksForYes = (caller: ProtocolProxyCaller) =>
+  caller.harness || caller.modelYesAskedByPool ? { modelYesAskedByPool: true } : {};
 
 /**
  * The account's provider readies what its requests need before one is sent (GitHub Copilot's API host for the
@@ -198,6 +244,7 @@ async function resolveEligibleModel(params: {
     ...params,
     ...(params.caller.poolId ? { poolId: params.caller.poolId } : {}),
     ...(params.caller.turnContext ? { turnContext: params.caller.turnContext } : {}),
+    ...poolAsksForYes(params.caller),
   });
   if (!auth?.apiKey || !(await preparedForDispatch(params.model, auth, params.agentDir))) {
     return undefined;
@@ -291,7 +338,16 @@ export async function listProtocolProxyModels(
   // One resolution per provider AND per answer to "may a sign-in be carried
   // here": a provider whose rows sit on two wires gets two decisions, so a
   // sign-in its subscription row may carry is never listed against a row
-  // where it would land on the wrong upstream.
+  // where it would land on the wrong upstream. Rows share it only when the
+  // same accounts serve them: an account may serve some of its provider's
+  // models, and its answer for one says nothing of the others.
+  const accountStore = unique.size > 0 ? ensureAuthProfileStore(agentDir, { allowKeychainPrompt: false }) : undefined;
+  const accountsNotServing = (model: Model<Api>): string =>
+    accountStore
+      ? listProfilesForProvider(accountStore, model.provider)
+          .filter((profileId) => !virtualProfileServesModel(accountStore, profileId, model.id))
+          .join("\u0000")
+      : "";
   const authByWire = new Map<string, Promise<ResolvedProviderAuth | undefined>>();
   // The account-plan check reads the auth store for every row whose answer depends on the account. It is read once
   // for the whole list, on first need, instead of once per row: on a strict Anthropic request (which lists the
@@ -300,7 +356,7 @@ export async function listProtocolProxyModels(
   const loadPlanStore = () => (planStore ??= ensureAuthProfileStore(agentDir, { allowKeychainPrompt: false }));
   const eligible: ProtocolProxyModel[] = [];
   for (const [id, model] of unique) {
-    const wireKey = `${model.provider}\u0000${carriesNonApiKeyCredential(model, cfg) ? "any" : "key"}`;
+    const wireKey = `${model.provider}\u0000${carriesNonApiKeyCredential(model, cfg) ? "any" : "key"}\u0000${accountsNotServing(model)}`;
     let pendingAuth = authByWire.get(wireKey);
     let freshWire = false;
     if (!pendingAuth) {
@@ -313,6 +369,7 @@ export async function listProtocolProxyModels(
         agentDir,
         ...(caller.poolId ? { poolId: caller.poolId } : {}),
         turnContext: caller.turnContext ?? OUTSIDE_ANY_TURN,
+        ...poolAsksForYes(caller),
       }).then(async (found) =>
         found?.apiKey && (await preparedForDispatch(model, found, agentDir)) ? found : undefined,
       );

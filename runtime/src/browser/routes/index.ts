@@ -10,6 +10,7 @@ import {
   type BrowserWatchdogRecoveryRequest,
 } from "../action-watchdog.js";
 import { getAgentBrowserSessionKey } from "../agent-activity.js";
+import { browserStopKey, isBrowserStopUnderWay } from "../browser-stops.js";
 import { DEFAULT_BROWSER_WATCHDOG_POLICY, resolveProfile } from "../config.js";
 import { BrowserTabNotFoundError, describeSettingsRelaunch } from "../errors.js";
 import { rememberRecoveryClosedTargets } from "../recovery-closed-tabs.js";
@@ -123,6 +124,11 @@ async function recoverProfile(
   const profileCtx = getProfileContext(req, ctx);
   if ("error" in profileCtx) {
     return { recovery: "none" };
+  }
+  if (isBrowserStopUnderWay(browserStopKey(profileCtx.profile))) {
+    // The call may only have been waiting for that stop. Another one would close
+    // the visible window a person is being given.
+    return { recovery: "already-stopping" };
   }
   const { targetId } = request;
   let restartReason: BrowserWatchdogRecoveryOutcome["restartReason"];

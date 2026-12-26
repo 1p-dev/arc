@@ -24,8 +24,7 @@ const DEFAULT_POOL_ID = "default";
 
 export const POOL_FENCE_SEEN_META_KEY = "routing.poolFenceSeen";
 export const UNREADABLE_POOL_DISPLAY_NAME = "Account pools";
-export const ROUTING_STORE_UNAVAILABLE_POOL_REFUSAL =
-  "Could not read the account pools, so chats can't use your connected accounts until it's readable again. Accounts that need no sign-in still work.";
+export { ROUTING_STORE_UNAVAILABLE_POOL_REFUSAL } from "../../canon/account-pools-unreadable.js";
 export const ROUTING_DB_POOLS_LOST_WARNING =
   "Account pools were lost because routing.db was recreated empty. Chats can't use your connected accounts until you set up your pools again. Accounts that need no sign-in still work.";
 export const ROUTING_DB_DEGRADED_WARN_INTERVAL_MS = 10 * 60_000;

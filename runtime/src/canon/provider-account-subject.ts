@@ -171,6 +171,20 @@ export function plainAccountKindLabel(
   }
 }
 
+/**
+ * The kind an account is named by: what it is, not how it bills. A key on a plan or a flat rate has the account kind
+ * "subscription" and is still a key, never a "sign-in"; a router's own accounts keep the kind the router gives them.
+ */
+export function accountNamingKind(
+  accountKind: AccountKind | undefined,
+  credential: { type?: string; via?: unknown } | undefined, // secret-scan-ok: a typed value, not a literal
+): ProviderAccountKindHint | undefined {
+  if (accountKind === "subscription" && credential?.type === "api_key" && !credential.via) {
+    return "api_key";
+  }
+  return accountKind ?? (credential?.type as ProviderAccountKindHint | undefined);
+}
+
 const EMAIL_LIKE_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 function sanitizeAccountName(raw: string | undefined): string | undefined {

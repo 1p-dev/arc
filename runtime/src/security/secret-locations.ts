@@ -11,7 +11,8 @@
  * that is one only together (an app's profile path) in `SECRET_PATH_SEQUENCES`, lower case with `/`; a file-name
  * pattern in `SECRET_FILE_NAMES`. Add a path for it to `secret-locations.test.ts`. Matching is on what the computer
  * opens: any case, `\\` or `/`, Windows trailing dots and spaces and stream names stripped, and an 8.3 short name
- * (`SSH~1`) counted as one, since which long name it stands for cannot be told here.
+ * (`SSH~1`) counted as one, since which long name it stands for cannot be told here. Callers evaluating paths on a
+ * paired computer resolve the canonical path before calling this check.
  *
  * Not the same list as `namesSecretBearingFile` (`workspaces/protected-names.ts`), which decides what a published
  * site folder never serves (a `.git`, `.ssh`, `.npmrc` or `.env` inside the folder, `.env.example` allowed): that one

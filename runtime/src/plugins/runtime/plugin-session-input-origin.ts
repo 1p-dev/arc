@@ -13,8 +13,9 @@
  * - `subagent.send` and `subagent.post`: the sender's origin, set by the runtime's side from the plugin's scope
  *   (`gateway/server-plugins.ts`, `loadedPluginSenderTurn`).
  *
- * The runtime-only fields a message may carry (the harness driver, scheduled jobs and their makers) are dropped from
- * what a plugin states: only the runtime stamps them.
+ * The runtime-only fields a message may carry (the harness driver, scheduled jobs and their makers, the inbox entry
+ * whose thread is read into the turn, turn-scoped file read grants, and queued attachment refs) are dropped from what
+ * a plugin states: only the runtime stamps them.
  *
  * The runtime's own surface (`createPluginRuntime()`, which the core registrations, the job runtime and the flow
  * runtime use) is not wrapped, so the flow runtime's stamp from a run's recorded build maker still carries the
@@ -52,9 +53,11 @@ export function pluginStatedProvenance(
 
 function narrowInput(input: SessionInput): SessionInput {
   if (input.kind === "system") {
-    return { ...input, origin: pluginStatedOrigin(input.origin) };
+    const { inboxThread: _thread, ...rest } = input;
+    return { ...rest, origin: pluginStatedOrigin(input.origin) };
   }
-  return { ...input, inputProvenance: pluginStatedProvenance(input.inputProvenance, "external_user") };
+  const { inboxThread: _thread, inboundReadGrants: _grants, attachments: _attachments, ...rest } = input;
+  return { ...rest, inputProvenance: pluginStatedProvenance(input.inputProvenance, "external_user") };
 }
 
 /** Pure. A plugin's delivery, with each origin it states made outside (`pluginStatedOrigin`). */

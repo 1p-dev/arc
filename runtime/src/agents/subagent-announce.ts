@@ -9,6 +9,7 @@ import {
   SessionStore,
 } from "../config/sessions.js";
 import { callGateway } from "../gateway/call.js";
+import { isDuplicateMessageIdRefusal } from "../gateway/server-methods/client-message-idempotency.js";
 import { createBoundDeliveryRouter } from "../infra/outbound/bound-delivery-router.js";
 import { resolveConversationIdFromTargets } from "../infra/outbound/conversation-id.js";
 import type { ConversationRef } from "../infra/outbound/session-binding-service.js";
@@ -42,10 +43,14 @@ import { hasAutoBumpPending } from "./announce-suppression/auto-bump.js";
 import { hasInFlightWorker } from "./announce-suppression/worker-inflight.js";
 import { formatAgentInternalEventsForPrompt, type AgentInternalEvent } from "./internal-events.js";
 import { isEmbeddedPiRunActive, waitForEmbeddedPiRunEnd } from "./pi-embedded.js";
+import { runFailureForChat } from "./run-failure-for-chat.js";
 import { steerIntoActiveRun } from "./steering.js";
 import { runSubagentAnnounceDispatch, type SubagentAnnounceDeliveryResult } from "./subagent-announce-dispatch.js";
 import { type AnnounceQueueItem, enqueueAnnounce } from "./subagent-announce-queue.js";
+import { resolveAnnounceRoute } from "./subagent-announce-route.js";
+import { noteUndeliveredAnnounce } from "./subagent-announce-undelivered.js";
 import { getSubagentDepthFromSessionStore } from "./subagent-depth.js";
+import { runEndedSilently } from "./subagent-silent-turn.js";
 import type { SpawnSubagentMode } from "./subagent-spawn.js";
 import { readLatestAssistantReply } from "./tools/agent-step.js";
 import { sanitizeTextContent, extractAssistantText } from "./tools/sessions-helpers.js";
@@ -416,9 +421,13 @@ async function readLatestSubagentOutputWithRetry(params: {
   return result;
 }
 
-async function waitForSubagentRunOutcome(runId: string, timeoutMs: number): Promise<AgentWaitResult> {
+async function waitForSubagentRunOutcome(
+  runId: string,
+  timeoutMs: number,
+  readerSessionKey: string,
+): Promise<AgentWaitResult> {
   const waitMs = Math.max(0, Math.floor(timeoutMs));
-  return await callGateway<AgentWaitResult>({
+  const wait = await callGateway<AgentWaitResult>({
     method: "agent.wait",
     params: {
       runId,
@@ -426,6 +435,9 @@ async function waitForSubagentRunOutcome(runId: string, timeoutMs: number): Prom
     },
     timeoutMs: waitMs + 2000,
   });
+  return wait?.status === "error"
+    ? { ...wait, error: runFailureForChat({ runId, answered: wait.error, readerSessionKey }) }
+    : wait;
 }
 
 function applySubagentWaitOutcome(params: {
@@ -456,7 +468,30 @@ function applySubagentWaitOutcome(params: {
   return next;
 }
 
-export async function captureSubagentCompletionReply(sessionKey: string): Promise<string | undefined> {
+/** Whether a run that ended well chose to say nothing. A failed or cut run is always told. */
+function endedSilently(sessionKey: string, startedAt?: number, outcome?: SubagentRunOutcome): boolean {
+  if (outcome?.status !== "ok" || startedAt === undefined) {
+    return false;
+  }
+  try {
+    const storePath = resolveStorePath(loadConfig().session?.store, {
+      agentId: resolveAgentIdFromSessionKey(sessionKey),
+    });
+    return runEndedSilently({ entry: loadSessionEntryByKey(sessionKey), storePath, startedAt });
+  } catch {
+    // A session that can't be read must not cost the run its reply.
+    return false;
+  }
+}
+
+/** What a run said last. With `run` given, a run that ended silently answers the silent token. */
+export async function captureSubagentCompletionReply(
+  sessionKey: string,
+  run?: { startedAt?: number; outcome?: SubagentRunOutcome },
+): Promise<string | undefined> {
+  if (endedSilently(sessionKey, run?.startedAt, run?.outcome)) {
+    return SILENT_REPLY_TOKEN;
+  }
   const immediate = await readSubagentOutput(sessionKey);
   if (immediate?.trim()) {
     return immediate;
@@ -522,7 +557,8 @@ function buildChildCompletionFindings(
   const sections: string[] = [];
   for (const [index, child] of sorted.entries()) {
     const title = child.label?.trim() || child.task.trim() || child.childSessionKey.trim() || `child ${index + 1}`;
-    const resultText = child.frozenResultText?.trim();
+    const frozenText = child.frozenResultText?.trim();
+    const resultText = isSilentReplyText(frozenText, SILENT_REPLY_TOKEN) ? undefined : frozenText;
     const outcome = describeSubagentOutcome(child.outcome);
     sections.push([`${index + 1}. ${title}`, `status: ${outcome}`, formatUntrustedChildResult(resultText)].join("\n"));
   }
@@ -724,8 +760,6 @@ async function sendAnnounce(item: AnnounceQueueItem) {
   const cfg = loadConfig();
   const announceTimeoutMs = resolveSubagentAnnounceTimeoutMs(cfg);
   const requesterIsSubagent = isInternalAnnounceRequesterSession(item.sessionKey);
-  const origin = item.origin;
-  const threadId = origin?.threadId != null && origin.threadId !== "" ? String(origin.threadId) : undefined;
   const idempotencyKey = buildAnnounceIdempotencyKey(
     resolveQueueAnnounceId({
       announceId: item.announceId,
@@ -738,16 +772,17 @@ async function sendAnnounce(item: AnnounceQueueItem) {
     params: {
       sessionKey: item.sessionKey,
       message: item.prompt,
-      channel: requesterIsSubagent ? undefined : origin?.channel,
-      accountId: requesterIsSubagent ? undefined : origin?.accountId,
-      to: requesterIsSubagent ? undefined : origin?.to,
-      threadId: requesterIsSubagent ? undefined : threadId,
-      deliver: !requesterIsSubagent,
+      ...resolveAnnounceRoute({ cfg, sessionKey: item.sessionKey, requesterIsSubagent, origin: item.origin }),
       internalEvents: item.internalEvents,
       inputProvenance: announceInputProvenance(item),
       idempotencyKey,
     },
     timeoutMs: announceTimeoutMs,
+  }).catch((err: unknown) => {
+    // An earlier try whose answer was lost: the chat has this message.
+    if (!isDuplicateMessageIdRefusal(err)) {
+      throw err;
+    }
   });
 }
 
@@ -835,6 +870,7 @@ async function maybeQueueSubagentAnnounce(params: {
   sourceScheduledJobs?: string[];
   sourceScheduledJobMakers?: ScheduledJobMakers;
   internalEvents?: AgentInternalEvent[];
+  triedDirectly?: boolean;
   signal?: AbortSignal;
 }): Promise<"steered" | "queued" | "none"> {
   if (params.signal?.aborted) {
@@ -854,25 +890,7 @@ async function maybeQueueSubagentAnnounce(params: {
   });
   const isActive = isEmbeddedPiRunActive(sessionId);
 
-  const shouldSteer = queueSettings.mode === "steer" || queueSettings.mode === "steer-backlog";
-  if (shouldSteer) {
-    // As a message from the helper's session, with its report's origin: a run whose turn is inside refuses one that is
-    // not, and it then takes the queued path below as a turn of its own, with the same stamp (T-inside-rule, item 32).
-    const steered = steerIntoActiveRun(sessionId, params.steerMessage, {
-      source: "inter_session",
-      inputProvenance: announceInputProvenance(params),
-    });
-    if (steered) {
-      return "steered";
-    }
-  }
-
-  const shouldFollowup =
-    queueSettings.mode === "followup" ||
-    queueSettings.mode === "collect" ||
-    queueSettings.mode === "steer-backlog" ||
-    queueSettings.mode === "interrupt";
-  if (isActive && (shouldFollowup || queueSettings.mode === "steer")) {
+  const enqueue = () => {
     const origin = resolveAnnounceOrigin(entry, params.requesterOrigin);
     enqueueAnnounce({
       key: buildAnnounceQueueKey(canonicalKey, origin),
@@ -888,6 +906,7 @@ async function maybeQueueSubagentAnnounce(params: {
         sourceChannel: params.sourceChannel,
         sourceTool: params.sourceTool,
         sourceOrigin: params.sourceOrigin,
+        triedDirectly: params.triedDirectly,
         ...(params.sourceScheduledJobs?.length
           ? {
               sourceScheduledJobs: params.sourceScheduledJobs,
@@ -897,7 +916,32 @@ async function maybeQueueSubagentAnnounce(params: {
       },
       settings: queueSettings,
       send: sendAnnounce,
+      onGiveUp: noteUndeliveredAnnounce,
     });
+  };
+
+  const shouldSteer = queueSettings.mode === "steer" || queueSettings.mode === "steer-backlog";
+  if (shouldSteer) {
+    // As a message from the helper's session, with its report's origin: a run whose turn is inside refuses one that is
+    // not, and it then takes the queued path below as a turn of its own, with the same stamp (T-inside-rule, item 32).
+    const steered = steerIntoActiveRun(sessionId, params.steerMessage, {
+      source: "inter_session",
+      inputProvenance: announceInputProvenance(params),
+      // The run ended before it read the report: it then takes the queued path a refused one takes.
+      onLost: enqueue,
+    });
+    if (steered) {
+      return "steered";
+    }
+  }
+
+  const shouldFollowup =
+    queueSettings.mode === "followup" ||
+    queueSettings.mode === "collect" ||
+    queueSettings.mode === "steer-backlog" ||
+    queueSettings.mode === "interrupt";
+  if (isActive && (shouldFollowup || queueSettings.mode === "steer")) {
+    enqueue();
     return "queued";
   }
 
@@ -936,18 +980,13 @@ async function sendSubagentAnnounceDirectly(params: {
     const directOrigin = normalizeDeliveryContext(params.directOrigin);
     const effectiveDirectOrigin =
       params.expectsCompletionMessage && completionDirectOrigin ? completionDirectOrigin : directOrigin;
-    const directChannelRaw =
-      typeof effectiveDirectOrigin?.channel === "string" ? effectiveDirectOrigin.channel.trim() : "";
-    const directChannel = directChannelRaw && isDeliverableMessageChannel(directChannelRaw) ? directChannelRaw : "";
-    const directTo = typeof effectiveDirectOrigin?.to === "string" ? effectiveDirectOrigin.to.trim() : "";
-    const hasDeliverableDirectTarget = !params.requesterIsSubagent && Boolean(directChannel) && Boolean(directTo);
-    const shouldDeliverExternally =
-      !params.requesterIsSubagent && (!params.expectsCompletionMessage || hasDeliverableDirectTarget);
-
-    const threadId =
-      effectiveDirectOrigin?.threadId != null && effectiveDirectOrigin.threadId !== ""
-        ? String(effectiveDirectOrigin.threadId)
-        : undefined;
+    const route = resolveAnnounceRoute({
+      cfg,
+      sessionKey: canonicalRequesterSessionKey,
+      requesterIsSubagent: params.requesterIsSubagent,
+      origin: effectiveDirectOrigin,
+      requireRecipient: params.expectsCompletionMessage,
+    });
     if (params.signal?.aborted) {
       return {
         delivered: false,
@@ -965,13 +1004,9 @@ async function sendSubagentAnnounceDirectly(params: {
           params: {
             sessionKey: canonicalRequesterSessionKey,
             message: params.triggerMessage,
-            deliver: shouldDeliverExternally,
+            ...route,
             bestEffortDeliver: params.bestEffortDeliver,
             internalEvents: params.internalEvents,
-            channel: shouldDeliverExternally ? directChannel : undefined,
-            accountId: shouldDeliverExternally ? effectiveDirectOrigin?.accountId : undefined,
-            to: shouldDeliverExternally ? directTo : undefined,
-            threadId: shouldDeliverExternally ? threadId : undefined,
             inputProvenance: {
               kind: "inter_session",
               sourceSessionKey: params.sourceSessionKey,
@@ -1045,6 +1080,8 @@ async function deliverSubagentAnnouncement(params: {
         sourceScheduledJobs: params.sourceScheduledJobs,
         sourceScheduledJobMakers: params.sourceScheduledJobMakers,
         internalEvents: params.internalEvents,
+        // A completion message is queued only after its direct try failed.
+        triedDirectly: params.expectsCompletionMessage,
         signal: params.signal,
       }),
     direct: async () =>
@@ -1394,16 +1431,16 @@ export async function runSubagentAnnounceFlow(params: {
     const settleTimeoutMs = Math.min(Math.max(params.timeoutMs, 1), 120_000);
     let reply = params.roundOneReply;
     let outcome: SubagentRunOutcome | undefined = params.outcome;
-    if (childSessionId && isEmbeddedPiRunActive(childSessionId)) {
+    if (childSessionId && isEmbeddedPiRunActive(childSessionId, { orWaiting: true })) {
       const settled = await waitForEmbeddedPiRunEnd(childSessionId, settleTimeoutMs);
-      if (!settled && isEmbeddedPiRunActive(childSessionId)) {
+      if (!settled && isEmbeddedPiRunActive(childSessionId, { orWaiting: true })) {
         shouldDeleteChildSession = false;
         return false;
       }
     }
 
     if (!reply && params.waitForCompletion !== false) {
-      const wait = await waitForSubagentRunOutcome(params.childRunId, settleTimeoutMs);
+      const wait = await waitForSubagentRunOutcome(params.childRunId, settleTimeoutMs, params.requesterSessionKey);
       const applied = applySubagentWaitOutcome({
         wait,
         outcome,
@@ -1485,6 +1522,10 @@ export async function runSubagentAnnounceFlow(params: {
         Boolean(fallbackReply) &&
         (isAnnounceSkip(fallbackReply) || isSilentReplyText(fallbackReply, SILENT_REPLY_TOKEN));
 
+      if (!reply && endedSilently(params.childSessionKey, params.startedAt, outcome)) {
+        reply = SILENT_REPLY_TOKEN;
+      }
+
       if (!reply) {
         reply = await readSubagentOutput(params.childSessionKey, outcome);
       }
@@ -1508,7 +1549,7 @@ export async function runSubagentAnnounceFlow(params: {
       // outcome instead of dropping the announcement entirely.
       if (outcome?.status === "timeout" && reply?.trim() && params.waitForCompletion !== false) {
         try {
-          const rechecked = await waitForSubagentRunOutcome(params.childRunId, 0);
+          const rechecked = await waitForSubagentRunOutcome(params.childRunId, 0, params.requesterSessionKey);
           const applied = applySubagentWaitOutcome({
             wait: rechecked,
             outcome,

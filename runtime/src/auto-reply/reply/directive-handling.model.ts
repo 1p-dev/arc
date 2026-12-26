@@ -1,15 +1,12 @@
 import { buildBrowseProvidersButton } from "../../../extensions/telegram/api.js";
-import { ensureAuthProfileStore, resolveAuthStorePathForDisplay } from "../../agents/auth-profiles.js";
+import { resolveAuthStorePathForDisplay } from "../../agents/auth-profiles.js";
 import {
   type ModelAliasIndex,
   modelKey,
   normalizeProviderId,
-  normalizeProviderIdForAuth,
   resolveConfiguredModelRef,
   resolveModelRefFromString,
-  resolveModelPinRefusal,
 } from "../../agents/model-selection.js";
-import { isCuratedChatUnsupported } from "../../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import type { SessionEntry } from "../../config/sessions.js";
 import { shortenHomePath } from "../../utils.js";
@@ -17,15 +14,9 @@ import { accountNoteFor, type AccountChat } from "../account-visibility.js";
 import { resolveSelectedAndActiveModel } from "../model-runtime.js";
 import type { ReplyPayload } from "../types.js";
 import { resolveModelsCommandReply } from "./commands-models.js";
-import {
-  formatAuthLabel,
-  type ModelAuthDetailMode,
-  resolveAuthLabel,
-  resolveProfileOverride,
-} from "./directive-handling.auth.js";
+import { formatAuthLabel, type ModelAuthDetailMode, resolveAuthLabel } from "./directive-handling.auth.js";
 import { type ModelPickerCatalogEntry, resolveProviderEndpointLabel } from "./directive-handling.model-picker.js";
 import type { InlineDirectives } from "./directive-handling.parse.js";
-import { type ModelDirectiveSelection, resolveModelDirectiveSelection } from "./model-selection.js";
 
 function pushUniqueCatalogEntry(params: {
   keys: Set<string>;
@@ -232,6 +223,10 @@ export async function maybeHandleModelDirectiveInfo(params: {
     const reply = await resolveModelsCommandReply({
       cfg: params.cfg,
       commandBodyNormalized: "/models",
+      surface: params.surface,
+      agentId: params.activeAgentId,
+      agentDir: params.agentDir,
+      accountChat: params.accountChat,
     });
     return reply ?? { text: "No models available." };
   }
@@ -311,12 +306,13 @@ export async function maybeHandleModelDirectiveInfo(params: {
   });
   const current = modelRefs.selected.label;
   const defaultLabel = params.defaultModel ? `${params.defaultProvider}/${params.defaultModel}` : "none";
+  const hideHostDetails = accountNote !== undefined;
   const lines = [
     `Current: ${current}${modelRefs.activeDiffers ? " (selected)" : ""}`,
     modelRefs.activeDiffers ? `Active: ${modelRefs.active.label} (runtime)` : null,
     `Default: ${defaultLabel}`,
     `Agent: ${params.activeAgentId}`,
-    `Auth file: ${formatPath(resolveAuthStorePathForDisplay(params.agentDir))}`,
+    hideHostDetails ? null : `Auth file: ${formatPath(resolveAuthStorePathForDisplay(params.agentDir))}`,
   ].filter((line): line is string => Boolean(line));
   if (accountNote && accountsHidden) {
     lines.push(accountNote);
@@ -342,9 +338,13 @@ export async function maybeHandleModelDirectiveInfo(params: {
       continue;
     }
     const authLabel = authByProvider.get(provider) ?? "missing";
-    const endpoint = resolveProviderEndpointLabel(provider, params.cfg);
-    const endpointSuffix = endpoint.endpoint ? ` endpoint: ${endpoint.endpoint}` : " endpoint: default";
-    const apiSuffix = endpoint.api ? ` api: ${endpoint.api}` : "";
+    const endpoint = hideHostDetails ? undefined : resolveProviderEndpointLabel(provider, params.cfg);
+    const endpointSuffix = hideHostDetails
+      ? ""
+      : endpoint?.endpoint
+        ? ` endpoint: ${endpoint.endpoint}`
+        : " endpoint: default";
+    const apiSuffix = !hideHostDetails && endpoint?.api ? ` api: ${endpoint.api}` : "";
     lines.push("");
     lines.push(`[${provider}]${endpointSuffix}${apiSuffix} auth: ${authLabel}`);
     for (const entry of models) {
@@ -355,176 +355,4 @@ export async function maybeHandleModelDirectiveInfo(params: {
     }
   }
   return { text: lines.join("\n") };
-}
-
-function resolveStoredNumericProfileModelDirective(params: { raw: string; agentDir: string }): {
-  modelRaw: string;
-  profileId: string;
-  profileProvider: string;
-} | null {
-  const trimmed = params.raw.trim();
-  const lastSlash = trimmed.lastIndexOf("/");
-  const profileDelimiter = trimmed.indexOf("@", lastSlash + 1);
-  if (profileDelimiter <= 0) {
-    return null;
-  }
-
-  const profileId = trimmed.slice(profileDelimiter + 1).trim();
-  if (!/^\d{8}$/.test(profileId)) {
-    return null;
-  }
-
-  const modelRaw = trimmed.slice(0, profileDelimiter).trim();
-  if (!modelRaw) {
-    return null;
-  }
-
-  const store = ensureAuthProfileStore(params.agentDir, {
-    allowKeychainPrompt: false,
-  });
-  const profile = store.profiles[profileId];
-  if (!profile) {
-    return null;
-  }
-
-  return { modelRaw, profileId, profileProvider: profile.provider };
-}
-
-export function resolveModelSelectionFromDirective(params: {
-  directives: InlineDirectives;
-  cfg: PlayerOneConfig;
-  agentDir: string;
-  defaultProvider: string;
-  /** The route's model; undefined when the route names none (no provider connected). */
-  defaultModel: string | undefined;
-  aliasIndex: ModelAliasIndex;
-  allowedModelKeys: Set<string>;
-  allowedModelCatalog: Array<{ provider: string; id?: string; name?: string }>;
-  provider: string;
-}): {
-  modelSelection?: ModelDirectiveSelection;
-  profileOverride?: string;
-  errorText?: string;
-} {
-  if (!params.directives.hasModelDirective || !params.directives.rawModelDirective) {
-    if (params.directives.rawModelProfile) {
-      return { errorText: "Auth profile override requires a model selection." };
-    }
-    return {};
-  }
-
-  const raw = params.directives.rawModelDirective.trim();
-  const storedNumericProfile =
-    params.directives.rawModelProfile === undefined
-      ? resolveStoredNumericProfileModelDirective({
-          raw,
-          agentDir: params.agentDir,
-        })
-      : null;
-  const storedNumericProfileSelection = storedNumericProfile
-    ? resolveModelDirectiveSelection({
-        raw: storedNumericProfile.modelRaw,
-        defaultProvider: params.defaultProvider,
-        defaultModel: params.defaultModel,
-        aliasIndex: params.aliasIndex,
-        allowedModelKeys: params.allowedModelKeys,
-      })
-    : null;
-  const useStoredNumericProfile =
-    Boolean(storedNumericProfileSelection?.selection) &&
-    normalizeProviderIdForAuth(storedNumericProfileSelection?.selection?.provider ?? "") ===
-      normalizeProviderIdForAuth(storedNumericProfile?.profileProvider ?? "");
-  const modelRaw = useStoredNumericProfile && storedNumericProfile ? storedNumericProfile.modelRaw : raw;
-  let modelSelection: ModelDirectiveSelection | undefined;
-
-  if (/^[0-9]+$/.test(raw)) {
-    return {
-      errorText: [
-        "Numeric model selection is not supported in chat.",
-        "",
-        "Browse: /models or /models <provider>",
-        "Switch: /model <provider/model>",
-      ].join("\n"),
-    };
-  }
-
-  const explicit = resolveModelRefFromString({
-    raw: modelRaw,
-    defaultProvider: params.defaultProvider,
-    aliasIndex: params.aliasIndex,
-  });
-  if (explicit) {
-    const explicitKey = modelKey(explicit.ref.provider, explicit.ref.model);
-    if (params.allowedModelKeys.size === 0 || params.allowedModelKeys.has(explicitKey)) {
-      modelSelection = {
-        provider: explicit.ref.provider,
-        model: explicit.ref.model,
-        isDefault: explicit.ref.provider === params.defaultProvider && explicit.ref.model === params.defaultModel,
-        ...(explicit.alias ? { alias: explicit.alias } : {}),
-      };
-    }
-  }
-
-  if (!modelSelection) {
-    const resolved = resolveModelDirectiveSelection({
-      raw: modelRaw,
-      defaultProvider: params.defaultProvider,
-      defaultModel: params.defaultModel,
-      aliasIndex: params.aliasIndex,
-      allowedModelKeys: params.allowedModelKeys,
-    });
-
-    if (resolved.error) {
-      return { errorText: resolved.error };
-    }
-
-    if (resolved.selection) {
-      modelSelection = resolved.selection;
-    }
-  }
-
-  // The provider arm (#488): a pin on a switched-off provider is refused at
-  // write time with the one calm sentence -- the turn still answers.
-  if (modelSelection) {
-    const pinRefusal = resolveModelPinRefusal({
-      provider: modelSelection.provider,
-      model: modelSelection.model,
-    });
-    if (pinRefusal) {
-      return { errorText: pinRefusal.message };
-    }
-  }
-
-  // Refuse image-generation / live-translate specialists for chat: they carry
-  // `chat: "unsupported"` in the curated catalogue and cannot drive a chat or
-  // agent run (they would otherwise resolve, fail at dispatch with "Unknown
-  // model", and silently fall down the fallback chain). Non-curated models are
-  // not blocked. Mirrors the web picker, which disables these rows.
-  if (modelSelection && isCuratedChatUnsupported(modelSelection.provider, modelSelection.model)) {
-    return {
-      errorText: [
-        `${modelSelection.provider}/${modelSelection.model} is a specialist (image/translate) model and can't run chats or agents.`,
-        "",
-        "Pick a chat model: /models or /model <provider/model>",
-      ].join("\n"),
-    };
-  }
-
-  let profileOverride: string | undefined;
-  const rawProfile =
-    params.directives.rawModelProfile ?? (useStoredNumericProfile ? storedNumericProfile?.profileId : undefined);
-  if (modelSelection && rawProfile) {
-    const profileResolved = resolveProfileOverride({
-      rawProfile,
-      provider: modelSelection.provider,
-      cfg: params.cfg,
-      agentDir: params.agentDir,
-    });
-    if (profileResolved.error) {
-      return { errorText: profileResolved.error };
-    }
-    profileOverride = profileResolved.profileId;
-  }
-
-  return { modelSelection, profileOverride };
 }

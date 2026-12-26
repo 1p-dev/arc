@@ -90,6 +90,13 @@ describe("sibling rotation never moves a turn onto an account that is off", () =
     expect(siblings(store({ arcUse: off } as Partial<AuthProfileStore>))).toEqual([A1, A3]);
   });
 
+  it("leaves out a sibling that is only when picked, unless the caller has its own list of accounts", () => {
+    const s = store({ accountPlace: { [A1]: "not_routable", [A2]: "not_routable" } } as Partial<AuthProfileStore>);
+    expect(siblings(s)).toEqual([A1, A3]);
+    const ask = { store: s, provider: "anthropic", includeSameConnectionSiblings: true, onlyWhenPickedToo: true };
+    expect(resolvePayerAffinityProfilesForSet({ ...ask, profileIds: [A1] })).toEqual([A1, A2, A3]);
+  });
+
   it("rotates nothing for a vendor whose catalogue says noAccountRotation, even with every sibling on", () => {
     const vendor = (prefix: string) => ({ ...routerCopy(prefix), provider: "fixture-no-rotation" });
     const s = {

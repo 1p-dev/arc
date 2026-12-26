@@ -782,7 +782,7 @@ describe("T-1211 running session moves within its pool when its account is remov
     expect(movedFrom).toBe(A2_VIA);
   });
 
-  it("transient connection_unhealthy mid-run rotates for this turn without moving the auto session row for good (review F1)", async () => {
+  it("transient connection_unhealthy mid-run keeps the auto session on the account that answered", async () => {
     poolsStore.writeAccountPool({
       id: "default",
       name: "Default Pool",
@@ -884,14 +884,14 @@ describe("T-1211 running session moves within its pool when its account is remov
         }),
     });
 
-    // Rotated off router accounts onto direct D1 in g1 for this turn (skipping sibling router copy a8).
+    // Rotated off router accounts onto direct D1 in g1 (skipping sibling router copy a8).
     expect(attemptedProfiles).toEqual([A2_VIA, DIRECT_D1]);
     expect(result.result.payloads?.[0]?.text).toBe("ok");
 
-    // Auto session row stays on a2 with no persisted move, so it resumes on a2 once the 20 s hold clears.
+    // The history is in D1's cache now, so the session stays there once the 20 s hold clears.
     const row = getSessionEntry(sessionStorePath, sessionKey);
-    expect(row?.authProfileOverride).toBe(A2_VIA);
+    expect(row?.authProfileOverride).toBe(DIRECT_D1);
     expect(row?.authProfileOverrideSource).toBe("auto");
-    expect(row?.authProfileMove).toBeUndefined();
+    expect(row?.authProfileMove).toMatchObject({ from: A2_VIA, to: DIRECT_D1, cause: "unavailable" });
   });
 });

@@ -25,6 +25,7 @@
  */
 import * as fs from "fs/promises";
 import * as nodePath from "path";
+import { isOwnerOperatorCaller } from "../../gateway/server-methods/agent-config-writer.js";
 import type { GatewayRequestHandlers } from "../../gateway/server-methods/types.js";
 import { guessWorkerKind } from "../agent-profiles/guess.js";
 import { exactAgentProfile } from "../agent-profiles/row.js";
@@ -50,6 +51,7 @@ import {
   getDefaultHintedSkills,
   isBootstrapFileEnabled,
   readPromptConfig,
+  resolveWorkspaceCustomBootstrapPath,
   writePromptConfig,
 } from "./config.js";
 import { resolveRoleHint } from "./roles.js";
@@ -108,7 +110,13 @@ export const promptConfigHandlers: GatewayRequestHandlers = {
   // agentId-tied workspace lookup -- it just reads the latest capture for
   // the requested agentId. Lives here because the UI calls it from the
   // same prompt-config panel as the rest.
-  "prompt-config.system-prompt": async ({ params, respond }: any) => {
+  "prompt-config.system-prompt": async ({ params, respond, client }: any) => {
+    if (client && !isOwnerOperatorCaller(client)) {
+      return respond(false, {
+        error: "owner_only",
+        message: "Only an owner connection may read captured system prompts.",
+      });
+    }
     const agentId = params?.agentId;
     if (!agentId) {
       return respond(false, { error: "missing_agent_id" });
@@ -160,7 +168,13 @@ export const promptConfigHandlers: GatewayRequestHandlers = {
     });
   },
 
-  "prompt-config.get": async ({ params, respond }: any) => {
+  "prompt-config.get": async ({ params, respond, client }: any) => {
+    if (client && !isOwnerOperatorCaller(client)) {
+      return respond(false, {
+        error: "owner_only",
+        message: "Only an owner connection may read agent prompt configuration.",
+      });
+    }
     const agentId = params?.agentId;
     if (!agentId) {
       return respond(false, { error: "missing_agent_id" });
@@ -187,7 +201,13 @@ export const promptConfigHandlers: GatewayRequestHandlers = {
     });
   },
 
-  "prompt-config.set": async ({ params, respond }: any) => {
+  "prompt-config.set": async ({ params, respond, client }: any) => {
+    if (client && !isOwnerOperatorCaller(client)) {
+      return respond(false, {
+        error: "owner_only",
+        message: "Only an owner connection may modify prompt configuration.",
+      });
+    }
     const { agentId, config } = (params ?? {}) as { agentId?: string; config?: PromptConfig };
     if (!agentId) {
       return respond(false, { error: "missing_agent_id" });
@@ -233,7 +253,13 @@ export const promptConfigHandlers: GatewayRequestHandlers = {
   },
 
   /** Update only the skills config within an agent's prompt-config.json. */
-  "prompt-config.update-skills": async ({ params, respond }: any) => {
+  "prompt-config.update-skills": async ({ params, respond, client }: any) => {
+    if (client && !isOwnerOperatorCaller(client)) {
+      return respond(false, {
+        error: "owner_only",
+        message: "Only an owner connection may modify prompt configuration.",
+      });
+    }
     const { agentId, skills } = (params ?? {}) as {
       agentId?: string;
       skills?: { forceLoaded: string[]; hinted: string[] };
@@ -298,8 +324,11 @@ export const promptConfigHandlers: GatewayRequestHandlers = {
       let chars = 0;
       if (custom.enabled) {
         try {
-          const content = await fs.readFile(nodePath.join(workspaceDir, custom.path), "utf-8");
-          chars = content.length;
+          const safePath = await resolveWorkspaceCustomBootstrapPath(workspaceDir, custom.path);
+          if (safePath) {
+            const content = await fs.readFile(safePath, "utf-8");
+            chars = content.length;
+          }
         } catch {
           chars = 0;
         }
@@ -321,7 +350,13 @@ export const promptConfigHandlers: GatewayRequestHandlers = {
     respond(true, { agentId, sections, config });
   },
 
-  "prompt-config.copy": async ({ params, respond }: any) => {
+  "prompt-config.copy": async ({ params, respond, client }: any) => {
+    if (client && !isOwnerOperatorCaller(client)) {
+      return respond(false, {
+        error: "owner_only",
+        message: "Only an owner connection may modify prompt configuration.",
+      });
+    }
     const { fromAgentId, toAgentId } = (params ?? {}) as { fromAgentId?: string; toAgentId?: string };
     if (!fromAgentId || !toAgentId) {
       return respond(false, { error: "missing_agent_ids" });
@@ -346,7 +381,13 @@ export const promptConfigHandlers: GatewayRequestHandlers = {
     }
   },
 
-  "prompt-config.inspect": async ({ params, respond }: any) => {
+  "prompt-config.inspect": async ({ params, respond, client }: any) => {
+    if (client && !isOwnerOperatorCaller(client)) {
+      return respond(false, {
+        error: "owner_only",
+        message: "Only an owner connection may inspect prompt configuration.",
+      });
+    }
     const agentId = params?.agentId;
     if (!agentId) {
       return respond(false, { error: "missing_agent_id" });
@@ -384,9 +425,12 @@ export const promptConfigHandlers: GatewayRequestHandlers = {
       let content: string | null = null;
       let chars = 0;
       try {
-        const raw = await fs.readFile(nodePath.join(workspaceDir, custom.path), "utf-8");
-        content = raw;
-        chars = raw.length;
+        const safePath = await resolveWorkspaceCustomBootstrapPath(workspaceDir, custom.path);
+        if (safePath) {
+          const raw = await fs.readFile(safePath, "utf-8");
+          content = raw;
+          chars = raw.length;
+        }
       } catch {
         /* missing */
       }

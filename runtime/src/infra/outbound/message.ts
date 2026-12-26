@@ -1,7 +1,7 @@
 import { resolveSendableOutboundReplyParts } from "player-one/plugin-sdk/reply-payload";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { loadConfig } from "../../config/config.js";
-import { callGatewayLeastPrivilege, randomIdempotencyKey } from "../../gateway/call.js";
+import { callGateway, randomIdempotencyKey } from "../../gateway/call.js";
 import type { InteractiveReply } from "../../interactive/payload.js";
 import type { PollInput } from "../../polls.js";
 import { normalizePollInput } from "../../polls.js";
@@ -187,7 +187,7 @@ async function callMessageGateway<T>(params: {
   params: Record<string, unknown>;
 }): Promise<T> {
   const gateway = resolveGatewayOptions(params.gateway);
-  return await callGatewayLeastPrivilege<T>({
+  return await callGateway<T>({
     url: gateway.url,
     token: gateway.token,
     method: params.method,

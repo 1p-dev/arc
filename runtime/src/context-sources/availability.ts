@@ -120,6 +120,11 @@ function sourceRefs(source: FoldSource): { id: string | null; slug: string | nul
   return { id: id || null, slug: slug || null };
 }
 
+/** Whether a source is searched with a key of its own, in whatever form its config names that key. */
+function hasOwnKey(source: FoldSource): boolean {
+  return Boolean((source.config as { credentialRef?: unknown }).credentialRef);
+}
+
 /**
  * One row's state from one endpoint reading, or `null` when this sweep has
  * nothing to say about it.
@@ -134,17 +139,18 @@ export function classifyFoldSourceAvailability(
   reading: FoldEndpointProjectReading | undefined,
   options: { markUnreachable?: boolean } = {},
 ): FoldSourceAvailabilityUpdate | null {
-  if (!reading || sourceBackendKind(source) === "fold-spaces") {
-    // A Fold Space is not in any Fold server's project list, so no endpoint
-    // reading is evidence about it.
-    return null;
-  }
   // A source with its own captured credential is searched with THAT token, so
   // the endpoint token's project list is not evidence about it: Fold scopes
   // `/projects` per credential, and a project this instance's token cannot see
   // is not a project that has gone. Judge a row only when the sweep used the
-  // same client the search would.
-  if (typeof (source.config as { credentialRef?: unknown }).credentialRef === "string") {
+  // same client the search would. A mark such a row still carries came from
+  // that list too, so it is taken back, before the clean-up goes by it.
+  if (hasOwnKey(source)) {
+    return source.availability === "ok" ? null : { id: source.id, availability: "ok", reason: null };
+  }
+  if (!reading || sourceBackendKind(source) === "fold-spaces") {
+    // A Fold Space is not in any Fold server's project list, so no endpoint
+    // reading is evidence about it.
     return null;
   }
   if (!reading.answered) {
@@ -338,7 +344,7 @@ export function markFoldProjectSourcesMissing(
       sourceRefs(source).id !== projectId ||
       foldSourceEndpointKey(source, endpointKey) !== endpointKey ||
       sourceBackendKind(source) === "fold-spaces" ||
-      typeof (source.config as { credentialRef?: unknown }).credentialRef === "string"
+      hasOwnKey(source)
     ) {
       continue;
     }

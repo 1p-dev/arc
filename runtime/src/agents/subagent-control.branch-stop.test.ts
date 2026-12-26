@@ -13,6 +13,12 @@ import { registerSessionStopper, type SessionStopper } from "../gateway/session-
 import { setLockServiceDepsForTests } from "../locks/service-state.js";
 import { claimLock, releaseLock } from "../locks/service.js";
 import { readLockClaim } from "../locks/validate.js";
+import {
+  acquireTurnSlot,
+  configureTurnBudget,
+  isSessionWaitingInTurnBudget,
+  resetTurnBudgetForTests,
+} from "../process/turn-budget.js";
 import { insertSeatKeyRow, readSeatKeyRow } from "../seat-keys/store.js";
 import { isPidAlive } from "../shared/pid-alive.js";
 import { readAbortReason } from "./abort-reason.js";
@@ -25,6 +31,7 @@ import {
 } from "./bash-process-registry.js";
 import { createExecTool } from "./bash-tools.exec.js";
 import { fencedSessions } from "./halt-fence.js";
+import { handOverSessionTurn, markHandedOverTurnCut } from "./pi-embedded-runner/handed-over-turns.js";
 import { noteRunQueued, resetQueuedRunsForTest } from "./pi-embedded-runner/queued-runs.js";
 import { __testing as runsTesting, setActiveEmbeddedRun } from "./pi-embedded-runner/runs.js";
 import { createGatewayPreHaltGuard } from "./session-input/pre-halt.js";
@@ -36,6 +43,7 @@ import {
   killSubagentRunAdmin,
   listControlledSubagentRunsAndSessions,
   resolveSubagentController,
+  sessionRunViewForKey,
   stopSessionByKey,
 } from "./subagent-control.js";
 import {
@@ -438,8 +446,9 @@ describe("a stop fences the session until its halt is done", () => {
         expect(fencedAtSweep.flat()).toContain(WORKER);
         expect(fencedSessions()).toEqual([]);
         const guard = createGatewayPreHaltGuard();
-        expect(guard.shouldDrop({ sessionKey: WORKER, createdAt: 1 } as never)).toBe(true);
-        expect(guard.shouldDrop({ sessionKey: WORKER, createdAt: Date.now() + 60_000 } as never)).toBe(false);
+        const payload = { version: 1, input: { kind: "user", text: "Add a section." } };
+        expect(guard.shouldDrop({ sessionKey: WORKER, createdAt: 1, payload } as never)).toBe(true);
+        expect(guard.shouldDrop({ sessionKey: WORKER, createdAt: Date.now() + 60_000, payload } as never)).toBe(false);
       } finally {
         release();
       }
@@ -874,6 +883,185 @@ describe("stopping a coding-harness session itself", () => {
     } finally {
       release();
     }
+  });
+});
+
+// A turn the input queue handed over is no registered run until its start. A stop in between answered "no turn
+// running", and the turn then ran.
+describe("a stop that lands while a turn of the session is starting", () => {
+  /** The gateway's stopper, holding the runs in `registered` to cut. */
+  function gatewayStopper(registered: string[]) {
+    const stopRuns = vi.fn(({ sessionKey }: { sessionKey: string }) => (sessionKey === HELPER ? registered : []));
+    const stopper: SessionStopper = {
+      stopRuns,
+      cancelHarnessTurn: () => false,
+      quiet: async () => ({ wakes: [], queuedInputs: 0 }),
+      recordStop: async () => {},
+    };
+    return { stopper, stopRuns };
+  }
+
+  /** HELPER alone, with nothing below it and no registered run of its own. */
+  async function killHelper(stopper: SessionStopper) {
+    runsTesting.resetActiveEmbeddedRuns();
+    resetSubagentRegistryForTests({ persist: false });
+    const entry = sessionRunViewForKey({ cfg, sessionKey: HELPER });
+    if (!entry) {
+      throw new Error("the helper's row is seeded in beforeEach");
+    }
+    const release = registerSessionStopper(stopper);
+    try {
+      return await killControlledSubagentRun({
+        cfg,
+        controller: resolveSubagentController({ cfg, agentSessionKey: MAIN, reach: "descendants" }),
+        entry,
+        alone: true,
+      });
+    } finally {
+      release();
+    }
+  }
+
+  afterEach(() => {
+    resetTurnBudgetForTests();
+  });
+
+  it("cuts a turn that waits for a free turn place, and halts the session", async () => {
+    configureTurnBudget({ budget: 1 });
+    const releaseBusy = await acquireTurnSlot({ class: "interactive", sessionKey: OTHER_ROOT });
+    const waiting = acquireTurnSlot({ class: "background", sessionKey: HELPER });
+    const { stopper, stopRuns } = gatewayStopper(["run-waiting"]);
+
+    const result = await killHelper(stopper);
+
+    expect(stopRuns).toHaveBeenCalledWith(expect.objectContaining({ sessionKey: HELPER, abortReason: "manager_stop" }));
+    expect(result).toMatchObject({ status: "ok", sessionKey: HELPER });
+    expect(result.text).not.toContain("no turn running");
+    expect(rowOf(HELPER)).toMatchObject({ haltedAt: expect.any(Number), haltedBy: MAIN });
+    releaseBusy();
+    (await waiting)();
+  });
+
+  it("cuts a turn the gateway has accepted, and does not call it still starting", async () => {
+    const turn = handOverSessionTurn({ sessionKey: HELPER, runId: "run-next" });
+    turn.accepted();
+    try {
+      const result = await killHelper(gatewayStopper(["run-accepted"]).stopper);
+      expect(result).toMatchObject({ status: "ok", sessionKey: HELPER });
+      expect(result).not.toHaveProperty("stillStarting");
+    } finally {
+      turn.end();
+    }
+  });
+
+  it("says that a turn is starting when there is nothing of it to cut yet", async () => {
+    const turn = handOverSessionTurn({ sessionKey: HELPER, runId: "run-next" });
+    try {
+      const result = await killHelper(gatewayStopper([]).stopper);
+      expect(result).toMatchObject({ status: "done", sessionKey: HELPER, stillStarting: [HELPER] });
+      expect(result.text).toContain("had no turn running yet.");
+      expect(result.text).toContain("is still starting and could not be cut: stop it again in a moment.");
+      expect(rowOf(HELPER)).toMatchObject({ haltedAt: expect.any(Number) });
+    } finally {
+      turn.end();
+    }
+  });
+
+  // A turn is kept until it has unwound, so that it is kept says nothing of one that is starting.
+  it("does not call a cut turn that is still unwinding a starting one", async () => {
+    const turn = handOverSessionTurn({ sessionKey: HELPER, runId: "run-next" });
+    turn.accepted();
+    try {
+      const result = await killHelper(gatewayStopper([]).stopper);
+      expect(result).not.toHaveProperty("stillStarting");
+      expect(result.text).not.toContain("still starting");
+    } finally {
+      turn.end();
+    }
+  });
+
+  it("names a session below the stopped one, and one a stop of everything reaches, whose turn is starting", async () => {
+    const controller = resolveSubagentController({ cfg, agentSessionKey: MAIN, reach: "descendants" });
+    const turn = handOverSessionTurn({ sessionKey: HELPER, runId: "run-next" });
+    try {
+      const killed = await killControlledSubagentRun({ cfg, controller, entry: managerRun() });
+      expect(killed).toMatchObject({ status: "ok", stillStarting: [HELPER] });
+      expect(killed.text).toContain("is still starting and could not be cut");
+
+      const all = await killAllControlledSubagentRuns({
+        cfg,
+        controller,
+        runs: listControlledSubagentRunsAndSessions({ cfg, controllerSessionKey: MAIN }),
+      });
+      expect(all).toMatchObject({ status: "ok", stillStarting: [HELPER] });
+    } finally {
+      turn.end();
+    }
+  });
+
+  describe("below the stopped session, where the session's last run has ended", () => {
+    /** WORKER's registry run ended and nothing of it runs: only a turn on its way says it is at work. */
+    function endWorkersRun() {
+      runsTesting.resetActiveEmbeddedRuns();
+      markSubagentRunTerminated({ runId: `run-${WORKER}`, childSessionKey: WORKER, reason: "ended earlier" });
+    }
+    const killManager = () =>
+      killControlledSubagentRun({
+        cfg,
+        controller: resolveSubagentController({ cfg, agentSessionKey: MAIN, reach: "descendants" }),
+        entry: managerRun(),
+      });
+
+    it("names its next turn while that is being prepared", async () => {
+      endWorkersRun();
+      const turn = handOverSessionTurn({ sessionKey: WORKER, runId: "run-next" });
+      try {
+        const killed = await killManager();
+        expect(killed).toMatchObject({ status: "ok", stillStarting: [WORKER] });
+        expect(killed.text).toContain("is still starting and could not be cut");
+      } finally {
+        turn.end();
+      }
+    });
+
+    it("cuts its next turn once the gateway has accepted it", async () => {
+      endWorkersRun();
+      const turn = handOverSessionTurn({ sessionKey: WORKER, runId: "run-next" });
+      turn.accepted();
+      const stopRuns = vi.fn(({ sessionKey }: { sessionKey: string }) => (sessionKey === WORKER ? ["run-next"] : []));
+      const release = registerSessionStopper({ ...gatewayStopper([]).stopper, stopRuns });
+      try {
+        const killed = await killManager();
+        expect(stopRuns).toHaveBeenCalledWith(expect.objectContaining({ sessionKey: WORKER }));
+        expect(killed).not.toHaveProperty("stillStarting");
+      } finally {
+        release();
+        turn.end();
+      }
+    });
+  });
+
+  it("does not ask for another stop of a turn that was cut while it waits for its place", async () => {
+    configureTurnBudget({ budget: 1 });
+    const releaseBusy = await acquireTurnSlot({ class: "interactive", sessionKey: OTHER_ROOT });
+    const turn = handOverSessionTurn({ sessionKey: HELPER, runId: "run-next" });
+    turn.accepted();
+    const waiting = acquireTurnSlot({ class: "background", sessionKey: HELPER });
+    try {
+      const result = await killHelper(gatewayStopper([]).stopper);
+      expect(result.text).not.toContain("still starting");
+    } finally {
+      turn.end();
+      releaseBusy();
+      (await waiting)();
+    }
+  });
+
+  it("answers an idle session as before", async () => {
+    const result = await killHelper(gatewayStopper([]).stopper);
+    expect(result).toMatchObject({ status: "done", sessionKey: HELPER });
+    expect(result.text).toContain("had no turn running.");
+    expect(result.text).not.toContain("still starting");
   });
 });
 
@@ -1731,6 +1919,64 @@ describe("a killed session is ended, so its label can be taken over", () => {
 
     expect(rowOf(WORKER)).toMatchObject({ haltedAt: expect.any(Number), haltedBy: "operator" });
     expect(await replaceWorker()).toMatchObject({ kind: "planned", mode: "take-over", holderKey: WORKER });
+  });
+
+  it("keeps the label of a killed worker while a turn of it is on its way, and passes it once that is gone", async () => {
+    settleWorkerBranch();
+    await killWorker();
+    const turn = handOverSessionTurn({ sessionKey: WORKER, runId: "run-next" });
+    turn.accepted();
+    try {
+      const plan = await replaceWorker();
+      expect(plan).toMatchObject({ kind: "refused", holderKey: WORKER });
+      expect((plan as { message: string }).message).toContain("a turn of it is still ending or starting");
+    } finally {
+      turn.end();
+    }
+    expect(await replaceWorker()).toMatchObject({ kind: "planned", mode: "take-over", holderKey: WORKER });
+  });
+
+  it("keeps the label of a worker whose turn was cut while it is being prepared, and passes it once that turn waits", async () => {
+    settleWorkerBranch();
+    configureTurnBudget({ budget: 1 });
+    const releaseBusy = await acquireTurnSlot({ class: "interactive", sessionKey: OTHER_ROOT });
+    const controller = new AbortController();
+    const turn = handOverSessionTurn({ sessionKey: WORKER, runId: "run-next" });
+    turn.accepted();
+    const release = registerSessionStopper({
+      stopRuns: ({ sessionKey }) => {
+        if (sessionKey !== WORKER) {
+          return [];
+        }
+        // What `abortChatRunById` does to the run it stops.
+        controller.abort();
+        markHandedOverTurnCut(WORKER, "run-next");
+        return ["run-next"];
+      },
+      cancelHarnessTurn: () => false,
+      quiet: async () => ({ wakes: [], queuedInputs: 0 }),
+      recordStop: async () => {},
+    });
+    let waiting: Promise<() => void> | undefined;
+    try {
+      expect(await replaceWorker()).toMatchObject({ kind: "refused", holderKey: WORKER });
+      const killed = await killWorker();
+      expect(killed.status).toBe("ok");
+      expect(killed).not.toHaveProperty("stillStarting");
+      // It may still write the row it read before the stop, the label included.
+      expect(await replaceWorker()).toMatchObject({ kind: "refused", holderKey: WORKER });
+
+      const stopSignal = controller.signal;
+      waiting = acquireTurnSlot({ class: "background", sessionKey: WORKER, runId: "run-next", stopSignal });
+      expect(isSessionWaitingInTurnBudget(WORKER)).toBe(true);
+      expect(await replaceWorker()).toMatchObject({ kind: "planned", mode: "take-over", holderKey: WORKER });
+    } finally {
+      release();
+      turn.end();
+      releaseBusy();
+      (await waiting)?.();
+      resetTurnBudgetForTests();
+    }
   });
 
   it("still refuses an idle worker nobody killed: it holds its position", async () => {

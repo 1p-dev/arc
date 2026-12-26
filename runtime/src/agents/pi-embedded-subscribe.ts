@@ -28,6 +28,7 @@ export type {
   SubscribeEmbeddedPiSessionParams,
   ToolResultFormat,
 } from "./pi-embedded-subscribe.types.js";
+import { noteTurnActed } from "./no-answer/turn-acted.js";
 
 export function subscribeEmbeddedPiSession(params: SubscribeEmbeddedPiSessionParams) {
   const reasoningMode = params.reasoningMode ?? "off";
@@ -178,6 +179,7 @@ export function subscribeEmbeddedPiSession(params: SubscribeEmbeddedPiSessionPar
       return;
     }
     assistantTexts.push(text);
+    noteTurnActed(params.runId);
     rememberAssistantText(text);
   };
 
@@ -496,6 +498,7 @@ export function subscribeEmbeddedPiSession(params: SubscribeEmbeddedPiSessionPar
 
     state.lastBlockReplyText = chunk;
     assistantTexts.push(chunk);
+    noteTurnActed(params.runId);
     rememberAssistantText(chunk);
     if (!params.onBlockReply) {
       return;

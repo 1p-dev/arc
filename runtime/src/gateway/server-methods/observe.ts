@@ -7,7 +7,10 @@ import {
   isPromptCaptureEnabled,
   promptCaptureDir,
 } from "../../agents/prompt-config/capture.js";
+import { CONTACT_FAILURE_TEXT } from "../../canon/contact-failure.js";
 import { resolvePlayerOneAgentsDir } from "../../canon/paths.js";
+import { hasModelWalkErrorText } from "../../sessions/owner-failure-redaction.js";
+import { isOwnerVisibilityClient } from "../owner-failure-visibility.js";
 import type { GatewayRequestHandlers } from "./types.js";
 
 /**
@@ -192,7 +195,7 @@ export const observeHandlers: GatewayRequestHandlers = {
     }
   },
 
-  "observe.session.get": async ({ params, respond }) => {
+  "observe.session.get": async ({ params, respond, client }) => {
     try {
       if (!isPromptCaptureEnabled()) {
         respond(false, {
@@ -241,7 +244,11 @@ export const observeHandlers: GatewayRequestHandlers = {
         });
         return;
       }
-      respond(true, { capture: data, agentId, fileHash });
+      const visibleCapture =
+        !isOwnerVisibilityClient(client) && hasModelWalkErrorText(data.userPrompt)
+          ? { ...data, userPrompt: CONTACT_FAILURE_TEXT }
+          : data;
+      respond(true, { capture: visibleCapture, agentId, fileHash });
     } catch (err: any) {
       respond(false, {
         error: "observe_get_failed",

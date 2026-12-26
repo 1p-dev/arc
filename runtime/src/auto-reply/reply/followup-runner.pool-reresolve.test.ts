@@ -103,7 +103,8 @@ describe("queued follow-up run pool re-resolution", () => {
       id: "pool-new",
       name: "New Pool",
       isDefault: false,
-      accountOrder: [],
+      // A pool with no accounts refuses the run before it starts.
+      accountOrder: ["player-one-dev-fake:one"],
       strategy: { kind: "inherit" },
     });
 
@@ -168,5 +169,39 @@ describe("queued follow-up run pool re-resolution", () => {
       | { resolvedPool?: { poolId: string; source: string } }
       | undefined;
     expect(overrideCall?.resolvedPool).toEqual({ poolId: "pool-new", source: "project" });
+  });
+
+  // The walk names resting accounts by their stand-ins for a sandboxed session, one with no session key included.
+  it.each([
+    ["sandboxed", { mode: "all" as const }, "agent:main:web:queued-2", true],
+    ["sandboxed, with no session key", { mode: "all" as const }, undefined, true],
+    ["not sandboxed", { mode: "off" as const }, "agent:main:web:queued-2", false],
+  ])("tells the model walk whether the queued run is sandboxed (%s)", async (_, sandbox, sessionKey, expected) => {
+    const [{ createFollowupRunner }, { createMockFollowupRun, createMockTypingController }] = await Promise.all([
+      import("./followup-runner.js"),
+      import("./test-helpers.js"),
+    ]);
+    state.runEmbeddedPiAgentMock.mockResolvedValueOnce({ payloads: [{ text: "ok" }], meta: { agentMeta: {} } });
+    const runner = createFollowupRunner({
+      opts: { onBlockReply: vi.fn(async () => {}) },
+      typing: createMockTypingController(),
+      typingMode: "instant",
+      defaultModel: "player-one-dev-fake/echo-32k",
+    });
+    await runner(
+      createMockFollowupRun({
+        run: {
+          agentId: "main",
+          sessionId: "sess-queued-2",
+          sessionKey,
+          provider: "player-one-dev-fake",
+          model: "echo-32k",
+          config: { agents: { defaults: { sandbox } } },
+        },
+      }),
+    );
+    const call = state.runWithModelFallbackMock.mock.calls.at(-1)?.[0] as { sandboxed?: boolean } | undefined;
+    expect(call).toBeDefined();
+    expect(call?.sandboxed === true).toBe(expected);
   });
 });

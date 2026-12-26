@@ -156,6 +156,13 @@ describe("an unknown turn never becomes inside one hop on", () => {
 
   it("an outside origin with a mark is kept, and an unmarked operator turn passes the operator's on", () => {
     expect(turnProvenanceStamp({ origin: "contact", passedOn: false, doorDefault: true }).origin).toBe("contact");
+    expect(turnProvenanceStamp({ origin: "cron", passedOn: false, sessionRefused: true }).origin).toBeUndefined();
+    expect(turnProvenanceStamp({ origin: "cron", passedOn: false, unreadable: true }).origin).toBeUndefined();
+    expect(turnProvenanceStamp({ origin: "cron", passedOn: false, doorDefault: true }).origin).toBeUndefined();
+    expect(
+      turnProvenanceStamp({ origin: "cron", passedOn: false, unverifiedReason: "no-turn-start" }).origin,
+    ).toBeUndefined();
+    expect(turnProvenanceStamp({ origin: "cron", passedOn: false }).origin).toBe("cron");
     expect(turnProvenanceStamp({ origin: "operator", passedOn: false }).origin).toBe("operator");
     expect(originToRecord({ origin: "operator", passedOn: false })).toBe("operator");
   });

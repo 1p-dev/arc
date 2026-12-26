@@ -114,7 +114,8 @@ describe("runHarnessTurn terminal error chunk handling (T-1213 Part A)", () => {
     expect(events.at(-1)).toEqual({
       type: "error",
       code: "ACP_TURN_FAILED",
-      message: "⚠ NOT_FOUND (code 404): Requested entity was not found.",
+      message:
+        "Antigravity CLI's provider answered with a server error (NOT_FOUND, code 404), which usually passes, and the turn ended there. The conversation is kept: send a message to resume it. If it keeps coming back, choose another model. Underlying error: ⚠ NOT_FOUND (code 404): Requested entity was not found.",
     });
     expect(events.some((event) => event.type === "done")).toBe(false);
     expect(onFailure).toHaveBeenCalledTimes(1);
@@ -140,7 +141,9 @@ describe("runHarnessTurn terminal error chunk handling (T-1213 Part A)", () => {
     expect(events.at(-1)).toEqual({
       type: "error",
       code: "ACP_TURN_FAILED",
-      message: "⚠ INTERNAL (code 500): Internal error encountered.",
+      message: expect.stringMatching(
+        /server error \(INTERNAL, code 500\).*send a message to resume it.*Internal error encountered\.$/u,
+      ),
     });
     expect(fake.turnEnded).toHaveBeenCalledWith("failed");
   });

@@ -6,7 +6,7 @@
 // 2026-10-07) and Fable 5.2 ($0.20, 0.025x, the multiplier Fable 5.1's reads took at its 1 Sep 2026 release). Every
 // curated Anthropic model uses the one-hour cache policy (params.cache_control, ttl 1h), whose writes are 2x input.
 //
-// ORDER: the recommended Opus 5.5 leads, followed by Opus 5.6, Fable 5.2, Fable 5.1, Sonnet and Haiku. This is PRESENTATION only;
+// ORDER: Opus 5.5 leads (recommended, or Opus 5.6 in builds with every fix the 5.6 default needs), followed by Opus 5.6, Fable 5.2, Fable 5.1, Sonnet and Haiku. This is PRESENTATION only;
 // `recommended` owns routing and provider defaults.
 //
 // Anthropic ships two tokenizers, split at Opus 4.7 (everything from 4.7 onward counts the same text roughly 30%
@@ -158,9 +158,9 @@
     // 128,000 is an error); text and images in; reliable knowledge cutoff Oct 2026; retirement not sooner than
     // 2027-12-21. The newer tokenizer, as Opus 5.5 (pricing page: Claude 4.7 and later).
     //
-    // Same price as Opus 5.5 on every line and the newer model, but NOT a successor and NOT `recommended` in this
-    // revision: moving saved choices, routes and the provider default is the operator's call (2026-12-21). It sits
-    // beside Opus 5.5 until then.
+    // Same price as Opus 5.5 on every line and the newer model. NOT a successor, so saved choices stay on Opus 5.5. It
+    // takes the provider default and the `opus` tier through its `defaultFrom` block, only in builds with
+    // every fix the 5.6 default needs (operator, 2026-12-21); every other build keeps Opus 5.5 as the default.
     //
     // REQUEST SHAPE (migration guide, read 2026-12-21), the same as Opus 5.5 except where marked NEW:
     // - Adaptive thinking is always on: `thinking: {type: "disabled"}` and a manual budget_tokens are both 400s. Effort
@@ -183,6 +183,26 @@
       "id": "claude-opus-5-6",
       "name": "Claude Opus 5.6",
       "family": "claude-opus-5.6",
+      // Takes the Anthropic default, the `opus` tier and its harness names from Opus 5.5 only in builds that name every
+      // capability below, one per change the default needs: a refused default answered from the same provider in chat
+      // (default-model-fallback), a coding harness started on it only once its connection is known to offer it
+      // (harness-default-evidence), Claude Code listing the rows it has no name for and handling the new row as the old
+      // one (claude-code-picker-unnamed), helpers, jobs, tier names, Auto and setup answered by 5.5 when 5.6 is refused
+      // (default-model-fallback-unpicked), and images, PDFs, phone calls, stickers and side questions likewise
+      // (default-model-fallback-direct-calls). A build missing any one, and every build from before lists, keeps Opus 5.5
+      // as the default and this row as a plain pickable one (operator, 2026-12-21 23:01 and 23:49; Arc lead, 2026-12-22).
+      "defaultFrom": {
+        "requires": [
+          "default-model-fallback",
+          "harness-default-evidence",
+          "claude-code-picker-unnamed",
+          "default-model-fallback-unpicked",
+          "default-model-fallback-direct-calls",
+        ],
+        "recommended": true,
+        "alias": "opus",
+        "harnessNames": { "claude": "opus", "claude-cli": "opus" },
+      },
       "api": "anthropic-messages",
       "reasoning": true,
       // "Text and images → text" (overview); PDF input: platform.claude.com/docs/en/build-with-claude/pdf-support lists
@@ -202,13 +222,13 @@
       "tokenizerFamily": "anthropic-4.7+",
       "capabilities": { "agentic": "native", "coding": "native", "reasoning": "native" },
       // Always-on adaptive thinking: depth via output_config.effort only; "low" minimizes, never disables. Starts at
-      // high, the platform floor for a row with rungs above high.
+      // medium, Anthropic's own default, below the platform floor of high (operator, 2026-12-21).
       "effort": {
         "levels": ["low", "medium", "high", "xhigh", "max", "adaptive"],
         "native": "adaptive",
-        "default": "high",
+        "default": "medium",
         "adaptive": true,
-        "note": "Always thinks; reasoning cannot be switched off. Anthropic's own default effort is medium.",
+        "note": "Always thinks; reasoning cannot be switched off. Starts at medium, Anthropic's own default.",
       },
       // Opus 5.6 is in Anthropic's tool search model table
       // (platform.claude.com/docs/en/agents-and-tools/tool-use/tool-search-tool, read 2026-12-21).
@@ -273,6 +293,17 @@
       "name": "Claude Fable 5.2",
       "family": "claude-fable-5.2",
       "minRuntimeVersion": "4.0.24",
+      // Claude Code's own `fable` name, only in builds that tell Claude Code which model that name runs
+      // (claude-code-fable-name sets ANTHROPIC_DEFAULT_FABLE_MODEL). Before them, Arc 4.0.24 to 4.0.37 started an
+      // unpinned claude-agent-acp whose `fable` may run another model, so a pick of Fable 5.2 there by this name could
+      // run that model while Arc says Fable 5.2. Without the name a pick of this row by its id in an open Claude Code
+      // chat is not listed, as Claude Code folds it into its own `fable` (probed with 0.109.0, 2026-12-22). Harness
+      // names only: the publish gate allows no recommended or alias claim on a row with minRuntimeVersion, and the
+      // gate that allows this block is in the same change, so publish it only from a tree that has that gate.
+      "defaultFrom": {
+        "requires": "claude-code-fable-name",
+        "harnessNames": { "claude": "fable", "claude-cli": "fable" },
+      },
       "api": "anthropic-messages",
       "reasoning": true,
       "input": ["text", "image", "document"],
@@ -382,9 +413,9 @@
     // output-300k batch models); text and images in; reliable knowledge cutoff Oct 2026; retirement not sooner than
     // 2027-12-21. The same tokenizer as Sonnet 5.5 (migration guide).
     //
-    // Same price as Sonnet 5.5 on every line, but NOT a successor and NOT carrying the `sonnet` alias in this revision:
-    // that move is the operator's call (2026-12-21). It also drops something Sonnet 5.5 has on Anthropic's API (thinking
-    // off with `between_tools`), which the catalogue cannot say for Sonnet 5.5 yet either.
+    // Same price as Sonnet 5.5 on every line. NOT a successor; it takes the `sonnet` tier through its `defaultFrom`
+    // block, only in builds with every fix the 5.6 default needs (operator, 2026-12-21). It drops something Sonnet 5.5 has on
+    // Anthropic's API (thinking off with `between_tools`), which the catalogue cannot say for Sonnet 5.5 yet either.
     //
     // REQUEST SHAPE (migration guide, read 2026-12-21). Changes from Sonnet 5.5 marked NEW:
     // - NEW: thinking can't be turned off: `thinking: {type: "disabled"}` and `{type: "between_tools"}` are both 400s,
@@ -405,6 +436,19 @@
       "id": "claude-sonnet-5-6",
       "name": "Claude Sonnet 5.6",
       "family": "claude-sonnet-5.6",
+      // Takes the `sonnet` tier and its harness names from Sonnet 5.5 only in builds that name every capability Opus 5.6's
+      // block lists, as Opus 5.6 does.
+      "defaultFrom": {
+        "requires": [
+          "default-model-fallback",
+          "harness-default-evidence",
+          "claude-code-picker-unnamed",
+          "default-model-fallback-unpicked",
+          "default-model-fallback-direct-calls",
+        ],
+        "alias": "sonnet",
+        "harnessNames": { "claude": "sonnet", "claude-cli": "sonnet" },
+      },
       "api": "anthropic-messages",
       "reasoning": true,
       // "Text and images → text" (overview); PDF input: platform.claude.com/docs/en/build-with-claude/pdf-support lists
@@ -424,13 +468,13 @@
       "tokenizerFamily": "anthropic-4.7+",
       "capabilities": { "agentic": "native", "coding": "native", "reasoning": "native" },
       // Always-on adaptive thinking: depth via output_config.effort only; "low" minimizes, never disables. Starts at
-      // high, the platform floor for a row with rungs above high.
+      // medium, Anthropic's own default, below the platform floor of high (operator, 2026-12-21).
       "effort": {
         "levels": ["low", "medium", "high", "xhigh", "max", "adaptive"],
         "native": "adaptive",
-        "default": "high",
+        "default": "medium",
         "adaptive": true,
-        "note": "Always thinks; reasoning cannot be switched off. Anthropic's own default effort is medium.",
+        "note": "Always thinks; reasoning cannot be switched off. Starts at medium, Anthropic's own default.",
       },
       // Sonnet 5.6 is in Anthropic's tool search model table
       // (platform.claude.com/docs/en/agents-and-tools/tool-use/tool-search-tool, read 2026-12-21).

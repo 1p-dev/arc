@@ -380,8 +380,7 @@ describe("web auto-reply", () => {
     expect(sendMedia).not.toHaveBeenCalled();
     const fallback = reply.mock.calls[0]?.[0] as string;
     expect(fallback).toContain("caption");
-    expect(fallback).toContain("Media failed");
-    expect(fallback).toContain("404");
+    expect(fallback).toBe("caption\n⚠️ Media failed.");
 
     fetchMock.mockRestore();
   });

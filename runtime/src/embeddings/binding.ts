@@ -5,6 +5,7 @@ import { formatErrorMessage } from "../infra/errors.js";
 import { embeddingCatalogueProvider } from "./catalogue.js";
 import { offeredDimensions } from "./kind.js";
 import { createEmbeddingProvider, type EmbeddingProviderResult } from "./provider.js";
+import { embeddingModelOff } from "./turned-off.js";
 import { describeEmbeddingUnavailable, type BoundCause, type EmbeddingUnavailable } from "./unavailable.js";
 
 /**
@@ -16,6 +17,11 @@ import { describeEmbeddingUnavailable, type BoundCause, type EmbeddingUnavailabl
  * embeddings list changes, not when its provider is switched off or another
  * one connects, and not when an embedding call fails. Only the operator's
  * confirmed rebuild moves it, and building that is the index owner's job.
+ *
+ * Staying on its model is no way past the operator: a model turned off for
+ * Memory search, or ignored, embeds nothing, for the index built on it too.
+ * The index is paused, with its model and its vectors kept, and goes on from
+ * there once that is undone.
  *
  * This module is the one decision every index makes: which provider embeds
  * for it now. An index that is not built takes the first routable row that can
@@ -88,6 +94,10 @@ export async function loadEmbeddingProvider(params: {
       providerUnavailableReason: message ?? describeEmbeddingUnavailable(unavailable),
     };
   };
+  const off = embeddingModelOff(binding);
+  if (off) {
+    return held(off);
+  }
   // Searching an index runs by itself, so its model is not named on purpose by anyone each time: an account that bills
   // and is not allowed for embeddings is not used for it (Frank, 2026-11-16). The index stays bound; nothing re-embeds.
   const account = params.account ?? kindAccountFacts({ kind: "embedding", agentDir });

@@ -107,9 +107,39 @@ export function buildOwnSignInUsageEntry(params: {
       ...(account?.email && account.metadata?.[MACHINE_SIGN_IN_METADATA.emailTold] === "1"
         ? { emailTold: true as const }
         : {}),
+      ...identityFieldsOf(account),
       ...(quotaStatus ? { quotaStatus } : {}),
       ...(quotaReason ? { quotaReason } : {}),
     },
+  };
+}
+
+/**
+ * The account's identity state for Accounts (`machine-sign-in-identity.ts`): `identityCheck` when an older account's
+ * first probe took another email than it was told (shown, never refused), `identityDrift` with both emails while a
+ * probe saw another account than the expected one (starts and resumes refused until the operator confirms), and
+ * `identityRecheckDue` after a restore until a probe here has read it.
+ */
+function identityFieldsOf(
+  account: MachineSignInCredential | undefined,
+): Pick<OwnSignInUsageEntry["signIn"], "identityCheck" | "identityDrift" | "identityRecheckDue"> {
+  const meta = account?.metadata;
+  if (!account || !meta) {
+    return {};
+  }
+  const seen = meta[MACHINE_SIGN_IN_METADATA.seenEmail];
+  return {
+    ...(meta[MACHINE_SIGN_IN_METADATA.identityCheck] === "1" ? { identityCheck: true as const } : {}),
+    ...(meta[MACHINE_SIGN_IN_METADATA.identityDriftAt] && account.email && seen
+      ? {
+          identityDrift: {
+            expected: account.email,
+            seen,
+            since: Number(meta[MACHINE_SIGN_IN_METADATA.identityDriftAt]),
+          },
+        }
+      : {}),
+    ...(meta[MACHINE_SIGN_IN_METADATA.identityRecheckDue] === "1" ? { identityRecheckDue: true as const } : {}),
   };
 }
 

@@ -1332,6 +1332,40 @@ describe("included: Player One's own provider", () => {
   });
 });
 
+describe("planWords", () => {
+  const words = {
+    label: "This account has a paid plan",
+    on: "Included credits first.",
+    off: "Each use is charged.",
+    fact: "Paid plan",
+    answeredOn: "on a paid plan",
+    answeredOff: "no paid plan",
+    asks: "has a paid plan",
+  };
+  const file = (account: Record<string, unknown>) => providerFile({ account: { billingNote: "A note.", ...account } });
+  const at = "fixture-provider.account.planWords";
+
+  it("are read beside either form of the question", () => {
+    for (const asked of [{ accountPlan: true }, { plan: "always", planUnlessDeclined: true }]) {
+      const result = read(file({ ...asked, planWords: words }));
+      expect(result.ok ? result.value.account?.planWords : result.errors).toEqual(words);
+    }
+  });
+
+  it("are refused in part, too long, on two lines, or where nobody is asked", () => {
+    const { asks: _asks, ...part } = words;
+    expect(errorsOf(file({ accountPlan: true, planWords: part }))).toEqual([`${at}: missing "asks"`]);
+    for (const label of ["x".repeat(161), "two\nlines", " "]) {
+      expect(errorsOf(file({ accountPlan: true, planWords: { ...words, label } }))).toEqual([
+        `${at}.label must be one line of plain text, 160 characters at most`,
+      ]);
+    }
+    expect(errorsOf(file({ plan: "always", planWords: words }))).toEqual([
+      `${at} word a question this provider's accounts are not asked`,
+    ]);
+  });
+});
+
 describe("planUnlessDeclined", () => {
   const account = (extra: Record<string, unknown>) => providerFile({ account: extra });
 

@@ -1,7 +1,13 @@
 import { describe, expect, it } from "vitest";
 import type { SessionEntry } from "../config/sessions/types.js";
 import { applyModelOverrideToSessionEntry } from "./model-overrides.js";
-import { buildPoolFenceFallback, clearPoolFenceFallback, recordPoolFenceFallback } from "./pin-drop-notice.js";
+import {
+  buildPoolFenceFallback,
+  buildUnlistedAccountFallback,
+  clearPoolFenceFallback,
+  clearUnlistedAccountFallback,
+  recordPoolFenceFallback,
+} from "./pin-drop-notice.js";
 import { buildRepinNoticePayload, pendingPoolFenceNotice } from "./repin-notice-delivery.js";
 
 const PINNED = { provider: "openai", model: "gpt-5" };
@@ -114,6 +120,21 @@ describe("pool fence notice", () => {
     await payload?.onDelivered();
     expect(buildRepinNoticePayload({ entry: row })).toBeUndefined();
   }
+
+  it("names no switch of model when only the account was picked, and is cleared apart from a pool's", async () => {
+    const row = entry({ providerOverride: undefined, modelOverride: undefined });
+    await recordPoolFenceFallback({ entry: row, fallback: buildUnlistedAccountFallback({ route: ROUTE }) });
+    expect(buildRepinNoticePayload({ entry: row })?.text).toBe(
+      "The router doesn't list the account picked for this chat right now, so another account answers while one can. The pick is kept.",
+    );
+    await clearUnlistedAccountFallback({ entry: row });
+    expect(row.temporaryFallback).toBeUndefined();
+
+    const fenced = buildPoolFenceFallback({ pinned: PINNED, route: ROUTE, poolName: "Pool #2" });
+    await recordPoolFenceFallback({ entry: row, fallback: fenced });
+    await clearUnlistedAccountFallback({ entry: row });
+    expect(row.temporaryFallback).toEqual(fenced);
+  });
 
   it("tells a second fence on the same models again after the pin has served in between", async () => {
     const row = entry();

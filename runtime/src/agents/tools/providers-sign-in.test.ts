@@ -78,6 +78,13 @@ describe("providers action=sign_in", () => {
     expect(noteOf(result)).toContain("Never ask for their GitHub password or a token");
   });
 
+  it("starts nothing for a sandboxed session, even in the operator's own chat", async () => {
+    const ctx = { ...context({ "onboard.oauth.start": STARTED }), sandboxed: true };
+    const result = await executeSignIn({ provider: "github-copilot" }, ctx);
+    expect(result).toMatchObject({ status: "error", error: "sandboxed" });
+    expect(ctx.request).not.toHaveBeenCalled();
+  });
+
   it("starts nothing from a chat that is not the operator's own", async () => {
     devices.denial.mockReturnValue("channel-stranger");
     const ctx = context({ "onboard.oauth.start": STARTED });
@@ -168,6 +175,44 @@ describe("providers action=sign_in_status", () => {
     expect(noteOf(result)).toContain("Signed in to GitHub as octocat");
     expect(noteOf(result)).toContain("Describing images");
     expect(noteOf(result)).toContain("providers(action=use_for)");
+  });
+
+  it("sends the agent to the card when chat was left off because it ends the free trial", async () => {
+    const ctx = context({
+      "onboard.oauth.status": { ...pending, status: "done", profileId: "github-copilot:octocat", login: "octocat" },
+      "providers.usedFor": { chatEndsTrial: true, rows: [{ kind: "chat", label: "Chat", routable: false }] },
+    });
+    const result = await executeSignInStatus({ signInId: "boot.1.uuid" }, ctx);
+    expect(noteOf(result)).toContain("ends the operator's Player One free trial");
+    expect(noteOf(result)).toContain('kinds: ["chat"]');
+  });
+
+  it("reports when a switched-off provider or account stayed off and a turn-on approval card is pending", async () => {
+    const ctx = context({
+      "onboard.oauth.status": {
+        ...pending,
+        status: "done",
+        profileId: "github-copilot:octocat",
+        login: "octocat",
+        providerStayedOff: true,
+        accountStayedOff: true,
+        turnOnApprovalId: "card-sign-in-1",
+      },
+      "providers.usedFor": { rows: [{ kind: "chat", label: "Chat", routable: true }] },
+    });
+    const result = await executeSignInStatus({ signInId: "boot.1.uuid" }, ctx);
+    expect(result).toMatchObject({
+      status: "ok",
+      signIn: "done",
+      profileId: "github-copilot:octocat",
+      providerStayedOff: true,
+      accountStayedOff: true,
+      turnOnPending: true,
+      turnOnApprovalId: "card-sign-in-1",
+    });
+    expect(noteOf(result)).toContain("stayed off");
+    expect(noteOf(result)).toContain("approval card in this chat");
+    expect(noteOf(result)).not.toContain("models are offered now");
   });
 
   it("says how a sign-in ended without an account, in the runtime's words", async () => {

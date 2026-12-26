@@ -5,11 +5,12 @@ import { createAcpTestConfig as createCfg } from "./test-fixtures/acp-runtime.js
 
 type Delivery = { kind: string; text?: string };
 
-function createProjectorHarness(cfgOverrides?: Parameters<typeof createCfg>[0]) {
+function createProjectorHarness(cfgOverrides?: Parameters<typeof createCfg>[0], contact?: boolean) {
   const deliveries: Delivery[] = [];
   const projector = createAcpReplyProjector({
     cfg: createCfg(cfgOverrides),
     shouldSendToolSummaries: true,
+    ...(contact ? { contact } : {}),
     deliver: async (kind, payload) => {
       deliveries.push({ kind, text: payload.text });
       return true;
@@ -729,5 +730,54 @@ describe("createAcpReplyProjector", () => {
     await projector.flush(true);
 
     expect(combinedBlockText(deliveries)).toBe("AB");
+  });
+
+  it.each([
+    ["the owner", false],
+    ["an outside contact", true],
+  ])("sends the harness's status lines to the owner alone: %s", async (_name, contact) => {
+    const { deliveries, projector } = createProjectorHarness(createLiveCfgOverrides({}), contact);
+    const line = "Claude Code is close to its usage limit (90% used).";
+    await projector.onEvent({
+      type: "status",
+      text: line,
+      notice: { kind: "usage-limit", reached: false, utilization: 0.9 },
+    });
+    await projector.onEvent({ type: "text_delta", text: "done", tag: "agent_message_chunk" });
+    await projector.flush(true);
+
+    expect(combinedBlockText(deliveries)).toBe("done");
+    expect(deliveries.filter((entry) => entry.kind === "tool").map((entry) => entry.text)).toEqual(
+      contact ? [] : [prefixSystemMessage(line)],
+    );
+  });
+
+  it.each([
+    ["the owner", false],
+    ["an outside contact", true],
+  ])("sends tool call summaries to the owner alone: %s", async (_name, contact) => {
+    const { deliveries, projector } = createProjectorHarness(
+      // Tool calls are hidden from everyone by default; shown here, so only the reader decides.
+      createLiveCfgOverrides({ tagVisibility: { tool_call: true } }),
+      contact,
+    );
+    await projector.onEvent({
+      type: "tool_call",
+      tag: "tool_call",
+      toolCallId: "tc-1",
+      title: "read /etc/hosts",
+      text: "read /etc/hosts (in_progress)",
+      status: "in_progress",
+    });
+    await projector.onEvent({ type: "text_delta", text: "done", tag: "agent_message_chunk" });
+    await projector.flush(true);
+
+    expect(combinedBlockText(deliveries)).toBe("done");
+    const toolDeliveries = deliveries.filter((entry) => entry.kind === "tool");
+    if (contact) {
+      expect(toolDeliveries).toEqual([]);
+    } else {
+      expect(toolDeliveries.length).toBeGreaterThan(0);
+    }
   });
 });

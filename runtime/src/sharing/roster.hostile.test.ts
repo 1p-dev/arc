@@ -45,6 +45,7 @@ const CONTEXT: RosterCheckContext = {
   ownerKeyId: owner.keyId,
   ownerPublicKey: owner.publicKey,
   held: [],
+  heldNumber: 0,
   allowPlainHttp: false,
 };
 
@@ -100,13 +101,46 @@ describe("a key is its id", () => {
       detail: "member_moved",
     });
   });
+});
 
-  it("refuses a roster that gives a held key a new participant id", () => {
-    const relabelled = body({ members: [member(owner, OWNER_PID, true), member(jake, shareUuid())] });
-    const context = { ...CONTEXT, held: [{ participantId: JAKE_PID, keyId: jake.keyId }] };
-    expect(checkRosterBody(signRoster(relabelled, owner.privateKeyPem), context)).toMatchObject({
+describe("a member that left and joined again has a new participant id", () => {
+  const NEW_PID = shareUuid();
+  const SAM_PID = shareUuid();
+  const held: RosterCheckContext = {
+    ...CONTEXT,
+    held: [
+      { participantId: OWNER_PID, keyId: owner.keyId },
+      { participantId: JAKE_PID, keyId: jake.keyId },
+      { participantId: SAM_PID, keyId: sam.keyId },
+    ],
+    heldNumber: 1,
+  };
+  const check = (members: ReturnType<typeof member>[], number = 2, ownerParticipantId = OWNER_PID) =>
+    checkRosterBody(signRoster(body({ members, number, ownerParticipantId }), owner.privateKeyPem), held);
+  const ownerMember = member(owner, OWNER_PID, true);
+  const moved = { ok: false, detail: "member_moved" };
+
+  it("takes it from a newer roster, for any number of members at once", () => {
+    expect(check([ownerMember, member(jake, NEW_PID), member(sam, SAM_PID)])).toMatchObject({ ok: true });
+    expect(check([ownerMember, member(jake, NEW_PID), member(sam, shareUuid())])).toMatchObject({ ok: true });
+  });
+
+  it("refuses it from a roster that is not newer than the one held", () => {
+    expect(check([ownerMember, member(jake, NEW_PID)], 1)).toMatchObject(moved);
+  });
+
+  it("never gives a held id to another key, an exchange of two included", () => {
+    expect(check([ownerMember, member(createA2aTestKeys(), JAKE_PID)])).toMatchObject(moved);
+    expect(check([ownerMember, member(jake, NEW_PID), member(createA2aTestKeys(), JAKE_PID)])).toMatchObject(moved);
+    expect(check([ownerMember, member(jake, SAM_PID), member(sam, JAKE_PID)])).toMatchObject(moved);
+  });
+
+  it("never gives the owner a new id, and a key is still its id", () => {
+    const ownerMoved = shareUuid();
+    expect(check([member(owner, ownerMoved, true), member(jake, JAKE_PID)], 2, ownerMoved)).toMatchObject(moved);
+    expect(check([ownerMember, { ...member(jake, NEW_PID), publicKey: sam.publicKey }])).toMatchObject({
       ok: false,
-      detail: "member_moved",
+      detail: "member_key",
     });
   });
 });

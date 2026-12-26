@@ -317,6 +317,27 @@ function writeCachedAuthProfileStore(authPath: string, mtimeMs: number | null, s
   });
 }
 
+async function forgetPresentRemovedAccounts(profiles: Readonly<Record<string, unknown>>): Promise<void> {
+  try {
+    const { readRemovedAccounts, forgetRemovedAccounts } = await import("../routing/removed-accounts.js");
+    const removed = readRemovedAccounts();
+    if (removed.size === 0) {
+      return;
+    }
+    const present: string[] = [];
+    for (const id of removed.keys()) {
+      if (Object.hasOwn(profiles, id)) {
+        present.push(id);
+      }
+    }
+    if (present.length > 0) {
+      forgetRemovedAccounts(present);
+    }
+  } catch {
+    // Best-effort clear: run-time readers also verify the id is absent from store.profiles.
+  }
+}
+
 export async function updateAuthProfileStoreWithLock(params: {
   agentDir?: string;
   loadMode?: AuthProfileStoreLoadMode;
@@ -332,7 +353,8 @@ export async function updateAuthProfileStoreWithLock(params: {
   const authPath = resolveAuthStorePath(params.agentDir);
 
   try {
-    return await withAuthProfileStoreLock({
+    let savedProfiles: Readonly<Record<string, unknown>> | undefined;
+    const saved = await withAuthProfileStoreLock({
       agentDir: params.agentDir,
       task: async () => {
         // Locked writers must reload from disk, not from any runtime snapshot.
@@ -379,6 +401,7 @@ export async function updateAuthProfileStoreWithLock(params: {
           // agent's), which are saved here too. A write that changes only usage, order or settings keeps the snapshots.
           if (params.accountWrite || loaded.persistOnMutation || !isDeepStrictEqual(accountsBefore, store.profiles)) {
             clearRuntimeAuthProfileStoreSnapshots();
+            savedProfiles = store.profiles;
           }
           if (loaded.inheritedFromMain) {
             log.info("inherited auth-profiles from main agent", { agentDir: params.agentDir });
@@ -409,6 +432,10 @@ export async function updateAuthProfileStoreWithLock(params: {
         return store;
       },
     });
+    if (saved && savedProfiles) {
+      await forgetPresentRemovedAccounts(savedProfiles);
+    }
+    return saved;
   } catch {
     return null;
   }
@@ -786,7 +813,15 @@ export function coerceAccountKindPlaces(raw: unknown): AuthProfileStore["account
     }
     const stepOpenAt =
       typeof record.stepOpenAt === "number" && Number.isFinite(record.stepOpenAt) ? record.stepOpenAt : undefined;
-    entries[profileId] = { places, ...(stepOpenAt !== undefined ? { stepOpenAt } : {}) };
+    entries[profileId] = {
+      places,
+      ...(stepOpenAt !== undefined ? { stepOpenAt } : {}),
+      ...(stepOpenAt !== undefined && record.everyUseWaits === true ? { everyUseWaits: true as const } : {}),
+      ...(record.harnessesWaitForChat === true ? { harnessesWaitForChat: true as const } : {}),
+      ...(typeof record.settledAt === "number" && Number.isFinite(record.settledAt)
+        ? { settledAt: record.settledAt }
+        : {}),
+    };
   }
   return Object.keys(entries).length > 0 ? entries : undefined;
 }

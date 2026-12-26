@@ -202,7 +202,8 @@ export function resolveTurnToolsFailClosed(params: {
   const agentId =
     params.agentId?.trim() || (params.sessionKey ? resolveAgentIdFromSessionKey(params.sessionKey) : undefined);
   const jailStatus = jailStatusForTurn({
-    jailStatus: params.jailStatus ?? (agentId ? readAgentJailStatus(agentId) : "not_jailed"),
+    jailStatus:
+      params.jailStatus ?? (agentId ? readAgentJailStatus(agentId, { sessionKey: params.sessionKey }) : "not_jailed"),
     senderIsOwner: params.senderIsOwner,
     fromInside: params.fromInside,
   });

@@ -1,11 +1,20 @@
 import { resolveAgentDir, resolveDefaultAgentId } from "../../agents/agent-scope.js";
+import { formatPinnedMissingExtensionRefusal } from "../../agents/auth-profiles/extension-ready.js";
+import { sessionPickedAccountId } from "../../agents/auth-profiles/session-picked-account.js";
 import { resolveCompactionAccount } from "../../agents/compaction-account.js";
-import { liveSessionCompactionDeps, requestSessionCompaction } from "../../agents/compaction-request.js";
+import {
+  ACCOUNT_POOLS_UNREADABLE_REASON,
+  liveSessionCompactionDeps,
+  requestSessionCompaction,
+} from "../../agents/compaction-request.js";
 import { isNeedlessCompactionSkip } from "../../agents/compaction-status.js";
 import { isPersonsOwnChatTurn } from "../../agents/harness-permissions/index.js";
 import { formatCompactionFailureReason } from "../../agents/pi-embedded-helpers.js";
 import { compactEmbeddedPiSession } from "../../agents/pi-embedded.js";
 import { resolveActivePoolForContext, sessionRowPoolInput } from "../../agents/routing/active-pool.js";
+import { ROUTING_STORE_UNAVAILABLE_POOL_REFUSAL } from "../../agents/routing/pool-fence-seen.js";
+import { poolRefusalMessageForAudience } from "../../agents/routing/router.js";
+import { payingPoolIdOf } from "../../agents/routing/session-pool-rule.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { resolveSessionFilePath, resolveSessionFilePathOptions } from "../../config/sessions.js";
 import { logVerbose } from "../../globals.js";
@@ -13,6 +22,7 @@ import { readSessionProjectId } from "../../projects/pool-read.js";
 import { turnUseContext } from "../../sessions/turn-use-context.js";
 import { handCommandToHarness } from "./command-gates.js";
 import type { CommandHandler } from "./commands-types.js";
+import { commandFailureText } from "./failure-reply.js";
 import { stripMentions, stripStructuralPrefixes } from "./mentions.js";
 import { readMessageTurnOrigin } from "./message-turn-origin.js";
 import { incrementCompactionCount } from "./session-updates.js";
@@ -66,11 +76,17 @@ export const handleCompactCommand: CommandHandler = async (params) => {
     logVerbose(`Ignoring /compact from unauthorized sender: ${params.command.senderId || "<unknown>"}`);
     return { shouldContinue: false };
   }
+  const failed = (shown: string, reason = shown) => ({
+    shouldContinue: false,
+    reply: { text: commandFailureText(params, { shown, reason, runId: params.opts?.runId }) },
+  });
   if (!params.sessionEntry?.sessionId) {
-    return {
-      shouldContinue: false,
-      reply: { text: "⚙️ Compaction unavailable (missing session id)." },
-    };
+    return failed("⚙️ Compaction unavailable (missing session id).");
+  }
+  if (params.missingExtensionPin) {
+    return failed(
+      `⚙️ Compaction unavailable: ${formatPinnedMissingExtensionRefusal(params.missingExtensionPin.credential)}`,
+    );
   }
   const sessionId = params.sessionEntry.sessionId;
   const sessionEntry = params.sessionEntry;
@@ -115,11 +131,21 @@ export const handleCompactCommand: CommandHandler = async (params) => {
         });
         const turnEntry = params.ctx.InputProvenance ? { inputProvenance: params.ctx.InputProvenance } : {};
         const personsOwnChat = isPersonsOwnChatTurn(turnOrigin, turnEntry);
-        const activePoolId = resolveActivePoolForContext({
-          ...sessionRowPoolInput(sessionEntry),
-          agentId: params.agentId,
-          projectId: readSessionProjectId(params.sessionKey),
-        }).poolId;
+        const activePoolId = payingPoolIdOf(
+          resolveActivePoolForContext({
+            ...sessionRowPoolInput(sessionEntry),
+            agentId: params.agentId,
+            projectId: readSessionProjectId(params.sessionKey),
+          }),
+        );
+        const pickedAccountId = sessionPickedAccountId({
+          entry: sessionEntry,
+          sessionKey: params.sessionKey,
+          ...(params.ctx.ParentSessionKey ? { parentSessionKey: params.ctx.ParentSessionKey } : {}),
+          storePath: params.storePath,
+          agentDir,
+          turn: { cfg: params.cfg, modelId: params.model, poolId: activePoolId },
+        });
         const account = resolveCompactionAccount({
           cfg: params.cfg,
           entry: sessionEntry,
@@ -127,6 +153,7 @@ export const handleCompactCommand: CommandHandler = async (params) => {
           modelId: params.model,
           agentDir,
           personsOwnChat,
+          ...(pickedAccountId ? { pickedAccountId } : {}),
           poolId: activePoolId,
           // What the turn asking is, for the accounts it may use (T-1206).
           turnContext: turnUseContext(turnOrigin, turnEntry),
@@ -149,9 +176,12 @@ export const handleCompactCommand: CommandHandler = async (params) => {
           agentDir: params.agentDir,
           config: params.cfg,
           skillsSnapshot: sessionEntry.skillsSnapshot,
-          provider: params.provider,
+          provider: account.provider ?? params.provider,
           model: params.model,
           authProfileId: account.profileId,
+          ...(account.allowedProfileIds ? { allowedProfileIds: account.allowedProfileIds } : {}),
+          ...(account.operatorPickedModel ? { operatorPickedModel: true } : {}),
+          ...(pickedAccountId ? { pickedAccountId } : {}),
           poolId: activePoolId,
           thinkLevel: params.resolvedThinkLevel ?? (await params.resolveDefaultThinkingLevel()),
           bashElevated: {
@@ -221,10 +251,16 @@ export const handleCompactCommand: CommandHandler = async (params) => {
   ) {
     return { shouldContinue: false };
   }
+  if (outcome.reason === ACCOUNT_POOLS_UNREADABLE_REASON) {
+    const origin = readMessageTurnOrigin({ sessionKey: params.sessionKey, ctx: params.ctx, sender: params.command });
+    const { outside } = turnUseContext(
+      origin,
+      params.ctx.InputProvenance ? { inputProvenance: params.ctx.InputProvenance } : {},
+    );
+    const refusal = poolRefusalMessageForAudience(ROUTING_STORE_UNAVAILABLE_POOL_REFUSAL, outside);
+    return failed(`⚙️ Compaction failed: ${refusal}`, ROUTING_STORE_UNAVAILABLE_POOL_REFUSAL);
+  }
   const rawReason = outcome.reason.trim();
   const reason = rawReason ? formatCompactionFailureReason(rawReason) : undefined;
-  return {
-    shouldContinue: false,
-    reply: { text: reason ? `⚙️ Compaction failed: ${reason}` : "⚙️ Compaction failed." },
-  };
+  return failed(reason ? `⚙️ Compaction failed: ${reason}` : "⚙️ Compaction failed.");
 };

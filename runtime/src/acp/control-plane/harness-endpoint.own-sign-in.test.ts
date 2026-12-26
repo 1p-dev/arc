@@ -75,6 +75,14 @@ describe("Antigravity CLI on its own sign-in", () => {
     },
   );
 
+  it.each([true, false])("is refused while its provider is switched off (starting %s)", async (starting) => {
+    const refusal = 'Provider "google-antigravity" is switched off. Re-enable it under Admin → Accounts to use it.';
+    const off = { ...deps(), ownSignInProviderOff: vi.fn(async (): Promise<string | undefined> => refusal) };
+    await expect(route(off, { agent: "antigravity", machine: MACHINE, starting })).rejects.toThrow(refusal);
+    off.ownSignInProviderOff.mockResolvedValue(undefined);
+    expect(await route(off, { agent: "antigravity", machine: MACHINE, starting })).toBe(false);
+  });
+
   it("is refused for a blank computer name, as for none", async () => {
     await expect(route(deps(), { agent: " Antigravity ", machine: "   " })).rejects.toThrow(/paired computer/u);
   });
@@ -131,20 +139,20 @@ describe("the account of the sign-in on the agent's computer, at a session's sta
   const NOW = Date.parse("2026-11-26T22:00:00Z");
   const PROFILE = "google-antigravity:node-1";
 
-  function withAccount(account: OwnSignInAccountFacts["account"]) {
+  function withAccount(account: OwnSignInAccountFacts["account"], more: Partial<OwnSignInAccountFacts> = {}) {
     const ownSignInAccount = vi.fn(
       async (): Promise<OwnSignInAccountFacts> => ({
         profileId: PROFILE,
         accountWords: "Google Antigravity account",
-        setupSkill: "antigravity-setup",
         computerName: MACHINE,
         ...(account ? { account } : {}),
+        ...more,
       }),
     );
     return { ...deps(), ownSignInAccount, now: () => NOW } satisfies HarnessEndpointDeps;
   }
 
-  const ok = { status: "signed-in", parked: false, removed: false } as const;
+  const ok = { status: "signed-in", parked: false } as const;
 
   it("starts when that computer has no account yet, so its first read can create it", async () => {
     const d = withAccount(undefined);
@@ -160,17 +168,16 @@ describe("the account of the sign-in on the agent's computer, at a session's sta
   });
 
   it.each([
-    ["parked", { ...ok, parked: true }, /is turned off on Accounts\. Turn it back on there/u],
+    ["parked", { ...ok, parked: true }, /is turned off on Accounts & Pools\. Turn it back on there/u],
     [
-      "taken out of its list",
-      { ...ok, removed: true },
-      /was taken out of Antigravity CLI's account list \(Admin, Harnesses\)\. Put it back/u,
+      "expired",
+      { ...ok, status: "expired" as const },
+      /the sign-in on studio-mac has expired\. On Accounts & Pools, press Sign in again beside it\.$/u,
     ],
-    ["expired", { ...ok, status: "expired" as const }, /has expired\. Sign in again from that account on Accounts/u],
     [
       "resting",
       { ...ok, restingUntil: Date.parse("2026-11-27T03:00:00Z") },
-      /is at its limit until 2026-11-27T03:00:00\.000Z, as Accounts shows/u,
+      /is at its limit until 2026-11-27T03:00:00\.000Z, as Accounts & Pools shows\. It can run again after that time\.$/u,
     ],
   ])("refuses an account that is %s, saying where to fix it", async (_what, account, sentence) => {
     const error: unknown = await route(withAccount(account), { agent: "antigravity", machine: MACHINE }).catch(
@@ -178,8 +185,20 @@ describe("the account of the sign-in on the agent's computer, at a session's sta
     );
     const message = error instanceof Error ? error.message : "";
     expect(message).toMatch(/^Antigravity CLI was not started: /u);
-    expect(message).toContain(`its Google Antigravity account on ${MACHINE} (${PROFILE})`);
+    expect(message).toContain(` on ${MACHINE} `);
+    expect(message).not.toContain(PROFILE);
+    expect(error).toMatchObject({ code: "ACP_SESSION_INIT_FAILED", knownRefusal: true });
     expect(message).toMatch(sentence);
+  });
+
+  it.each([
+    ["with an account", ok],
+    ["with none in Arc", undefined],
+  ])("refuses a sign-in taken out of the list, %s, saying how to put it back", async (_what, account) => {
+    const d = withAccount(account, { takenOut: true });
+    await expect(route(d, { agent: "antigravity", machine: MACHINE })).rejects.toThrow(
+      /was taken out of Antigravity CLI's account list \(Admin, Harnesses\)\. To use it, ask your assistant to put it back/u,
+    );
   });
 
   it("a rest that has ended refuses nothing", async () => {
@@ -200,14 +219,12 @@ describe("the account of the sign-in on the agent's computer, at a session's sta
       [MACHINE]: {
         profileId: PROFILE,
         accountWords: "Google Antigravity account",
-        setupSkill: "antigravity-setup",
         computerName: MACHINE,
         account: { ...ok, restingUntil: NOW + 60_000 },
       },
       "other-pc": {
         profileId: "google-antigravity:node-2",
         accountWords: "Google Antigravity account",
-        setupSkill: "antigravity-setup",
         computerName: "other-pc",
         account: ok,
       },
@@ -227,7 +244,55 @@ describe("the account of the sign-in on the agent's computer, at a session's sta
   });
 });
 
+describe("an account pool that doesn't allow the harness", () => {
+  it("is a refusal Arc understands, and says how to lift it", async () => {
+    const d = {
+      ...deps(),
+      poolAllowed: async () => ({
+        ok: false as const,
+        code: "pool_harness_not_allowed" as const,
+        error: 'Account pool "Shop" does not allow Antigravity CLI (it allows Codex). Nothing was started.',
+        fix: "Update the pool's Allowed harnesses setting or choose another pool.",
+      }),
+    } satisfies HarnessEndpointDeps;
+    await expect(route(d, { agent: "antigravity", machine: MACHINE })).rejects.toMatchObject({
+      message:
+        'Account pool "Shop" does not allow Antigravity CLI (it allows Codex). Nothing was started. ' +
+        "Update the pool's Allowed harnesses setting or choose another pool.",
+      knownRefusal: true,
+    });
+  });
+});
+
 describe("the refusal sentence", () => {
+  it("names a sign-in among several on the operator's own turn only", () => {
+    const facts: OwnSignInAccountFacts = {
+      profileId: "google-antigravity:node-1~workshop",
+      accountWords: "Google Antigravity account",
+      expiredRefusalPrefix: "the Google sign-in of",
+      computerName: "work-pc (~/workshop)",
+      namedSignIn: '"Workshop" on work-pc',
+      account: { status: "expired", parked: false },
+    };
+    const refusal = (forOperator: boolean) =>
+      ownSignInAccountRefusal({ harness: "Antigravity CLI", facts, now: 0, forOperator });
+    const said = (which: string) =>
+      `Antigravity CLI was not started: the Google sign-in ${which} has expired. On Accounts & Pools, press Sign in again beside it.`;
+    expect(refusal(true)).toBe(said('"Workshop" on work-pc'));
+    expect(refusal(false)).toBe(said("on work-pc (~/workshop)"));
+
+    const held = { message: "held on work-pc (~/workshop)", namedMessage: 'held of "Workshop" on work-pc' };
+    const heldFor = (forOperator: boolean) =>
+      ownSignInAccountRefusal({
+        harness: "Antigravity CLI",
+        facts: { ...facts, account: undefined, quotaHold: held },
+        now: 0,
+        forOperator,
+      });
+    expect(heldFor(true)).toBe(held.namedMessage);
+    expect(heldFor(false)).toBe(held.message);
+  });
+
   it("is none with no account", () => {
     expect(
       ownSignInAccountRefusal({
@@ -235,7 +300,6 @@ describe("the refusal sentence", () => {
         facts: {
           profileId: "p",
           accountWords: "Google Antigravity account",
-          setupSkill: "antigravity-setup",
           computerName: "c",
         },
         now: 0,
@@ -253,7 +317,6 @@ describe("the refusal sentence", () => {
         facts: {
           profileId: "google-antigravity:node-1",
           accountWords: "Google Antigravity account",
-          setupSkill: "antigravity-setup",
           computerName: "studio-pc",
           quotaHold: { message: holdMsg },
         },
@@ -267,9 +330,8 @@ describe("the refusal sentence", () => {
         facts: {
           profileId: "google-antigravity:node-1",
           accountWords: "Google Antigravity account",
-          setupSkill: "antigravity-setup",
           computerName: "studio-pc",
-          account: { status: "signed-in", parked: false, removed: false, restingUntil: now + 60_000 },
+          account: { status: "signed-in", parked: false, restingUntil: now + 60_000 },
           quotaHold: { message: holdMsg },
         },
         now,
@@ -284,9 +346,8 @@ describe("the refusal sentence", () => {
     const ownSignInAccount = vi.fn(async () => ({
       profileId: "google-antigravity:node-1",
       accountWords: "Google Antigravity account",
-      setupSkill: "antigravity-setup",
       computerName: MACHINE,
-      account: { status: "signed-in" as const, parked: false, removed: false },
+      account: { status: "signed-in" as const, parked: false },
       quotaHold: { message: holdMsg },
     }));
     const d = { ...deps(), ownSignInAccount, now: () => now } satisfies HarnessEndpointDeps;

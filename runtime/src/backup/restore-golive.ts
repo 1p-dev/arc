@@ -1,6 +1,6 @@
 // Go live: enable exactly what a full restore held.
 //
-// The Done screen says "Stop the old instance, then press Go live": two
+// The Done screen says to stop the old Arc before Go live: two
 // instances on one bot, session or mailbox fight, and a rotating OAuth refresh
 // token dies on whichever refreshes second. `backup.import.golive` enables the
 // items the hold record lists (restore-hold.ts), each only if it is still in

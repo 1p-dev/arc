@@ -48,6 +48,7 @@ describe("shouldAnnounceDisplacement (ruling 25)", () => {
       "not_in_catalog",
       "unparseable",
       "provider_not_connected",
+      "router_name",
       "not_allowed",
     ] as const) {
       expect(shouldAnnounceDisplacement({ reason, selection: "default" })).toBe(true);
@@ -104,10 +105,10 @@ describe("the explainer: trace rows, phrases, remedy, why", () => {
 
   it("keys the remedy to the reasons present, once each, always ending with another model", () => {
     expect(formatDisplacementRemedy(["provider_disabled", "provider_switched_off"])).toBe(
-      "What you can do: re-enable the provider under Admin → Accounts, or pick another model.",
+      "What you can do: re-enable the provider under Admin → Accounts & Pools, or pick another model.",
     );
     expect(formatDisplacementRemedy(["rate_limit", "auth"])).toBe(
-      "What you can do: wait for it to recover, or reconnect the account under Admin → Accounts, or pick another model.",
+      "What you can do: wait for it to recover, or reconnect the account under Admin → Accounts & Pools, or pick another model.",
     );
     expect(formatDisplacementRemedy(["unknown"])).toBe("What you can do: pick another model.");
   });
@@ -129,7 +130,7 @@ describe("the explainer: trace rows, phrases, remedy, why", () => {
       // follows the failure, not the incidental skips.
       "Why: xai/grok-4.6: signed out on every usable account, needs reconnecting; openai-codex/gpt-5.6-terra: provider switched off by you; moonshot/kimi-k3: rate-limited, about 10 minutes to go. " +
         "To: openai-codex/gpt-5.6-terra → moonshot/kimi-k3 → xai/grok-4.6 → anthropic/claude-opus-5 (serving). " +
-        "What you can do: reconnect the account under Admin → Accounts, or pick another model.",
+        "What you can do: reconnect the account under Admin → Accounts & Pools, or pick another model.",
     );
   });
 
@@ -144,7 +145,7 @@ describe("the explainer: trace rows, phrases, remedy, why", () => {
         ],
       }),
     ).toBe(
-      "You pinned openai/gpt-4.1-mini. Why: openai/gpt-4.1-mini: provider switched off by you. To: openai/gpt-4.1-mini → anthropic/claude-opus-4-5 (serving). The chat stays pinned to openai/gpt-4.1-mini; it serves again as soon as that changes. What you can do: re-enable the provider under Admin → Accounts, or pick another model.",
+      "You pinned openai/gpt-4.1-mini. Why: openai/gpt-4.1-mini: provider switched off by you. To: openai/gpt-4.1-mini → anthropic/claude-opus-4-5 (serving). The chat stays pinned to openai/gpt-4.1-mini; it serves again as soon as that changes. What you can do: re-enable the provider under Admin → Accounts & Pools, or pick another model.",
     );
     expect(REFUSAL_STAYS_SENTENCE).toBe("The chat stays on its current model.");
   });
@@ -221,7 +222,7 @@ describe("the terminal walk: nothing served", () => {
         ],
       }),
     ).toBe(
-      "No model could serve this turn. Why: openai-codex/gpt-5.6-terra: signed out on every usable account, needs reconnecting; openai-codex/gpt-5.5: signed out on every usable account, needs reconnecting. To: openai-codex/gpt-5.6-terra → openai-codex/gpt-5.5 (none served). No fallback is configured under Routes, so the chat stopped there. What you can do: add a fallback under Routes so the chat can continue on another model, or reconnect the account under Admin → Accounts, or pick another model.",
+      "No model could serve this turn. Why: openai-codex/gpt-5.6-terra: signed out on every usable account, needs reconnecting; openai-codex/gpt-5.5: signed out on every usable account, needs reconnecting. To: openai-codex/gpt-5.6-terra → openai-codex/gpt-5.5 (none served). No fallback is configured under Routes, so the chat stopped there. What you can do: add a fallback under Routes so the chat can continue on another model, or reconnect the account under Admin → Accounts & Pools, or pick another model.",
     );
   });
 
@@ -333,7 +334,7 @@ describe("channel fallback notice and route-compile trace helpers", () => {
       "↪️ Fallen back to anthropic/claude-opus-5. " +
         "Why: xai/grok-4.6: signed out on every usable account, needs reconnecting; openai-codex/gpt-5.6-terra: provider switched off by you. " +
         "To: openai-codex/gpt-5.6-terra → xai/grok-4.6 → anthropic/claude-opus-5 (serving). " +
-        "What you can do: reconnect the account under Admin → Accounts, or pick another model.",
+        "What you can do: reconnect the account under Admin → Accounts & Pools, or pick another model.",
     );
   });
 });

@@ -7,8 +7,10 @@ import {
   clearAutoContinuationPending,
   markAutoContinuationPending,
 } from "../../agents/announce-suppression/auto-bump.js";
+import { createModelFallbackFailureError } from "../../agents/model-fallback-failure.js";
 import { noteRunQueued, resetQueuedRunsForTest } from "../../agents/pi-embedded-runner/queued-runs.js";
 import { __testing as runsTesting, setActiveEmbeddedRun } from "../../agents/pi-embedded-runner/runs.js";
+import { CONTACT_FAILURE_TEXT } from "../../canon/contact-failure.js";
 import { peekSystemEvents, resetSystemEventsForTest } from "../../infra/system-events.js";
 import { closeOrchestrationDb, setOrchestrationDbPathForTests } from "../../player-one-db/orchestration-store.js";
 import { CANCELLED_TURN_MESSAGE, CommandLaneClearedError } from "../../process/command-queue.js";
@@ -3574,6 +3576,38 @@ describe("gateway agent handler", () => {
         message: expect.stringContaining("malformed session key"),
       }),
     );
+  });
+});
+
+describe("a run a non-owner started, that no model could answer", () => {
+  const as = (scope: string) => ({ connect: { scopes: [scope] } }) as AgentHandlerArgs["client"];
+
+  it("is answered neutrally to its starter, and with the full reason to the owner who asks again", async () => {
+    const runId = "agent-owner-asks-later";
+    const account = "Work (openai-codex:work)";
+    mocks.resolveAgentIdFromSessionKey.mockReturnValue("main");
+    primeMainAgentRun();
+    mocks.persistChatRequestFailureInSessionLane.mockReset().mockResolvedValue({ ok: true, recorded: true });
+    mocks.agentCommand.mockRejectedValueOnce(
+      createModelFallbackFailureError({ message: `All models failed (1): ${account} hit its limit`, attempts: [] }),
+    );
+    const context = makeContext();
+    const ask = async (scope: string) => {
+      const respond = vi.fn();
+      await invokeAgent(
+        { message: "Hello", agentId: "main", sessionKey: "agent:main:main", idempotencyKey: runId },
+        { respond, reqId: runId, context, client: as(scope) },
+      );
+      return respond;
+    };
+
+    const starter = await ask("operator.write");
+    await waitForAssertion(() => expect(starter).toHaveBeenCalledTimes(2));
+    expect(JSON.stringify(starter.mock.calls[1]?.slice(0, 3))).toContain(CONTACT_FAILURE_TEXT);
+    expect(JSON.stringify(starter.mock.calls[1]?.slice(0, 3))).not.toContain(account);
+
+    expect(JSON.stringify((await ask("operator.admin")).mock.calls)).toContain(account);
+    expect(JSON.stringify((await ask("operator.write")).mock.calls)).not.toContain(account);
   });
 });
 

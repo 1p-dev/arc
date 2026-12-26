@@ -104,7 +104,9 @@ import { ADMIN_SCOPE } from "../gateway/method-scopes.js";
  * that resolved `none` gets the owner-only tools stripped exactly as before.
  */
 import type { InputProvenanceKind } from "../sessions/input-provenance.js";
+import type { MessageOrigin } from "../sessions/message-origin.js";
 import { MCP_HARNESS_CHANNEL } from "../sessions/remote-author.js";
+import { isA2aSessionKeyShape } from "../sessions/session-key-utils.js";
 
 /**
  * Which arm made this turn an owner turn, for the run's log line. `delegated`
@@ -197,6 +199,11 @@ export function resolveSessionOwnerAuthority(params: {
   /** The `sourceChannel` the ingress declared with that kind. */
   senderSourceChannel?: string;
   /**
+   * The origin the runtime stamped on the message. One a trusted contact wrote (`trusted`) is never the owner's, by
+   * any arm: it is delivered into the owner's own chat, whose stamp names the owner and not the person writing.
+   */
+  senderOrigin?: MessageOrigin;
+  /**
    * The ingress looked the turn's harness key up and found it live with the
    * owner switch (`gateway/mcp-owner-delegation.ts`). A fact, computed outside
    * this pure function; only a harness turn is ever given it.
@@ -209,7 +216,21 @@ export function resolveSessionOwnerAuthority(params: {
    * off the dispatch; never a caller's declaration.
    */
   ownerTurnAuthorized?: boolean;
+  /**
+   * Owner authority is withheld for this turn (e.g. a waking `acp-progress`
+   * harness notice, or a timer/scheduled job created from one): the turn stays
+   * inside for ordinary inside tools, but never receives owner-only rights
+   * regardless of the session's stored `ownerAuthority` stamp.
+   */
+  ownerAuthorityWithheld?: boolean;
+  /** Session key for the turn, when known. */
+  sessionKey?: string;
+  /** Whether the session is a hosted conversation chat. */
+  hostedChat?: boolean;
 }): SessionOwnerAuthority {
+  if (params.senderOrigin === "trusted" || params.ownerAuthorityWithheld === true) {
+    return { isOwner: false, source: "none" };
+  }
   if (senderIsRemotePeer(params.senderProvenanceKind)) {
     // THE ONE ARM BEFORE THE REFUSAL: a coding harness the operator connected
     // and let act for them (`mcp.owner`, private-repo/1p/plans/easy-mcp/PLAN.md "Owner
@@ -238,7 +259,8 @@ export function resolveSessionOwnerAuthority(params: {
   if (connectionCarriesOwnerAuthority(params.connection)) {
     return { isOwner: true, source: "connection" };
   }
-  if (params.sessionOwnerAuthority === true && params.senderIsExternalUser !== true) {
+  const isHostedChat = params.hostedChat === true || isA2aSessionKeyShape(params.sessionKey);
+  if (!isHostedChat && params.sessionOwnerAuthority === true && params.senderIsExternalUser !== true) {
     return { isOwner: true, source: "session-stamp" };
   }
   return { isOwner: false, source: "none" };

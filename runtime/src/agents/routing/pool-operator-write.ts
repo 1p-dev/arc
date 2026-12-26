@@ -35,11 +35,40 @@ function isMachineProfileId(store: AuthProfileStore | null, profileId: string): 
   return store?.profiles?.[profileId]?.type === "machine";
 }
 
-function filterOutMachineProfiles(accountOrder: readonly string[], store: AuthProfileStore | null): string[] {
+export function filterOutMachineProfiles(accountOrder: readonly string[], store: AuthProfileStore | null): string[] {
   if (!store?.profiles) {
     return [...accountOrder];
   }
   return accountOrder.filter((id) => !isMachineProfileId(store, id));
+}
+
+/** Generate the next default pool name (`"Pool #2"`, `"Pool #3"`, ...) avoiding collisions. */
+export function nextAutoPoolName(existing: readonly Pick<AccountPool, "name">[]): string {
+  const taken = new Set(existing.map((pool) => pool.name.trim().toLowerCase()));
+  let num = Math.max(2, existing.length + 1);
+  while (taken.has(`pool #${num}`)) {
+    num += 1;
+  }
+  return `Pool #${num}`;
+}
+
+/** Generate a unique valid slug ID for a newly created pool. */
+export function generateUniquePoolId(name: string, existingIds: ReadonlySet<string>): string {
+  const baseRaw = name
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 96);
+  const base = !baseRaw || baseRaw === DEFAULT_ACCOUNT_POOL_ID ? "pool" : baseRaw;
+  if (!existingIds.has(base) && base !== DEFAULT_ACCOUNT_POOL_ID) {
+    return base;
+  }
+  let suffix = 2;
+  while (existingIds.has(`${base}-${suffix}`)) {
+    suffix += 1;
+  }
+  return `${base}-${suffix}`;
 }
 
 function nonMachineProfileIds(store: AuthProfileStore | null): string[] {

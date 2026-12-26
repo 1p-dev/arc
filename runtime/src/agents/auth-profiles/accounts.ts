@@ -2,8 +2,8 @@
 // comparators (fact 4) are owned by canon/account-name.ts and
 // canon/profile-identity.ts; this module re-exports them for its existing
 // consumers and keeps only the store-coupled pieces.
+import { randomBytes } from "node:crypto";
 import {
-  profileSlugFromOAuthAccount,
   sameOAuthAccount,
   type OAuthAccountIdentity,
   type StoredAccountIdentity,
@@ -19,7 +19,6 @@ export {
 } from "../../canon/account-name.js";
 export {
   credentialAccountIdentity,
-  profileSlugFromOAuthAccount,
   provenDifferentAccount,
   sameKnownAccount,
   sameOAuthAccount,
@@ -128,27 +127,79 @@ export function isRouterOwnedProfile(store: AuthProfileStore, profileId: string)
   return isVirtualAccountCredential(store.profiles[profileId]);
 }
 
+const MAX_PROFILE_ID_MINT_ATTEMPTS = 64;
+
+/** Identity values shorter than this are too common to treat as naming the account inside an id. */
+const MIN_IDENTITY_MATCH_LENGTH = 3;
+
+function slugForIdMatch(value: string): string {
+  return value
+    .toLowerCase()
+    .replace(/[^a-z0-9._-]+/g, "-")
+    .replace(/^[-._]+|[-._]+$/g, "");
+}
+
+/**
+ * Whether a proposed profile id's suffix carries the account's identity: any "@", or the incoming
+ * email, accountId, userId or accountUserId, raw or in the old slug form (`alex-example.com`).
+ * Such an id is never used for a new row; an existing row under one still reconnects by identity.
+ */
+function profileIdNamesAccount(profileId: string, account?: OAuthAccountIdentity): boolean {
+  const colon = profileId.indexOf(":");
+  const suffix = (colon < 0 ? "" : profileId.slice(colon + 1)).toLowerCase();
+  if (suffix.includes("@")) {
+    return true;
+  }
+  for (const raw of [account?.email, account?.accountId, account?.userId, account?.accountUserId]) {
+    const value = normalizedIdentityValue(raw)?.toLowerCase();
+    if (!value || value.length < MIN_IDENTITY_MATCH_LENGTH) {
+      continue;
+    }
+    const slug = slugForIdMatch(value);
+    if (suffix.includes(value) || (slug.length >= MIN_IDENTITY_MATCH_LENGTH && suffix.includes(slug))) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/** Eight lowercase hex characters: the opaque part of a newly minted profile id. */
+function randomProfileIdSuffix(): string {
+  return randomBytes(4).toString("hex");
+}
+
 /**
  * Choose a collision-safe OAuth profile id from the live locked store.
  * Existing ids are never renamed. An occupied id is reused only when its
  * recorded identity provably matches the incoming account. A router's virtual
  * account is never reused or counted: a direct sign-in of the same account
  * gets an id of its own beside it.
+ *
+ * A new row beyond the provider's first gets an opaque id
+ * (`<provider>:acct-<8 hex>`). A profile id is a handle, never parsed for
+ * identity, and an existing row keeps the id it has.
  */
 export function chooseOAuthProfileId(params: {
   provider: string;
   account?: OAuthAccountIdentity;
   preferredProfileId?: string;
   store: AuthProfileStore;
+  /** Source of the opaque suffix; tests inject one. Defaults to 4 random bytes as hex. */
+  mintSuffix?: () => string;
 }): string {
   const provider = params.provider.trim();
   const providerKey = normalizedProvider(provider);
   const preferredProfileId = normalizedIdentityValue(params.preferredProfileId);
   const profilePrefix = preferredProfileId?.split(":")[0]?.trim() || provider;
   const defaultId = `${profilePrefix}:default`;
-  // A new row is never made under a free `:via:` id: the router sync may claim that id later.
+  // A new row is never made under a free `:via:` id: the router sync may claim that id later. Nor under one
+  // that names the account: provider builders still propose `<provider>:<email>`.
   const preferredDirectId =
-    preferredProfileId && !isVirtualAccountProfileId(preferredProfileId) ? preferredProfileId : undefined;
+    preferredProfileId &&
+    !isVirtualAccountProfileId(preferredProfileId) &&
+    !profileIdNamesAccount(preferredProfileId, params.account)
+      ? preferredProfileId
+      : undefined;
   const existing = Object.keys(params.store.profiles).filter(
     (profileId) =>
       normalizedProvider(providerForProfile(params.store, profileId)) === providerKey &&
@@ -175,19 +226,13 @@ export function chooseOAuthProfileId(params: {
     return preferredDirectId;
   }
 
-  const slug = profileSlugFromOAuthAccount(params.account);
-  if (slug) {
-    let candidate = `${profilePrefix}:${slug}`;
-    let suffix = 2;
-    while (!isFree(candidate)) {
-      candidate = `${profilePrefix}:${slug}-${suffix++}`;
+  // 32 bits per draw: a taken id is rare, so a long run of them means a broken suffix source.
+  const mintSuffix = params.mintSuffix ?? randomProfileIdSuffix;
+  for (let attempt = 0; attempt < MAX_PROFILE_ID_MINT_ATTEMPTS; attempt++) {
+    const candidate = `${profilePrefix}:acct-${mintSuffix()}`;
+    if (isFree(candidate)) {
+      return candidate;
     }
-    return candidate;
   }
-
-  let suffix = 2;
-  while (!isFree(`${profilePrefix}:account-${suffix}`)) {
-    suffix += 1;
-  }
-  return `${profilePrefix}:account-${suffix}`;
+  throw new Error(`could not mint a free ${profilePrefix} profile id`);
 }

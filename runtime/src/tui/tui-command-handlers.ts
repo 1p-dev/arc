@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { Component, SelectItem, TUI } from "@earendil-works/pi-tui";
 import { formatThinkingLevels, normalizeUsageDisplay, resolveResponseUsageMode } from "../auto-reply/thinking.js";
+import { FAST_MODE_COST_LINES, FAST_MODE_ON_TEXT } from "../config/sessions/chat-fast-mode.js";
 import type { SessionsPatchResult } from "../gateway/protocol/index.js";
 import { formatRelativeTimestamp } from "../infra/format-time/format-relative.ts";
 import { normalizeAgentId } from "../routing/session-key.js";
@@ -347,8 +348,11 @@ export function createCommandHandlers(context: CommandHandlerContext) {
           const result = await client.patchSession({
             key: state.currentSessionKey,
             fastMode: args === "on",
+            ...(args === "on" ? { fastModeCostShown: true as const } : {}),
           });
-          chatLog.addSystem(`fast mode ${args === "on" ? "enabled" : "disabled"}`);
+          chatLog.addSystem(
+            args === "on" ? `${FAST_MODE_ON_TEXT} ${FAST_MODE_COST_LINES.unknown}` : "fast mode disabled",
+          );
           applySessionInfoFromPatch(result);
           await refreshSessionInfo();
         } catch (err) {

@@ -75,6 +75,8 @@ const ALLOWLIST: Record<string, string> = {
     "report-repair sweep cursor, the same recurring shape as the orphan sweep above.",
   "runtime/src/gateway/inherited-operator-pool-proof.ts":
     "per-chat, per-pool notification dedupe claims (pool-kept:* and pool-moved:* for chat and inbox notices), written only after a notice is delivered on a paying turn; live runtime notification state, not a one-time migration marker.",
+  "runtime/src/gateway/limit-resets/attempts.ts":
+    "per-account uses of a provider's limit reset whose outcome isn't known yet (limit-reset-attempt:*), written before the call and removed on a clear answer, and the last use (limit-reset-used:*); live runtime state, not a one-time migration marker.",
   "runtime/src/context-sources/store.ts":
     "one-time legacy Fold-sources import marker. Pre-dates this runner; R2 section 4 retires it.",
   "runtime/src/engram/store.ts":
@@ -85,6 +87,8 @@ const ALLOWLIST: Record<string, string> = {
     "the orchestration store's one migrator: its flowdown_schema_version stamp, the agent_tags_seeded fresh-install seed (a durable seeded flag so a deleted tag stays deleted, not a migration) and the sync_baselines_authoritative forensic stamp. Its one-time marker migrations were retired on 2026-08-29 at fleet floor v0.3.171.",
   "runtime/src/agents/routing/pool-fence-seen.ts":
     "routing.poolFenceSeen live payer-fence latch (with lost), recomputed on write and kept outside routing.db; not a one-time migration.",
+  "runtime/src/sharing/operator-join.ts":
+    "the operator's own join of a share (share_operator_join:<share>), kept from the ask until the one turn that follows it, and dropped when it is used or the share is over; live per-share state, not a migration marker.",
   "runtime/src/agents/skills/sync.ts":
     "a custom-skills cache kept under the state directory's migrations folder. It is not a migration marker: the two that were (migration-of-custom-skills.done, forge-skills-workspace-sweep.done) were deleted on 2026-08-29. The folder is a poor home for a cache, but moving it is a state-path change, not this runner's business. The skills-synced hash that used to sit beside it was replaced by the installed-skills manifest in the config home (2026-09-28). Keyed at plugin/src/skills-sync.ts until the sync engine moved into the gateway on 2026-08-29.",
 };

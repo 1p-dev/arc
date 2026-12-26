@@ -34,6 +34,17 @@ describe("sessionModelChosenBy", () => {
     });
   });
 
+  it("names the rule a harness start took the model from, or the agent's own models for its routing profile's", () => {
+    const rule = { ruleId: "coding", when: [{ provider: "scope", value: "coding" }] };
+    expect(sessionModelChosenBy(pinned({ modelInitiatedBy: "rule", modelRule: rule }))).toEqual({
+      by: "rule",
+      ...rule,
+    });
+    const own = { ruleId: "agent-writer", when: [{ provider: "agent", value: "writer" }] };
+    expect(sessionModelChosenBy(pinned({ modelInitiatedBy: "rule", modelRule: own }))).toEqual({ by: "agent-models" });
+    expect(sessionModelChosenBy(pinned({ modelInitiatedBy: "rule" }))).toEqual({ by: "agent-models" });
+  });
+
   it("names Auto for a chat its route served with nothing pinned, and nothing for a chat that follows routing", () => {
     const routeServed = {
       sessionId: "s",
@@ -126,6 +137,13 @@ describe("isOperatorModelPin: only the operator's own pick names a router model 
     expect(isOperatorModelPin(pinned())).toBe(true);
     expect(isOperatorModelPin(pinned({ modelInitiatedBy: "auto" }))).toBe(false);
     expect(isOperatorModelPin(pinned({ modelInitiatedBy: "agent" }))).toBe(false);
+    expect(isOperatorModelPin(pinned({ modelInitiatedBy: "rule" }))).toBe(false);
+    // A rule record of the wrong shape, as an edited backup can hold.
+    for (const broken of [{ ruleId: "x" }, { when: [] }, { ruleId: "x", when: [null] }, "x"]) {
+      const entry = pinned({ modelInitiatedBy: "rule", modelRule: broken as never });
+      expect(sessionModelChosenBy(entry)).toEqual({ by: "agent-models" });
+      expect(isOperatorModelPin(entry)).toBe(false);
+    }
     expect(isOperatorModelPin(pinned({ modelOnPlan: { from: "openai/gpt-5" } }))).toBe(false);
     expect(isOperatorModelPin(pinned({ modelPromotedFrom: "openai/gpt-5" }))).toBe(false);
     expect(isOperatorModelPin({ sessionId: "s", updatedAt: 1 } as SessionEntry)).toBe(false);

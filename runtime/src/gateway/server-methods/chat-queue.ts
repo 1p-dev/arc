@@ -5,20 +5,24 @@ import {
   a2aHostedCrossing,
   isA2aHostedSessionKeyShape,
 } from "../../a2a/conversation/hosted-turn.js";
+import { asksForAutoRunOn } from "../../agents/agent-harness/session-target-decision.js";
 import { emitComposerQueueChanged } from "../../agents/session-input/composer-queue-events.js";
 import {
   createSessionInputQueueStore,
   findRecordedSessionInputOutcome,
   recordSessionInputReceiptIfAbsent,
 } from "../../agents/session-input/store.js";
-import type {
-  ComposerRowEditor,
-  QueueSnapshot,
-  SessionInputAttachmentReference,
-  SessionInputSteerMode,
+import {
+  type ComposerRowEditor,
+  type QueueSnapshot,
+  requestsSessionModelOverride,
+  requestsSessionPoolOverride,
+  type SessionInputAttachmentReference,
+  type SessionInputSteerMode,
 } from "../../agents/session-input/types.js";
 import { connectionCarriesOwnerAuthority, resolveSessionOwnerAuthority } from "../../agents/session-owner-authority.js";
-import { appHostedChatRefusal, appSenderFields } from "../../apps/permissions/index.js";
+import { appHostedChatRefusal, appIsTheOperator, appSenderFields } from "../../apps/permissions/index.js";
+import { isControlCommandMessage } from "../../auto-reply/command-detection.js";
 import { resolveTextCommand } from "../../auto-reply/commands-registry.js";
 import { stampSteerProvenance } from "../../auto-reply/reply/steer-origin.js";
 import { sessionIndexGet } from "../../chat-catalog/session-index.js";
@@ -26,20 +30,30 @@ import { loadConfig } from "../../config/config.js";
 import { ACCOUNT_PIN_SOURCE_NOT_STATED } from "../../config/sessions/account-pin-source.js";
 import { getPlayerOneDb } from "../../player-one-db/database.js";
 import { getSessionProjectIds, listProjects } from "../../projects/store.js";
-import { parseAgentSessionKey } from "../../routing/session-key.js";
+import { parseAgentSessionKey, resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
 import {
-  ensureAppendableSession,
+  appendAttachmentManifestToText,
+  isVoiceRecording,
+  mergeAttachmentManifestRefs,
+} from "../../sessions/chat-attachment-manifest-codec.js";
+import {
   extractAttachmentManifestFromText,
   requireChatAttachmentRefsAccess,
-  type ChatAttachmentManifestRef,
 } from "../../sessions/chat-attachment-manifest.js";
 import type { InputProvenance } from "../../sessions/input-provenance.js";
 import { placeJailedChatWebUploads } from "../../sessions/jailed-chat-web-uploads.js";
+import { pickedModelRefusedDetails, picksRefusedDetails } from "../../sessions/picked-model-refused.js";
 import {
   findClientMessageInTranscriptTail,
   findIdempotentEntryInTranscriptTail,
 } from "../../sessions/transcript-idempotency.js";
 import { SCHEDULED_JOB_MAKERS_NOT_STATED } from "../../sessions/turn-scheduled-jobs.js";
+import {
+  acceptUiResponseAtDoor,
+  noteCardPressQueued,
+  type UiResponseAcceptance,
+  uiResponseRefusalError,
+} from "../../ui-cards/index.js";
 import { isChatUiClient } from "../../utils/message-channel.js";
 import { isChatStopCommandText } from "../chat-abort.js";
 import {
@@ -48,6 +62,7 @@ import {
   readComposerQueueSnapshotForSession,
   type GatewayComposerQueueService,
 } from "../composer-queue-runtime.js";
+import { damagedChatOf, damagedChatRefusal } from "../damaged-chat-refusal.js";
 import { ADMIN_SCOPE } from "../method-scopes.js";
 import { isPlatformCallerClient, platformCallerSenderFields } from "../platform-caller.js";
 import {
@@ -74,8 +89,11 @@ import {
   respondInlineUserTurnRejection,
 } from "./chat-append/inline-user-turn.js";
 import { parseChatSessionOverrides } from "./chat-append/session-overrides.js";
+import { startChatForQueuedMessage } from "./chat-queue-start.js";
 import { resolveTranscriptPath } from "./chat-transcript-append.js";
 import { abortSessionRunsForComposerStop } from "./chat.js";
+import { firstModelCheck } from "./first-model-refusal.js";
+import { isNonOwnerDeviceConnection, NON_OWNER_DEVICE_INPUT_PROVENANCE } from "./non-owner-device.js";
 import { isOwnerConnectionForPoolPick } from "./pool-override-caller.js";
 import { rejectReservedEngramSessionMutation } from "./reserved-engram-session.js";
 import { rejectUnregisteredAgentSession, rejectWebchatSessionMutation } from "./sessions.js";
@@ -184,7 +202,8 @@ function resolveComposerQueueService(): GatewayComposerQueueService {
           pauseReason: params.pauseReason ?? "user",
         });
       }
-      return { ok: true, queue: publish(params.sessionKey) };
+      const queue = params.unannounced ? store.readComposerSnapshot(params.sessionKey) : publish(params.sessionKey);
+      return { ok: true, queue };
     },
     resumeComposerQueue: (params) => {
       const now = Date.now();
@@ -192,6 +211,7 @@ function resolveComposerQueueService(): GatewayComposerQueueService {
         sessionKey: params.sessionKey,
         paused: false,
         pauseReason: null,
+        ...(params.keepFailed ? { keepFailed: true } : {}),
         now,
       });
       store.releaseCooldownWait(params.sessionKey, now);
@@ -290,30 +310,6 @@ function extractWorkspaceAttachmentRefsFromAttachments(
   return refs;
 }
 
-function mergeWorkspaceAttachmentRefs(
-  fromText: readonly ChatAttachmentManifestRef[],
-  fromAttachments: readonly SessionInputAttachmentReference[],
-): SessionInputAttachmentReference[] {
-  const seen = new Set<string>();
-  const out: SessionInputAttachmentReference[] = [];
-  for (const ref of [...fromText, ...fromAttachments]) {
-    const key = `${ref.workspaceId}:${ref.path}`;
-    if (seen.has(key)) {
-      continue;
-    }
-    seen.add(key);
-    out.push({
-      workspaceId: ref.workspaceId,
-      path: ref.path,
-      fileName: ref.fileName,
-      mimeType: ref.mimeType,
-      size: ref.size > 0 ? ref.size : 1,
-      ...(ref.origin === "voice-recorder" ? { origin: "voice-recorder" as const } : {}),
-    });
-  }
-  return out;
-}
-
 function hasInlineAttachmentBytes(attachments: readonly unknown[] | undefined): boolean {
   if (!attachments || attachments.length === 0) {
     return false;
@@ -396,7 +392,13 @@ function composerStatedProvenance(
       ? A2A_HOSTED_OWNER_PROVENANCE
       : appStated;
   }
-  return isA2aHostedChat(canonicalKey) ? A2A_HOSTED_OWNER_PROVENANCE : undefined;
+  if (isNonOwnerDeviceConnection(client)) {
+    return { ...NON_OWNER_DEVICE_INPUT_PROVENANCE };
+  }
+  if (isA2aHostedChat(canonicalKey)) {
+    return A2A_HOSTED_OWNER_PROVENANCE;
+  }
+  return undefined;
 }
 
 /**
@@ -444,11 +446,7 @@ function notAuthorError(action: "edit" | "remove") {
   );
 }
 
-/**
- * Shared composer message enqueue core used by both `chat.queue.enqueue` and
- * the `agent` RPC idle-send race fallback.
- */
-export async function enqueueComposerQueueMessage(params: {
+type EnqueueComposerMessageParams = {
   sessionKey: string;
   idempotencyKey: string;
   text: string;
@@ -457,14 +455,77 @@ export async function enqueueComposerQueueMessage(params: {
   extraSystemPrompt?: string;
   sessionOverrides?: Record<string, unknown>;
   uiResponse?: unknown;
+  /** The card's door has accepted `uiResponse` for the queue already (the `agent` method's own acceptance). */
+  acceptedPress?: UiResponseAcceptance;
   steer?: boolean;
   client: GatewayRequestHandlerOptions["client"];
-}): Promise<
+  loadGatewayModelCatalog?: GatewayRequestHandlerOptions["context"]["loadGatewayModelCatalog"];
+};
+
+type EnqueueComposerMessageResult =
   | { ok: true; item: QueueSnapshot["items"][number]; queue: QueueSnapshot }
-  | { ok: false; error: ReturnType<typeof errorShape>; inlineRejection?: ReturnType<typeof getInlineUserTurnRejection> }
-> {
+  | {
+      ok: false;
+      error: ReturnType<typeof errorShape>;
+      inlineRejection?: ReturnType<typeof getInlineUserTurnRejection>;
+    };
+
+/**
+ * Shared composer message enqueue core used by both `chat.queue.enqueue` and
+ * the `agent` RPC idle-send race fallback.
+ *
+ * A card's answer is judged by the card's door here, on the connection that sends it: who answers, the values, and that
+ * the card is open. It holds the card's lock while it waits, and gives it back when it could not be queued.
+ */
+export async function enqueueComposerQueueMessage(
+  params: EnqueueComposerMessageParams,
+): Promise<EnqueueComposerMessageResult> {
+  if (params.uiResponse === undefined) {
+    return await enqueueComposerRow(params);
+  }
   const rawSessionKey = params.sessionKey.trim();
-  const canonicalKey = loadSessionEntry(rawSessionKey).canonicalKey;
+  const idempotencyKey = params.idempotencyKey.trim();
+  let press = params.acceptedPress;
+  if (!press) {
+    // A repeat of an answer that waits already is that same answer, not a second one.
+    const canonicalKey = loadSessionEntry(rawSessionKey).canonicalKey;
+    if (await isDuplicateComposerIdempotencyKey({ canonicalKey, rawSessionKey, idempotencyKey })) {
+      return { ok: false, error: duplicateMessageIdError() };
+    }
+    const accepted = await acceptUiResponseAtDoor({
+      uiResponse: params.uiResponse,
+      sessionKey: rawSessionKey,
+      client: params.client,
+      idempotencyKey,
+      entersQueue: true,
+    });
+    if (!accepted.ok) {
+      return { ok: false, error: uiResponseRefusalError(accepted) };
+    }
+    press = accepted;
+  }
+  let queued = false;
+  try {
+    const result = await enqueueComposerRow(params);
+    queued = result.ok;
+    return result;
+  } finally {
+    if (queued) {
+      noteCardPressQueued(press, idempotencyKey);
+    } else {
+      press.release();
+    }
+  }
+}
+
+async function enqueueComposerRow(params: EnqueueComposerMessageParams): Promise<EnqueueComposerMessageResult> {
+  const rawSessionKey = params.sessionKey.trim();
+  const loaded = loadSessionEntry(rawSessionKey);
+  const canonicalKey = loaded.canonicalKey;
+  const damagedChat = damagedChatOf(loaded);
+  if (damagedChat) {
+    return { ok: false, error: damagedChatRefusal(damagedChat) };
+  }
   const idempotencyKey = params.idempotencyKey.trim();
   const cfg = loadConfig();
 
@@ -494,7 +555,7 @@ export async function enqueueComposerQueueMessage(params: {
 
   // A pool rides here as it rides the `agent` RPC (`agent.ts`): a new chat's first message carries the pick, a voice
   // note included. Accepted by the parser, then held to the owner-connection bar below.
-  const parsedSessionOverrides = parseChatSessionOverrides(params.sessionOverrides, { allowPool: true });
+  const parsedSessionOverrides = parseChatSessionOverrides(params.sessionOverrides, { composerQueue: true });
   if (!parsedSessionOverrides.ok) {
     return {
       ok: false,
@@ -523,8 +584,18 @@ export async function enqueueComposerQueueMessage(params: {
   }
 
   const isSoftwareCaller = isPlatformCallerClient(params.client);
-  const hostedOwner = !isSoftwareCaller && isA2aHostedChat(canonicalKey);
-  if (hostedOwner && a2aHostedCrossing(canonicalKey) === "capture") {
+  const nonOwnerDevice = isNonOwnerDeviceConnection(params.client);
+  const hostedChat = isA2aHostedChat(canonicalKey);
+  if (nonOwnerDevice && (hostedChat || isA2aHostedSessionKeyShape(canonicalKey))) {
+    return {
+      ok: false,
+      error: errorShape(ErrorCodes.INVALID_REQUEST, "Only an owner connection may queue a message in a hosted chat.", {
+        details: { reason: "owner_only" },
+      }),
+    };
+  }
+  const hostedOwner = !isSoftwareCaller && !nonOwnerDevice && hostedChat;
+  if (!isSoftwareCaller && hostedChat && a2aHostedCrossing(canonicalKey) === "capture") {
     return {
       ok: false,
       error: errorShape(ErrorCodes.INVALID_REQUEST, A2A_CAPTURE_CHAT_OWNER_REFUSAL, {
@@ -533,40 +604,17 @@ export async function enqueueComposerQueueMessage(params: {
     };
   }
 
-  const { agentId } = await ensureAppendableSession(canonicalKey);
-
-  const extractedFromText = extractAttachmentManifestFromText(message);
-  const workspaceRefsFromAttachments = extractWorkspaceAttachmentRefsFromAttachments(rawAttachments);
-  const allWorkspaceRefs = mergeWorkspaceAttachmentRefs(extractedFromText.attachments, workspaceRefsFromAttachments);
-  // Match `webchatTranscribableAttachments`: only microphone voice notes
-  // (`origin === "voice-recorder"`) are transcribed automatically. Paperclip
-  // audio stays in `<chat-attachments>` as an ordinary workspace file.
-  const audioWorkspaceRefs = allWorkspaceRefs.filter(
-    (ref) => ref.mimeType.startsWith("audio/") && ref.origin === "voice-recorder",
-  );
-  if (allWorkspaceRefs.length > 0) {
-    await requireChatAttachmentRefsAccess(allWorkspaceRefs, {
-      agentId,
-      sessionKey: canonicalKey,
-    });
-  }
-
-  const appSender = appSenderFields(params.client);
-  const isSlashCommand =
-    !params.uiResponse &&
-    !isSoftwareCaller &&
-    appSender.textMayCommand &&
-    message.trimStart().startsWith("/") &&
-    Boolean(resolveTextCommand(message, cfg));
-
   const hasModelOverride =
-    parsedSessionOverrides.value !== undefined &&
-    Object.prototype.hasOwnProperty.call(parsedSessionOverrides.value, "model") &&
-    parsedSessionOverrides.value.model !== undefined;
+    parsedSessionOverrides.value?.model !== undefined || parsedSessionOverrides.value?.autoModel === true;
+  const pickedModel = parsedSessionOverrides.value?.model;
   if (hasModelOverride && !canClientAuthorizeModelOverride(params.client)) {
     return {
       ok: false,
-      error: errorShape(ErrorCodes.INVALID_REQUEST, "model override is not authorized for this caller"),
+      error: errorShape(
+        ErrorCodes.INVALID_REQUEST,
+        "model override is not authorized for this caller",
+        pickedModel ? { details: pickedModelRefusedDetails(pickedModel) } : undefined,
+      ),
     };
   }
 
@@ -591,9 +639,100 @@ export async function enqueueComposerQueueMessage(params: {
   ) {
     return {
       ok: false,
-      error: errorShape(ErrorCodes.INVALID_REQUEST, "account pool overrides are not authorized for this caller"),
+      error: errorShape(ErrorCodes.INVALID_REQUEST, "account pool overrides are not authorized for this caller", {
+        details: picksRefusedDetails("poolId"),
+      }),
     };
   }
+
+  // The operator's own connection wrote this text: the row's `operatorConnection` stamp, and who may start the chat.
+  // A row that already states its provenance (hosted owner, app, software caller, non-owner device) keeps exactly that,
+  // and no stamp. A write-only connection's hosted-chat row carries non-owner device provenance, without the owner-turn
+  // stamp, and edits only rows of its own kind.
+  const steerProvenance = hostedOwner ? undefined : editorSteerProvenance;
+  const operatorConnection = steerProvenance !== undefined && isOwnerConnectionForPoolPick(params.client);
+  const namedPlace = parsedSessionOverrides.value?.runOn;
+  if (namedPlace && !asksForAutoRunOn(namedPlace) && !operatorConnection) {
+    return {
+      ok: false,
+      error: errorShape(ErrorCodes.INVALID_REQUEST, "runOn overrides are not authorized for this caller.", {
+        details: picksRefusedDetails("runOn"),
+      }),
+    };
+  }
+  const extractedFromText = extractAttachmentManifestFromText(message);
+  const rawWorkspaceRefs = extractWorkspaceAttachmentRefsFromAttachments(rawAttachments);
+  const targetAgentId = resolveAgentIdFromSessionKey(canonicalKey);
+  let workspaceRefsFromAttachments = rawWorkspaceRefs;
+  if (isChatUiClient(params.client?.connect?.client) && rawWorkspaceRefs.length > 0) {
+    await requireChatAttachmentRefsAccess(rawWorkspaceRefs, {
+      agentId: targetAgentId,
+      sessionKey: canonicalKey,
+    });
+    workspaceRefsFromAttachments = extractAttachmentManifestFromText(
+      await placeJailedChatWebUploads({
+        cfg,
+        sessionKey: canonicalKey,
+        message: appendAttachmentManifestToText("", rawWorkspaceRefs),
+      }),
+    ).attachments;
+  }
+  const allWorkspaceRefs = mergeAttachmentManifestRefs(extractedFromText.attachments, workspaceRefsFromAttachments);
+  // Match `webchatTranscribableAttachments`: only microphone voice notes
+  // (`origin === "voice-recorder"`) are transcribed automatically. Paperclip
+  // audio stays in `<chat-attachments>` as an ordinary workspace file.
+  const audioWorkspaceRefs = allWorkspaceRefs
+    .filter(isVoiceRecording)
+    .map((ref) => ({ ...ref, size: ref.size > 0 ? ref.size : 1 }));
+  if (allWorkspaceRefs.length > 0) {
+    await requireChatAttachmentRefsAccess(allWorkspaceRefs, {
+      agentId: targetAgentId,
+      sessionKey: canonicalKey,
+    });
+  }
+  const appSender = appSenderFields(params.client);
+  const isSlashCommand =
+    !params.uiResponse &&
+    !isSoftwareCaller &&
+    !nonOwnerDevice &&
+    appSender.textMayCommand &&
+    message.trimStart().startsWith("/") &&
+    Boolean(resolveTextCommand(message, cfg));
+
+  const newSessionMessageOrigin =
+    nonOwnerDevice || appIsTheOperator(params.client) === false ? ("api" as const) : undefined;
+  const {
+    refusal,
+    details,
+    picks: queuedPicks,
+  } = await startChatForQueuedMessage({
+    cfg,
+    sessionKey: canonicalKey,
+    messageId: idempotencyKey,
+    isCommand: isSlashCommand,
+    byOperator: operatorConnection,
+    ...(newSessionMessageOrigin ? { newSessionMessageOrigin } : {}),
+    refuseStartOnArc: firstModelCheck({
+      client: params.client,
+      cfg,
+      sessionKey: canonicalKey,
+      picks: parsedSessionOverrides.value,
+      readEntry: () => loadSessionEntry(canonicalKey).entry,
+      loadGatewayModelCatalog: params.loadGatewayModelCatalog,
+    }),
+    ...(parsedSessionOverrides.value ? { sessionOverrides: parsedSessionOverrides.value } : {}),
+    ...(params.loadGatewayModelCatalog ? { loadGatewayModelCatalog: params.loadGatewayModelCatalog } : {}),
+    // A command is no request to choose a model for.
+    ...(audioWorkspaceRefs.length === 0 && inlineUserText?.trim() && !isControlCommandMessage(message, cfg)
+      ? { prompt: inlineUserText.trim() }
+      : {}),
+  });
+  if (refusal) {
+    return { ok: false, error: errorShape(ErrorCodes.INVALID_REQUEST, refusal, details ? { details } : undefined) };
+  }
+
+  // Each stamp speaks for a pick still on the row: the queue refuses a row stamped for one it doesn't hold.
+  const stampedFor = { kind: "user", sessionOverrides: queuedPicks };
 
   const requiresDedicatedTurn =
     isSlashCommand ||
@@ -604,15 +743,11 @@ export async function enqueueComposerQueueMessage(params: {
   const steerMode: SessionInputSteerMode = requiresDedicatedTurn ? "defer" : "interrupt";
 
   const extraSystemPrompt =
-    typeof params.extraSystemPrompt === "string" && params.extraSystemPrompt.trim().length > 0
+    !nonOwnerDevice && typeof params.extraSystemPrompt === "string" && params.extraSystemPrompt.trim().length > 0
       ? params.extraSystemPrompt
       : undefined;
 
-  // A row that already states its provenance (hosted owner, app, software caller) keeps exactly that, and no stamp.
   const statedProvenance = composerStatedProvenance(params.client, canonicalKey);
-  // A write-only connection's hosted-chat row is queued under the hosted owner's provenance, without the owner-turn
-  // stamp, and edits only rows of its own kind.
-  const steerProvenance = hostedOwner ? undefined : editorSteerProvenance;
 
   const service = resolveComposerQueueService();
   const enqueued = service.enqueueComposerMessage({
@@ -625,7 +760,7 @@ export async function enqueueComposerQueueMessage(params: {
         ...(displayText ? { displayText } : {}),
         inlineTextBytes: Buffer.byteLength(inlineUserText ?? message, "utf8"),
         ...(statedProvenance ? { inputProvenance: statedProvenance } : {}),
-        ...(parsedSessionOverrides.value ? { sessionOverrides: parsedSessionOverrides.value } : {}),
+        ...(queuedPicks ? { sessionOverrides: queuedPicks } : {}),
         ...(audioWorkspaceRefs.length > 0 ? { attachments: audioWorkspaceRefs } : {}),
         ...(rawAttachments && rawAttachments.length > 0 ? { composerAttachments: rawAttachments } : {}),
         ...(params.uiResponse !== undefined ? { uiResponse: params.uiResponse } : {}),
@@ -637,11 +772,16 @@ export async function enqueueComposerQueueMessage(params: {
     ...(displayText ? { displayText } : {}),
     ...(rawAttachments && rawAttachments.length > 0 ? { attachments: rawAttachments } : {}),
     steerMode,
-    ...(hasModelOverride ? { modelOverrideAuthorized: true as const } : {}),
-    ...(requestsPool ? { poolOverrideAuthorized: true as const } : {}),
+    ...(requestsSessionModelOverride(stampedFor) ? { modelOverrideAuthorized: true as const } : {}),
+    ...(requestsSessionPoolOverride(stampedFor) ? { poolOverrideAuthorized: true as const } : {}),
     ...(hostedOwnerTurn ? { ownerTurnAuthorized: true as const } : {}),
     ...(steerProvenance ? { steerProvenance } : {}),
-    ...(steerProvenance && isOwnerConnectionForPoolPick(params.client) ? { operatorConnection: true as const } : {}),
+    ...(operatorConnection ? { operatorConnection: true as const } : {}),
+    ...(operatorConnection && Array.isArray(params.client?.connect?.scopes) && params.client.connect.scopes.length > 0
+      ? { gatewayClientScopes: [...params.client.connect.scopes] }
+      : {}),
+    // Only `enqueueComposerQueueMessage` reaches here with a press, once the card's door has accepted it.
+    ...(params.uiResponse !== undefined ? { cardPressAccepted: true as const } : {}),
     composerAuthor,
   });
 
@@ -780,6 +920,14 @@ export const chatQueueHandlers: GatewayRequestHandlers = {
       return;
     }
 
+    // Stop still reaches a turn that is running in a damaged chat: the page sends it here while one runs.
+    const stops = p.kind !== "session-settings" && !p.attachments?.length && isChatStopCommandText(p.text ?? "");
+    const damagedChat = stops ? undefined : damagedChatOf(loadedSession);
+    if (damagedChat) {
+      respond(false, undefined, damagedChatRefusal(damagedChat));
+      return;
+    }
+
     if (p.kind === "session-settings") {
       if (!hasAdminScope(client)) {
         respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, `missing scope: ${ADMIN_SCOPE}`));
@@ -911,6 +1059,7 @@ export const chatQueueHandlers: GatewayRequestHandlers = {
         ...(p.uiResponse !== undefined ? { uiResponse: p.uiResponse } : {}),
         ...(p.steer !== undefined ? { steer: p.steer } : {}),
         client,
+        loadGatewayModelCatalog: context.loadGatewayModelCatalog,
       });
       if (!result.ok) {
         if (result.inlineRejection) {
@@ -970,6 +1119,12 @@ export const chatQueueHandlers: GatewayRequestHandlers = {
       ...(p.displayText !== undefined ? { displayText: p.displayText } : {}),
       ...(steerProvenance ? { steerProvenance } : {}),
       ...(steerProvenance && isOwnerConnectionForPoolPick(client) ? { operatorConnection: true as const } : {}),
+      ...(steerProvenance &&
+      isOwnerConnectionForPoolPick(client) &&
+      Array.isArray(client?.connect?.scopes) &&
+      client.connect.scopes.length > 0
+        ? { gatewayClientScopes: [...client.connect.scopes] }
+        : {}),
       // The keep rule is the mint rule (`enqueueComposerQueueMessage`): the owner's steer stamp and the owner's own
       // connection, never a runtime backend client that happens to meet the steer bar.
       ...(steerProvenance && isOwnerConnectionForPoolPick(client) ? { keepsPoolStamp: true as const } : {}),

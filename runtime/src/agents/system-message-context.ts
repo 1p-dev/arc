@@ -2,6 +2,7 @@ import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import { LEGACY_TRANSCRIPT_KEYS } from "../canon/legacy-names.js";
 import { isOperatorDeviceEntry, OPERATOR_DEVICE_WIRE_STAMP } from "../infra/sidekick-session-lines.js";
 import { stripMessageDisplayMetadata } from "../sessions/message-display.js";
+import { isCardOnlySystemEntry } from "../sessions/system-entry-reader.js";
 import {
   type AgentTurnContextPart,
   agentTurnContextPart,
@@ -347,25 +348,6 @@ function isDuplicateVoiceInterruptionEntry(meta: SystemEntryMeta): boolean {
   return meta.type === "system-notice" && meta.data?.source === "voice" && meta.data?.event === "interrupted";
 }
 
-/**
- * An approval card's own request and resolution entries, under a permission
- * mode: a constant per-entry suppression like the voice duplicate above, not a
- * history mutation. The agent already reads the one-line pending result and
- * gets the outcome in the follow-up, and a third telling is the approval
- * chatter the operator asked to be rid of (private-repo/1p/plans/exec-approvals/
- * agent-permission-modes.md, decision 9). The gateway marks them `cardOnly`.
- * A permission request's card (section 9) is the same: the agent reads its
- * pending result and is told the answer as a turn of its own.
- */
-function isCardOnlyApprovalEntry(meta: SystemEntryMeta): boolean {
-  // A share join request (private-repo/1p/plans/shared-documents/ D6) is the operator's card
-  // and never the agent's business: the bell and the card carry it.
-  return (
-    (meta.type === "exec-approval" || meta.type === "permission-request" || meta.type === "share-request") &&
-    meta.data?.cardOnly === true
-  );
-}
-
 function applySystemMessageExplanations(messages: AgentMessage[], removeMarkers: boolean): AgentMessage[] {
   let explainNext = true;
   let touched = false;
@@ -444,7 +426,12 @@ export function prepareSystemMessagesForModel(messages: AgentMessage[]): AgentMe
       continue;
     }
     touched = true;
-    if (isDuplicateVoiceInterruptionEntry(meta) || isCardOnlyApprovalEntry(meta)) {
+    // A card for the person alone is a constant per-entry suppression like the voice duplicate, not a history
+    // mutation. For an approval under a permission mode or a permission request, the agent already reads the pending
+    // result and is told the answer as a turn of its own (private-repo/1p/plans/exec-approvals/
+    // agent-permission-modes.md, decision 9 and section 9). A share join request
+    // (private-repo/1p/plans/shared-documents/ D6) and the reason a contact's message failed are never its business.
+    if (isDuplicateVoiceInterruptionEntry(meta) || isCardOnlySystemEntry(message)) {
       continue;
     }
     converted.push(convertSystemMessage(message, meta));

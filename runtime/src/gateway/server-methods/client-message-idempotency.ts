@@ -39,6 +39,11 @@ export function duplicateMessageIdErrorShape() {
   });
 }
 
+/** Whether a thrown gateway error is that refusal: an earlier message with the same id was accepted. */
+export function isDuplicateMessageIdRefusal(err: unknown): boolean {
+  return (err as { details?: { reason?: unknown } } | null)?.details?.reason === DUPLICATE_MESSAGE_ID_REASON;
+}
+
 export function resolveIdempotencyTranscriptPath(params: {
   sessionId?: string;
   storePath?: string;

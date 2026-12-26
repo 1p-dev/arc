@@ -184,7 +184,7 @@ describe("the harness block", () => {
       if (!made.ok) {
         expect(made.message).toContain("harness.model");
         expect(made.message).toContain("agent's settings");
-        expect(made.message).toContain("OpenCode's account list");
+        expect(made.message).toContain("with no pool set, in its own list with the harness_pools tool");
         expect(made.message).not.toContain("auth store busy");
       }
     });
@@ -353,6 +353,22 @@ describe("a harness agent's default model, given by an agent", () => {
     });
   });
 
+  it("is judged by its model's own name, with the account named beside it", async () => {
+    const refusal = vi.fn(() => null);
+    const spend = vi.fn(() => true);
+    await plan(
+      { name: "claude", model: "anthropic/model-a@anthropic:work" },
+      AGENT,
+      deps({ pinGate: { refusal, spend } }),
+    );
+    expect(refusal).toHaveBeenCalledWith({
+      provider: "anthropic",
+      model: "model-a",
+      profileId: "anthropic:work",
+    });
+    expect(spend).toHaveBeenCalledWith({ provider: "anthropic", model: "model-a" });
+  });
+
   it("is recorded as set by whoever made the agent, never by the block", async () => {
     const byAgent = await plan({ name: "claude", model: "anthropic/model-a" }, AGENT);
     expect(byAgent).toMatchObject({ ok: true, plan: { row: { model: "anthropic/model-a", modelSetBy: "agent" } } });
@@ -368,6 +384,17 @@ describe("a harness agent's default model, given by an agent", () => {
       ok: false,
       error: "invalid_harness",
     });
+    expect(await plan({ name: "claude", routingProfile: "op-list" }, AGENT)).toMatchObject({
+      ok: true,
+      plan: { row: { routingProfile: "op-list", routingProfileSetBy: "agent" } },
+    });
+    expect(await plan({ name: "claude", routingProfile: "op-list" }, OPERATOR)).toMatchObject({
+      ok: true,
+      plan: { row: { routingProfile: "op-list", routingProfileSetBy: "operator" } },
+    });
+    expect(
+      await plan({ name: "claude", routingProfile: "op-list", routingProfileSetBy: "operator" }, AGENT),
+    ).toMatchObject({ ok: false, error: "invalid_harness" });
   });
 
   it("is not gated when the operator gives it", async () => {
@@ -508,6 +535,22 @@ describe("an agent's choice of a routing profile", () => {
     expect(await plan({ name: "claude", routingProfile: "bills" }, AGENT, profileDeps())).toMatchObject({
       ok: false,
       error: "operator_only",
+    });
+  });
+
+  it("refuses a profile that names an account only a person picks, for an agent alone", async () => {
+    const using = {
+      ...profileDeps(),
+      routingProfileExists: () => true,
+      routingProfileModels: () => ["openai/gpt-6@openai:kept[high]"],
+      namedAccountRefusal: (account: string) => (account === "openai:kept" ? "Only a person picks it." : undefined),
+    };
+    expect(await plan({ name: "claude", routingProfile: "named" }, AGENT, using)).toMatchObject({
+      ok: false,
+      error: "operator_only",
+    });
+    expect(await plan({ name: "claude", routingProfile: "named" }, OPERATOR, using)).toMatchObject({
+      ok: true,
     });
   });
 

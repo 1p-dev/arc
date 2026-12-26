@@ -73,6 +73,27 @@ describe("messageSpeakerKind", () => {
     ]);
   });
 
+  it("names an Arc app and a software caller, and an app the owner opened as the operator", () => {
+    const from = (sourceChannel: string, origin: string) => ({
+      role: "user",
+      content: "deploy finished",
+      provenance: { kind: "external_user", sourceChannel, origin },
+    });
+    const app = from("arc-app", "api");
+    const software = from("platform-caller", "api");
+    expect([app, software].map((message) => messageSpeakerKind(message))).toEqual(["app", "app"]);
+    expect([app, software].map((message) => userSpeakerLabel(message))).toEqual([
+      "an Arc app, not the operator",
+      "a software caller, not the operator",
+    ]);
+    // With no origin recorded, nothing says the owner opened it.
+    const unstamped = { ...app, provenance: { kind: "external_user", sourceChannel: "arc-app" } };
+    expect(messageSpeakerKind(unstamped)).toBe("app");
+    const ownersApp = from("arc-app", "operator");
+    expect(messageSpeakerKind(ownersApp)).toBe("operator");
+    expect(userSpeakerLabel(ownersApp)).toBe(OPERATOR_SPEAKER_LABEL);
+  });
+
   it("names a flow, a typed system entry, the agent and a tool row", () => {
     expect(
       messageSpeakerKind({

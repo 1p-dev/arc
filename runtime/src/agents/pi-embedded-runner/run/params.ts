@@ -5,6 +5,7 @@ import type { ReplyPayload } from "../../../auto-reply/types.js";
 import type { PlayerOneConfig } from "../../../config/config.js";
 import type { EnqueueCommandOptions } from "../../../process/command-queue.js";
 import type { enqueueCommand } from "../../../process/command-queue.js";
+import type { VerifiedInboundFileReadGrant } from "../../../sessions/inbound-read-grants.js";
 import type { InputProvenance } from "../../../sessions/input-provenance.js";
 import type { MessageOrigin } from "../../../sessions/message-origin.js";
 import type { InboundSystemEntry, InputSystemEntry } from "../../../sessions/system-entry.js";
@@ -14,6 +15,7 @@ import type { UiResponseStamp } from "../../../ui-cards/stamp.js";
 import type { ExecElevatedDefaults, ExecToolDefaults } from "../../bash-tools.js";
 import type { AgentStreamParams } from "../../command/types.js";
 import type { ModelFallbackTransition } from "../../model-fallback.js";
+import type { RouteNamedAccount } from "../../model-fallback.types.js";
 import type { BlockReplyPayload } from "../../pi-embedded-payloads.js";
 import type { BlockReplyChunking, ToolResultFormat } from "../../pi-embedded-subscribe.js";
 import type { SessionOwnerAuthoritySource } from "../../session-owner-authority.js";
@@ -77,6 +79,8 @@ export type RunEmbeddedPiAgentParams = {
   ownerAuthoritySource?: SessionOwnerAuthoritySource;
   /** True strictly when this exact turn was started by the primary operator's own user message. */
   primaryOperatorTurn?: boolean;
+  /** What the primary operator typed on their own dashboard connection to start this turn; the `agent` door alone sets it. */
+  operatorTypedText?: string;
   /**
    * Close this run to mid-turn messages (`runs.ts` `closedToSteering`): what
    * arrives in the chat meanwhile waits and takes a turn of its own after it.
@@ -90,6 +94,8 @@ export type RunEmbeddedPiAgentParams = {
    * candidate to the same overriding model and defeat fallback entirely.
    */
   isFallbackRetry?: boolean;
+  /** With `isFallbackRetry`: the turn is tried again from the start on its own model, after a passing fault. */
+  retriesOwnModel?: true;
   /**
    * True when this attempt is the operator's own `<router>/<model>` pick that
    * no synced account serves (`ModelFallbackRunOptions.operatorPickedModel`):
@@ -104,10 +110,27 @@ export type RunEmbeddedPiAgentParams = {
    */
   resumeFailedTurn?: boolean;
   /**
-   * The caller's walk has models of its own behind this one (a scheduled job's saved fallbacks), so a failure goes back
-   * to it. Unset, the run knows only the fallbacks its session's route has.
+   * The caller's walk has models behind this one, so a failure goes back to it. Unset, the run knows only the fallbacks
+   * its session key's route has, which leaves out a scheduled job's own and those of a rule for a channel.
    */
   callerHasFallbacks?: boolean;
+  /**
+   * A routing rule chose the model, so `callerHasFallbacks` says all there is behind it. A failure goes back to the
+   * caller's walk also when that is nothing, since the walk names the rule. A router's rest is waited out before that.
+   */
+  callerNamesRule?: boolean;
+  /**
+   * The caller's walk still has a model queued behind this one, so a failure goes back to it. Unlike
+   * `callerHasFallbacks`, which speaks of the whole chain, it is unset on the last model and for a caller with no walk.
+   */
+  callerHasNextCandidate?: boolean;
+  /**
+   * The run is for this account alone (`auth-profiles/held-account.ts`): a hook doesn't change its model, the chat's
+   * account doesn't take over after a wait, and with the account gone it ends instead of finding another sign-in.
+   * Goes with `allowedProfileIds` naming the same account. The message it answers waits in the transcript, and its caller
+   * has made sure that no earlier try did anything for it.
+   */
+  onlyAccountId?: string;
   /**
    * The caller runs this inside the model-fallback walk, which takes a
    * `ModelSwitchRequest`: an agent's own model switch then moves the running
@@ -203,6 +226,12 @@ export type RunEmbeddedPiAgentParams = {
    * populated from untrusted message text.
    */
   inboundAttachmentPaths?: readonly string[];
+  /**
+   * Re-verified workspace file grants for the current turn (e.g. Inbox replies
+   * delivered through the session-input queue) that an outside turn may open
+   * with `read` or `workspace_read_file`, for this turn only.
+   */
+  inboundReadGrants?: readonly VerifiedInboundFileReadGrant[];
   images?: ImageContent[];
   /** Optional client-provided tools (OpenResponses hosted tools). */
   clientTools?: ClientToolDefinition[];
@@ -218,12 +247,34 @@ export type RunEmbeddedPiAgentParams = {
    * dispatch never widens onto a direct or other-router account.
    */
   allowedProfileIds?: readonly string[];
+  /** `allowedProfileIds` is in the order to ask them (`routing/route-accounts.ts`), not only who may be asked. */
+  allowedInOrder?: boolean;
+  /**
+   * The account the turn's rule, pool or default names for this model. When it is removed in Arc by the time the run
+   * picks an account, only the chat's own account, first in `allowedProfileIds`, may answer; without one the run stops.
+   */
+  routeAccount?: RouteNamedAccount;
+  /**
+   * The account a person picked for the chat, whatever account `authProfileId` gives the run. When its extension is gone
+   * or can't be checked by the time the run picks an account, the run stops: no other account pays.
+   */
+  pickedAccountId?: string;
+  /**
+   * The run names its own model: it moves to another account at a limit as any run does, and the chat keeps the account
+   * saved on its row.
+   */
+  keepSessionAccount?: true;
   /**
    * Active account pool ID (D-1203). When set to a non-default or unreadable pool,
    * acts as a hard payer fence restricting account selection, rotation, and key resolution
    * strictly to accounts in that pool (intersected with `allowedProfileIds` if both are set).
    */
   poolId?: string;
+  /**
+   * The chat's account pools could not be read, and `poolId` only stands in for them. The turn itself may go on, on an
+   * account that needs no sign-in; every side call it makes is refused a stored account (`payingPoolIdOf`).
+   */
+  poolStoreUnavailableFenced?: true;
   /**
    * Explicit provider/account-health probe. Provider failures always surface
    * as FailoverError to the direct probe caller. When a profile is selected it
@@ -234,6 +285,8 @@ export type RunEmbeddedPiAgentParams = {
   authProfileProbe?: boolean;
   thinkLevel?: ThinkLevel;
   fastMode?: boolean;
+  /** The chat's own fast mode switch is on and this is the chat's model (`run/chat-fast-mode.ts`). */
+  chatFastMode?: true;
   verboseLevel?: VerboseLevel;
   reasoningLevel?: ReasoningLevel;
   toolResultFormat?: ToolResultFormat;
@@ -313,6 +366,8 @@ export type RunEmbeddedPiAgentParams = {
   scheduledJobs?: string[];
   /** And by id, the maker the scheduler stamped on each as the job fired (`cron/scheduled-lineage.ts`). */
   scheduledJobMakers?: ScheduledJobMakers;
+  /** Owner authority withheld for this run (e.g. scheduled job set from a harness-notice turn). */
+  ownerAuthorityWithheld?: boolean;
   teamChat?: TeamChatRunContext;
   streamParams?: AgentStreamParams;
   ownerNumbers?: string[];

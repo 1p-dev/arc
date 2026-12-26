@@ -102,6 +102,7 @@ export function createSessionsListTool(opts?: {
   agentSessionKey?: string;
   sandboxed?: boolean;
   runId?: string;
+  senderIsOwner?: boolean;
   config?: PlayerOneConfig;
   callGateway?: GatewayCaller;
   /** The sessions below a session: the store-backed subtree read unless a test stands in. */
@@ -305,6 +306,7 @@ export function createSessionsListTool(opts?: {
           publicChat,
           includeDerivedTitles: includeDerivedTitles === true,
           visitorText,
+          ...(opts?.sandboxed === true ? { sandboxed: true } : {}),
         });
         if (messageLimit > 0) {
           const resolvedKey = resolveInternalSessionKey({
@@ -317,7 +319,14 @@ export function createSessionsListTool(opts?: {
         rows.push(row);
       }
 
-      await attachRecentMessages({ targets: historyTargets, messageLimit, callGateway: gatewayCall });
+      const nonOwnerReader = opts?.sandboxed === true || outsideTurn || opts?.senderIsOwner === false;
+      await attachRecentMessages({
+        targets: historyTargets,
+        messageLimit,
+        callGateway: gatewayCall,
+        ...(opts?.sandboxed === true ? { sandboxed: true } : {}),
+        ...(nonOwnerReader ? { nonOwnerReader: true } : {}),
+      });
 
       const serverTotal = typeof list?.total === "number" ? list.total : undefined;
       const nextCursor = typeof list?.nextCursor === "string" && list.nextCursor ? list.nextCursor : undefined;

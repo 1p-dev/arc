@@ -61,14 +61,15 @@ export type FanOutQuery = {
 };
 
 /**
- * Who is searching. `agent`: an agent under the source policy. `operator_memory`:
+ * Who is searching. `agent`: an agent under the source policy, from the chat
+ * `sessionKey` names when it searches from one. `operator_memory`:
  * one Memory Space read for the operator (Engram's search of a space).
  * `operator`: the operator's key (`operator-reach.ts`): every memory space
  * here, and with `code` the plain Fold sources, in `order` when the call names
  * none (the spaces whose descriptions fit the query best first, `space-fit.ts`).
  */
 export type ContextSearchCallerPolicy =
-  | { kind: "agent"; senderIsOwner?: boolean; runId?: string }
+  | { kind: "agent"; senderIsOwner?: boolean; runId?: string; sessionKey?: string }
   | { kind: "operator_memory"; sourceId: string }
   | { kind: "operator"; kinds: readonly SearchKind[]; order?: readonly string[]; instanceOnly?: boolean };
 
@@ -127,6 +128,8 @@ export type SearchSource = {
 /** Who is searching, and what the policy has already decided for this call. */
 export type SearchCaller = {
   agentId: string;
+  /** The chat an agent searches from: which skills it is offered depends on it. */
+  sessionKey?: string;
   workspaceDir?: string;
   projectId?: string;
   projectScope?: ProjectContextSearchScope;

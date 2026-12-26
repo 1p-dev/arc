@@ -361,11 +361,11 @@ export type AgentCompactionConfig = {
   reserveTokens?: number;
   /** Pi keepRecentTokens budget used for cut-point selection. */
   keepRecentTokens?: number;
-  /** When a session compacts, unless its own settings say otherwise (compaction-settings.ts). Default: 95%. */
+  /** When a session compacts, unless its own settings say otherwise (compaction-settings.ts). Default: 95%, or 65% for an arc's operator chat. */
   trigger?: CompactionTriggerSetting;
   /** The size the summary is asked to be, unless a session's own settings say otherwise. Default: 10,000 tokens. */
   summary?: CompactionSummarySetting;
-  /** Whether a session compacts while idle, unless its own settings say otherwise. Default: on at 40% for a chat the operator uses directly. */
+  /** Whether a session compacts while idle, unless its own settings say otherwise. Default: on at 30% for a chat the operator uses directly. */
   idle?: CompactionIdleSetting;
   /** Soft output token target for the searchable compaction history artifact. */
   reportOutputAllowanceTokens?: number;

@@ -1,4 +1,5 @@
 import type { AnyAgentTool } from "../agents/tools/common.js";
+import { FILE_NOT_UTF8, isFileNotUtf8Error } from "../infra/utf8-text-edit.js";
 import type { MemorySpaceSnapshot } from "../memory-spaces/provider.js";
 import {
   requireActiveNativeEngramTarget,
@@ -25,7 +26,7 @@ function requiredString(params: ToolParams, key: string, allowEmpty = false): st
 
 function failure(cause: unknown) {
   return engramToolResult({
-    error: "engram_target_unavailable",
+    error: isFileNotUtf8Error(cause) ? FILE_NOT_UTF8 : "engram_target_unavailable",
     message: cause instanceof Error ? cause.message : String(cause),
   });
 }

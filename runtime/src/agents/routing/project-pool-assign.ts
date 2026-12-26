@@ -51,7 +51,8 @@ function poolExists(poolId: string, readPool: typeof readAccountPool): boolean {
  * Semantics match `pools.assignProject`:
  * - `undefined` leaves that field untouched.
  * - `null` (or `""` for `defaultPoolId`, or `[]` for `allowedPools`) clears that
- *   field back to inheriting Default Pool.
+ *   field: without `defaultPoolId` chats use the first allowed pool; without
+ *   `allowedPools` only `defaultPoolId` is allowed; with neither, Default Pool.
  * - Non-empty pool IDs are normalized and checked against `account_pools`.
  */
 export function assignProjectAccountPools(

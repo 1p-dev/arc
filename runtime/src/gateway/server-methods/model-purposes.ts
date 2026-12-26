@@ -1,6 +1,10 @@
 import { accountKindForCredential } from "../../agents/account-plan-predicate.js";
 import { resolvePlayerOneCodingAgentDir } from "../../agents/agent-paths.js";
+import { accountsModelYesCovers } from "../../agents/auth-profiles/allowed-model-account.js";
+import { type CoveredAccount, coveredAccounts } from "../../agents/auth-profiles/covered-accounts.js";
+import { profileIdsOfProvider } from "../../agents/auth-profiles/routability.js";
 import {
+  ensureAuthProfileStore,
   getAuthProfileStoreFileStamp,
   getAuthProfileStoreGeneration,
   withAuthProfileStoreReadScope,
@@ -9,6 +13,7 @@ import { autoHasRoutableChoice } from "../../agents/auto-model/available.js";
 import { hasStaticProviderAuth } from "../../agents/model-auth.js";
 import {
   accountKindServingKind,
+  billingPhraseServingKind,
   ownerBillingPhraseOfProvider,
   providerDrawsPaidExtra,
 } from "../../agents/model-billing.js";
@@ -18,10 +23,15 @@ import { connectionReasonOf, providerAccessStatus } from "../../agents/providers
 import { getProvider, providersStoreRevision } from "../../agents/providers/store.js";
 import type { KindOrder, ListedKind } from "../../agents/routing/kind-resolver.js";
 import type { KindSources } from "../../agents/routing/kind-sources.js";
+import {
+  isHardPoolFenceId,
+  readPoolAccountSetForDisplay,
+  UNREADABLE_ACCOUNT_POOL_ID,
+} from "../../agents/routing/pools-store.js";
 import { routingStoreRevision } from "../../agents/routing/store.js";
 import { pdfReadingKindOrder } from "../../agents/tools/pdf-kind.js";
 import { resolveProviderWebSearchPluginConfig } from "../../agents/tools/web-search-provider-config.js";
-import { runOutsideAnyTurn } from "../../agents/turn-use-scope.js";
+import { currentTurnUseScope, runInTurnUseScope, runOutsideAnyTurn } from "../../agents/turn-use-scope.js";
 import { accountKindOf, type AccountKind } from "../../canon/account-kind.js";
 import type { BillingPhrase } from "../../canon/billing-phrase.js";
 import { PLAYER_ONE_VOICE_DISPLAY_NAME, isVoiceOnlyProvider } from "../../canon/player-one-voice.js";
@@ -49,8 +59,10 @@ import {
 } from "../../catalog/curated-models.js";
 import { type PlayerOneConfig, loadConfig } from "../../config/config.js";
 import type { VoiceModelsConfig } from "../../config/types.agent-defaults.js";
+import type { EmbeddingBinding } from "../../embeddings/binding.js";
 import { embeddingCatalogueProvider, REMOTE_EMBEDDING_PROVIDERS } from "../../embeddings/catalogue.js";
 import { embeddingKindOrder } from "../../embeddings/kind.js";
+import { embeddingRowKeys } from "../../embeddings/turned-off.js";
 import { imageGenerationProviderAccess } from "../../image-generation/access.js";
 import { imageGenerationKindOrder } from "../../image-generation/image-kind.js";
 import { getImageGenerationProvider } from "../../image-generation/provider-registry.js";
@@ -81,6 +93,7 @@ import { transcribesFiles } from "../../media-understanding/transcribes-files.js
 import type { MediaUnderstandingProvider } from "../../media-understanding/types.js";
 import type { SpeechProviderPlugin } from "../../plugins/types.js";
 import { sortWebSearchProvidersForAutoDetect } from "../../plugins/web-search-providers.shared.js";
+import { fileChatMeaningStore } from "../../search/chat-meaning/state.js";
 import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
 import { listSpeechProviders } from "../../tts/provider-registry.js";
 import { speechKindOrder, speechProviderName, speechRowKey, speechRowProvider } from "../../tts/speech-kind.js";
@@ -91,8 +104,14 @@ import { realtimeKindOrder } from "../../voice/realtime-kind.js";
 import { AUDIO_SAY_PROVIDERS } from "../../voice/resolver/audio-say.js";
 import { voiceBotSupports, voiceTunnelSlot } from "../../voice/tunnel-slot.js";
 import { listWebSearchProviders, webSearchCandidates } from "../../web-search/runtime.js";
-import { purposeLists, type PurposeListRowBilling, type PurposeLists } from "./model-purpose-lists.js";
+import {
+  markMeaningIndex,
+  purposeLists,
+  type PurposeListRowBilling,
+  type PurposeLists,
+} from "./model-purpose-lists.js";
 import type { GatewayRequestHandlers } from "./types.js";
+import { resolveCallerTurnUseContext } from "./voice-dictation.js";
 
 /**
  * `models.purposes`: for each job a model does besides chatting, the providers
@@ -257,6 +276,8 @@ export type ModelPurposesDeps = {
   cfg: PlayerOneConfig;
   hasProviderAuth: (provider: string) => boolean;
   isSwitchedOff: (provider: string) => boolean;
+  /** Why the pool of the chat the answer is for lets none of the provider's accounts serve. Absent: no such chat. */
+  poolBlock?: (provider: string) => "not-in-pool" | "unavailable" | undefined;
   mediaProviders: () => MediaUnderstandingProvider[];
   /** Providers holding a key the platform supplies: Player One Voice, when this instance has it. */
   platformProviders: () => readonly string[];
@@ -278,6 +299,8 @@ export type ModelPurposesDeps = {
   chargedApart?: (provider: string, kind: RoutingKind, modelId?: string) => boolean;
   /** Explicit owner-set billing phrase for a router/custom row, or undefined when unset/not configurable. */
   ownerBillingPhrase?: (provider: string, kind: RoutingKind, modelId?: string) => BillingPhrase | undefined;
+  /** The accounts allowing a model that waits for its own yes covers. Absent: none. */
+  allowAccounts?: (provider: string, kind: RoutingKind, modelId: string) => CoveredAccount[];
   webSearchProviders: (cfg: PlayerOneConfig) => ReturnType<typeof listWebSearchProviders>;
   /** The Web Search lists' order (kind resolver). Absent: read from the stores. */
   webSearchOrder?: (cfg: PlayerOneConfig, providers: ReturnType<typeof listWebSearchProviders>) => KindOrder;
@@ -299,6 +322,8 @@ export type ModelPurposesDeps = {
   speechProviders?: () => readonly SpeechProviderPlugin[];
   /** The Embedding Models list's order (kind resolver). Absent: read from the stores. */
   embeddingOrder?: (cfg: PlayerOneConfig) => KindOrder;
+  /** The model Search chats by meaning is built on, while it is on. Absent: none. */
+  meaningIndex?: () => Pick<EmbeddingBinding, "provider" | "model"> | null;
   /** The Voice Models Live voice list's order (kind resolver). Absent: read from the stores. */
   liveVoiceOrder?: (cfg: PlayerOneConfig) => KindOrder;
   pdfReadingOrder?: (cfg: PlayerOneConfig) => KindOrder;
@@ -319,6 +344,7 @@ function productionDeps(
   const chargedApartMemo = new Map<string, boolean>();
   const ownerBillingMemo = new Map<string, BillingPhrase | undefined>();
   const voiceProvidersMemo = new Map<string, readonly string[]>();
+  let allowStoreMemo: ReturnType<typeof ensureAuthProfileStore> | undefined;
   let mediaProvidersMemo: MediaUnderstandingProvider[] | undefined;
   let platformProvidersMemo: readonly string[] | undefined;
 
@@ -354,6 +380,18 @@ function productionDeps(
       switchedOffMemo.set(provider, result);
       return result;
     },
+    poolBlock: (provider) => {
+      const poolId = currentTurnUseScope()?.poolId;
+      if (!isHardPoolFenceId(poolId)) {
+        return undefined;
+      }
+      const accounts = profileIdsOfProvider(ensureAuthProfileStore(agentDir, { allowKeychainPrompt: false }), provider);
+      const inPool = readPoolAccountSetForDisplay(poolId);
+      if (accounts.length === 0 || accounts.some((profileId) => inPool?.has(profileId))) {
+        return undefined;
+      }
+      return poolId === UNREADABLE_ACCOUNT_POOL_ID ? "unavailable" : "not-in-pool";
+    },
     mediaProviders: () => {
       if (!mediaProvidersMemo) {
         mediaProvidersMemo = [...buildMediaUnderstandingRegistry().values()];
@@ -377,6 +415,10 @@ function productionDeps(
       return result;
     },
     embeddingAdapters: () => REMOTE_EMBEDDING_PROVIDERS,
+    meaningIndex: () => {
+      const { on, binding } = fileChatMeaningStore.read();
+      return on ? binding : null;
+    },
     connectionAccess: (provider) => {
       const cached = connectionAccessMemo.get(provider);
       if (cached) {
@@ -432,6 +474,17 @@ function productionDeps(
       }
       ownerBillingMemo.set(key, result);
       return result;
+    },
+    allowAccounts: (provider, kind, modelId) => {
+      try {
+        allowStoreMemo ??= ensureAuthProfileStore(agentDir, { allowKeychainPrompt: false });
+        const rowPhrase = () => billingPhraseServingKind(provider, kind, modelId);
+        const ids = accountsModelYesCovers(allowStoreMemo, { provider, kind, modelId, rowPhrase });
+        return coveredAccounts(allowStoreMemo, ids, modelId);
+      } catch {
+        // The write asks again on the store itself: without the accounts here it refuses, and nothing bills.
+        return [];
+      }
     },
     webSearchProviders: (config) => listWebSearchProviders({ config }),
   };
@@ -657,6 +710,8 @@ type ModelPurposesCacheEntry = {
   catalogChangeGeneration: number;
   routingRevision: number;
   providersRevision: number;
+  /** When Search chats by meaning last changed its switch or its model: the embedding rows are marked by it. */
+  meaningIndexChangedAt: string | undefined;
   authGeneration: number;
   authFileStamp: string;
   voiceClient: unknown;
@@ -704,13 +759,26 @@ export function getModelPurposesCacheBuildCountForTests(): number {
  *
  * Production (no-arg) calls share one installation-wide revision-keyed cache
  * (catalogue, config object identity, agentDir, auth store generation + file
- * stamp, routing store revision, providers store revision, voice-bot tunnel
- * capabilities, and a 5 s safety TTL for cooldown expiry). Multi-tab bursts at
- * the same revision pay one build and serve the rest in <0.1 ms.
+ * stamp, routing store revision, providers store revision, the last change of
+ * Search chats by meaning, voice-bot tunnel capabilities, and a 5 s safety TTL
+ * for cooldown expiry). Multi-tab bursts at the same revision pay one build and
+ * serve the rest in <0.1 ms.
  */
 export function modelPurposesPayload(deps?: ModelPurposesDeps): ModelPurposesPayload {
   // The operator's model pages, for no turn: a run that asks (an agent's tool) never shapes the shared cache (T-1207).
   return runOutsideAnyTurn(() => modelPurposesPayloadForNoTurn(deps));
+}
+
+/**
+ * The same lists for a chat on a named pool: what a job in that chat would try, so an agent asking reads the order its
+ * own calls take. Built for each call, since the shared cache holds the pages' answer, which is for no chat.
+ */
+function modelPurposesPayloadForPool(poolId: string): ModelPurposesPayload {
+  return runOutsideAnyTurn(() =>
+    runInTurnUseScope({ unattended: false, outside: false, poolId }, () =>
+      withAuthProfileStoreReadScope(() => buildModelPurposesPayload(productionDeps())),
+    ),
+  );
 }
 
 function modelPurposesPayloadForNoTurn(deps?: ModelPurposesDeps): ModelPurposesPayload {
@@ -725,6 +793,7 @@ function modelPurposesPayloadForNoTurn(deps?: ModelPurposesDeps): ModelPurposesP
   const catalogChangeGeneration = getCatalogChangeGeneration();
   const routingRevision = routingStoreRevision();
   const providersRevision = providersStoreRevision();
+  const meaningIndexChangedAt = fileChatMeaningStore.read().changedAt;
   const authGeneration = getAuthProfileStoreGeneration();
   const authFileStamp = getAuthProfileStoreFileStamp(agentDir, now);
   const voiceClient = voiceTunnelSlot().client;
@@ -740,6 +809,7 @@ function modelPurposesPayloadForNoTurn(deps?: ModelPurposesDeps): ModelPurposesP
     cached.catalogChangeGeneration === catalogChangeGeneration &&
     cached.routingRevision === routingRevision &&
     cached.providersRevision === providersRevision &&
+    cached.meaningIndexChangedAt === meaningIndexChangedAt &&
     cached.authGeneration === authGeneration &&
     cached.authFileStamp === authFileStamp &&
     cached.voiceClient === voiceClient &&
@@ -762,6 +832,7 @@ function modelPurposesPayloadForNoTurn(deps?: ModelPurposesDeps): ModelPurposesP
       catalogChangeGeneration: getCatalogChangeGeneration(),
       routingRevision: routingStoreRevision(),
       providersRevision: providersStoreRevision(),
+      meaningIndexChangedAt,
       authGeneration: getAuthProfileStoreGeneration(),
       authFileStamp,
       voiceClient: voiceTunnelSlot().client,
@@ -786,8 +857,10 @@ function buildModelPurposesPayload(deps: ModelPurposesDeps): ModelPurposesPayloa
     ...(deps.chargedApart?.(provider, kind) ? { chargedApart: true as const } : {}),
   });
   const apiKeyKind = (provider: string) => kindField(accountKindForCredential(provider, API_KEY_ACCOUNT));
-  const accountFor = (provider: string) =>
-    deps.hasProviderAuth(provider) ? { usable: true } : { usable: false, reason: "not-connected" as const };
+  const accountFor = (provider: string) => {
+    const reason = deps.hasProviderAuth(provider) ? deps.poolBlock?.(provider) : ("not-connected" as const);
+    return reason ? { usable: false, reason } : { usable: true };
+  };
   const media = deps.mediaProviders();
   const mediaRegistry = new Map(media.map((provider) => [provider.id, provider] as const));
   const mediaWith = (can: (provider: MediaUnderstandingProvider) => boolean) =>
@@ -840,7 +913,11 @@ function buildModelPurposesPayload(deps: ModelPurposesDeps): ModelPurposesPayloa
     // Command-line describers the operator wrote run before the list.
     ...(commandLineEntries("image").length > 0 ? { custom: true as const } : {}),
   };
+  const allowAccountsFor = (kind: RoutingKind): PurposeListRowBilling => ({
+    allowAccounts: (p, m) => deps.allowAccounts?.(p, kind, m) ?? [],
+  });
   const rowBillingFor = (kind: RoutingKind): PurposeListRowBilling => ({
+    ...allowAccountsFor(kind),
     accountKind: deps.accountKind ? (p, m) => deps.accountKind?.(p, kind, m) : undefined,
     chargedApart: deps.chargedApart ? (p, m) => deps.chargedApart?.(p, kind, m) === true : undefined,
     ownerBilling: deps.ownerBillingPhrase ? (p, m) => deps.ownerBillingPhrase?.(p, kind, m) : undefined,
@@ -966,6 +1043,7 @@ function buildModelPurposesPayload(deps: ModelPurposesDeps): ModelPurposesPayloa
       ),
     ],
     voiceCalls,
+    allowAccountsFor("transcription"),
   );
 
   // Image generation: the models `image_generate` draws with, in the Image Models Generation list. A row is a model
@@ -1100,7 +1178,8 @@ function buildModelPurposesPayload(deps: ModelPurposesDeps): ModelPurposesPayloa
 
   // Embedding: the Embedding Models lists (kind resolver). A row is a model on one of the embedding adapters, named as
   // the adapter names it (`gemini`). The first row the operator placed is the saved choice; the first candidate is the
-  // model a new index is built on. An index that exists stays on its model whatever the list says (embeddings/binding.ts).
+  // model a new index is built on. An index that exists stays on its model, and is paused while that model is
+  // turned off or ignored (embeddings/binding.ts).
   const embeddingOrder =
     deps.embeddingOrder?.(cfg) ??
     embeddingKindOrder({
@@ -1130,15 +1209,18 @@ function buildModelPurposesPayload(deps: ModelPurposesDeps): ModelPurposesPayloa
     .filter((row) => !embeddingProviders.some((entry) => entry.provider === row.provider))
     .map((row): PurposeProvider => {
       const model = row.key.slice(row.key.indexOf("/") + 1);
-      return { provider: row.provider, label: row.provider, rows: [{ id: model, name: model }], usable: true };
+      return {
+        provider: row.provider,
+        label: row.provider,
+        rows: [{ id: model, name: model }],
+        ...(deps.isSwitchedOff(row.provider) ? { usable: false, reason: "switched-off" as const } : { usable: true }),
+      };
     });
   const embedding: PurposeAnswer = { providers: [...embeddingProviders, ...handWritten] };
-  embedding.lists = purposeLists(
-    "embedding",
-    embeddingOrder,
-    embedding.providers,
-    undefined,
-    rowBillingFor("embedding"),
+  const meaningIndex = deps.meaningIndex?.();
+  embedding.lists = markMeaningIndex(
+    purposeLists("embedding", embeddingOrder, embedding.providers, undefined, rowBillingFor("embedding")),
+    meaningIndex ? embeddingRowKeys(meaningIndex) : [],
   );
 
   // Realtime, a call's own list of speech-to-speech models in order (voice routing plan, section 02).
@@ -1160,7 +1242,7 @@ function buildModelPurposesPayload(deps: ModelPurposesDeps): ModelPurposesPayloa
   });
   const withLists = (answer: PurposeAnswer, kind: ListedKind, order: KindOrder): PurposeAnswer => ({
     ...answer,
-    lists: purposeLists(kind, order, answer.providers, voiceCalls),
+    lists: purposeLists(kind, order, answer.providers, voiceCalls, allowAccountsFor(kind)),
   });
 
   // Live voice: the providers a call for an agent with no voice of its own can start on (voice/live-voice-kind.ts).
@@ -1329,8 +1411,20 @@ function autoAnswer(deps: ModelPurposesDeps): Pick<ModelPurposesPayload, "auto">
 }
 
 export const modelPurposesHandlers: GatewayRequestHandlers = {
-  "models.purposes": ({ respond }) => {
+  "models.purposes": ({ params, respond, client }) => {
     try {
+      // An agent's tool names its chat and run (`callerSessionKey`, `callerRunId`; only an owner connection may).
+      const poolId = params?.callerSessionKey
+        ? resolveCallerTurnUseContext({
+            client,
+            callerSessionKey: params.callerSessionKey,
+            callerRunId: params.callerRunId,
+          }).poolId
+        : undefined;
+      if (poolId && isHardPoolFenceId(poolId)) {
+        respond(true, modelPurposesPayloadForPool(poolId));
+        return;
+      }
       // `modelPurposesPayload()` opens a read scope on cache misses and serves
       // same-revision multi-tab requests from its installation-wide cache.
       respond(true, modelPurposesPayload());

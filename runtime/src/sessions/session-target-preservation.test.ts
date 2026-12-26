@@ -1113,6 +1113,7 @@ describe("ACP resolve, handover, and chat-open compatibility", () => {
           ...current,
           sessionTarget: { version: 99, kind: "harness" } as never,
         }),
+        kind: "stale",
         pattern: /recorded run place can't be read/i,
       },
       {
@@ -1123,6 +1124,7 @@ describe("ACP resolve, handover, and chat-open compatibility", () => {
           updatedAt: current.updatedAt + 1,
           sessionTarget: mustTarget({ sessionKey: NATIVE_KEY, kind: "native", recordedAt: 300 }),
         }),
+        kind: "native",
         pattern: /bound to native Arc execution/i,
       },
     ]) {
@@ -1142,7 +1144,7 @@ describe("ACP resolve, handover, and chat-open compatibility", () => {
       entries.set(badCase.sessionKey, badCase.makeBadEntry(entries.get(badCase.sessionKey)!));
 
       const resolved = manager.resolveSession({ cfg: acpCfg, sessionKey: badCase.sessionKey });
-      expect(resolved.kind, badCase.label).toBe("stale");
+      expect(resolved.kind, badCase.label).toBe(badCase.kind);
 
       await expect(
         manager.runTurn({
@@ -1266,5 +1268,118 @@ describe("ACP resolve, handover, and chat-open compatibility", () => {
       expect(msg).not.toContain(rawNodeId);
       expect(msg).not.toContain(rawOtherNodeId);
     }
+  });
+
+  describe("an older chat, with no stored place, keeps to the computer and sign-in home its handle names", () => {
+    const LAST_RAN = { name: "wsl-box", nodeId: "node-wsl-1", reach: "folder" as const };
+
+    async function agentRunsIn(
+      machine: string,
+      signInHome: string | null,
+      harness: "antigravity" | "claude" = "antigravity",
+    ) {
+      const provenance = { createdBy: "test", createdAt: 1, updatedBy: "test", updatedAt: 1 };
+      for (const [name, nodeId] of [
+        ["wsl-box", "node-wsl-1"],
+        ["other-box", "node-wsl-2"],
+      ] as const) {
+        await changeMachine(name, () => ({
+          write: { name, kind: "sidekick", nodeId, setup: [], notes: "", provenance },
+          result: undefined,
+        }));
+      }
+      await setAgentHarness({ ...defaultAgentHarnessRow("agy-two", harness), machine, signInHome });
+    }
+
+    function olderEntry(home?: string): SessionEntry {
+      return {
+        sessionId: "agy-older",
+        updatedAt: 1,
+        acp: makeAcpMeta({
+          sessionKey: AGY_ACP_KEY,
+          harness: "antigravity",
+          computer: { ...LAST_RAN, ...(home ? { home } : {}) },
+        }),
+      };
+    }
+
+    const open = (entry: SessionEntry, byPerson = true) =>
+      openHarnessAgentChat({ cfg: BASE_CFG, sessionKey: AGY_ACP_KEY, readEntry: () => entry, byPerson });
+    const start = (entry: SessionEntry) =>
+      readHarnessSessionStart({ cfg: BASE_CFG, sessionKey: AGY_ACP_KEY, cwd: undefined, entry });
+
+    it.each([
+      { label: "another home", ranIn: "agy-d2", machine: "wsl-box", home: "agy-d3", what: "sign-in home" },
+      { label: "a home set since", ranIn: undefined, machine: "wsl-box", home: "agy-d3", what: "sign-in home" },
+      { label: "its home taken away", ranIn: "agy-d2", machine: "wsl-box", home: null, what: "sign-in home" },
+      { label: "another computer", ranIn: "agy-d2", machine: "other-box", home: "agy-d2", what: "computer" },
+    ])("refuses at every door, before anything opens: $label", async ({ ranIn, machine, home, what }) => {
+      await agentRunsIn(machine, home);
+      const entry = olderEntry(ranIn);
+      const before = structuredClone(entry);
+      const message = `This chat last ran in a different ${what} than its agent uses now, and going on could charge another account, so it was not opened. Start a new chat, or set the agent's ${what} back.`;
+
+      expect(await open(entry)).toEqual({ kind: "refused", message });
+      await expect(readHarnessAgentRouting(AGY_ACP_KEY, { cfg: BASE_CFG, entry })).rejects.toThrow(message);
+      await expect(start(entry)).rejects.toThrow(message);
+
+      const { acpCfg, entries, manager, ensureSession, runTurn } = createCachedTeardownHarness(AGY_ACP_KEY);
+      entries.set(AGY_ACP_KEY, entry);
+      await expect(
+        manager.runTurn({
+          cfg: acpCfg,
+          sessionKey: AGY_ACP_KEY,
+          text: "go on",
+          mode: "prompt",
+          requestId: "req-older-chat",
+        }),
+      ).rejects.toThrow(message);
+      expect(ensureSession).not.toHaveBeenCalled();
+      expect(runTurn).not.toHaveBeenCalled();
+      expect(entry).toEqual(before);
+      expect(entries.get(AGY_ACP_KEY)?.sessionTarget).toBeUndefined();
+    });
+
+    it.each([{ home: "agy-d2" }, { home: undefined }])(
+      "opens as before where the agent still runs there (home: $home)",
+      async ({ home }) => {
+        await agentRunsIn("wsl-box", home ?? null);
+        const entry = olderEntry(home);
+        expect(await open(entry)).toEqual({ kind: "ready" });
+        expect((await start(entry)).computer).toEqual({ ...LAST_RAN, ...(home ? { home } : {}) });
+      },
+    );
+
+    it.each([
+      { machine: "wsl-box", home: "agy-d3" },
+      { machine: "other-box", home: "agy-d2" },
+    ])("names no computer or home to anyone but the operator ($machine, $home)", async ({ machine, home }) => {
+      await agentRunsIn(machine, home);
+      const opened = await open(olderEntry("agy-d2"), false);
+      expect(opened.kind).toBe("refused");
+      const message = opened.kind === "refused" ? opened.message : "";
+      expect(message).toContain("Start a new chat");
+      for (const name of ["wsl-box", "other-box", "node-wsl-1", "node-wsl-2", "agy-d2", "agy-d3"]) {
+        expect(message).not.toContain(name);
+      }
+    });
+
+    it("leaves an older Claude Code chat as before when its agent's computer changed", async () => {
+      await agentRunsIn("other-box", null, "claude");
+      const entry: SessionEntry = {
+        ...olderEntry(),
+        acp: makeAcpMeta({ sessionKey: AGY_ACP_KEY, harness: "claude", computer: LAST_RAN }),
+      };
+      expect(await open(entry)).toEqual({ kind: "ready" });
+      expect((await start(entry)).computer).toMatchObject({ name: "other-box", nodeId: "node-wsl-2" });
+    });
+
+    it("opens as before when its handle can't be read", async () => {
+      await agentRunsIn("wsl-box", "agy-d3");
+      const older = olderEntry("agy-d2");
+      const entry: SessionEntry = { ...older, acp: { ...older.acp!, runtimeSessionName: "arc:v1:not-a-handle" } };
+      expect(await open(entry)).toEqual({ kind: "ready" });
+      expect((await start(entry)).computer).toEqual({ ...LAST_RAN, home: "agy-d3" });
+    });
   });
 });

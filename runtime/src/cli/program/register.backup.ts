@@ -8,7 +8,7 @@ import { runCommandWithRuntime } from "../cli-utils.js";
 import { formatHelpExamples } from "../help-format.js";
 
 export function registerBackupCommand(program: Command) {
-  const backup = program.command("backup").description("Create and verify local backup archives for Player One state");
+  const backup = program.command("backup").description("Create and verify local backup archives for Arc state");
 
   backup
     .command("create")

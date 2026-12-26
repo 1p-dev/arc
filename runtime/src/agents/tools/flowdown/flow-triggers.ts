@@ -26,6 +26,10 @@ import {
 } from "../../../flowdown/ingress/trigger-matching.js";
 import { getAllFlowTriggerSubscriptions } from "../../../flowdown/list.js";
 import {
+  maskCommandTextForResponse,
+  maskFlowTriggerForResponse,
+} from "../../../flowdown/runtime/artifact-response-mask.js";
+import {
   setFlowTriggerState,
   unregisterFlowTriggerStatesForFlow,
   type FlowTriggerRuntimeState,
@@ -120,8 +124,9 @@ export function createFlowTriggersListTool(_workspaceDir: string, context: Works
         return ok({
           count: subscriptions.length,
           subscriptions: subscriptions.map((subscription) => {
-            const vaultPrincipalId = signedFlowWebhookPrincipalOf(subscription);
-            return vaultPrincipalId ? { ...subscription, vaultPrincipalId } : subscription;
+            const masked = maskFlowTriggerForResponse(subscription);
+            const vaultPrincipalId = signedFlowWebhookPrincipalOf(masked);
+            return vaultPrincipalId ? { ...masked, vaultPrincipalId } : masked;
           }),
         });
       } catch (e) {
@@ -365,7 +370,7 @@ export function createFlowTriggersTestFireTool(_workspaceDir: string, context: W
           // only to have a caller split them again is how the composite got
           // into the field in the first place.
           return err(outcome.code ?? "fire_failed", {
-            message: outcome.error ?? "the trigger did not fire",
+            message: outcome.error ? maskCommandTextForResponse(outcome.error) : "the trigger did not fire",
           });
         }
         return ok({ ok: true, outcome });

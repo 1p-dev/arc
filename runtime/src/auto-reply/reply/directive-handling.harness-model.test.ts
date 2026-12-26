@@ -67,7 +67,7 @@ function run(
       storePath: "/store/sessions.json",
       directives: { hasModelDirective: true, ...(rawModelDirective ? { rawModelDirective } : {}) },
     },
-    { readModels: reads as never, updateKeys: updateKeys as never },
+    { readModels: reads as never, updateKeys: updateKeys as never, accountRefusal: async () => undefined },
   );
   return { reply, stored, updateKeys, reads, entry, store };
 }
@@ -96,6 +96,21 @@ describe("/model typed in a chat on a coding harness", () => {
   it("says what the chat runs and may use, for /model alone", async () => {
     const { reply, updateKeys } = run(undefined);
     expect((await reply)?.text).toBe(`This chat on Claude Code runs ${TOP.ref}. It can use: ${TOP.ref}, ${SMALL.ref}.`);
+    expect(updateKeys).not.toHaveBeenCalled();
+  });
+
+  it("shows bare model names for /model alone when listed entries carry trailing account suffixes", async () => {
+    const pinnedTop = `${TOP.ref}@anthropic:work`;
+    const pinnedSmall = `${SMALL.ref}@anthropic:kept`;
+    const { reply, updateKeys } = run(undefined, harnessChat(), async () => ({
+      ...MODELS,
+      models: [pinnedTop, pinnedSmall],
+      running: pinnedTop,
+      agentDefault: pinnedTop,
+    }));
+    const text = (await reply)?.text;
+    expect(text).toBe(`This chat on Claude Code runs ${TOP.ref}. It can use: ${TOP.ref}, ${SMALL.ref}.`);
+    expect(text).not.toContain("@anthropic:");
     expect(updateKeys).not.toHaveBeenCalled();
   });
 
@@ -136,7 +151,16 @@ describe("/model with an account typed in a chat on a coding harness", () => {
     effortLevels: ["low", "high"],
   };
 
-  function send(message: string, options: { harness?: string; models?: HarnessChatModels } = {}) {
+  function send(
+    message: string,
+    options: {
+      harness?: string;
+      models?: HarnessChatModels;
+      initiatedBy?: "agent";
+      fromOperator?: boolean;
+      accountRefusal?: string;
+    } = {},
+  ) {
     const entry = harnessChat();
     if (options.harness && entry.acp) {
       entry.acp.agent = options.harness;
@@ -147,6 +171,7 @@ describe("/model with an account typed in a chat on a coding harness", () => {
         await params.mutate(store),
     );
     const readModels = vi.fn(async () => options.models ?? MODELS_WITH_EFFORT);
+    const accountRefusal = vi.fn(async () => options.accountRefusal);
     const reply = maybeHandleHarnessModelDirective(
       {
         cfg,
@@ -155,10 +180,12 @@ describe("/model with an account typed in a chat on a coding harness", () => {
         sessionStore: {},
         storePath: "/store/sessions.json",
         directives: parseInlineDirectives(message),
+        ...(options.initiatedBy ? { initiatedBy: options.initiatedBy } : {}),
+        fromOperator: options.fromOperator ?? true,
       },
-      { readModels: readModels as never, updateKeys: updateKeys as never },
+      { readModels: readModels as never, updateKeys: updateKeys as never, accountRefusal },
     );
-    return { reply, entry, store, updateKeys };
+    return { reply, entry, store, updateKeys, accountRefusal };
   }
 
   it.each([
@@ -166,13 +193,77 @@ describe("/model with an account typed in a chat on a coding harness", () => {
     ["with a /think", `/model ${SMALL.ref}@anthropic:work /think high`],
     ["on a router's account", `/model ${SMALL.ref}@anthropic:via:cliproxy:a2`],
   ])("is refused %s, writes nothing, and ends with the command that sets the model", async (_label, message) => {
-    const { reply, entry, store, updateKeys } = send(message);
+    const { reply, entry, store, updateKeys } = send(message, { harness: "codex" });
     expect((await reply)?.text).toBe(
-      `Nothing was changed: a chat on Claude Code can't be set to one account. Its accounts come from its account pool (Admin, Harnesses). To change only the model, send /model ${SMALL.ref}`,
+      `Nothing was changed: a chat on Codex can't be set to one account. Its accounts come from its account pool (Admin, Harnesses). To change only the model, send /model ${SMALL.ref}`,
     );
     expect(updateKeys).not.toHaveBeenCalled();
+    expect(store[KEY]?.modelOverride).toBeUndefined();
+    expect(store[KEY]).not.toHaveProperty("authProfileOverride");
+    expect(entry.modelOverride).toBeUndefined();
+  });
+
+  it("sets the model and the account on Claude Code, and names both", async () => {
+    const { reply, entry, store, accountRefusal } = send(`/model ${SMALL.ref}@anthropic:work`);
+    expect((await reply)?.text).toBe(
+      `Model set to ${SMALL.ref} with account anthropic:work for this chat on Claude Code: it takes them from its next turn.`,
+    );
+    expect(accountRefusal).toHaveBeenCalledWith(
+      expect.objectContaining({ sessionKey: KEY, ref: SMALL.ref, account: "anthropic:work" }),
+    );
+    // The session is given the model alone; the account is the chat's pin beside it.
+    expect(store[KEY]?.acp?.runtimeOptions?.model).toBe(SMALL.ref);
+    for (const row of [store[KEY], entry]) {
+      expect(row).toMatchObject({
+        providerOverride: SMALL.provider,
+        modelOverride: SMALL.id,
+        authProfileOverride: "anthropic:work",
+        authProfileOverrideSource: "user",
+      });
+    }
+  });
+
+  it("writes nothing when the chat's pool cannot use the account", async () => {
+    const { reply, store } = send(`/model ${SMALL.ref}@anthropic:other /think high`, {
+      accountRefusal: "Nothing was changed: not in the pool.",
+    });
+    expect((await reply)?.text).toBe("Nothing was changed: not in the pool.");
     expect(store[KEY]).toEqual(harnessChat());
-    expect(entry).toEqual(harnessChat());
+  });
+
+  it.each([
+    ["an agent", { initiatedBy: "agent" as const, fromOperator: false }],
+    ["a person who is not the operator", { fromOperator: false }],
+  ])("takes no account from %s", async (_label, sender) => {
+    const { reply, updateKeys } = send(`/model ${SMALL.ref}@anthropic:work`, sender);
+    expect((await reply)?.text).toContain("only the operator can name the account");
+    expect(updateKeys).not.toHaveBeenCalled();
+  });
+
+  it("ends the chat's account when a model is set without one, and says so", async () => {
+    const first = send(`/model ${SMALL.ref}@anthropic:work`);
+    await first.reply;
+    const row = first.store[KEY];
+    const updateKeys = async (params: { mutate: (store: Record<string, SessionEntry>) => Promise<unknown> }) =>
+      await params.mutate(first.store);
+    const reply = await maybeHandleHarnessModelDirective(
+      {
+        cfg,
+        sessionKey: KEY,
+        sessionEntry: structuredClone(row),
+        sessionStore: {},
+        storePath: "/store/sessions.json",
+        directives: parseInlineDirectives(`/model ${TOP.ref}`),
+      },
+      {
+        readModels: (async () => MODELS_WITH_EFFORT) as never,
+        updateKeys: updateKeys as never,
+        accountRefusal: async () => undefined,
+      },
+    );
+    expect(first.store[KEY]?.acp?.runtimeOptions?.model).toBe(TOP.ref);
+    expect(first.store[KEY]?.authProfileOverride).toBeUndefined();
+    expect(reply?.text).toContain("no longer applies: its pool's accounts pay now");
   });
 
   it("names the harness's own sign-in, not a pool, for a harness that runs on one", async () => {
@@ -251,7 +342,11 @@ describe("/think typed in a chat on a coding harness", () => {
           ...(level ? { rawThinkLevel: level } : {}),
         },
       },
-      { readModels: (async () => EFFORTS) as never, updateKeys: updateKeys as never },
+      {
+        readModels: (async () => EFFORTS) as never,
+        updateKeys: updateKeys as never,
+        accountRefusal: async () => undefined,
+      },
     );
     return { reply, store, updateKeys };
   }

@@ -6,6 +6,8 @@ export type SessionState = {
   lastActivity: number;
   state: SessionStateValue;
   queueDepth: number;
+  /** The turn has its place in the lanes and its attempt has not registered yet (`noteTurnStarting`). */
+  starting?: boolean;
   /**
    * When the stuck-turn notice went out for the current stall (#778). Set once
    * per stall by the heartbeat, cleared by progress or by the run ending, so

@@ -1,6 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { resolveSessionAgentId } from "../agents/agent-scope.js";
-import { isModelFallbackFailureError, serializeTerminalModelFailure } from "../agents/model-fallback-failure.js";
+import {
+  isModelFallbackFailureError,
+  serializeOwnersModelFailure,
+  serializeTerminalModelFailure,
+} from "../agents/model-fallback-failure.js";
 import { resolveSessionLane } from "../agents/pi-embedded-runner/lanes.js";
 import { isAuthorizedSessionAgent } from "../agents/session-agent-authority.js";
 import { isDrainRefusalHeldByQueue } from "../agents/session-input/drain-hold.js";
@@ -15,10 +19,8 @@ import {
 import { isEngramAgentId } from "../engram/runtime-policy.js";
 import { enqueueCommandInLane } from "../process/command-queue.js";
 import { isAcpSessionKey } from "../routing/session-key.js";
-import { readClientMessageId } from "../sessions/client-message-id.js";
 import type { InputSystemEntry } from "../sessions/system-entry.js";
-import { readTranscriptFileSync } from "../sessions/transcript-file.js";
-import { readMidTurnClientMessageId } from "../sessions/transcript-records.js";
+import { type ChatRequestRows, findChatRequestRows, findChatRequestRowsInTail } from "./chat-request-failure-rows.js";
 import { buildRestartResumeFailedEntry, isFailedRestartResume } from "./gateway-restart-resume-failed.js";
 import { appendInjectedUserMessageToTranscript } from "./server-methods/chat-transcript-inject.js";
 import {
@@ -29,6 +31,7 @@ import {
 import { loadSessionEntry } from "./session-utils.js";
 import { classifyRunErrorToSystemEntry } from "./system-entry-classify.js";
 import { appendSystemEntryToTranscript, type AppendSystemEntryResult } from "./system-entry.js";
+import { prepareTranscriptForSystemEntryAppend } from "./transcript-warm.js";
 
 export type PersistChatRequestFailureResult = AppendSystemEntryResult & {
   recorded?: boolean;
@@ -51,46 +54,6 @@ export function buildChatRequestFailureMessage(message: string, attachments: unk
   }
   const attachmentSummary = `Attachments: ${names.join(", ")}`;
   return text ? `${text}\n${attachmentSummary}` : attachmentSummary;
-}
-
-function scanChatRequestFailureTranscript(
-  transcriptPath: string,
-  idempotencyKey: string,
-): { userTurn: boolean; systemError: boolean } {
-  const result = { userTurn: false, systemError: false };
-  const systemErrorKey = `${idempotencyKey}:system-error`;
-  try {
-    const content = readTranscriptFileSync(transcriptPath);
-    for (const line of content.split(/\r?\n/)) {
-      const trimmed = line.trim();
-      if (!trimmed) {
-        continue;
-      }
-      try {
-        const parsed = JSON.parse(trimmed) as { message?: unknown };
-        const message = parsed.message;
-        const storedIdempotencyKey =
-          message && typeof message === "object" && !Array.isArray(message)
-            ? (message as { idempotencyKey?: unknown }).idempotencyKey
-            : undefined;
-        if (storedIdempotencyKey === systemErrorKey) {
-          result.systemError = true;
-        }
-        if (
-          storedIdempotencyKey === idempotencyKey ||
-          readClientMessageId(message) === idempotencyKey ||
-          readMidTurnClientMessageId(parsed) === idempotencyKey
-        ) {
-          result.userTurn = true;
-        }
-      } catch {
-        // Ignore malformed lines while looking for an already-persisted turn.
-      }
-    }
-  } catch {
-    // An unreadable transcript cannot prove that either row was persisted.
-  }
-  return result;
 }
 
 type PersistChatRequestFailureParams = {
@@ -116,13 +79,28 @@ type PersistChatRequestFailureParams = {
    * (`gateway-restart-resume-failed.ts`).
    */
   systemEntry?: Pick<InputSystemEntry, "type" | "text" | "data">;
+  /**
+   * The send was refused before any model was asked (`chat-start-refusal.ts`): the entry's data says so, and the card
+   * shows its reason alone. A turn that Arc's busy database stopped carries the same mark (`system-entry-classify.ts`).
+   */
+  startRefused?: true;
   /** The run was stopped (Stop, or an operator turn that superseded it), not failed. */
   stopped?: boolean;
+  /**
+   * A channel's run whose outside contact was told one sentence: write the entry alone, for the owner's eyes only
+   * (`isCardOnlySystemEntry`). The contact's message stays the runner's to write.
+   */
+  cardOnly?: boolean;
 };
 
 /** The failed turn's message is its system entry's own text: the runtime's words, never a user row. */
 function isRuntimeTextTurn(params: PersistChatRequestFailureParams): boolean {
   return params.systemEntry !== undefined && params.message.trim() === params.systemEntry.text.trim();
+}
+
+/** Whether the failed turn's message is one to write when the transcript does not have it. */
+function writesUserRow(params: PersistChatRequestFailureParams, heldByQueue: boolean): boolean {
+  return !params.cardOnly && !heldByQueue && !isRuntimeTextTurn(params) && params.message.length > 0;
 }
 
 /**
@@ -149,9 +127,16 @@ function persistChatRequestFailureToTranscript(
   // the listeners do not walk the session index to work it out from the file.
   broadcastSessionKey: string | undefined,
   heldByQueue: boolean,
+  // The request's rows found in the whole transcript, by a caller that could wait for that read.
+  found?: ChatRequestRows,
 ): PersistChatRequestFailureResult {
-  const existing = scanChatRequestFailureTranscript(transcriptPath, params.idempotencyKey);
-  if (!existing.userTurn && !heldByQueue && !isRuntimeTextTurn(params) && params.message.length > 0) {
+  // Read here as well, for a row that landed since `found` was read.
+  const tail = findChatRequestRowsInTail(transcriptPath, params.idempotencyKey);
+  const existing: ChatRequestRows = {
+    userTurn: tail.userTurn || found?.userTurn === true,
+    systemError: tail.systemError || found?.systemError === true,
+  };
+  if (!existing.userTurn && writesUserRow(params, heldByQueue)) {
     const userResult = appendInjectedUserMessageToTranscript({
       transcriptPath,
       message: params.message,
@@ -176,7 +161,12 @@ function persistChatRequestFailureToTranscript(
   const classified = classifyRunErrorToSystemEntry(
     params.rawError,
     isModelFallbackFailureError(params.failure)
-      ? { modelFailure: serializeTerminalModelFailure(params.failure), rawError: params.rawError }
+      ? {
+          modelFailure: params.cardOnly
+            ? serializeOwnersModelFailure(params.failure)
+            : serializeTerminalModelFailure(params.failure),
+          rawError: params.rawError,
+        }
       : undefined,
   );
   const entry =
@@ -192,14 +182,21 @@ function persistChatRequestFailureToTranscript(
           rawError: params.rawError,
           resumeRunId: params.idempotencyKey,
         })
-      : { ...classified, data: { ...classified.data, runId: params.idempotencyKey } };
+      : {
+          ...classified,
+          data: {
+            ...classified.data,
+            runId: params.idempotencyKey,
+            ...(params.startRefused ? { startRefused: true } : {}),
+          },
+        };
   const appended = appendSystemEntryToTranscript({
     transcriptPath,
     type: entry.type,
     severity: entry.severity,
     text: entry.text,
     rollupKey: entry.rollupKey,
-    data: entry.data,
+    data: params.cardOnly ? { ...entry.data, cardOnly: true } : entry.data,
     idempotencyKey: `${params.idempotencyKey}:system-error`,
     ...(broadcastSessionKey ? { sessionKey: broadcastSessionKey } : {}),
   });
@@ -277,6 +274,7 @@ async function materializeAdmittedChatFailureGeneration(params: {
           sessionId: params.identity.sessionId,
           playerOneSessionVersion: CURRENT_PLAYER_ONE_SESSION_VERSION,
           updatedAt: Date.now(),
+          startRefused: true,
         });
         const nextIdentity = resolveSessionGenerationIdentity({
           sessionKey: params.identity.sessionKey,
@@ -314,6 +312,7 @@ async function materializeAdmittedChatFailureGeneration(params: {
   }
 }
 
+/** Records a failure at once, looking for the request's rows in the transcript's tail only. */
 export function persistChatRequestFailure(params: PersistChatRequestFailureParams): PersistChatRequestFailureResult {
   const admitted = admitChatFailureGeneration(params.sessionKey);
   if (!admitted.ok) {
@@ -354,6 +353,15 @@ export function persistChatRequestFailureInSessionLane(
       if (!sessionReady.ok) {
         return sessionReady;
       }
+      const { transcriptPath } = admitted.identity;
+      // Every read that is linear in the transcript is made here, off the event
+      // loop and before the generation is bound, so nothing awaits between that
+      // check and the writes.
+      const found = await findChatRequestRows(transcriptPath, params.idempotencyKey);
+      if (!found.userTurn && writesUserRow(params, heldByQueue)) {
+        // The user row needs a sequence; without one the writer opens the whole transcript.
+        await prepareTranscriptForSystemEntryAppend(transcriptPath);
+      }
       const bound = ensureAndBindSessionGeneration(admitted.identity, {
         requireCatalogueRow: admitted.requireCatalogueRow,
       });
@@ -369,9 +377,10 @@ export function persistChatRequestFailureInSessionLane(
       }
       return persistChatRequestFailureToTranscript(
         params,
-        admitted.identity.transcriptPath,
+        transcriptPath,
         admitted.identity.sessionKey,
         heldByQueue,
+        found,
       );
     },
     { allowWhileDraining: true },

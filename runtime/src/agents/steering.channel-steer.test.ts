@@ -14,7 +14,12 @@ import { stampSteerProvenance } from "../auto-reply/reply/steer-origin.js";
 import { turnIsInside } from "../sessions/message-origin.js";
 import { __testing, setActiveEmbeddedRun } from "./pi-embedded-runner/runs.js";
 import { __testingPendingSteers } from "./steering-pending.js";
-import { steerInputIsOutside, steerIntoActiveRun } from "./steering.js";
+import {
+  MID_TURN_CHANNEL_SENDER_HEADER,
+  MID_TURN_USER_HEADER,
+  steerInputIsOutside,
+  steerIntoActiveRun,
+} from "./steering.js";
 import { holdRunTurnOrigin, readRunTurnOrigin, resetRunTurnOriginsForTest } from "./turn-origin.js";
 
 type RunHandle = Parameters<typeof setActiveEmbeddedRun>[1];
@@ -70,6 +75,45 @@ describe("a channel contact's message mid-turn", () => {
     const release = holdRunTurnOrigin("run-main", { origin: "operator", passedOn: false }, "agent:main:main");
     expect(steerIntoActiveRun("sid-main", "hi", { source: "user", origin: CONTACT_TARGET })).toBe(false);
     release();
+  });
+});
+
+describe("the header of a message that joins a turn from outside", () => {
+  afterEach(() => {
+    __testing.resetActiveEmbeddedRuns();
+    __testingPendingSteers.reset();
+    resetRunTurnOriginsForTest();
+  });
+
+  it.each(["contact", "direct", "group", "phone"] as const)("names the channel's sender (%s)", (origin) => {
+    const pushed: Array<{ content: unknown; details?: Record<string, unknown> }> = [];
+    const handle: RunHandle = {
+      ...runHandle(CONTACT_TARGET),
+      ownerTurn: false,
+      runId: "run-contact",
+      steerCustom: (message) => {
+        pushed.push(message);
+        return { role: "custom", ...message };
+      },
+    };
+    setActiveEmbeddedRun("sid-dm", handle, SESSION, "main");
+    const release = holdRunTurnOrigin("run-contact", { origin, passedOn: false }, SESSION);
+    const words = `${MID_TURN_USER_HEADER}\n\nsend it`;
+    const steered = steerIntoActiveRun("sid-dm", words, {
+      source: "user",
+      origin: CONTACT_TARGET,
+      inputProvenance: { kind: "external_user", origin },
+      displayText: words,
+    });
+    release();
+    expect(steered).toBe(true);
+    expect(pushed[0]?.content).toBe(
+      `${MID_TURN_CHANNEL_SENDER_HEADER}\n\n(${MID_TURN_USER_HEADER.slice(1, -1)})\n\nsend it`,
+    );
+    // The runtime knows the operator on a channel by the owner list alone, so the header names the sender only.
+    expect(MID_TURN_CHANNEL_SENDER_HEADER).not.toMatch(/operator|user/);
+    // The chat shows what was sent.
+    expect(pushed[0]?.details?.displayText).toBe(words);
   });
 });
 

@@ -4,6 +4,7 @@ import {
   isPhoneNodeRoleUpgrade,
   isTrustedProxyControlUiOperatorAuth,
   resolveControlUiAuthPolicy,
+  shouldClearUnboundDeviceScopes,
   shouldSkipControlUiPairing,
 } from "./connect-policy.js";
 
@@ -349,5 +350,46 @@ describe("ws connect policy", () => {
     expect(isPhoneNodeRoleUpgrade({ ...phone, authMethod: "token" })).toBe(false);
     expect(isPhoneNodeRoleUpgrade({ ...phone, pairedRoles: [] })).toBe(false);
     expect(isPhoneNodeRoleUpgrade({ ...phone, pairedScopes: ["operator.read", "operator.write"] })).toBe(false);
+  });
+
+  test("clears unbound scopes for device-less clients under token, password, and trusted-proxy auth", () => {
+    for (const authMethod of ["token", "password", "trusted-proxy"] as const) {
+      expect(
+        shouldClearUnboundDeviceScopes({
+          hasDeviceIdentity: false,
+          decisionKind: "allow",
+          allowControlUiBypass: false,
+          preserveInsecureLocalControlUiScopes: false,
+          authMethod,
+        }),
+      ).toBe(true);
+    }
+    expect(
+      shouldClearUnboundDeviceScopes({
+        hasDeviceIdentity: true,
+        decisionKind: "allow",
+        allowControlUiBypass: false,
+        preserveInsecureLocalControlUiScopes: false,
+        authMethod: "trusted-proxy",
+      }),
+    ).toBe(false);
+    expect(
+      shouldClearUnboundDeviceScopes({
+        hasDeviceIdentity: false,
+        decisionKind: "allow",
+        allowControlUiBypass: true,
+        preserveInsecureLocalControlUiScopes: false,
+        authMethod: "trusted-proxy",
+      }),
+    ).toBe(false);
+    expect(
+      shouldClearUnboundDeviceScopes({
+        hasDeviceIdentity: false,
+        decisionKind: "allow",
+        allowControlUiBypass: false,
+        preserveInsecureLocalControlUiScopes: true,
+        authMethod: "token",
+      }),
+    ).toBe(false);
   });
 });

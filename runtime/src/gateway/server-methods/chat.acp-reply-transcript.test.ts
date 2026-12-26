@@ -15,6 +15,8 @@ const state = vi.hoisted(() => ({
   transcriptPath: "",
   /** The turn's own writer wrote it (`dispatch-acp.ts`), and a failure's final followed its streamed answer. */
   writerWrote: false,
+  /** The harness refused the message: Arc's sentence is the whole reply. */
+  refused: false,
 }));
 
 // Spread the real store and override only the call this suite observes.
@@ -51,12 +53,18 @@ vi.mock("../../auto-reply/dispatch.js", () => ({
       ctx: MsgContext;
       replyOptions?: { onAcpTurnWritten?: () => void };
       dispatcher: {
-        sendFinalReply: (payload: { text: string }) => boolean;
+        sendFinalReply: (payload: { text: string; isHarnessRefusal?: true }) => boolean;
         sendBlockReply: (payload: { text: string }) => boolean;
         markComplete: () => void;
         waitForIdle: () => Promise<void>;
       };
     }) => {
+      if (state.refused) {
+        params.dispatcher.sendFinalReply({ text: "Codex was not started.", isHarnessRefusal: true });
+        params.dispatcher.markComplete();
+        await params.dispatcher.waitForIdle();
+        return { ok: true };
+      }
       // As an ACP harness's turn reaches the dispatcher (`dispatch-acp.ts`): its answer in blocks, no final.
       (params.dispatcher as unknown as { sendBlockReply: (payload: { text: string }) => boolean }).sendBlockReply({
         text: "pong",
@@ -155,6 +163,7 @@ describe("chat.send to an ACP harness's chat", () => {
     setPlayerOneDbPathForTests(null);
     state.acp = undefined;
     state.writerWrote = false;
+    state.refused = false;
     if (fixtureDir) {
       fs.rmSync(fixtureDir, { recursive: true, force: true });
       fixtureDir = "";
@@ -202,6 +211,22 @@ describe("chat.send to an ACP harness's chat", () => {
     expect(rows.filter((entry) => entry.message?.role === "user")).toEqual([]);
     expect(assistantTexts()).toEqual([expect.stringContaining("adapter exited")]);
     expect(assistantTexts().join("\n")).not.toContain("pong");
+  });
+
+  it("marks the row of a refused message, and no other", async () => {
+    state.acp = { backend: "arc", agent: "claude", mode: "persistent", state: "idle", lastActivityAt: 0 };
+    const key = "agent:claude:acp:11111111-2222-3333-4444-555555555555";
+    await send("acp-reply-5", key);
+    state.refused = true;
+    await send("acp-reply-6", key);
+    const marks = fs
+      .readFileSync(state.transcriptPath, "utf-8")
+      .split(/\r?\n/)
+      .filter(Boolean)
+      .map((line) => JSON.parse(line) as { message?: Record<string, unknown> })
+      .filter((entry) => entry.message?.role === "assistant")
+      .map((entry) => entry.message?.playerOneHarnessRefusal);
+    expect(marks).toEqual([undefined, true]);
   });
 
   it("writes no blocks for a session that is not a harness's, whose run writes its own", async () => {

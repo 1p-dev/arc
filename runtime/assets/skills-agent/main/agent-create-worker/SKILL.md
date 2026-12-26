@@ -152,7 +152,7 @@ the sandbox leak anyway.
 
 ## Project and access
 
-Always pass the confirmed Project from `project_current({})` explicitly as `project_id` in `agent_forge`; omission is not a substitute for confirmation. After creation, verify the new agent with `project_membership({ action: "list", entity_type: "agent", entity_id: "<agentId>" })`. If it is absent, add it with `project_membership` and inspect again before hand-off.
+`agent_forge` creates the agent in this chat's Project and takes no Project parameter. Check which one that is with `project_current({})` and confirm it before you forge; to create the agent in another Project, move the chat there with `project_current` first. After creation, verify the new agent with `project_membership({ action: "list", entity_type: "agent", entity_id: "<agentId>" })`. If it is absent, add it with `project_membership` and inspect again before hand-off.
 
 The agent's canonical Workspace and primary Memory Space follow its Project membership automatically. Do not create separate direct links for either. Existing Project resources become available to the new agent automatically.
 

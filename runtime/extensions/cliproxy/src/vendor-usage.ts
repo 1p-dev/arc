@@ -7,6 +7,7 @@
  * unwraps the `{ status_code, header, body }` envelope, and normalizes the response into ordinary `UsageWindow`s.
  */
 import {
+  addCodexResetDetails,
   buildUsageErrorSnapshot,
   buildUsageHttpErrorSnapshot,
   clampPercent,
@@ -14,6 +15,7 @@ import {
   parseClaudeUsagePayload,
   parseCodexUsagePayload,
   withTimeout,
+  type ProviderLimitResets,
   type ProviderUsageAccountStatus,
   type ProviderUsageBalance,
   type ProviderUsageExtraUsage,
@@ -49,6 +51,9 @@ export const CLIPROXY_VENDOR_USAGE_INTERVAL_MS = 10 * 60 * 1000;
 /** Short abort cap for the best-effort `/api/oauth/profile` tier read so a slow profile never drops valid usage windows. */
 export const CLIPROXY_CLAUDE_PROFILE_TIMEOUT_MS = 1_500;
 const MIN_CLAUDE_PROFILE_REMAINING_MS = 50;
+/** Abort cap for the list of a ChatGPT account's limit resets: a slow one never drops valid usage windows. */
+const CODEX_RESET_DETAILS_TIMEOUT_MS = 2_000;
+const MIN_CODEX_RESET_DETAILS_REMAINING_MS = 50;
 
 export type CliProxyVendorUsageAccountType = "claude" | "codex" | "antigravity" | "kimi" | "xai";
 
@@ -59,7 +64,7 @@ export type CliProxyVendorUsageAccount = {
   plan?: string;
 };
 
-type ApiCallEnvelope = {
+export type ApiCallEnvelope = {
   status_code: number;
   header?: Record<string, unknown>;
   body?: string;
@@ -122,7 +127,8 @@ function parseTimestampMs(value: unknown): number | undefined {
   return numeric < 10_000_000_000 ? numeric * 1000 : numeric;
 }
 
-function parseEnvelope(raw: unknown): ApiCallEnvelope | null {
+/** The relay's answer: the vendor's own status, headers and body. Null when it is not one. */
+export function parseEnvelope(raw: unknown): ApiCallEnvelope | null {
   if (!isRecord(raw)) {
     return null;
   }
@@ -1286,6 +1292,36 @@ async function readXaiAccountUsage(params: {
   });
 }
 
+/** A ChatGPT account's resets one by one, read only when its usage counts some. Any failure keeps the count alone. */
+async function readCodexLimitResets(
+  counted: ProviderLimitResets,
+  params: {
+    call: Omit<Parameters<typeof callVendorTarget>[0], "vendor">;
+    windows: readonly UsageWindow[];
+    remainingMs: number;
+  },
+): Promise<ProviderLimitResets | undefined> {
+  const { call, windows, remainingMs } = params;
+  if (remainingMs < MIN_CODEX_RESET_DETAILS_REMAINING_MS || call.signal.aborted) {
+    return counted;
+  }
+  try {
+    const res = await withTimeout(
+      async (signal) => await callVendorTarget({ ...call, vendor: "codexResetCredits", signal }),
+      {
+        timeoutMs: Math.min(CODEX_RESET_DETAILS_TIMEOUT_MS, Math.floor(remainingMs / 2)),
+        signal: call.signal,
+        label: "Codex limit resets",
+      },
+    );
+    return res.kind === "ok" && res.jsonValid
+      ? addCodexResetDetails(counted, res.json, { windows, now: call.now })
+      : counted;
+  } catch {
+    return counted;
+  }
+}
+
 async function readVendorAccountUsage(params: {
   provider: string;
   routerRoot: string | undefined;
@@ -1343,9 +1379,8 @@ async function readVendorAccountUsage(params: {
     params.routerAccount.type === "codex"
       ? lookupTransientRouterAccountHints(root, params.routerAccount.ref)?.codexAccountId
       : undefined;
-  const res = await callVendorTarget({
+  const call = {
     root,
-    vendor: params.routerAccount.type,
     authIndex: params.routerAccount.ref,
     managementKey: params.managementKey,
     fetchFn: params.fetchFn,
@@ -1353,7 +1388,8 @@ async function readVendorAccountUsage(params: {
     now,
     heldUntil: params.heldUntil,
     ...(codexAccountId ? { accountId: codexAccountId } : {}),
-  });
+  };
+  const res = await callVendorTarget({ ...call, vendor: params.routerAccount.type });
   if (
     res.kind === "outer-rejected" ||
     res.kind === "outer-error" ||
@@ -1370,6 +1406,7 @@ async function readVendorAccountUsage(params: {
   let windows: UsageWindow[];
   let extraUsage: ProviderUsageExtraUsage | undefined;
   let limitsReached: ProviderUsageLimitReached[] | undefined;
+  let limitResets: ProviderLimitResets | undefined;
   let plan: string | undefined;
   let planObservedAt: number | undefined;
 
@@ -1465,6 +1502,13 @@ async function readVendorAccountUsage(params: {
     }
     extraUsage = parsed.extraUsage;
     limitsReached = parsed.limitsReached;
+    limitResets = parsed.limitResets
+      ? await readCodexLimitResets(parsed.limitResets, {
+          call,
+          windows,
+          remainingMs: params.timeoutMs - (Date.now() - wallStartMs),
+        })
+      : undefined;
   }
 
   const settled = settlePassedWindows(windows, now);
@@ -1479,6 +1523,7 @@ async function readVendorAccountUsage(params: {
     ...(planObservedAt !== undefined ? { planObservedAt } : {}),
     ...(extraUsage ? { extraUsage } : {}),
     ...(limitsReached && limitsReached.length > 0 ? { limitsReached } : {}),
+    ...(limitResets ? { limitResets } : {}),
   };
 }
 

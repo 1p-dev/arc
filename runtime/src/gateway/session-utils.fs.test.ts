@@ -2,6 +2,9 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from "vitest";
+import * as transcriptFile from "../sessions/transcript-file.js";
+import * as lineStream from "../sessions/transcript-line-stream.js";
+import { invalidateSessionTranscriptMutation } from "../sessions/transcript-mutations.js";
 import { archiveSessionTranscripts as archiveSessionTranscriptsLight } from "./session-archive.fs.js";
 import { createToolSummaryPreviewTranscriptLines } from "./session-preview.test-helpers.js";
 import { transcriptUsageScansSettledForTests } from "./session-transcript-usage.js";
@@ -13,6 +16,7 @@ import {
   readLastMessagePreviewFromTranscript,
   readLatestSessionUsageFromTranscript,
   readSessionMessages,
+  readSessionMessagesAsync,
   readSessionTitleFieldsFromTranscript,
   readSessionPreviewItemsFromTranscript,
   resolveSessionTranscriptCandidates,
@@ -683,6 +687,186 @@ describe("readSessionMessages", () => {
       expect(out[0]).toMatchObject(testCase.message);
       expect((out[0] as { __playerOne?: { seq?: number } }).__playerOne?.seq).toBe(1);
     }
+  });
+});
+
+describe("readSessionMessagesAsync", () => {
+  let tmpDir: string;
+  let storePath: string;
+
+  registerTempSessionStore("player-one-session-async-test-", (nextTmpDir, nextStorePath) => {
+    tmpDir = nextTmpDir;
+    storePath = nextStorePath;
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  const timestamp = "2026-02-07T00:00:00.000Z";
+  const said = (role: "user" | "assistant", content: string) => ({ timestamp, message: { role, content } });
+  const model = (modelId: string) => ({ type: "model_change", timestamp, provider: "anthropic", modelId });
+  const effort = (thinkingLevel: string) => ({ type: "thinking_level_change", timestamp, thinkingLevel });
+  const snapshot = (customType: string, data: Record<string, unknown>) => ({
+    type: "custom",
+    customType,
+    timestamp,
+    data,
+  });
+  const noticeToken = `rn_${"a1".repeat(12)}`;
+
+  /** Every kind of line the reader shows, with switches written in both orders, and a run-notice link last. */
+  function writeMixedTranscript(sessionId: string): void {
+    const lines = [
+      { type: "session", version: 1, id: sessionId },
+      model("one"),
+      effort("low"),
+      said("user", "first"),
+      said("assistant", "second"),
+      effort("high"),
+      model("two"),
+      said("user", "third"),
+      { type: "compaction", id: "comp-1", timestamp, summary: "earlier" },
+      model("three"),
+      effort("low"),
+      said("assistant", "fourth"),
+      effort("high"),
+      {
+        type: "custom_message",
+        id: "steer-1",
+        customType: "player-one.mid_turn_message",
+        content: "model context",
+        details: { displayText: "fifth" },
+        timestamp,
+      },
+      snapshot("model-snapshot", { provider: "anthropic", modelId: "four" }),
+      snapshot("thinking-snapshot", { thinkingLevel: "low" }),
+      said("user", `call https://gateway.example/webhooks/${noticeToken} when done`),
+    ].map((line) => JSON.stringify(line));
+    fs.writeFileSync(
+      path.join(tmpDir, `${sessionId}.jsonl`),
+      `${lines.slice(0, 5).join("\r\n")}\r\n\nnot json\n${lines.slice(5).join("\n")}\n{"message":{"role":"user"`,
+      "utf-8",
+    );
+  }
+
+  test("gives the messages the sync reader gives, without reading the file in one go", async () => {
+    const sessionId = "async-same-output";
+    writeMixedTranscript(sessionId);
+    const whole = readSessionMessages(sessionId, storePath);
+    expect(whole).toHaveLength(11);
+
+    const oneGoSync = vi.spyOn(transcriptFile, "readTranscriptFileSync");
+    const oneGo = vi.spyOn(transcriptFile, "readTranscriptFile");
+    expect(await readSessionMessagesAsync(sessionId, storePath)).toEqual(whole);
+    expect(oneGoSync).not.toHaveBeenCalled();
+    expect(oneGo).not.toHaveBeenCalled();
+  });
+
+  test("gives the sync reader's last messages at every limit", async () => {
+    const sessionId = "async-every-limit";
+    writeMixedTranscript(sessionId);
+    const whole = readSessionMessages(sessionId, storePath);
+    for (let limit = 1; limit <= whole.length + 1; limit += 1) {
+      expect(await readSessionMessagesAsync(sessionId, storePath, undefined, { limit }), `limit ${limit}`).toEqual(
+        whole.slice(-limit),
+      );
+    }
+  });
+
+  test.each([{ limit: undefined }, { limit: 1 }])("redacts a run-notice link (limit $limit)", async ({ limit }) => {
+    const sessionId = "async-redacted";
+    writeMixedTranscript(sessionId);
+
+    const text = JSON.stringify(await readSessionMessagesAsync(sessionId, storePath, undefined, { limit }));
+
+    expect(text).toContain("/webhooks/***");
+    expect(text).not.toContain(noticeToken);
+  });
+
+  test("starts again when the read met the file half-written, though no rewrite was announced", async () => {
+    const sessionId = "async-ended-early";
+    const file = writeTranscript(tmpDir, sessionId, [said("user", "first"), said("assistant", "newest")]);
+    const whole = fs.readFileSync(file);
+    const read = lineStream.readTranscriptLinesOffLoop;
+    vi.spyOn(lineStream, "readTranscriptLinesOffLoop").mockImplementationOnce(async (...args) => {
+      writeTranscript(tmpDir, sessionId, [said("user", "first")]);
+      const scan = await read(...args);
+      // The writer finishes between the last read and the stat that follows it.
+      fs.writeFileSync(file, whole);
+      return { ...scan, snapshotAfter: scan.snapshotAfter && { ...scan.snapshotAfter, size: whole.length } };
+    });
+
+    expect(await readSessionMessagesAsync(sessionId, storePath)).toMatchObject([
+      { role: "user", content: "first" },
+      { role: "assistant", content: "newest" },
+    ]);
+  });
+
+  test("starts again when the transcript is cut back during the read, though no rewrite was announced", async () => {
+    const sessionId = "async-cut-back";
+    const kept = said("user", "kept");
+    const file = writeTranscript(tmpDir, sessionId, [kept, said("assistant", "cut")]);
+    const read = lineStream.readTranscriptLinesOffLoop;
+    vi.spyOn(lineStream, "readTranscriptLinesOffLoop").mockImplementationOnce((filePath, onLine, options) =>
+      read(
+        filePath,
+        (line) => {
+          onLine(line);
+          fs.truncateSync(file, Buffer.byteLength(JSON.stringify(kept)));
+        },
+        options,
+      ),
+    );
+
+    expect(await readSessionMessagesAsync(sessionId, storePath)).toMatchObject([{ role: "user", content: "kept" }]);
+  });
+
+  test("starts again when the transcript is rewritten in place during the read", async () => {
+    const sessionId = "async-rewritten";
+    const file = writeTranscript(tmpDir, sessionId, [said("user", "old")]);
+    const read = lineStream.readTranscriptLinesOffLoop;
+    vi.spyOn(lineStream, "readTranscriptLinesOffLoop").mockImplementationOnce(async (...args) => {
+      const scan = await read(...args);
+      writeTranscript(tmpDir, sessionId, [said("user", "new"), said("assistant", "next")]);
+      invalidateSessionTranscriptMutation({ path: file, reason: "rewrite" });
+      return scan;
+    });
+
+    expect(await readSessionMessagesAsync(sessionId, storePath)).toMatchObject([
+      { role: "user", content: "new" },
+      { role: "assistant", content: "next" },
+    ]);
+  });
+
+  test("answers with what it read when a reset moves the transcript away during the read", async () => {
+    const sessionId = "async-moved-away";
+    const file = writeTranscript(tmpDir, sessionId, [said("user", "kept")]);
+    const read = lineStream.readTranscriptLinesOffLoop;
+    vi.spyOn(lineStream, "readTranscriptLinesOffLoop").mockImplementationOnce(async (...args) => {
+      const scan = await read(...args);
+      fs.renameSync(file, `${file}.reset.1`);
+      invalidateSessionTranscriptMutation({ path: file, reason: "replace" });
+      return scan;
+    });
+
+    expect(await readSessionMessagesAsync(sessionId, storePath)).toMatchObject([{ role: "user", content: "kept" }]);
+  });
+
+  test("answers nothing when a reset moves the transcript away before it is opened", async () => {
+    const sessionId = "async-gone-at-open";
+    const file = writeTranscript(tmpDir, sessionId, [said("user", "old")]);
+    const read = lineStream.readTranscriptLinesOffLoop;
+    vi.spyOn(lineStream, "readTranscriptLinesOffLoop").mockImplementationOnce((...args) => {
+      fs.renameSync(file, `${file}.reset.1`);
+      return read(...args);
+    });
+
+    expect(await readSessionMessagesAsync(sessionId, storePath)).toEqual([]);
+  });
+
+  test("answers nothing for a chat with no transcript", async () => {
+    expect(await readSessionMessagesAsync("async-missing", storePath, undefined, { limit: 5 })).toEqual([]);
   });
 });
 

@@ -17,6 +17,7 @@ import {
   providerEndpoint,
   resolveAccountConnection,
 } from "../../agents/providers/provider-access.js";
+import { accountListsModel } from "../../agents/providers/router-account-lists.js";
 import { setCachedRouterCapabilities } from "../../agents/providers/router-capabilities.js";
 import { filterSameOriginWireBaseUrls } from "../../agents/providers/router-origin-guard.js";
 import { fixedOriginUrlKey } from "../../agents/providers/sign-in-destination.js";
@@ -44,6 +45,7 @@ import { isMemoryProviderId } from "../../memory-providers/types.js";
 import { probeProviderRouterCapabilities, resolveProviderWireBaseUrls } from "../../plugins/provider-runtime.js";
 import { resolveRouterPluginScopeForCapability } from "../../plugins/providers.js";
 import { ErrorCodes, errorShape } from "../protocol/index.js";
+import { isInternalLoopbackToolCaller, isOwnerOperatorCaller } from "./agent-config-writer.js";
 import type { GatewayRequestHandlers } from "./types.js";
 
 const log = createSubsystemLogger("account-test");
@@ -193,7 +195,15 @@ function logResult(result: AccountTestResult): void {
  * address check.
  */
 export const accountTestHandlers: GatewayRequestHandlers = {
-  "providers.testAccount": async ({ params, respond, context }) => {
+  "providers.testAccount": async ({ params, respond, context, client }) => {
+    if (client && !isOwnerOperatorCaller(client) && !isInternalLoopbackToolCaller(client)) {
+      respond(
+        false,
+        undefined,
+        errorShape(ErrorCodes.INVALID_REQUEST, "Only an owner connection may test provider accounts."),
+      );
+      return;
+    }
     const provider = requiredString(params.provider);
     const account = requiredString(params.account) || undefined;
     if (!PROVIDER_ID.test(provider)) {
@@ -251,6 +261,8 @@ export const accountTestHandlers: GatewayRequestHandlers = {
       // The rows the page lists (models.list), so the test talks to a model the operator can see.
       const { allowedCatalog } = buildAllowedModelSet({ cfg, catalog });
       const listed = allowedCatalog.length > 0 ? allowedCatalog : catalog;
+      // Without the models this account's own list lacks; an account with no list offers them all.
+      const offered = tested ? listed.filter((entry) => accountListsModel(tested, entry.id) !== false) : listed;
       const isVirtual = isVirtualAccountCredential(credential);
       const derivedChatModel =
         isVirtual && tested
@@ -279,7 +291,7 @@ export const accountTestHandlers: GatewayRequestHandlers = {
       const result = await runAccountTest(
         { provider, ...(tested ? { account: tested } : {}) },
         {
-          chatModel: (id) => (isVirtual ? derivedChatModel : chatModelFor(listed, id)),
+          chatModel: (id) => (isVirtual ? derivedChatModel : chatModelFor(offered, id)),
           chatTest: ({ provider: modelProvider, model }) =>
             testChatAccount({ provider, modelProvider, model, profileId: tested, credential }),
           ownTest: (id) => findProviderOwnTest(id, cfg),

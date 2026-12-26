@@ -67,6 +67,12 @@ export type SessionTranscriptInvalidation = {
   reason: SessionTranscriptInvalidationReason;
   firstKeptEntryId?: string | null;
   removedRange?: SessionTranscriptRemovedRange;
+  /**
+   * The cut only took back the line the runtime had just appended for itself
+   * (the pause before a compaction or a mid-turn model switch): every other line
+   * is as it was, so what was derived from the conversation still holds.
+   */
+  undoesOwnAppend?: true;
 };
 
 export type SessionTranscriptMutation =
@@ -146,6 +152,7 @@ function publishInvalidation(
   state: PathMutationState,
   reason: SessionTranscriptInvalidationReason,
   truncation?: SessionTranscriptTruncationDetails,
+  undoesOwnAppend?: boolean,
 ): SessionTranscriptInvalidation {
   state.generation += 1;
   state.head = undefined;
@@ -156,6 +163,7 @@ function publishInvalidation(
     generation: state.generation,
     reason,
     ...(reason === "truncate" && truncation ? truncation : {}),
+    ...(reason === "truncate" && undoesOwnAppend ? { undoesOwnAppend: true as const } : {}),
   };
   publish(invalidation);
   return invalidation;
@@ -173,6 +181,7 @@ export function invalidateSessionTranscriptMutation(params: {
   reason: SessionTranscriptInvalidationReason;
   firstKeptEntryId?: string | null;
   removedRange?: SessionTranscriptRemovedRange;
+  undoesOwnAppend?: boolean;
 }): SessionTranscriptInvalidation {
   const transcriptPath = normalizeTranscriptPath(params.path);
   const truncation =
@@ -182,7 +191,13 @@ export function invalidateSessionTranscriptMutation(params: {
           removedRange: params.removedRange,
         }
       : undefined;
-  return publishInvalidation(transcriptPath, stateFor(transcriptPath), params.reason, truncation);
+  return publishInvalidation(
+    transcriptPath,
+    stateFor(transcriptPath),
+    params.reason,
+    truncation,
+    params.undoesOwnAppend,
+  );
 }
 
 export function publishSessionTranscriptEntryRemap(params: {

@@ -2,9 +2,13 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { QueuedSessionInput } from "../../agents/session-input/types.js";
 import { ACCOUNT_PIN_SOURCE_NOT_STATED } from "../../config/sessions/account-pin-source.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
+import type { SessionPatchModelRefusal } from "../sessions-patch.js";
 import type { GatewayRequestContext } from "./types.js";
 
 const state = vi.hoisted(() => ({
+  refusal: undefined as SessionPatchModelRefusal | undefined,
+  stored: undefined as SessionEntry | undefined,
+  pickedAt: undefined as number | undefined,
   broadcasts: [] as Array<{ event: string; payload: Record<string, unknown> }>,
   entry: {
     sessionId: "sess-queued-switch",
@@ -13,6 +17,7 @@ const state = vi.hoisted(() => ({
     modelOverride: "claude-fable-5-2",
     thinkingLevel: "high",
     fastMode: true,
+    fastModeCostShown: true,
   } as SessionEntry,
 }));
 
@@ -24,16 +29,20 @@ vi.mock("../../acp/control-plane/manager.js", () => ({
   getAcpSessionManager: () => ({ hasRunningTurn: () => false }),
 }));
 
-vi.mock("../../config/config.js", () => ({
+vi.mock("../../config/config.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../config/config.js")>()),
   loadConfig: () => ({ session: { mainKey: "main" } }),
 }));
 
-vi.mock("../../config/sessions.js", () => ({
+vi.mock("../../config/sessions.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../config/sessions.js")>()),
   updateSessionStoreKeys: async (params: { mutate: (store: Record<string, SessionEntry>) => Promise<unknown> }) => {
     const store: Record<string, SessionEntry> = {
       "agent:manager:subagent:a2a-plan": structuredClone(state.entry),
     };
-    return await params.mutate(store);
+    const result = await params.mutate(store);
+    state.stored = store["agent:manager:subagent:a2a-plan"];
+    return result;
   },
 }));
 
@@ -63,12 +72,24 @@ vi.mock("../session-cooldown-release.js", () => ({
   releaseSessionCooldownWaitIfModelRoutable: async () => false,
 }));
 
+vi.mock("../system-entry.js", () => ({
+  appendSystemEntry: () => ({ ok: true }),
+  appendModelFitRefusalSystemEntry: async () => ({ ok: true }),
+}));
+
 vi.mock("../sessions-patch.js", () => ({
   applySessionsPatchToStore: async (params: {
     store: Record<string, SessionEntry>;
     storeKey: string;
     patch: { model?: string | null };
+    pickedAt?: number;
   }) => {
+    state.pickedAt = params.pickedAt;
+    if (state.refusal) {
+      // As the real one does: the pool is written though the model is refused.
+      params.store[params.storeKey] = { ...params.store[params.storeKey], poolId: "g1" };
+      return { ok: true as const, entry: params.store[params.storeKey], modelRefused: state.refusal };
+    }
     const next: SessionEntry = {
       ...params.store[params.storeKey],
       providerOverride: "anthropic",
@@ -84,6 +105,7 @@ vi.mock("../sessions-patch.js", () => ({
   },
 }));
 
+const { clearAcceptPending, markAcceptPending } = await import("../accept-pending.js");
 const { createComposerSessionSettingsApplier } = await import("./chat-queue-executors.js");
 
 function makeContext(): GatewayRequestContext {
@@ -98,6 +120,8 @@ function makeContext(): GatewayRequestContext {
 
 beforeEach(() => {
   state.broadcasts = [];
+  state.refusal = undefined;
+  state.stored = undefined;
 });
 
 describe("createComposerSessionSettingsApplier", () => {
@@ -126,6 +150,72 @@ describe("createComposerSessionSettingsApplier", () => {
       fastMode: true,
     });
     expect(state.broadcasts[0]?.payload).not.toHaveProperty("phase");
+  });
+
+  it.each<[string, SessionPatchModelRefusal, string]>([
+    [
+      "comes with its words",
+      { kind: "MODEL_NOT_IN_POOL", candidate: "kimi/kimi-for-coding", message: "Can't switch." },
+      "Can't switch.",
+    ],
+    [
+      "comes with its numbers only",
+      {
+        kind: "MODEL_TOO_SMALL",
+        candidate: "kimi/kimi-for-coding",
+        required: 180_000,
+        candidateContextWindow: 128_000,
+      },
+      "this thread is ~180k tokens; that model's window is 128k",
+    ],
+  ])("stores nothing of a queued change whose model is refused, when the refusal %s", async (_how, refusal, words) => {
+    state.refusal = refusal;
+    const applier = createComposerSessionSettingsApplier({
+      getGatewayContext: () => makeContext(),
+      loadGatewayModelCatalog: async () => [],
+    });
+    const item = {
+      id: "item-refused",
+      idempotencyKey: "queued-1",
+      sessionKey: "agent:manager:subagent:a2a-plan",
+      itemKind: "session-settings",
+      patch: { model: "kimi/kimi-for-coding", poolId: "g1" },
+    } as unknown as QueuedSessionInput;
+
+    expect(await applier(item, new AbortController().signal)).toEqual({ failed: expect.stringContaining(words) });
+    expect(state.stored).toEqual(state.entry);
+    expect(state.stored).not.toHaveProperty("poolId");
+    expect(state.broadcasts).toEqual([]);
+  });
+
+  it("says when the change was made, not when its row was last touched", async () => {
+    const applier = createComposerSessionSettingsApplier({
+      getGatewayContext: () => makeContext(),
+      loadGatewayModelCatalog: async () => [],
+    });
+    const item = {
+      id: "item-fast",
+      sessionKey: "agent:manager:subagent:a2a-plan",
+      itemKind: "session-settings",
+      patch: { fastMode: true, fastModeCostShown: true },
+      createdAt: 5,
+      updatedAt: 9,
+    } as unknown as QueuedSessionInput;
+    expect(await applier(item, new AbortController().signal)).toBe("applied");
+    expect(state.pickedAt).toBe(5);
+  });
+
+  it("waits for an accepted message whose run has not registered yet", async () => {
+    const sessionKey = "agent:manager:subagent:a2a-plan";
+    const applier = createComposerSessionSettingsApplier({
+      getGatewayContext: () => makeContext(),
+      loadGatewayModelCatalog: async () => [],
+    });
+    const item = { id: "item-early", sessionKey, itemKind: "session-settings", patch: { poolId: "g1" } };
+    markAcceptPending({ sessionKey, runId: "first-message" });
+    expect(await applier(item as unknown as QueuedSessionInput, new AbortController().signal)).toBe("busy");
+    clearAcceptPending({ sessionKey, runId: "first-message" });
+    expect(await applier(item as unknown as QueuedSessionInput, new AbortController().signal)).toBe("applied");
   });
 
   it("refuses a queued patch that states who chose a pinned account, and writes nothing", async () => {

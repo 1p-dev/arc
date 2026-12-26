@@ -11,10 +11,17 @@ import {
   resolveMainSessionKey,
 } from "../config/sessions/main-session.js";
 import { resolveStorePath } from "../config/sessions/paths.js";
-import { deleteSessionStoreEntries, getSessionEntry, upsertSessionStoreEntry } from "../config/sessions/store.js";
+import {
+  deleteSessionStoreEntries,
+  findDamagedSessionKeys,
+  getSessionEntry,
+  getSessionEntryStrict,
+  upsertSessionStoreEntry,
+} from "../config/sessions/store.js";
 import type { SessionEntry } from "../config/sessions/types.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { type RuntimeEnv, defaultRuntime } from "../runtime.js";
+import { damagedChatMessage, readDamagedChat } from "../sessions/damaged-chat.js";
 
 function generateBootSessionId(): string {
   const now = new Date();
@@ -76,11 +83,30 @@ function snapshotMainSessionMapping(params: { cfg: PlayerOneConfig; sessionKey: 
   const storePath = resolveStorePath(params.cfg.session?.store, { agentId });
   try {
     const entry = getSessionEntry(storePath, params.sessionKey);
-    if (!entry) {
+    if (entry) {
       return {
         storePath,
         sessionKey: params.sessionKey,
         canRestore: true,
+        hadEntry: true,
+        entry: structuredClone(entry),
+      };
+    }
+    const strict = getSessionEntryStrict(storePath, params.sessionKey);
+    const damaged =
+      strict.state === "missing"
+        ? findDamagedSessionKeys(storePath, [params.sessionKey, `agent:${agentId}:main`, "main"])
+        : undefined;
+    if (
+      strict.state === "corrupt" ||
+      strict.state === "unavailable" ||
+      damaged?.state === "unavailable" ||
+      (damaged?.state === "ok" && damaged.keys.length > 0)
+    ) {
+      return {
+        storePath,
+        sessionKey: params.sessionKey,
+        canRestore: false,
         hadEntry: false,
       };
     }
@@ -88,8 +114,7 @@ function snapshotMainSessionMapping(params: { cfg: PlayerOneConfig; sessionKey: 
       storePath,
       sessionKey: params.sessionKey,
       canRestore: true,
-      hadEntry: true,
-      entry: structuredClone(entry),
+      hadEntry: false,
     };
   } catch (err) {
     log.debug("boot: could not snapshot main session mapping", {
@@ -165,6 +190,21 @@ export async function runBootOnce(params: {
   const sessionKey = params.agentId
     ? resolveAgentMainSessionKey({ cfg: params.cfg, agentId: params.agentId })
     : resolveMainSessionKey(params.cfg);
+  const bootAgentId = resolveAgentIdFromSessionKey(sessionKey);
+  const bootStorePath = resolveStorePath(params.cfg.session?.store, { agentId: bootAgentId });
+  const bootMainAliases =
+    sessionKey === resolveMainSessionKey(params.cfg)
+      ? [`agent:${bootAgentId}:main`, "main"]
+      : [`agent:${bootAgentId}:main`];
+  const damagedMainChat = readDamagedChat(bootStorePath, sessionKey, {
+    aliasKeys: bootMainAliases,
+    mainKey: params.cfg.session?.mainKey,
+  });
+  if (damagedMainChat) {
+    const reason = damagedChatMessage(damagedMainChat);
+    log.error(`boot: skipped because main session settings are damaged (${sessionKey})`);
+    return { status: "failed", reason };
+  }
   const message = buildBootPrompt(result.content ?? "");
   const sessionId = generateBootSessionId();
   const mappingSnapshot = snapshotMainSessionMapping({

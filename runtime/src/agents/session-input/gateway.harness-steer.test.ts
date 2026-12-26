@@ -22,6 +22,7 @@ const hoisted = vi.hoisted(() => ({
   liftSessionHalt: vi.fn(async () => true),
   steerIntoActiveRun: vi.fn(() => false),
   trySteer: undefined as TrySteer | undefined,
+  releaseArmedSteer: undefined as ((item: QueuedSessionInput) => void) | undefined,
   acceptsTurnFollowers: undefined as ((item: QueuedSessionInput) => boolean) | undefined,
   store: undefined as ReturnType<typeof createSessionInputQueueStore> | undefined,
   armDeps: undefined as { turnComing: (sessionKey: string) => boolean } | undefined,
@@ -66,6 +67,7 @@ vi.mock("./service.js", async (importOriginal) => {
     ...actual,
     createSessionInputDeliveryService: (params: Parameters<typeof actual.createSessionInputDeliveryService>[0]) => {
       hoisted.trySteer = params.trySteer as TrySteer;
+      hoisted.releaseArmedSteer = params.releaseArmedSteer;
       hoisted.acceptsTurnFollowers = params.acceptsTurnFollowers;
       return actual.createSessionInputDeliveryService(params);
     },
@@ -199,6 +201,16 @@ describe("a queued message for a working harness", () => {
       expect(hoisted.liftSessionHalt).not.toHaveBeenCalled();
     },
   );
+
+  it("tells an armed steer that it was let go, so a message taken back joins no turn", async () => {
+    hoisted.steerIntoHarnessTurn.mockReturnValue(new Promise(() => {}));
+    expect(gatewayTrySteer()(fromLead, callbacks())).toBe(true);
+    const input = hoisted.steerIntoHarnessTurn.mock.calls[0]?.[0] as { withdrawn: () => boolean };
+    expect(input.withdrawn()).toBe(false);
+
+    hoisted.releaseArmedSteer?.(fromLead);
+    expect(input.withdrawn()).toBe(true);
+  });
 
   it("falls back to its queued turn when the steer throws", async () => {
     hoisted.steerIntoHarnessTurn.mockRejectedValue(new Error("gone"));

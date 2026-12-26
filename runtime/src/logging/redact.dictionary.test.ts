@@ -77,6 +77,12 @@ const REDACTED: Row[] = [
     expected: "AWPOSH…FAKE",
   },
   {
+    name: "GOCSPX- Google OAuth client secret",
+    input: `secret is ${["GOCSPX", "FakeFixture_0123456789abcdef"].join("-")} ok`,
+    secret: ["GOCSPX", "FakeFixture_0123456789abcdef"].join("-"), // secret-scan-ok: synthetic fixture
+    expected: "secret is GOCSPX…cdef ok",
+  },
+  {
     name: "Stripe sk_org_live_ organization secret key",
     input: `key ${["sk", "org", "live", "FakeFixture0123456789abcd"].join("_")} ok`,
     secret: ["sk", "org", "live", "FakeFixture0123456789abcd"].join("_"),
@@ -240,10 +246,131 @@ const REDACTED: Row[] = [
     secret: ["glpat", "FakeRoutable01234567.01.9a8b7c6d5"].join("-"),
     expected: "token glpat-…c6d5. next",
   },
+  ...(
+    [
+      "DB_PASS",
+      "PGPASS",
+      "MYSQL_PWD",
+      "DB_PW",
+      "SSH_PASSPHRASE",
+      "AZURE_PAT",
+      "DB_CRED",
+      "AWS_CREDS",
+      "DB_PASSWORD_1",
+      "API_TOKEN_VALUE",
+      "OAUTH_TOKEN_V2",
+      "CLIENT_SECRET_VALUE",
+    ] as const
+  ).map((envName, index) => {
+    const val = ["fixture", "Val", String(100 + index)].join("");
+    return {
+      name: `shared env assignment form #${index + 1}`,
+      input: `${envName}=${val}`,
+      secret: val,
+      expected: `${envName}=***`,
+    };
+  }),
+  ...(
+    [
+      ["db_pass", ["let", "me", "in"].join("")],
+      ["mysql_pwd", ["let", "me", "in"].join("")],
+      ["db_pw", ["let", "me", "in"].join("")],
+      ["pgpass", ["let", "me", "in"].join("")],
+    ] as const
+  ).map(([name, val], index) => ({
+    name: `lowercase prefixed assignment form #${index + 1}`,
+    input: `${name}=${val}`,
+    secret: val,
+    expected: `${name}=***`,
+  })),
+  {
+    name: "strict env assignment with backtick-prefixed value",
+    input: `PASSWORD=\`${["s3cr", "3tVal", "99"].join("")} extra\``,
+    secret: ["s3cr", "3tVal", "99"].join(""),
+    expected: "PASSWORD=`*** extra`",
+  },
+  {
+    name: "strict api-key assignment with backtick-prefixed value",
+    input: `API_KEY=\`${["s3cr", "3tVal", "99"].join("")} extra\``,
+    secret: ["s3cr", "3tVal", "99"].join(""),
+    expected: "API_KEY=`*** extra`",
+  },
+  {
+    name: "substitution string containing a real password assignment",
+    input: `s/password=${["MySecr", "et99!"].join("")}`,
+    secret: ["MySecr", "et99!"].join(""),
+    expected: "s/password=***",
+  },
+  {
+    name: "prefixed credential label with punctuation-bearing value",
+    input: `DB_PASS: ${["p@ss(", "w0rd)123!"].join("")}`,
+    secret: ["p@ss(", "w0rd)123!"].join(""),
+    expected: "DB_PASS: ***",
+  },
+  {
+    name: "prefixed credential label with bracket-bearing value",
+    input: `SSH_PASSPHRASE: ${["s3cr3t", "[99]"].join("")}`,
+    secret: ["s3cr3t", "[99]"].join(""),
+    expected: "SSH_PASSPHRASE: ***",
+  },
+  {
+    name: "prefixed credential label with multi-word underscore value",
+    input: `SSH_PASSPHRASE: ${["correct", "horse", "battery", "staple"].join("_")}`,
+    secret: ["correct", "horse", "battery", "staple"].join("_"),
+    expected: "SSH_PASSPHRASE: correc…aple",
+  },
+];
+
+/** Real values beside the plain forms below: each stays masked. */
+const STILL_REDACTED: Array<[input: string, expected: string]> = [
+  ['password: "should"', 'password: "***"'], // secret-scan-ok: synthetic fixture
+  ["sessionKey: 9f86d081884c7d659a2f", "sessionKey: 9f86d0…9a2f"], // secret-scan-ok: synthetic fixture
+  ["x-api-key: correct-horse-battery", "x-api-key: correc…tery"], // secret-scan-ok: synthetic fixture
+  ["model_key=a8f3k2j9d7s6g5h4", "model_key=***"], // secret-scan-ok: synthetic fixture
+  ["password: theHunter2", "password: ***"], // secret-scan-ok: synthetic fixture
+  // The default is masked inside the braces, so the text is still the same expression.
+  ["${FOLD_TOKEN:-abc123def456ghi789}", "${FOLD_TOKEN:-abc123…i789}"], // secret-scan-ok: synthetic fixture
+];
+
+/** Forms whose value never shows, in part masks and in full ones. */
+const TAGGED_SECRET = ["Q7x", "9mKp", "2vLz", "4"].join("");
+const SHORT_WORD_SECRET = ["xkcd", "qwrt", "plmn"].join("");
+const GROUPED_SECRET = ["WXYZ", "QRST", "BCDF", "GHJK"].join("-");
+const NEVER_SHOWN: Array<[input: string, secret: string]> = [
+  [`/v1?a=1&amp;token=first&amp;api_key=${TAGGED_SECRET}`, TAGGED_SECRET], // secret-scan-ok: synthetic fixture
+  [`/v1?a=1&amp;sessionKey=main&amp;password=${TAGGED_SECRET}`, TAGGED_SECRET], // secret-scan-ok: synthetic fixture
+  [`/v1?a=1&#38;token=x&#38;secret=${TAGGED_SECRET}`, TAGGED_SECRET], // secret-scan-ok: synthetic fixture
+  [`/v1?a=1&#x26;token=x&#x26;secret=${TAGGED_SECRET}`, TAGGED_SECRET], // secret-scan-ok: synthetic fixture
+  [`\${API_KEY:-${SHORT_WORD_SECRET}}`, SHORT_WORD_SECRET], // secret-scan-ok: synthetic fixture
+  [`\${JWT_SECRET:=${SHORT_WORD_SECRET}}`, SHORT_WORD_SECRET], // secret-scan-ok: synthetic fixture
+  [`\${api_key:-${SHORT_WORD_SECRET}}`, SHORT_WORD_SECRET], // secret-scan-ok: synthetic fixture
+  [`sessionKey=${GROUPED_SECRET}`, GROUPED_SECRET], // secret-scan-ok: synthetic fixture
+  [`/v1?a=1&amp;API_KEY=${SHORT_WORD_SECRET}`, SHORT_WORD_SECRET], // secret-scan-ok: synthetic fixture
+  [`/v1?a=1&#38;TOKEN=${SHORT_WORD_SECRET}`, SHORT_WORD_SECRET], // secret-scan-ok: synthetic fixture
+  [`/v1?a=1&#x26;API_KEY=${SHORT_WORD_SECRET}&amp;b=2`, SHORT_WORD_SECRET], // secret-scan-ok: synthetic fixture
+  [`<Row apiKey={"${TAGGED_SECRET}"} />`, TAGGED_SECRET],
+  [`<Row DB_PASSWORD={ '${TAGGED_SECRET}' } />`, TAGGED_SECRET],
+  [`accessToken={"${TAGGED_SECRET}"}`, TAGGED_SECRET],
+  [`Password: <b>${TAGGED_SECRET}</b>`, TAGGED_SECRET],
+  [`<p>Password: <b>${TAGGED_SECRET}</b></p>`, TAGGED_SECRET],
+  [`API key: <code>${TAGGED_SECRET}</code>`, TAGGED_SECRET],
+  [`DB_PASSWORD=<b>${TAGGED_SECRET}</b>`, TAGGED_SECRET],
+  ["https://example.test/cb?token=my-prod-token", "my-prod-token"], // secret-scan-ok: synthetic fixture
+  ["JWT_SECRET: my-prod-secret", "my-prod-secret"], // secret-scan-ok: synthetic fixture
+  ["  secret: my-prod-secret", "my-prod-secret"], // secret-scan-ok: synthetic fixture
+  ["use the secret: my-prod-secret", "my-prod-secret"], // secret-scan-ok: synthetic fixture
+  ["x-api-key: my-prod-key", "my-prod-key"], // secret-scan-ok: synthetic fixture
+  ["tool --sessionKey=correct-horse", "correct-horse"], // secret-scan-ok: synthetic fixture
+  ["/v1?a=1&amp;sessionKey=correct-horse", "correct-horse"], // secret-scan-ok: synthetic fixture
+  ['sessionKey="foo(bar)"', "foo(bar)"], // secret-scan-ok: synthetic fixture
+  ['sessionKey="$my$secret"', "$my$secret"], // secret-scan-ok: synthetic fixture
+  ['sessionKey="pass/word?secret|key"', "pass/word"], // secret-scan-ok: synthetic fixture
 ];
 
 /** Ordinary text that must survive byte-identical: the dictionary is not a net. */
 const UNTOUCHED = [
+  '<Row password={"$DB_PASSWORD"} />',
+  "credential={",
   "an ordinary sentence about akiaba, passwords and secrets",
   "the vault reference vault:{551135d4-2242-404e-a29a-f1f1659c6446} is not a credential",
   "see -----BEGIN here for the start of the section",
@@ -313,6 +440,85 @@ const UNTOUCHED = [
   "query param ?token=<token>",
   "tools fold_indexing and fold_relocate",
   "helper re_authenticate_session and sk-learn-pipeline",
+  // Ordinary settings, non-credential variable names, and source expressions must stay intact.
+  "PWD=/home/user/work",
+  "OLDPWD=/tmp",
+  "OLD_PWD=/tmp",
+  "BYPASS=custom-mode-1",
+  "GIT_ASKPASS=/usr/bin/ssh-askpass",
+  "COMPASS=north-east-1",
+  "PW_HEADLESS=1",
+  "OAUTH=client-v2",
+  "NO_AUTH=1",
+  "REQUIRE_AUTH=true",
+  "AUTH=oauth",
+  "HTTP_AUTH=basic",
+  'auth: "api_key"',
+  'auth: "plugin"',
+  'auth: "instance-signature"',
+  "COMPAT=v2-strict",
+  "SACRED=value-123",
+  "KEY_ID=kid-1234567890",
+  "TOKEN_LIMIT=4096",
+  "GOOGLE_TOKEN_ENDPOINT=https://oauth2.googleapis.com/token",
+  'INBOX_KEY_PREFIX="inbox:"',
+  "SECRET_SCAN_DISABLE=1",
+  "const cred = store.profiles?.[profileId];",
+  "function check(cred: OAuthCredential): boolean {",
+  "const auth = config.auth !== null ? config.auth : {};",
+  "outcome.kind === 'call' ? PASS : FAIL",
+  "pass: 1, fail: 0",
+  "const pw = await getPlaywright();",
+  "const usePassphrase = includeSecrets || protect;",
+  "passphrase: string;",
+  "auth === 'token'",
+  "token === expected",
+  // Status headers, Markdown headings, template prose, TS annotations, JSX props, and mode settings stay intact.
+  "PASS: the dashboard-owned job's",
+  "PASS: spine, team chat 4/4",
+  "PASS: 514 readiness samples",
+  "PASS: 95/95",
+  "**Live check, all PASS:**",
+  "All PASS: (A) realistic test",
+  "Restart pass: 50,879 kept rows",
+  "since_last_pass=no",
+  "weak_passphrase: `That passphrase is too short. Use at least ${MIN_LEN} characters.`,",
+  String.raw`const BASIC_AUTH = /^\s*basic\s+([A-Za-z0-9+/=_-]+)\s*$/iu;`,
+  "const BEARER_PASS: ValuePassConfig = {",
+  'export const EMPTY_PASSPHRASE: PassphraseDraft = { passphrase: "", confirm: "" };',
+  "<AuthBadge auth={mode ?? 'basic'} />",
+  "<PassField passphrase={isProtected()} />",
+  "<Badge pass={count > 0} />",
+  "<Row pass={1} fail={0} />",
+  "PG_AUTH=scram-sha-256",
+  "POSTGRES_AUTH=trust",
+  "AUTH=client_credentials",
+  "AUTH=mutual-tls",
+  "AUTH=hmac-sha256",
+  "WS_AUTH=device-token",
+  "AUTH=passed",
+  "Gateway auth: token|password",
+  "FILE_PAT=*.tsx",
+  "GLOB_PAT=src/**/*.ts",
+  "REGEX_PAT=^[a-z]+$",
+  "sed -n 's/pat=foo/bar/g'",
+  "HOST_PWD=/mnt/c/Users/dev",
+  "PROJECT_PWD=/home/user/app",
+  "BUILD_PWD=/workspace/build", // secret-scan-ok: directory path fixture
+  "const key_value = map.get(k);",
+  "const token_next = lexer.peek();",
+  "const SESSION_KEY_VALUE = /^agent:[A-Za-z0-9_-]+:/u;",
+  'export const PASS = "PASS";',
+  // Code, names, placeholders and sentences around a key-like name.
+  "<ChatPoolChip sessionKey={activeKey ?? null} />",
+  "  apiKey: settings.apiKey,",
+  "model_key=anthropic/claude-opus-5-6",
+  "the item is the signing key: models-signing-key",
+  "Keep the password: the installer asks for it",
+  "GOOGLE_API_KEY=<your key>",
+  "API key: <your key>, then restart",
+  "password: <…, not shown>",
+  "shell=${FOLD_TOKEN:-$SHELL_TOK_H}", // secret-scan-ok: a variable reference, not a value
 ];
 
 describe("the redaction dictionary", () => {
@@ -329,6 +535,18 @@ describe("the redaction dictionary", () => {
 
   it.each(UNTOUCHED)("leaves ordinary text alone: %s", (input) => {
     expect(redact(input)).toBe(input);
+  });
+
+  it.each(STILL_REDACTED)("still masks the value in %s", (input, expected) => {
+    expect(redact(input)).toBe(expected);
+    expect(redact(expected)).toBe(expected);
+  });
+
+  it.each(NEVER_SHOWN)("masks the whole value, case %#", (input, secret) => {
+    expect(redact(input)).not.toContain(secret);
+    const full = redactSensitiveText(input, { mode: "tools", patterns: getDefaultRedactPatterns(), fullMask: true });
+    expect(full).not.toContain(secret.slice(0, 3));
+    expect(full).toContain("***");
   });
 
   it("collapses a short assignment to the full mask, and leaves that alone", () => {

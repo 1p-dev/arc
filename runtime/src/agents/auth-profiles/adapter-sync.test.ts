@@ -2,6 +2,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { allocateCliProxyOpaquePrefixes } from "../../../extensions/cliproxy/src/virtual-account-mapping.js";
 import {
   listConnectedRouterIds,
   resetRouterBackgroundSyncForTests,
@@ -28,6 +29,8 @@ import {
   readDefaultAccountPool,
   writeAccountPool,
 } from "../routing/pools-store.js";
+import { removedDirectSessionPin } from "../routing/removed-account-refusal.js";
+import { recordRemovedAccounts, routerAccountIdentityHash } from "../routing/removed-accounts.js";
 import {
   closeRoutingStore,
   openRoutingStoreHandle,
@@ -57,9 +60,10 @@ import {
   resetVirtualAccountMigrationForTests,
   type VirtualAccountMigrationResult,
 } from "./migrate-virtual-accounts.js";
+import { recheckAuthSingleStoreEnabled } from "./paths.js";
 import { deleteAuthProfilesForProvider } from "./profiles.js";
 import { readAccountPlace } from "./routability.js";
-import { clearRuntimeAuthProfileStoreSnapshots } from "./store.js";
+import { clearRuntimeAuthProfileStoreSnapshots, ensureAuthProfileStore, saveAuthProfileStore } from "./store.js";
 import type { AuthProfileStore, VirtualAccountCredential } from "./types.js";
 
 // A router sync never edits routing rules (Use in Arc, T-1206, plan 05; T-1209 item 4): the operator's removal does.
@@ -1446,5 +1450,187 @@ describe("adapter-sync: generic VirtualAccountAdapter reconciliation", () => {
     expect(readDefaultAccountPool()?.accountOrder).toEqual(["anthropic:via:cliproxy:a1", "anthropic:via:cliproxy:a2"]);
     const defaultModels = (readRoutingTable().default as { models?: string[] } | undefined)?.models ?? [];
     expect(defaultModels[0]).toBe("anthropic/claude-sonnet-5-5@anthropic:via:cliproxy:a1");
+  });
+
+  it("never re-issues removed account numbers after router disconnect + reconnect, while a returning named account resumes", async () => {
+    const prevSingleStore = process.env.PLAYER_ONE_AUTH_SINGLE_STORE;
+    process.env.PLAYER_ONE_AUTH_SINGLE_STORE = "1";
+    recheckAuthSingleStoreEnabled();
+    try {
+      // Previous router had a1 (anthropic) and a2 (openai-codex), then was disconnected.
+      const origA1Identity = routerAccountIdentityHash("http://127.0.0.1:8317", "orig-ref-1");
+      recordRemovedAccounts(
+        ["anthropic:via:cliproxy:a1", "openai-codex:via:cliproxy:a2"],
+        "provider-disconnect",
+        NOW - 10_000,
+        origA1Identity ? { "anthropic:via:cliproxy:a1": origA1Identity } : undefined,
+      );
+
+      // New router connects with reset nextAccountNumber=1 and unnamed accounts: must skip a1 and a2.
+      const plan = planAdapterAccountNames({
+        provider: "cliproxy",
+        snapshots: [claudeSnapshot({ ref: "new-ref-1", prefix: undefined })],
+        nextNumber: 1,
+        storedProfileIds: new Set(["cliproxy:default"]),
+      });
+      expect(plan.refs).toEqual(["new-ref-1"]);
+      expect(plan.preferredPrefixes).toEqual({ "new-ref-1": "a3" });
+      expect(plan.nextNumber).toBe(4);
+
+      saveAuthProfileStore(
+        {
+          version: 1,
+          profiles: {
+            "cliproxy:default": { type: "api_key", provider: "cliproxy", keyRef: KEY_REF },
+          },
+          accountPlace: { "cliproxy:default": "routable" },
+        },
+        agentDir,
+      );
+      clearRuntimeAuthProfileStoreSnapshots();
+
+      const conn: AdapterConnectionContext = {
+        connectionProfileId: "cliproxy:default",
+        providerId: "cliproxy",
+        baseUrl: "http://127.0.0.1:8317/v1",
+      };
+      await syncAdapterAccounts({
+        provider: "cliproxy",
+        agentDir,
+        adapter: makeAdapter({
+          listAccounts: async () => [claudeSnapshot({ ref: "new-ref-1", prefix: "a3" })],
+        }),
+        conn,
+        now: () => NOW,
+      });
+
+      const storeAfterNew = ensureAuthProfileStore(agentDir, { allowKeychainPrompt: false });
+      expect(storeAfterNew.profiles["anthropic:via:cliproxy:a3"]).toBeDefined();
+      expect(storeAfterNew.profiles["anthropic:via:cliproxy:a1"]).toBeUndefined();
+
+      // Old chat pinned to a1 still stops because a1 was not re-issued.
+      const oldChatPin = removedDirectSessionPin(
+        { modelOverride: "claude-sonnet-5-5@anthropic:via:cliproxy:a1" },
+        (id) => Boolean(storeAfterNew.profiles[id]),
+      );
+      expect(oldChatPin?.profileId).toBe("anthropic:via:cliproxy:a1");
+
+      // Control: same router comes back with the same named account a1 -> sync stores a1 and clears its removal row, so chat resumes.
+      await syncAdapterAccounts({
+        provider: "cliproxy",
+        agentDir,
+        adapter: makeAdapter({
+          listAccounts: async () => [
+            claudeSnapshot({ ref: "orig-ref-1", prefix: "a1" }),
+            claudeSnapshot({ ref: "new-ref-1", prefix: "a3" }),
+          ],
+        }),
+        conn,
+        now: () => NOW + 1_000,
+      });
+
+      const storeAfterReturn = ensureAuthProfileStore(agentDir, { allowKeychainPrompt: false });
+      expect(storeAfterReturn.profiles["anthropic:via:cliproxy:a1"]).toBeDefined();
+      const resumedChatPin = removedDirectSessionPin(
+        { modelOverride: "claude-sonnet-5-5@anthropic:via:cliproxy:a1" },
+        (id) => Boolean(storeAfterReturn.profiles[id]),
+      );
+      expect(resumedChatPin).toBeUndefined();
+    } finally {
+      if (prevSingleStore === undefined) {
+        delete process.env.PLAYER_ONE_AUTH_SINGLE_STORE;
+      } else {
+        process.env.PLAYER_ONE_AUTH_SINGLE_STORE = prevSingleStore;
+      }
+      recheckAuthSingleStoreEnabled();
+    }
+  });
+
+  it("matches removed adapter accounts by adapter id on custom router provider rows and honours planned prefixes through the real allocator", async () => {
+    recordRemovedAccounts(["anthropic:via:cliproxy:a1"], "provider-disconnect", NOW - 10_000);
+    let allocated: Array<{ ref: string; prefix: string }> = [];
+    const adapter = makeAdapter({
+      listAccounts: async () => {
+        const assigned = allocated.find((entry) => entry.ref === "work-ref-1")?.prefix;
+        return [claudeSnapshot({ ref: "work-ref-1", prefix: assigned })];
+      },
+      nameAccounts: async (conn, refs) => {
+        allocated = allocateCliProxyOpaquePrefixes(refs, {
+          existingPrefixes: conn.existingPrefixes,
+          preferredPrefixes: conn.preferredPrefixes,
+        });
+        return {
+          ok: true,
+          results: allocated.map((entry) => ({ ...entry, outcome: "named" as const })),
+        };
+      },
+    });
+    let savedRecord: ProviderRecord | undefined;
+    const customRouterRecord: ProviderRecord = {
+      id: "work-router",
+      type: "cliproxy",
+      baseUrl: "http://127.0.0.1:8317/v1",
+      api: "openai-completions",
+      enabled: true,
+      discovery: true,
+      position: 0,
+      meta: {
+        routerPanel: {
+          managementKeyVaultItemId: "item-mgmt-work",
+          nextAccountNumber: 1,
+          namingConsent: { routerRoot: "http://127.0.0.1:8317", managementKeyVaultItemId: "item-mgmt-work" },
+        },
+      },
+    };
+
+    const naming = await nameAdapterAccounts(
+      "work-router",
+      { by: "operator", grantConsent: true, skipRefresh: true },
+      {
+        getProvider: () => savedRecord ?? customRouterRecord,
+        saveProvider: (rec) => {
+          savedRecord = rec;
+        },
+        resolveAdapter: () => adapter,
+        resolveKey: async () => ({ ok: true, secret: "mgmt-secret", routerRoot: "http://127.0.0.1:8317" }), // secret-scan-ok: test fixture
+        storedProfileIds: () => new Set(["work-router:default"]),
+        now: () => NOW,
+        sleep: async () => {},
+      },
+    );
+
+    expect(naming.ok).toBe(true);
+    expect(allocated).toEqual([{ ref: "work-ref-1", prefix: "a2" }]);
+    if (naming.ok) {
+      expect(naming.named).toEqual([{ ref: "work-ref-1", prefix: "a2" }]);
+    }
+  });
+
+  it("keeps planned prefixes out of existingPrefixes so the real allocator skips unrecorded gaps", () => {
+    recordRemovedAccounts(
+      ["anthropic:via:cliproxy:a4", "openai-codex:via:cliproxy:a5"],
+      "provider-disconnect",
+      NOW - 10_000,
+    );
+    const plan = planAdapterAccountNames({
+      provider: "cliproxy",
+      adapterId: "cliproxy",
+      snapshots: [
+        claudeSnapshot({ ref: "live-a1", prefix: "a1" }),
+        claudeSnapshot({ ref: "gap-new", prefix: undefined }),
+      ],
+      nextNumber: 1,
+      storedProfileIds: new Set(["openai-codex:via:cliproxy:a2"]),
+    });
+
+    expect(plan.preferredPrefixes).toEqual({ "gap-new": "a6" });
+    expect(plan.existingPrefixes.has("a6")).toBe(false);
+
+    // Passing the plan through the real allocator must honour a6 instead of filling the unrecorded a3 gap.
+    const allocated = allocateCliProxyOpaquePrefixes(plan.refs, {
+      existingPrefixes: plan.existingPrefixes,
+      preferredPrefixes: plan.preferredPrefixes,
+    });
+    expect(allocated).toEqual([{ ref: "gap-new", prefix: "a6" }]);
   });
 });

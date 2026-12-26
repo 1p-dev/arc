@@ -14,7 +14,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { type HarnessDefinition, harnessRunsOnOwnSignIn } from "../../canon/harnesses/index.js";
 import { playerOneStatePath } from "../../canon/paths.js";
-import { isSemverVersion } from "../../infra/semver-range.js";
+import { isSemverVersion, satisfiesSemverRange } from "../../infra/semver-range.js";
 import { type HarnessNpmRun, harnessNpmInstallArgs } from "./cli-install-npm.js";
 
 /** A cold `npm install -g` of one CLI on a tenant took about a minute; three leaves room for a slow registry. */
@@ -92,6 +92,24 @@ function readPackageJson(file: string): { name?: unknown; version?: unknown } | 
   } catch {
     return null;
   }
+}
+
+/**
+ * Why a session cannot start on the CLI at `cliPath`: it is below its definition's `install.minVersion`, said with the
+ * version found, the minimum and what to install. Undefined at or above it, for a harness that names no minimum, and
+ * for a version that cannot be read, which `harness_setup` passes too (`setup-readiness.ts`).
+ */
+export function outdatedHarnessCliRefusal(harness: HarnessDefinition, cliPath: string): string | undefined {
+  const { binary, minVersion, npmPackage, version: pinned, node } = harness.install;
+  const found = minVersion ? readHarnessCliVersion(cliPath, npmPackage) : null;
+  if (!minVersion || !found || satisfiesSemverRange(found, `>=${minVersion}`)) {
+    return undefined;
+  }
+  const target = npmPackage && pinned ? `${npmPackage}@${pinned}` : `${binary} ${minVersion} or later`;
+  return (
+    `${binary} at ${cliPath} is version ${found}, and ${harness.displayName} through Arc needs ${minVersion} or later, ` +
+    `so it was not started. Install ${target} over it${node ? ` (it needs Node ${node} or later)` : ""}, then send again.`
+  );
 }
 
 /**

@@ -147,6 +147,46 @@ describe("runWithModelFallback for a turn its accounts are switched off for", ()
     expect(skipped?.error).toBe("This isn't available.");
   });
 
+  it.each([
+    ["first", ["openai:only", "openai:other"]],
+    ["last", ["openai:other", "openai:only"]],
+  ])(
+    "runs the next model, and never another only-when-picked account, when the picked one (%s) is off for the turn",
+    async (_place, order) => {
+      const base = store();
+      mockedEnsureAuthProfileStore.mockReturnValue({
+        ...base,
+        profiles: {
+          ...base.profiles,
+          "openai:other": {
+            provider: "openai",
+            type: "api_key",
+            key: "fixture-openai-other-key", // secret-scan-ok: inert fixture
+          },
+        },
+        order: { openai: order },
+        accountPlace: { "openai:only": "not_routable", "openai:other": "not_routable" },
+      });
+      const run = vi.fn(async (_provider: string, _model: string) => "ok");
+      const result = await runWithModelFallback({
+        cfg: chainCfg(),
+        provider: PRIMARY.provider,
+        model: PRIMARY.model,
+        namedProfileId: "openai:only",
+        turnContext: { unattended: true, outside: false },
+        run,
+      });
+
+      expect(run.mock.calls.map(([provider, model]) => `${provider}/${model}`)).toEqual([
+        `${FALLBACK.provider}/${FALLBACK.model}`,
+      ]);
+      expect(result.attempts.find((attempt) => attempt.provider === PRIMARY.provider)).toMatchObject({
+        reason: "no_usable_account",
+        code: "not_for_unattended",
+      });
+    },
+  );
+
   // CONTROL: a turn somebody watches keeps the primary, as before.
   it("still runs the primary on an attended turn", async () => {
     const { dispatched } = await walk({});

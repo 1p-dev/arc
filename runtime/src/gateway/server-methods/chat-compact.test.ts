@@ -1,4 +1,9 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { isOptionalAddonPresent } from "../../../test/helpers/optional-addons.js";
+import { setProviderExtensionInstalledStateResolver } from "../../canon/provider-extension-installed.js";
 import type { RespondFn } from "./types.js";
 
 /**
@@ -210,81 +215,84 @@ describe("chat.compact", () => {
     accounts.order = ["anthropic:d2", "anthropic:d4"];
   });
 
-  it("enforces the 'Let my agents use it' switch for non-operator connections while allowing operator.admin", async () => {
-    compactEmbeddedPiSession.mockResolvedValue({ ok: true, compacted: true });
-    requestSessionCompaction.mockResolvedValue({ status: "not_compacted", reason: "x" });
-    accounts.store = {
-      version: 1,
-      profiles: {
-        "anthropic:d2": { type: "oauth", provider: "anthropic", access: "tok-d2", refresh: "ref-d2", expires: 9e12 }, // secret-scan-ok: inert fixture
-        "anthropic:d4": { type: "oauth", provider: "anthropic", access: "tok-d4", refresh: "ref-d4", expires: 9e12 }, // secret-scan-ok: inert fixture
-      },
-      agentUse: {
-        "anthropic:d2": { allowed: false, by: "operator", at: "2026-11-27T00:00:00.000Z" },
-      },
-    };
-    const lastTurn = {
-      sessionId: "session-1",
-      turn: {},
-      request: {
-        startedAt: 1,
-        provider: "anthropic",
-        model: "claude-x",
-        authProfileId: "anthropic:d2",
-        promptTokens: 5,
-      },
-    };
-    const runFallback = async (entry: Record<string, unknown>, client: import("./types.js").GatewayClient | null) => {
-      loadSessionEntry.mockReturnValue({
-        cfg: {},
-        storePath: "/tmp/player-one-chat-compact/sessions.json",
-        store: {},
-        entry: { sessionId: "session-1", updatedAt: 1, modelProvider: "anthropic", model: "claude-x", ...entry },
-        canonicalKey: SESSION_KEY,
-        legacyKey: undefined,
+  it.skipIf(!isOptionalAddonPresent("anthropic-subscription"))(
+    "enforces the 'Let my agents use it' switch for non-operator connections while allowing operator.admin",
+    async () => {
+      compactEmbeddedPiSession.mockResolvedValue({ ok: true, compacted: true });
+      requestSessionCompaction.mockResolvedValue({ status: "not_compacted", reason: "x" });
+      accounts.store = {
+        version: 1,
+        profiles: {
+          "anthropic:d2": { type: "oauth", provider: "anthropic", access: "tok-d2", refresh: "ref-d2", expires: 9e12 }, // secret-scan-ok: inert fixture
+          "anthropic:d4": { type: "oauth", provider: "anthropic", access: "tok-d4", refresh: "ref-d4", expires: 9e12 }, // secret-scan-ok: inert fixture
+        },
+        agentUse: {
+          "anthropic:d2": { allowed: false, by: "operator", at: "2026-11-27T00:00:00.000Z" },
+        },
+      };
+      const lastTurn = {
+        sessionId: "session-1",
+        turn: {},
+        request: {
+          startedAt: 1,
+          provider: "anthropic",
+          model: "claude-x",
+          authProfileId: "anthropic:d2",
+          promptTokens: 5,
+        },
+      };
+      const runFallback = async (entry: Record<string, unknown>, client: import("./types.js").GatewayClient | null) => {
+        loadSessionEntry.mockReturnValue({
+          cfg: {},
+          storePath: "/tmp/player-one-chat-compact/sessions.json",
+          store: {},
+          entry: { sessionId: "session-1", updatedAt: 1, modelProvider: "anthropic", model: "claude-x", ...entry },
+          canonicalKey: SESSION_KEY,
+          legacyKey: undefined,
+        });
+        compactEmbeddedPiSession.mockClear();
+        await call({ sessionKey: SESSION_KEY }, client);
+        const deps = requestSessionCompaction.mock.calls.at(-1)?.[1] as { fallback: (id: string) => Promise<unknown> };
+        const result = await deps.fallback("cmp-3");
+        const args = compactEmbeddedPiSession.mock.calls[0]?.[0] as { authProfileId?: string } | undefined;
+        return { ran: compactEmbeddedPiSession.mock.calls.length > 0, account: args?.authProfileId, result };
+      };
+
+      const internalWriteClient = {
+        connect: { scopes: ["operator.write"] },
+      } as unknown as import("./types.js").GatewayClient;
+      const operatorAdminClient = {
+        connect: { scopes: ["operator.admin"] },
+      } as unknown as import("./types.js").GatewayClient;
+      const skipped = { ran: false, result: { ok: false, compacted: false, reason: "account_unavailable" } };
+
+      // Non-operator (internal operator.write) cannot compact on an off-for-agents account (recorded or override),
+      // skips on an invalid override, and for an unplaced session always names the first ready allowed account (never undefined).
+      expect(await runFallback({ lastTurn }, internalWriteClient)).toMatchObject(skipped);
+      expect(await runFallback({ authProfileOverride: "anthropic:d2" }, internalWriteClient)).toMatchObject(skipped);
+      expect(await runFallback({ authProfileOverride: "anthropic:gone" }, internalWriteClient)).toMatchObject(skipped);
+      expect(await runFallback({}, internalWriteClient)).toMatchObject({ ran: true, account: "anthropic:d4" });
+
+      // Operator's own UI connection (operator.admin) may compact on their off-for-agents account.
+      expect(await runFallback({ lastTurn }, operatorAdminClient)).toMatchObject({
+        ran: true,
+        account: "anthropic:d2",
       });
-      compactEmbeddedPiSession.mockClear();
-      await call({ sessionKey: SESSION_KEY }, client);
-      const deps = requestSessionCompaction.mock.calls.at(-1)?.[1] as { fallback: (id: string) => Promise<unknown> };
-      const result = await deps.fallback("cmp-3");
-      const args = compactEmbeddedPiSession.mock.calls[0]?.[0] as { authProfileId?: string } | undefined;
-      return { ran: compactEmbeddedPiSession.mock.calls.length > 0, account: args?.authProfileId, result };
-    };
+      expect(await runFallback({ authProfileOverride: "anthropic:d2" }, operatorAdminClient)).toMatchObject({
+        ran: true,
+        account: "anthropic:d2",
+      });
 
-    const internalWriteClient = {
-      connect: { scopes: ["operator.write"] },
-    } as unknown as import("./types.js").GatewayClient;
-    const operatorAdminClient = {
-      connect: { scopes: ["operator.admin"] },
-    } as unknown as import("./types.js").GatewayClient;
-    const skipped = { ran: false, result: { ok: false, compacted: false, reason: "account_unavailable" } };
-
-    // Non-operator (internal operator.write) cannot compact on an off-for-agents account (recorded or override),
-    // skips on an invalid override, and for an unplaced session always names the first ready allowed account (never undefined).
-    expect(await runFallback({ lastTurn }, internalWriteClient)).toMatchObject(skipped);
-    expect(await runFallback({ authProfileOverride: "anthropic:d2" }, internalWriteClient)).toMatchObject(skipped);
-    expect(await runFallback({ authProfileOverride: "anthropic:gone" }, internalWriteClient)).toMatchObject(skipped);
-    expect(await runFallback({}, internalWriteClient)).toMatchObject({ ran: true, account: "anthropic:d4" });
-
-    // Operator's own UI connection (operator.admin) may compact on their off-for-agents account.
-    expect(await runFallback({ lastTurn }, operatorAdminClient)).toMatchObject({
-      ran: true,
-      account: "anthropic:d2",
-    });
-    expect(await runFallback({ authProfileOverride: "anthropic:d2" }, operatorAdminClient)).toMatchObject({
-      ran: true,
-      account: "anthropic:d2",
-    });
-
-    // T-1207: the compaction's keys are judged by the same turn as its account pick. The operator's own Compact now is
-    // inside, so an account off for other people's use serves it; any other caller is an unknown turn (outside).
-    const turnOf = async (client: import("./types.js").GatewayClient) => {
-      await runFallback({}, client);
-      return (compactEmbeddedPiSession.mock.calls[0]?.[0] as { turnContext?: unknown } | undefined)?.turnContext;
-    };
-    expect(await turnOf(operatorAdminClient)).toEqual({ unattended: false, outside: false });
-    expect(await turnOf(internalWriteClient)).toEqual({ unattended: false, outside: true });
-  });
+      // T-1207: the compaction's keys are judged by the same turn as its account pick. The operator's own Compact now is
+      // inside, so an account off for other people's use serves it; any other caller is an unknown turn (outside).
+      const turnOf = async (client: import("./types.js").GatewayClient) => {
+        await runFallback({}, client);
+        return (compactEmbeddedPiSession.mock.calls[0]?.[0] as { turnContext?: unknown } | undefined)?.turnContext;
+      };
+      expect(await turnOf(operatorAdminClient)).toEqual({ unattended: false, outside: false });
+      expect(await turnOf(internalWriteClient)).toEqual({ unattended: false, outside: true });
+    },
+  );
 
   it("threads confirmedPins from the pre-compaction check into the separate compactor fallback", async () => {
     compactEmbeddedPiSession.mockResolvedValue({ ok: true, compacted: true });
@@ -307,5 +315,50 @@ describe("chat.compact", () => {
         confirmedPins: ["text:p1", "file:p2"],
       }),
     );
+  });
+
+  it("starts no separate compactor in a thread whose parent's picked account can't be checked", async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "chat-compact-thread-"));
+    const storePath = path.join(dir, "sessions.json");
+    fs.writeFileSync(
+      storePath,
+      JSON.stringify({
+        [SESSION_KEY]: {
+          sessionId: "parent",
+          updatedAt: Date.now(),
+          providerOverride: "anthropic",
+          modelOverride: "claude-x@anthropic:d2",
+        },
+      }),
+    );
+    accounts.store.profiles = {
+      "anthropic:d2": { type: "oauth", provider: "anthropic", access: "tok-d2", refresh: "ref-d2", expires: 9e12 }, // secret-scan-ok: inert fixture
+      "anthropic:key": { type: "api_key", provider: "anthropic", key: "sk-test" }, // secret-scan-ok: inert fixture
+    };
+    accounts.order = ["anthropic:key"];
+    loadSessionEntry.mockReturnValue({
+      cfg: {},
+      storePath,
+      store: {},
+      entry: { sessionId: "session-1", updatedAt: 1, modelProvider: "anthropic", model: "claude-x" },
+      canonicalKey: `${SESSION_KEY}:thread:7`,
+      legacyKey: undefined,
+    });
+    let made: { ok: boolean; reason?: string } | undefined;
+    requestSessionCompaction.mockImplementation(async (_request, deps) => {
+      made = await deps.fallback("cmp-1");
+      return { status: "not_compacted", episodeId: "cmp-1", reason: made?.reason ?? "none" };
+    });
+    setProviderExtensionInstalledStateResolver((_provider, credType) =>
+      credType === undefined || credType === "api_key" ? "installed" : "unknown",
+    );
+    try {
+      await call({ sessionKey: `${SESSION_KEY}:thread:7` });
+      expect(made).toMatchObject({ ok: false, reason: "account_unavailable" });
+      expect(compactEmbeddedPiSession).not.toHaveBeenCalled();
+    } finally {
+      setProviderExtensionInstalledStateResolver(undefined);
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

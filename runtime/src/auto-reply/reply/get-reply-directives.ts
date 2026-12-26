@@ -1,28 +1,51 @@
+import { randomUUID } from "node:crypto";
 import { listAgentEntries } from "../../agents/agent-scope.js";
+import {
+  formatPinnedMissingExtensionRefusal,
+  pinnedMissingExtensionTitle,
+} from "../../agents/auth-profiles/extension-ready.js";
+import { ensureAuthProfileStore } from "../../agents/auth-profiles/store.js";
 import type { ExecToolDefaults } from "../../agents/bash-tools.js";
 import { resolveFastModeState } from "../../agents/fast-mode.js";
+import { pinnedChoiceNeedsSignIn } from "../../agents/model-auth.js";
 import { formatTerminalModelFailureForUser } from "../../agents/model-fallback-failure.js";
 import type { ModelAliasIndex } from "../../agents/model-selection.js";
-import { noModelToRunOnFailure } from "../../agents/no-model-failure.js";
-import type { ResolvedRoute } from "../../agents/routing/router.js";
+import {
+  noModelToRunOnFailure,
+  poolWithoutChatAccountReason,
+  unlistedPickFailure,
+} from "../../agents/no-model-failure.js";
+import { ROUTING_STORE_UNAVAILABLE_POOL_REFUSAL } from "../../agents/routing/pool-fence-seen.js";
+import { formatRemovedPinnedAccountRefusal } from "../../agents/routing/removed-account-refusal.js";
+import { poolRefusalMessageForAudience, type ResolvedRoute } from "../../agents/routing/router.js";
 import { resolveSandboxRuntimeStatus } from "../../agents/sandbox/runtime-status.js";
 import type { SkillCommandSpec } from "../../agents/skills.js";
+import { readTurnUseContextOfRun } from "../../agents/turn-use-context-of-run.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import type { SessionEntry } from "../../config/sessions.js";
 import { normalizeAgentId } from "../../routing/session-key.js";
 import { formatModelSwitchEvent as formatModelSwitchEventText } from "../../sessions/settings-change.js";
+import { isInternalMessageChannel } from "../../utils/message-channel.js";
 import { isNonUserReplyTurn } from "../command-auth.js";
 import { shouldHandleTextCommands } from "../commands-text-routing.js";
 import type { MsgContext, TemplateContext } from "../templating.js";
 import type { ElevatedLevel, ReasoningLevel, ThinkLevel, VerboseLevel } from "../thinking.js";
 import type { GetReplyOptions, ReplyPayload } from "../types.js";
 import { resolveBlockStreamingChunking } from "./block-streaming.js";
+import { isBtwRequestText } from "./btw-command.js";
+import { canUseBasicChannelCommand } from "./command-gates.js";
 import { buildCommandContext } from "./commands-context.js";
 import { type InlineDirectives, parseInlineDirectives } from "./directive-handling.parse.js";
 import { canPersistInternalExecDirective } from "./directive-handling.shared.js";
+import { CONTACT_FAILURE_TEXT, recordContactFailure } from "./failure-reply.js";
 import { applyInlineDirectiveOverrides } from "./get-reply-directives-apply.js";
-import { clearExecInlineDirectives, clearInlineDirectives } from "./get-reply-directives-utils.js";
+import {
+  clearExecInlineDirectives,
+  clearInlineDirectives,
+  keepBasicChannelDirectives,
+} from "./get-reply-directives-utils.js";
 import { defaultGroupActivation, resolveGroupRequireMention } from "./groups.js";
+import { inboundReaderIsContact } from "./inbound-turn-use.js";
 import { CURRENT_MESSAGE_MARKER, stripMentions, stripStructuralPrefixes } from "./mentions.js";
 import { createModelSelectionState, resolveContextTokens } from "./model-selection.js";
 import { formatElevatedUnavailableMessage, resolveElevatedPermissions } from "./reply-elevated.js";
@@ -131,12 +154,19 @@ export async function resolveReplyDirectives(params: {
   defaultProvider: string;
   /** The route's model; undefined when the route names none (no provider connected). */
   defaultModel: string | undefined;
+  /**
+   * The default the chat has once a pick took the account it is on away: a `/model` naming it goes back to it. The two
+   * above when left out.
+   */
+  defaultAfterPick?: { provider: string; model: string | undefined };
   aliasIndex: ModelAliasIndex;
   /** The route the defaults came from, for its per-entry thinking levels. */
   route?: ResolvedRoute;
   provider: string;
   model: string | undefined;
   hasResolvedSentryModelOverride: boolean;
+  /** The reply's model is the one the operator set for this channel. */
+  channelModelApplied?: boolean;
   typing: TypingController;
   opts?: GetReplyOptions;
   skillFilter?: string[];
@@ -168,6 +198,7 @@ export async function resolveReplyDirectives(params: {
     opts,
     skillFilter,
   } = params;
+  const pickDefault = params.defaultAfterPick ?? { provider: defaultProvider, model: defaultModel };
   const agentEntry = listAgentEntries(cfg).find((entry) => normalizeAgentId(entry.id) === normalizeAgentId(agentId));
   let provider = initialProvider;
   let model = initialModel;
@@ -239,7 +270,8 @@ export async function resolveReplyDirectives(params: {
   }
 
   const configuredAliases = rawAliases.filter((alias) => !reservedCommands.has(alias.toLowerCase()));
-  const allowStatusDirective = allowTextCommands && command.isAuthorizedSender;
+  const allowBasicCommands = canUseBasicChannelCommand(command);
+  const allowStatusDirective = allowTextCommands && allowBasicCommands;
   const existingBody = sessionCtx.BodyStripped ?? sessionCtx.Body ?? "";
   let parsedDirectives = directivesDisabled
     ? clearInlineDirectives(commandText)
@@ -288,8 +320,7 @@ export async function resolveReplyDirectives(params: {
         modelAliases: configuredAliases,
       });
       if (directiveOnlyCheck.cleaned.trim().length > 0) {
-        const allowInlineStatus =
-          parsedDirectives.hasStatusDirective && allowTextCommands && command.isAuthorizedSender;
+        const allowInlineStatus = parsedDirectives.hasStatusDirective && allowTextCommands && allowBasicCommands;
         parsedDirectives = allowInlineStatus
           ? {
               ...clearInlineDirectives(parsedDirectives.cleaned),
@@ -301,22 +332,28 @@ export async function resolveReplyDirectives(params: {
   }
   // Use command.isAuthorizedSender (resolved authorization) instead of raw commandAuthorized
   // to ensure inline directives work when commands.allowFrom grants access (e.g., LINE).
+  // Allowed channel senders still keep read-only /model and /status when an owner list is set.
   let directives =
     !directivesDisabled && command.isAuthorizedSender
       ? parsedDirectives
       : directivesDisabled
         ? clearInlineDirectives(commandText)
-        : {
-            ...clearExecInlineDirectives(parsedDirectives),
-            hasThinkDirective: false,
-            hasVerboseDirective: false,
-            hasFastDirective: false,
-            hasReasoningDirective: false,
-            hasStatusDirective: false,
-            hasModelDirective: false,
-            hasQueueDirective: false,
-            queueReset: false,
-          };
+        : allowBasicCommands
+          ? keepBasicChannelDirectives(parsedDirectives, { allowStatusDirective })
+          : {
+              ...clearExecInlineDirectives(parsedDirectives),
+              hasThinkDirective: false,
+              hasVerboseDirective: false,
+              hasFastDirective: false,
+              hasReasoningDirective: false,
+              hasElevatedDirective: false,
+              elevatedLevel: undefined,
+              rawElevatedLevel: undefined,
+              hasStatusDirective: false,
+              hasModelDirective: false,
+              hasQueueDirective: false,
+              queueReset: false,
+            };
   let cleanedBody = directivesDisabled
     ? existingBody || commandText
     : (() => {
@@ -369,6 +406,18 @@ export async function resolveReplyDirectives(params: {
   const elevatedFailures = elevated.failures;
   if (directives.hasElevatedDirective && (!elevatedEnabled || !elevatedAllowed)) {
     typing.cleanup();
+    const trigger = opts?.isSentry ? "heartbeat" : "user";
+    if (
+      isGroup ||
+      !command.isAuthorizedSender ||
+      (!isInternalMessageChannel(command.channel) && !command.senderIsOwner) ||
+      inboundReaderIsContact({ ctx, cfg, sessionKey, sessionCtx, trigger })
+    ) {
+      return {
+        kind: "reply",
+        reply: { text: "Elevated mode is not available here." },
+      };
+    }
     const runtimeSandboxed = resolveSandboxRuntimeStatus({
       cfg,
       sessionKey: ctx.SessionKey,
@@ -391,7 +440,7 @@ export async function resolveReplyDirectives(params: {
     groupResolution,
   });
   const defaultActivation = defaultGroupActivation(requireMention);
-  const resolvedThinkLevel = directives.thinkLevel ?? (sessionEntry?.thinkingLevel as ThinkLevel | undefined);
+  let resolvedThinkLevel = directives.thinkLevel ?? (sessionEntry?.thinkingLevel as ThinkLevel | undefined);
   const resolvedFastMode =
     directives.fastMode ??
     (model
@@ -412,8 +461,9 @@ export async function resolveReplyDirectives(params: {
     directives.reasoningLevel ?? (sessionEntry?.reasoningLevel as ReasoningLevel | undefined) ?? "off";
   const agentReasoningDefault = agentEntry?.reasoningDefault as ReasoningLevel | undefined;
   const hasAgentReasoningDefault = agentReasoningDefault !== undefined;
+  const canUseElevatedDirective = isInternalMessageChannel(command.channel) || command.senderIsOwner === true;
   const resolvedElevatedLevel = elevatedAllowed
-    ? (directives.elevatedLevel ??
+    ? ((canUseElevatedDirective ? directives.elevatedLevel : undefined) ??
       (sessionEntry?.elevatedLevel as ElevatedLevel | undefined) ??
       (agentCfg?.elevatedDefault as ElevatedLevel | undefined) ??
       "on")
@@ -434,6 +484,7 @@ export async function resolveReplyDirectives(params: {
     : undefined;
 
   const modelState = await createModelSelectionState({
+    ...(params.channelModelApplied ? { channelModelApplied: true as const } : {}),
     cfg,
     agentId,
     agentCfg,
@@ -448,28 +499,89 @@ export async function resolveReplyDirectives(params: {
     model,
     hasModelDirective: directives.hasModelDirective,
     hasResolvedSentryModelOverride,
+    ...(opts?.isSentry === true ? { isSentry: true } : {}),
     route,
+    ...(isBtwRequestText(command.commandBodyNormalized) ? { sideQuestion: true } : {}),
   });
   provider = modelState.provider;
-  if (route?.source === "none" && route.poolRefused) {
+  const directTurnOutside = (() => {
+    try {
+      return (
+        readTurnUseContextOfRun({
+          sessionKey,
+          trigger: "user",
+          messageChannel: ctx.OriginatingChannel ?? sessionCtx.Surface ?? sessionCtx.Provider,
+          messageProvider: sessionCtx.Provider,
+          senderIsOwner: command.senderIsOwner,
+          ownerAuthoritySource: command.ownerAuthoritySource,
+        }).outside === true
+      );
+    } catch {
+      return true;
+    }
+  })();
+  // Refused before any run: read by the same rule as a run that failed (`failure-reply.ts`).
+  const refuse = (error: unknown, reason: string, shown = reason): ReplyDirectiveResult => {
     typing.cleanup();
-    return {
-      kind: "reply",
-      reply: { text: route.reason, isError: true },
-    };
+    const contact = inboundReaderIsContact({
+      ctx,
+      cfg,
+      sessionKey,
+      sessionCtx,
+      trigger: opts?.isSentry ? "heartbeat" : "user",
+    });
+    if (contact) {
+      recordContactFailure({ sessionKey, runId: opts?.runId ?? randomUUID(), error, message: reason });
+    }
+    return { kind: "reply", reply: { text: contact ? CONTACT_FAILURE_TEXT : shown, isError: true } };
+  };
+  const refuseForPool = (reason: string): ReplyDirectiveResult =>
+    refuse(undefined, reason, poolRefusalMessageForAudience(reason, directTurnOutside));
+  const directPoolRefusal =
+    route?.source === "none" && route.poolRefused ? route.reason : modelState.poolStoreUnavailableRefusal;
+  if (directPoolRefusal) {
+    return refuseForPool(directPoolRefusal);
   }
   // Nothing names a model: no route (no provider connected), no chat pin, no
   // channel or sentry override. Refuse here, before any directive or command
   // runs against a model and before anything is dispatched, with the terminal
   // failure every other turn path gives (the auth arm, naming no provider).
   if (!modelState.model) {
-    typing.cleanup();
-    return {
-      kind: "reply",
-      reply: { text: formatTerminalModelFailureForUser(noModelToRunOnFailure(cfg)), isError: true },
-    };
+    if (modelState.removedDirectPin) {
+      return refuse(
+        undefined,
+        `⚠️ Pinned account was removed. ${formatRemovedPinnedAccountRefusal(modelState.removedDirectPin.record)}`,
+      );
+    }
+    if (modelState.missingExtensionPin) {
+      const { credential } = modelState.missingExtensionPin;
+      return refuse(
+        undefined,
+        `⚠️ ${pinnedMissingExtensionTitle(credential)}. ${formatPinnedMissingExtensionRefusal(credential)}`,
+      );
+    }
+    if (route?.source === "none" && route.removedAccountRefused) {
+      return refuse(undefined, route.reason);
+    }
+    if (modelState.waitingPickAlone) {
+      const unlisted = unlistedPickFailure({
+        store: ensureAuthProfileStore(undefined, { allowKeychainPrompt: false }),
+        profileId: modelState.waitingPickAlone,
+        turn: { outside: directTurnOutside },
+      });
+      return refuse(unlisted, formatTerminalModelFailureForUser(unlisted));
+    }
+    const failure = noModelToRunOnFailure(cfg, route);
+    const text = formatTerminalModelFailureForUser(failure);
+    // Words that name a pool are the owner's alone.
+    const namesPool = poolWithoutChatAccountReason(route) !== undefined;
+    return refuse(failure, text, namesPool ? poolRefusalMessageForAudience(text, directTurnOutside) : text);
   }
   model = modelState.model;
+  // The chat's level was chosen for its picked model: one that answers in its place runs at its own.
+  if (modelState.standsInForPick) {
+    resolvedThinkLevel = directives.thinkLevel;
+  }
   const resolvedThinkLevelWithDefault =
     resolvedThinkLevel ??
     (await modelState.resolveDefaultThinkingLevel()) ??
@@ -506,7 +618,7 @@ export async function resolveReplyDirectives(params: {
     ["status", "list"].includes(directives.rawModelDirective?.trim().toLowerCase() ?? "");
   const effectiveModelDirective = isModelListAlias ? undefined : directives.rawModelDirective;
 
-  const inlineStatusRequested = hasInlineStatus && allowTextCommands && command.isAuthorizedSender;
+  const inlineStatusRequested = hasInlineStatus && allowTextCommands && allowBasicCommands;
 
   const applyResult = await applyInlineDirectiveOverrides({
     ctx,
@@ -528,8 +640,8 @@ export async function resolveReplyDirectives(params: {
     elevatedEnabled,
     elevatedAllowed,
     elevatedFailures,
-    defaultProvider,
-    defaultModel,
+    defaultProvider: pickDefault.provider,
+    defaultModel: pickDefault.model,
     aliasIndex: params.aliasIndex,
     provider,
     model,
@@ -549,6 +661,21 @@ export async function resolveReplyDirectives(params: {
   provider = applyResult.provider;
   model = applyResult.model;
   contextTokens = applyResult.contextTokens;
+  // A message of commands only that repeats one (`/model x /model y`) gets here with its model just set, after the
+  // chat's own pick was checked: while the pools can't be read, a model that needs a sign-in stops here too.
+  if (
+    route?.poolStoreUnavailableFenced &&
+    directives.hasModelDirective &&
+    !isModelListAlias &&
+    pinnedChoiceNeedsSignIn({
+      provider,
+      profileId: directives.rawModelProfile,
+      store: ensureAuthProfileStore(agentDir, { allowKeychainPrompt: false }),
+      cfg,
+    })
+  ) {
+    return refuseForPool(ROUTING_STORE_UNAVAILABLE_POOL_REFUSAL);
+  }
   const { directiveAck, perMessageQueueMode, perMessageQueueOptions } = applyResult;
   const allowExecDirectiveOverrides =
     command.isAuthorizedSender &&

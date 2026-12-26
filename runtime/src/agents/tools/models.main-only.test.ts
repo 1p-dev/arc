@@ -114,6 +114,57 @@ describe("models — the instance-wide actions are the main agent's", () => {
     });
   }
 
+  it("lets main stop ignoring a model the chat catalogue does not list, such as an embedding model", async () => {
+    const usual = loopbackRequest.getMockImplementation();
+    loopbackRequest.mockImplementation(async (method: string, params: Record<string, unknown>) =>
+      method === "routing.get"
+        ? ({
+            unavailable: [
+              { modelKey: "voyage/example-embed", reason: "operator_ignored" },
+              { modelKey: "google/other-embed", reason: "operator_ignored" },
+            ],
+          } as never)
+        : method === "routing.model.setIgnored"
+          ? ({ changed: true } as never)
+          : usual
+            ? await usual(method, params)
+            : {},
+    );
+    try {
+      for (const [model, modelKey] of [
+        ["voyage/example-embed", "voyage/example-embed"],
+        ["example-embed", "voyage/example-embed"],
+        // As the embedding list names it.
+        ["gemini/other-embed", "google/other-embed"],
+      ]) {
+        await run(MAIN, { action: "unignore", model });
+        expect(loopbackRequest).toHaveBeenCalledWith("routing.model.setIgnored", { modelKey, ignored: false });
+      }
+    } finally {
+      if (usual) {
+        loopbackRequest.mockImplementation(usual);
+      }
+    }
+  });
+
+  it("tells main what ignoring a model stops and what can go on using it", async () => {
+    const usual = loopbackRequest.getMockImplementation();
+    loopbackRequest.mockImplementation(async (method: string, params: Record<string, unknown>) =>
+      method === "routing.model.setIgnored" ? ({ changed: true } as never) : usual ? await usual(method, params) : {},
+    );
+    try {
+      const said = JSON.stringify(await run(MAIN, { action: "ignore", model: "player-one-dev-fake/echo-128k" }));
+      expect(said).toContain("Arc's own chats no longer choose it by themselves, and it can't be picked for them.");
+      expect(said).toContain("It may still be used elsewhere, for example by coding harnesses");
+      expect(said).toContain("manualSelectionAvailable");
+      expect(said).not.toContain("manual selection");
+    } finally {
+      if (usual) {
+        loopbackRequest.mockImplementation(usual);
+      }
+    }
+  });
+
   it("refuses when there is no session key to identify the caller by", async () => {
     const result = await run("", { action: "ignore", model: "player-one-dev-fake/echo-128k" });
     expect(refusal(result)).toMatchObject({ error: "main_agent_only" });

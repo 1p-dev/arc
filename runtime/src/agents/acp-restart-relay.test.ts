@@ -45,7 +45,9 @@ describe("a harness turn resumed after a gateway restart", () => {
     });
     const [sent] = deliver.mock.calls.at(0) ?? [];
     const text = (sent as { input: { text: string } }).input.text;
-    expect(text).toContain("could not be resumed: workstation1-wsl is not connected now. It is held");
+    expect(text).toContain("its harness session is held because it could not be resumed");
+    expect(text).toContain(`Check its chat (${HARNESS}) for the error`);
+    expect(text).not.toContain("workstation1-wsl is not connected now");
     expect(text).not.toContain("Its chat and its work so far are kept");
     relay.dispose();
   });
@@ -74,8 +76,8 @@ describe("a harness turn resumed after a gateway restart", () => {
       input: {
         type: "acp-progress",
         text:
-          "A gateway restart cut lc-harness-55b's turn short, and resuming it failed: ACP runtime backend is not " +
-          "configured. Its chat and its work so far are kept: send it a message to have it carry on.",
+          "A gateway restart cut lc-harness-55b's turn short, and resuming it failed. " +
+          `Its chat and its work so far are kept: send it a message to have it carry on. Check its chat (${HARNESS}) for the error.`,
         data: { event: "error", childSessionKey: HARNESS },
       },
     });
@@ -131,7 +133,7 @@ describe("a harness turn resumed after a gateway restart", () => {
 
     expect(relay).toBeDefined();
     const text = (delivered.deliver.mock.calls.at(-1)?.[0] as { input: { text: string } } | undefined)?.input.text;
-    expect(text).toBe("lc-harness-55b run failed: the account failed");
+    expect(text).toBe(`lc-harness-55b run failed. Check its chat (${HARNESS}) for the error.`);
     relay?.dispose();
   });
 
@@ -150,7 +152,7 @@ describe("a harness turn resumed after a gateway restart", () => {
       data: { phase: "error", error: "the account failed" },
     });
     const text1 = (delivered.deliver.mock.calls.at(-1)?.[0] as { input: { text: string } } | undefined)?.input.text;
-    expect(text1).toBe("coder 1 run failed: the account failed");
+    expect(text1).toBe(`coder 1 run failed. Check its chat (${HARNESS}) for the error.`);
     relay1?.dispose();
 
     const ctrlOnlyEntry = { sessionId: "s-1", updatedAt: 1, spawnedBy: MANAGER, label: "\u202e\u200b\n\t" };
@@ -167,7 +169,7 @@ describe("a harness turn resumed after a gateway restart", () => {
       data: { phase: "error", error: "the account failed" },
     });
     const text2 = (delivered.deliver.mock.calls.at(-1)?.[0] as { input: { text: string } } | undefined)?.input.text;
-    expect(text2).toBe("claude run failed: the account failed");
+    expect(text2).toBe(`claude run failed. Check its chat (${HARNESS}) for the error.`);
     relay2?.dispose();
   });
 });

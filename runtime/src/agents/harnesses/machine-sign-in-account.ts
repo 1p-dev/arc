@@ -18,13 +18,15 @@ import {
   isMachineSignInHome,
   isMachineSignInProvider,
   machineSignInProfileId,
+  machineSignInProviderOfHarness,
 } from "../../canon/machine-sign-in.js";
 import { recordMachineQuotaExhausted, recordMachineQuotaRenewed } from "../../gateway/harness-pool/machine-sessions.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
-import { isMachineSignInCredential } from "../auth-profiles/machine-sign-in-credential.js";
+import { isMachineSignInCredential, seenEmailOf } from "../auth-profiles/machine-sign-in-credential.js";
 import { loadAuthProfileStore, updateAuthProfileStoreWithLock } from "../auth-profiles/store.js";
 import type { AuthProfileStore, MachineSignInCredential } from "../auth-profiles/types.js";
 import { markProfileUsageCooldown } from "../auth-profiles/usage.js";
+import { applyProbedIdentity, confirmMachineSignInIdentity, toldEmailMayAnchor } from "./machine-sign-in-identity.js";
 import type { HarnessSignInChange } from "./types.js";
 
 /**
@@ -32,7 +34,12 @@ import type { HarnessSignInChange } from "./types.js";
  * (setup's, or the Machines tab's) that answered signed in, with the email it showed (kept as seen, not as told). A
  * probe only ever creates a home's missing account: it never changes one that exists, its status, email or switch.
  */
-export type MachineSignInAccountChange = HarnessSignInChange | { kind: "probed"; email?: string };
+export type MachineSignInAccountChange =
+  | HarnessSignInChange
+  /** `gone`: the probe answered, and showed no sign-in there. */
+  | { kind: "probed"; email?: string; gone?: true }
+  /** The operator confirmed the sign-in a probe saw as the account's identity (`confirmMachineSignInIdentity`). */
+  | { kind: "confirmed" };
 
 const log = createSubsystemLogger("agents/machine-sign-in-account");
 
@@ -88,6 +95,8 @@ function nextStatus(
       return change.status;
     case "told":
       return change.status ?? current;
+    case "confirmed":
+      return current;
     case "resting":
     case "plan":
       // A limit or a plan comes only from the provider answering the sign-in: it works, unless already marked otherwise.
@@ -143,6 +152,29 @@ export function applyMachineSignIn(
   if (existing && !isMachineSignInCredential(existing)) {
     return false;
   }
+  // Whether the last probe that answered found a sign-in there is a mark of its own: the email seen before stays, since
+  // it is what tells which account this is.
+  if (change.kind === "probed" && change.gone) {
+    if (!existing || existing.metadata?.[MACHINE_SIGN_IN_METADATA.signInGone] === "1") {
+      return false;
+    }
+    store.profiles[profileId] = {
+      ...existing,
+      metadata: { ...existing.metadata, [MACHINE_SIGN_IN_METADATA.signInGone]: "1" },
+    };
+    return true;
+  }
+  if (
+    change.kind === "probed" &&
+    toldEmail(change.email) &&
+    existing?.metadata?.[MACHINE_SIGN_IN_METADATA.signInGone]
+  ) {
+    const { [MACHINE_SIGN_IN_METADATA.signInGone]: _back, ...metadata } = existing.metadata;
+    store.profiles[profileId] = { ...existing, metadata };
+    // The rest of what the probe saw, on the account without the mark.
+    applyMachineSignIn(store, params);
+    return true;
+  }
   // A probe makes a home's missing account, never the account's own home's. On an account that exists it only keeps
   // the email it saw (`seenEmail`): never its status, its told email or its switch.
   if (change.kind === "probed" && !existing && !home) {
@@ -150,13 +182,26 @@ export function applyMachineSignIn(
   }
   if (change.kind === "probed" && existing) {
     const seen = toldEmail(change.email);
-    if (!seen || existing.metadata?.[MACHINE_SIGN_IN_METADATA.seenEmail] === seen) {
+    if (!seen) {
       return false;
     }
-    store.profiles[profileId] = {
-      ...existing,
-      metadata: { ...existing.metadata, [MACHINE_SIGN_IN_METADATA.seenEmail]: seen },
-    };
+    const probed = applyProbedIdentity(existing, seen, now);
+    if (probed.event === "unchanged") {
+      return false;
+    }
+    if (probed.event === "adopted-other" || probed.event === "drifted" || probed.event === "drift-cleared") {
+      // Never the addresses: which account, and what the probe did to its identity.
+      log.warn(`evt=${accountLogEventPrefix(provider)}-identity profile=${profileId} result=${probed.event}`);
+    }
+    store.profiles[profileId] = probed.account;
+    return true;
+  }
+  if (change.kind === "confirmed") {
+    const confirmed = existing ? confirmMachineSignInIdentity(existing) : undefined;
+    if (!confirmed || JSON.stringify(confirmed) === JSON.stringify(existing)) {
+      return false;
+    }
+    store.profiles[profileId] = confirmed;
     return true;
   }
   const status = nextStatus(existing?.status, change);
@@ -181,9 +226,14 @@ export function applyMachineSignIn(
     }
   }
   let email = existing?.email;
-  if (change.kind === "told" && change.email) {
+  // A told email sets the anchor only while no probe has checked it: never an agent's word over what the computer showed.
+  if (change.kind === "told" && change.email && toldEmailMayAnchor(existing)) {
     email = change.email;
     metadata[MACHINE_SIGN_IN_METADATA.emailTold] = "1";
+  }
+  if (!existing) {
+    // Every account made from now on has its email as its identity anchor.
+    metadata[MACHINE_SIGN_IN_METADATA.identityAnchored] = "1";
   }
   const probedEmail = change.kind === "probed" ? toldEmail(change.email) : undefined;
   if (probedEmail) {
@@ -315,6 +365,33 @@ export async function recordMachineSignIn(
     log.warn(
       `evt=${eventPrefix}-unwritten profile=${profileId} error=${error instanceof Error ? error.name : "Error"}`,
     );
+    return undefined;
+  }
+}
+
+/**
+ * The identity anchor of a harness's sign-in on a computer (its account's email), for a session's target at its start.
+ * Only an email a probe saw there: a told one may be corrected by the first probe, and a chat started on it would then
+ * read as started on another account. None when the store keeps no account there yet, or none was seen. Never throws.
+ */
+export function machineSignInAnchorEmail(params: {
+  harness: string;
+  nodeId: string;
+  home?: string;
+}): string | undefined {
+  const provider = machineSignInProviderOfHarness(params.harness);
+  if (!provider) {
+    return undefined;
+  }
+  try {
+    const account = machineSignInAccountOf(
+      loadAuthProfileStore(),
+      { nodeId: params.nodeId, ...(params.home ? { home: params.home } : {}) },
+      provider,
+    );
+    const email = account?.email;
+    return email && seenEmailOf(account) === email.trim().toLowerCase() ? email : undefined;
+  } catch {
     return undefined;
   }
 }

@@ -3,6 +3,7 @@ import { listAcpSessionEntries } from "../../acp/runtime/session-meta.js";
 import { HARNESS_NAME_PATTERN } from "../../agents/harness-scope.js";
 import { listHarnessSidekickComputers } from "../../agents/harnesses/machine-sign-in-usage.js";
 import { DEFAULT_ACCOUNT_POOL_ID, normalizeAccountPoolId, readAccountPool } from "../../agents/routing/pools-store.js";
+import { readRunOperatorText } from "../../agents/run-operator-text.js";
 import { InvalidCursorError } from "../../backup/paging.js";
 import { isBillingPhrase } from "../../canon/billing-phrase.js";
 import { harnessDefinitionOf } from "../../canon/harnesses/index.js";
@@ -32,11 +33,13 @@ import { readEffectiveHarnessPoolForSession, readHarnessOverview } from "../harn
 import { writeHarnessBinding } from "../harness-pool/pool-binding.js";
 import { writeHarnessSetting } from "../harness-pool/reporting-store.js";
 import { signInHomeStore } from "../harness-pool/sign-in-home-store.js";
+import { confirmSignInIdentity } from "../harness-pool/sign-in-identity-confirm.js";
 import { defaultHarnessPoolViewDeps, readHarnessPoolView } from "../harness-pool/view.js";
 import { ErrorCodes, errorShape } from "../protocol/index.js";
-import { isOperatorCaller } from "./agent-config-writer.js";
+import { isInternalLoopbackToolCaller, isOperatorCaller, isOwnerOperatorCaller } from "./agent-config-writer.js";
+import { resetHarnessSettingsHandler } from "./harness-settings-reset.js";
 import { listMergedNodes } from "./nodes-merged.js";
-import type { GatewayRequestHandler, GatewayRequestHandlers } from "./types.js";
+import type { GatewayClient, GatewayRequestHandler, GatewayRequestHandlers } from "./types.js";
 
 /**
  * The Admin Harnesses page's read of one harness's pool (`harness-pool/view.ts`): its routing rule, its own list of
@@ -47,10 +50,14 @@ import type { GatewayRequestHandler, GatewayRequestHandlers } from "./types.js";
  * account (at a place in the list, or the end), take one out, set the order. Anyone with the method may make them,
  * except that an account that can bill goes in only with the operator's yes: their own add from the page, which is
  * recorded as their yes, or their Allow on the `harness-pool` card an agent raises (applied in the gateway, not here).
+ * And an edit that moves an account that can bill ahead of one that cannot is the operator's too: an agent's is refused
+ * (`bills_first`), and the tool asks on a card.
  *
  * And its two settings (`harness-pool/reporting.ts`): whether its sessions report to its maker, and load its maker's
  * connectors (`harnesses.settings.set`: on, off, or back to the default, off). The page sets them
  * for the operator; the `harness_pools` tool only on the operator's own message in the turn, checked in the tool.
+ *
+ * And the reset of stored settings that are damaged (`harnesses.settings.reset`, `harness-settings-reset.ts`).
  */
 
 function isTrashed(sessionKey: string, sessionId: string): boolean {
@@ -130,6 +137,7 @@ const editHandler =
       const outcome = editHarnessPool({
         harness,
         edit,
+        ...(operator ? {} : { asksToPutAhead: true }),
         // The operator's own add is their yes, for how the page showed the account billing (`phrase`, when it sends it)
         // and any explicit cross-project confirmation (`confirmOtherProject: true`); anyone else's add of an account
         // that can bill or belongs to another project is refused here, and an agent asks on a card instead.
@@ -157,6 +165,7 @@ const editHandler =
           ...(!neutralOtherProject && outcome.provider ? { provider: outcome.provider } : {}),
           ...(!neutralOtherProject && outcome.label ? { label: outcome.label } : {}),
           ...(!neutralOtherProject && outcome.fingerprint ? { fingerprint: outcome.fingerprint } : {}),
+          ...(outcome.ahead ? { ahead: outcome.ahead, accounts: outcome.accounts, before: outcome.before } : {}),
         };
         const message = neutralOtherProject
           ? `${edit.action === "add" ? edit.profileId : "This account"} belongs to another project and requires the operator's approval on a card.`
@@ -213,12 +222,12 @@ const setSetting: GatewayRequestHandler = async ({ params, respond, client }) =>
 
   // Unified binding fields (D-1203): poolId, routingProfile (Mode 1), quotaHoldPercent (Mode 2).
   // Global harness bindings alter payer/routing/quota boundaries across sessions, so direct RPC
-  // mutations require trusted operator provenance (`isOperatorCaller`); agents request binding
+  // mutations require owner operator provenance (`isOwnerOperatorCaller`); agents request binding
   // changes via a `harness-binding` operator confirmation card (`harness_pools` action="set").
   const hasBindingPatch =
     params.poolId !== undefined || params.routingProfile !== undefined || params.quotaHoldPercent !== undefined;
   if (hasBindingPatch) {
-    if (!isOperatorCaller(client)) {
+    if (!isOwnerOperatorCaller(client)) {
       respond(
         false,
         {
@@ -366,6 +375,24 @@ const setSetting: GatewayRequestHandler = async ({ params, respond, client }) =>
     respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, problem ?? "harnesses.settings.set: bad params"));
     return;
   }
+  const requestedRunId = typeof params.requestedRunId === "string" ? params.requestedRunId.trim() : undefined;
+  const authorizedLoopbackOperatorTurn =
+    isInternalLoopbackToolCaller(client) && Boolean(requestedRunId && readRunOperatorText(requestedRunId));
+  if (!isOwnerOperatorCaller(client) && !authorizedLoopbackOperatorTurn) {
+    respond(
+      false,
+      {
+        code: "operator_only",
+        harness,
+      },
+      errorShape(
+        ErrorCodes.INVALID_REQUEST,
+        `Changing ${definition.displayName}'s ${setting} setting requires the operator's own connection or a turn started by the operator's own message.`,
+        { details: { code: "operator_only" } },
+      ),
+    );
+    return;
+  }
   try {
     writeHarnessSetting(harness, setting, value);
     log.info(
@@ -377,8 +404,23 @@ const setSetting: GatewayRequestHandler = async ({ params, respond, client }) =>
   }
 };
 
+function isHarnessReadCaller(client: GatewayClient | null | undefined): boolean {
+  return isOperatorCaller(client) || isInternalLoopbackToolCaller(client);
+}
+
 function buildQuotaHandler(mode: "get" | "refresh"): GatewayRequestHandler {
-  return async ({ params, respond, context }) => {
+  return async ({ params, respond, client, context }) => {
+    if (mode === "refresh" && !isOwnerOperatorCaller(client)) {
+      respond(
+        false,
+        undefined,
+        errorShape(ErrorCodes.INVALID_REQUEST, "Refreshing machine quota requires the operator's own connection.", {
+          details: { code: "operator_only" },
+        }),
+      );
+      return;
+    }
+    const redactSignInDetails = mode === "get" && !isHarnessReadCaller(client);
     const harness = harnessOf(params);
     const definition = harness ? harnessDefinitionOf(harness) : undefined;
     if (!harness || !definition) {
@@ -445,9 +487,10 @@ function buildQuotaHandler(mode: "get" | "refresh"): GatewayRequestHandler {
       const thresholdPercent = readHarnessQuotaHoldPercent(harness);
       const nodes = await listMergedNodes(context?.nodeRegistry);
       const pairedComputers = nodes.filter((node) => isPairedComputer(node));
-      const matchedNodes = nodeIdFilter
-        ? pairedComputers.filter((node) => node.nodeId === nodeIdFilter)
-        : pairedComputers;
+      const matchedNodes =
+        !redactSignInDetails && nodeIdFilter
+          ? pairedComputers.filter((node) => node.nodeId === nodeIdFilter)
+          : pairedComputers;
       // One snapshot per sign-in: the account's own home on each computer, and each home of its own an agent uses
       // there (POSIX only), as its `home:<name>` store.
       const homesByNode = new Map<string, string[]>();
@@ -480,7 +523,7 @@ function buildQuotaHandler(mode: "get" | "refresh"): GatewayRequestHandler {
           ];
         })
         .toSorted((a, b) => Number(b.online) - Number(a.online) || a.displayName.localeCompare(b.displayName));
-      if (nodeIdFilter && machines.length === 0) {
+      if (!redactSignInDetails && nodeIdFilter && machines.length === 0) {
         const storeId = defaultMachineQuotaStoreId();
         machines.push({
           nodeId: nodeIdFilter,
@@ -496,13 +539,16 @@ function buildQuotaHandler(mode: "get" | "refresh"): GatewayRequestHandler {
           }),
         });
       }
+      const returnedMachines = redactSignInDetails
+        ? machines.map(({ online, quota }) => ({ online, quota }))
+        : machines;
       respond(
         true,
         {
           harness,
           now,
           hold: { thresholdPercent },
-          machines,
+          machines: returnedMachines,
           ...(refreshOutcome ? refreshOutcome : {}),
         },
         undefined,
@@ -515,10 +561,23 @@ function buildQuotaHandler(mode: "get" | "refresh"): GatewayRequestHandler {
 
 export const harnessesHandlers: GatewayRequestHandlers = {
   "harnesses.settings.set": setSetting,
+  "harnesses.settings.reset": resetHarnessSettingsHandler,
   "harnesses.pool.add": editHandler("harnesses.pool.add"),
   "harnesses.pool.remove": editHandler("harnesses.pool.remove"),
   "harnesses.pool.order": editHandler("harnesses.pool.order"),
-  "harnesses.signIns.list": async ({ params, respond, context }) => {
+  "harnesses.signIns.list": async ({ params, respond, client, context }) => {
+    if (!isHarnessReadCaller(client)) {
+      respond(
+        false,
+        undefined,
+        errorShape(
+          ErrorCodes.INVALID_REQUEST,
+          "Reading harness sign-ins requires an operator or internal tool connection.",
+          { details: { code: "operator_only" } },
+        ),
+      );
+      return;
+    }
     const rawHarness = params.harness;
     if (
       rawHarness !== undefined &&
@@ -549,7 +608,17 @@ export const harnessesHandlers: GatewayRequestHandlers = {
       respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, String(err)));
     }
   },
-  "harnesses.signIns.refresh": async ({ params, respond, context }) => {
+  "harnesses.signIns.refresh": async ({ params, respond, client, context }) => {
+    if (!isOwnerOperatorCaller(client)) {
+      respond(
+        false,
+        undefined,
+        errorShape(ErrorCodes.INVALID_REQUEST, "Refreshing harness sign-ins requires the operator's own connection.", {
+          details: { code: "operator_only" },
+        }),
+      );
+      return;
+    }
     const rawHarness = params.harness;
     if (
       rawHarness !== undefined &&
@@ -624,9 +693,60 @@ export const harnessesHandlers: GatewayRequestHandlers = {
       respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, String(err)));
     }
   },
+  "harnesses.signIns.confirmIdentity": async ({ params, respond, client }) => {
+    // Only the operator confirms who a sign-in is: an agent (loopback, API key, test client) is asked to raise it.
+    if (!isOperatorCaller(client)) {
+      respond(
+        false,
+        { code: "needs_operator_confirmation", requiresConfirmation: true },
+        errorShape(
+          ErrorCodes.INVALID_REQUEST,
+          "Confirming which account a machine sign-in is requires the operator's own connection.",
+        ),
+      );
+      return;
+    }
+    const harness = harnessOf(params);
+    const machine = typeof params.machine === "string" ? params.machine.trim().toLowerCase() : "";
+    const storeId = typeof params.storeId === "string" ? params.storeId.trim().toLowerCase() : "";
+    if (!harness || !machine || !storeId) {
+      respond(
+        false,
+        undefined,
+        errorShape(
+          ErrorCodes.INVALID_REQUEST,
+          "harnesses.signIns.confirmIdentity requires harness, machine, and storeId",
+        ),
+      );
+      return;
+    }
+    try {
+      const outcome = await confirmSignInIdentity({ harness, machine, storeId });
+      if (!outcome.ok) {
+        respond(false, { code: outcome.code }, errorShape(ErrorCodes.INVALID_REQUEST, outcome.message));
+        return;
+      }
+      log.info(`evt=harness-sign-in-identity-confirmed harness=${harness} machine=${machine} store=${storeId}`);
+      respond(true, { ok: true }, undefined);
+    } catch (err) {
+      respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, String(err)));
+    }
+  },
   "harnesses.quota.get": buildQuotaHandler("get"),
   "harnesses.quota.refresh": buildQuotaHandler("refresh"),
-  "harnesses.overview.get": async ({ params, respond, context }) => {
+  "harnesses.overview.get": async ({ params, respond, client, context }) => {
+    if (!isHarnessReadCaller(client)) {
+      respond(
+        false,
+        undefined,
+        errorShape(
+          ErrorCodes.INVALID_REQUEST,
+          "Reading harness overview requires an operator or internal tool connection.",
+          { details: { code: "operator_only" } },
+        ),
+      );
+      return;
+    }
     const rawAgentId = params.agentId;
     if (rawAgentId !== undefined && typeof rawAgentId !== "string") {
       respond(
@@ -653,7 +773,19 @@ export const harnessesHandlers: GatewayRequestHandlers = {
       respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, String(err)));
     }
   },
-  "harnesses.pool.effective": async ({ params, respond }) => {
+  "harnesses.pool.effective": async ({ params, respond, client }) => {
+    if (!isHarnessReadCaller(client)) {
+      respond(
+        false,
+        undefined,
+        errorShape(
+          ErrorCodes.INVALID_REQUEST,
+          "Reading a session's effective harness pool requires an operator or internal tool connection.",
+          { details: { code: "operator_only" } },
+        ),
+      );
+      return;
+    }
     const sessionKey = typeof params.sessionKey === "string" ? params.sessionKey.trim() : "";
     const harness = harnessOf(params);
     if (!sessionKey) {
@@ -679,7 +811,19 @@ export const harnessesHandlers: GatewayRequestHandlers = {
       respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, String(err)));
     }
   },
-  "harnesses.pool.get": async ({ params, respond, context }) => {
+  "harnesses.pool.get": async ({ params, respond, client, context }) => {
+    if (!isHarnessReadCaller(client)) {
+      respond(
+        false,
+        undefined,
+        errorShape(
+          ErrorCodes.INVALID_REQUEST,
+          "Reading a harness pool requires an operator or internal tool connection.",
+          { details: { code: "operator_only" } },
+        ),
+      );
+      return;
+    }
     const harness = typeof params.harness === "string" ? params.harness.trim().toLowerCase() : "";
     if (!HARNESS_NAME_PATTERN.test(harness)) {
       respond(

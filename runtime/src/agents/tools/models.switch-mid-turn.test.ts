@@ -121,6 +121,15 @@ describe("models switch, mid-turn", () => {
     expect(result.appliesNow).toBe(false);
   });
 
+  it("answers a harness chat's refused effort as a refusal, in the harness's words", async () => {
+    const sentence = "Effort not changed: GitHub Copilot CLI takes no effort setting.";
+    answerNextPatch(async () => {
+      throw new Error(sentence);
+    });
+    const result = await run(WORKER, { action: "switch", thinkingLevel: "low" });
+    expect(result).toMatchObject({ status: "error", error: "switch_refused", message: sentence, switched: null });
+  });
+
   it("does not offer a refused switch", async () => {
     const handler = vi.fn(() => ({ accepted: true as const }));
     registerRunModelSwitch([WORKER], handler);

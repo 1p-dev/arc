@@ -59,6 +59,20 @@ vi.mock("./auth-profiles/place-moving-session.js", async (importOriginal) => {
   return { ...actual, placeMovingSession: moverSpies.placeMovingSession };
 });
 
+// Off for every other case: the provider then allows moves between its accounts, as its real catalogue file does.
+const oneAccountProvider = vi.hoisted(() => ({ id: undefined as string | undefined }));
+
+vi.mock("../catalog/curated-models.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../catalog/curated-models.js")>();
+  return {
+    ...actual,
+    curatedProviderAccount: (provider: string) => {
+      const account = actual.curatedProviderAccount(provider);
+      return provider === oneAccountProvider.id ? { ...account, noAccountRotation: true as const } : account;
+    },
+  };
+});
+
 type PlanOwnStopMatcher = typeof import("./auth-profiles/plan-own-stop.js").planOwnStopMatcher;
 const planStopSpies = vi.hoisted(() => ({
   planOwnStopMatcher: vi.fn<PlanOwnStopMatcher>(),
@@ -294,6 +308,7 @@ async function runAutoPinnedRotationCase(params: {
   sessionKey: string;
   runId: string;
   authProfileIdSource?: "auto" | "user";
+  keepSessionAccount?: true;
 }) {
   runEmbeddedAttemptMock.mockReset();
   return withAgentWorkspace(async ({ agentDir, workspaceDir }) => {
@@ -305,6 +320,7 @@ async function runAutoPinnedRotationCase(params: {
       sessionKey: params.sessionKey,
       runId: params.runId,
       authProfileIdSource: params.authProfileIdSource,
+      ...(params.keepSessionAccount ? { keepSessionAccount: true } : {}),
     });
 
     expect(runEmbeddedAttemptMock).toHaveBeenCalledTimes(2);
@@ -705,7 +721,7 @@ describe("runEmbeddedPiAgent auth profile rotation", () => {
       rescueTesting.setRefreshForTest(refresh as never);
       try {
         mockFailedThenSuccessfulAttempt(
-          "Authentication failed for openai. Reconnect this provider under Admin → Accounts.",
+          "Authentication failed for openai. Reconnect this provider under Admin → Accounts & Pools.",
         );
         await runAutoPinnedOpenAiTurn({
           agentDir,
@@ -1654,6 +1670,101 @@ describe("runEmbeddedPiAgent auth profile rotation", () => {
     });
   });
 
+  it.each([true, false])(
+    "names usage-limited accounts by their stand-ins only in a sandboxed session (sandboxed: %s)",
+    async (sandboxed) => {
+      await withTimedAgentWorkspace(async ({ agentDir, workspaceDir, now }) => {
+        await writeAuthStore(agentDir, {
+          usageStats: {
+            "openai:p1": { lastUsed: 1, usageCooldownUntil: now + 60 * 60 * 1000, usageCooldownReason: "5h-limit" },
+            "openai:p2": { lastUsed: 2, usageCooldownUntil: now + 60 * 60 * 1000, usageCooldownReason: "5h-limit" },
+          },
+        });
+        const base = makeConfig();
+        const config = sandboxed
+          ? {
+              ...base,
+              agents: { ...base.agents, defaults: { ...base.agents?.defaults, sandbox: { mode: "all" as const } } },
+            }
+          : base;
+        const error = await runEmbeddedPiAgentInline({
+          sessionId: "session:test",
+          sessionKey: "agent:test:resting-accounts",
+          // The operator's own turn: an outside one is told no account at all.
+          senderIsOwner: true,
+          ownerAuthoritySource: "connection",
+          sessionFile: path.join(workspaceDir, "session.jsonl"),
+          workspaceDir,
+          agentDir,
+          config,
+          prompt: "hello",
+          provider: "openai",
+          model: "mock-1",
+          authProfileIdSource: "auto",
+          timeoutMs: 5_000,
+          runId: "run:resting-accounts",
+        }).then(
+          () => undefined,
+          (err: unknown) => err as Error,
+        );
+        const said = String(error?.message);
+        expect(said).toMatch(/usage limit/);
+        if (sandboxed) {
+          expect(said).not.toMatch(/\bp1\b|\bp2\b/);
+          expect(said).toMatch(/openai:acct-[0-9a-f]+/);
+        } else {
+          expect(said).toMatch(/\bp1\b|\bp2\b/);
+        }
+        expect(runEmbeddedAttemptMock).not.toHaveBeenCalled();
+      });
+    },
+  );
+
+  it.each([true, false])(
+    "names no account id when the picked account's extension is not installed (sandboxed: %s)",
+    async (sandboxed) => {
+      const extensionReady = await import("./auth-profiles/extension-ready.js");
+      const absent = vi.spyOn(extensionReady, "isAbsentDirectSubscriptionProfile").mockReturnValue(true);
+      try {
+        await withTimedAgentWorkspace(async ({ agentDir, workspaceDir }) => {
+          await writeAuthStore(agentDir);
+          const base = makeConfig();
+          const config = sandboxed
+            ? {
+                ...base,
+                agents: { ...base.agents, defaults: { ...base.agents?.defaults, sandbox: { mode: "all" as const } } },
+              }
+            : base;
+          const error = await runEmbeddedPiAgentInline({
+            sessionId: "session:test",
+            sessionKey: "agent:test:missing-extension",
+            senderIsOwner: true,
+            ownerAuthoritySource: "connection",
+            sessionFile: path.join(workspaceDir, "session.jsonl"),
+            workspaceDir,
+            agentDir,
+            config,
+            prompt: "hello",
+            provider: "openai",
+            model: "mock-1",
+            authProfileId: "openai:p1",
+            authProfileIdSource: "user",
+            timeoutMs: 5_000,
+            runId: "run:missing-extension",
+          }).then(
+            () => undefined,
+            (err: unknown) => err as Error,
+          );
+          expect(error?.message).toContain("extension is not installed");
+          expect(error?.message).not.toContain("openai:p1");
+          expect(runEmbeddedAttemptMock).not.toHaveBeenCalled();
+        });
+      } finally {
+        absent.mockRestore();
+      }
+    },
+  );
+
   it("can probe one cooldowned profile when transient cooldown probe is explicitly allowed", async () => {
     await withTimedAgentWorkspace(async ({ agentDir, workspaceDir, now }) => {
       await writeAuthStore(agentDir, {
@@ -2147,16 +2258,130 @@ describe("runEmbeddedPiAgent auth profile rotation", () => {
       expect(placementSpies.persistSessionLastTurn.mock.calls[0]?.[0]).toMatchObject({ authProfileId: "openai:p2" });
     });
 
-    it("keeps no move, and asks the placer nothing, for a rotation on a failure that is not a limit", async () => {
+    it("moves a run with its own model to the next account, and writes nothing on the chat's row", async () => {
+      await runAutoPinnedRotationCase({
+        errorMessage: "429 rate limit exceeded",
+        sessionKey: "agent:test:own-model-limit",
+        runId: "run:own-model-limit",
+        keepSessionAccount: true,
+      });
+      expect(placementSpies.persistSessionAccountMove).not.toHaveBeenCalled();
+      expect(placementSpies.persistSessionLastTurn.mock.calls[0]?.[0]).toMatchObject({ authProfileId: "openai:p2" });
+      expect(placementSpies.persistSessionLastTurn.mock.calls[0]?.[0]?.accountMovedFrom).toBeUndefined();
+    });
+
+    describe("where the provider allows no move between accounts", () => {
+      beforeEach(() => {
+        oneAccountProvider.id = "openai";
+        runEmbeddedAttemptMock.mockReset();
+      });
+      afterEach(() => {
+        oneAccountProvider.id = undefined;
+      });
+
+      it("ends the turn at the placed account's limit, and asks no other account", async () => {
+        await withAgentWorkspace(async ({ agentDir, workspaceDir }) => {
+          await writeAuthStore(agentDir);
+          mockFailedThenSuccessfulAttempt("429 rate limit exceeded");
+          await runAutoPinnedOpenAiTurn({
+            agentDir,
+            workspaceDir,
+            sessionKey: "agent:test:one-account-limit",
+            runId: "run:one-account-limit",
+          });
+          await expectProfileP2UsageUnchanged(agentDir);
+        });
+        expect(runEmbeddedAttemptMock).toHaveBeenCalledTimes(1);
+        expect(placementSpies.persistSessionAccountMove).not.toHaveBeenCalled();
+      });
+
+      it("starts no turn on another account while the placed one is at its limit", async () => {
+        await withAgentWorkspace(async ({ agentDir, workspaceDir }) => {
+          await writeAuthStore(agentDir, {
+            usageStats: {
+              "openai:p1": { lastUsed: 1, usageCooldownUntil: Date.now() + 60 * 60 * 1000 },
+              "openai:p2": { lastUsed: 2 },
+            },
+          });
+          await expect(
+            runAutoPinnedOpenAiTurn({
+              agentDir,
+              workspaceDir,
+              sessionKey: "agent:test:one-account-resting",
+              runId: "run:one-account-resting",
+            }),
+          ).rejects.toThrow();
+          await expectProfileP2UsageUnchanged(agentDir);
+        });
+        expect(runEmbeddedAttemptMock).not.toHaveBeenCalled();
+      });
+
+      it("still moves on when the account's sign-in is refused", async () => {
+        await runAutoPinnedRotationCase({
+          errorMessage: "403 terminated",
+          sessionKey: "agent:test:one-account-refused",
+          runId: "run:one-account-refused",
+        });
+        expect(placementSpies.persistSessionLastTurn.mock.calls[0]?.[0]).toMatchObject({ authProfileId: "openai:p2" });
+      });
+    });
+
+    it("keeps the chat on the account that answered after a failure that is not a limit, and asks the placer nothing", async () => {
       moverSpies.placeMovingSession.mockClear();
       await runAutoPinnedRotationCase({
         errorMessage: "403 terminated",
         sessionKey: "agent:test:not-a-limit",
         runId: "run:not-a-limit",
       });
-      expect(placementSpies.persistSessionLastTurn.mock.calls[0]?.[0]?.accountMovedFrom).toBeUndefined();
+      expect(placementSpies.persistSessionLastTurn.mock.calls[0]?.[0]).toMatchObject({
+        accountMovedFrom: "openai:p1",
+        accountMoveCause: "unavailable",
+        authProfileId: "openai:p2",
+      });
+      // Nothing is written as the run leaves the account: only an answer moves the chat.
       expect(placementSpies.persistSessionAccountMove).not.toHaveBeenCalled();
       expect(moverSpies.placeMovingSession).not.toHaveBeenCalled();
+    });
+
+    it("writes that move at the new account's first answer, while the turn still works", async () => {
+      runEmbeddedAttemptMock.mockReset();
+      let writtenDuringTurn = 0;
+      await withAgentWorkspace(async ({ agentDir, workspaceDir }) => {
+        await writeAuthStore(agentDir);
+        runEmbeddedAttemptMock
+          .mockImplementationOnce(async (rawParams) => {
+            (rawParams as { onTurnPersisted?: () => void }).onTurnPersisted?.();
+            return makeAttempt({
+              assistantTexts: [],
+              lastAssistant: buildAssistant({ stopReason: "error", errorMessage: "403 terminated" }),
+            });
+          })
+          .mockImplementationOnce(async (rawParams) => {
+            const { onProviderPromptTokens } = rawParams as { onProviderPromptTokens?: (count: number) => void };
+            onProviderPromptTokens?.(100);
+            onProviderPromptTokens?.(200);
+            writtenDuringTurn = placementSpies.persistSessionAccountMove.mock.calls.length;
+            return makeAttempt({
+              assistantTexts: ["ok"],
+              lastAssistant: buildAssistant({ stopReason: "stop", content: [{ type: "text", text: "ok" }] }),
+            });
+          });
+        await runAutoPinnedOpenAiTurn({
+          agentDir,
+          workspaceDir,
+          sessionKey: "agent:test:busy-overload",
+          runId: "run:busy-overload",
+        });
+      });
+      expect(writtenDuringTurn).toBe(1);
+      expect(placementSpies.persistSessionAccountMove).toHaveBeenCalledTimes(1);
+      expect(placementSpies.persistSessionAccountMove.mock.calls[0]?.[0]).toMatchObject({
+        from: "openai:p1",
+        to: "openai:p2",
+        cause: "unavailable",
+      });
+      // Written already, so the turn's end writes no second move.
+      expect(placementSpies.persistSessionLastTurn.mock.calls[0]?.[0]?.accountMovedFrom).toBeUndefined();
     });
 
     it("asks the placer where to go when the run leaves its account", async () => {
@@ -2250,6 +2475,391 @@ describe("runEmbeddedPiAgent auth profile rotation", () => {
       expect(runEmbeddedAttemptMock).toHaveBeenCalledTimes(2);
       expect(placementSpies.persistSessionLastTurn).toHaveBeenCalledTimes(1);
       expect(placementSpies.persistSessionLastTurn.mock.calls[0]?.[0]?.authProfileId).toBe("openai:p3");
+    });
+  });
+
+  describe("accounts switched off for the turn's kind", () => {
+    type RunParams = Parameters<typeof runEmbeddedPiAgentInline>[0];
+    const OUTSIDER = { senderIsOwner: false } satisfies Partial<RunParams>;
+    const OWNER = { senderIsOwner: true, ownerAuthoritySource: "connection" } satisfies Partial<RunParams>;
+    const SCHEDULED = { trigger: "cron" } satisfies Partial<RunParams>;
+
+    /**
+     * One turn over the accounts of `allowed`, tried in that order: true for one that may serve what `use` names, false
+     * for one switched off for it. Those in `onlyWhenPicked` are not on for Chat. Answers the accounts the turn was
+     * sent on.
+     */
+    async function accountsAsked(params: {
+      use: "othersUse" | "unattendedUse" | "arcUse";
+      allowed: Record<string, boolean>;
+      onlyWhenPicked?: readonly string[];
+      poolId?: string;
+      turn: Partial<RunParams>;
+    }): Promise<Array<string | undefined>> {
+      const ids = Object.keys(params.allowed);
+      await withAgentWorkspace(async ({ agentDir, workspaceDir }) => {
+        if (params.poolId) {
+          const { writeAccountPool } = await import("./routing/pools-store.js");
+          writeAccountPool({
+            id: params.poolId,
+            name: "Account Use Pool",
+            isDefault: false,
+            accountOrder: ids,
+            strategy: { kind: "inherit" },
+          });
+        }
+        await fs.writeFile(
+          path.join(agentDir, "auth-profiles.json"),
+          JSON.stringify({
+            version: 1,
+            profiles: Object.fromEntries(
+              ids.map((id) => [id, { type: "api_key", provider: "openai", key: `test-${id}` }]),
+            ),
+            order: { openai: ids },
+            ...(params.onlyWhenPicked
+              ? {
+                  accountPlace: Object.fromEntries(
+                    ids.map((id) => [id, params.onlyWhenPicked?.includes(id) ? "not_routable" : "routable"]),
+                  ),
+                }
+              : {}),
+            [params.use]: Object.fromEntries(
+              ids.map((id) => [id, { allowed: params.allowed[id], by: "operator", at: "2026-12-01T00:00:00.000Z" }]),
+            ),
+          }),
+        );
+        await runEmbeddedPiAgentInline({
+          sessionId: "session:test",
+          sessionKey: "agent:test:account-use",
+          sessionFile: path.join(workspaceDir, "session.jsonl"),
+          workspaceDir,
+          agentDir,
+          config: makeConfig(),
+          prompt: "hello",
+          provider: "openai",
+          model: "mock-1",
+          timeoutMs: 5_000,
+          runId: "run:account-use",
+          ...(params.poolId ? { poolId: params.poolId } : {}),
+          ...params.turn,
+        });
+      });
+      return runEmbeddedAttemptMock.mock.calls.map(
+        ([attempt]) => (attempt as { authProfileId?: string }).authProfileId,
+      );
+    }
+
+    it.each([
+      ["in the accounts' own order", {}],
+      ["kept from an earlier turn", { authProfileId: "openai:p1", authProfileIdSource: "auto" }],
+      ["picked for the chat", { authProfileId: "openai:p1", authProfileIdSource: "user" }],
+    ] as const)(
+      "answers an outside message on the next allowed account when the first is off for others: %s",
+      async (_name, chosen) => {
+        mockSingleSuccessfulAttempt();
+
+        const asked = await accountsAsked({
+          use: "othersUse",
+          allowed: { "openai:p1": false, "openai:p2": true },
+          turn: { ...OUTSIDER, ...chosen },
+        });
+
+        expect(asked).toEqual(["openai:p2"]);
+      },
+    );
+
+    it("leaves an account that is off for others out when an allowed one reaches its limit", async () => {
+      moverSpies.placeMovingSession.mockClear();
+      mockFailedThenSuccessfulAttempt("429 rate limit exceeded");
+
+      const asked = await accountsAsked({
+        use: "othersUse",
+        allowed: { "openai:p1": true, "openai:p2": false, "openai:p3": true },
+        turn: { ...OUTSIDER, authProfileId: "openai:p1", authProfileIdSource: "auto" },
+      });
+
+      expect(asked).toEqual(["openai:p1", "openai:p3"]);
+      expect(moverSpies.placeMovingSession.mock.calls.at(-1)?.[0].among).toEqual(["openai:p3"]);
+    });
+
+    it("refuses an outside message, and asks no account, when every account is off for others", async () => {
+      await expect(
+        accountsAsked({
+          use: "othersUse",
+          allowed: { "openai:p1": false, "openai:p2": false },
+          turn: OUTSIDER,
+        }),
+      ).rejects.toMatchObject({ name: "FailoverError", reason: "no_usable_account", code: "not_for_others" });
+
+      expect(runEmbeddedAttemptMock).not.toHaveBeenCalled();
+    });
+
+    describe("with accounts that are only when picked", () => {
+      const PICKED = { authProfileId: "openai:p1", authProfileIdSource: "user" } satisfies Partial<RunParams>;
+      const BOTH = ["openai:p1", "openai:p2"];
+      const PICKED_FIRST = { "openai:p1": false, "openai:p2": true };
+      const PICKED_LAST = { "openai:p2": true, "openai:p1": false };
+
+      it.each([
+        ["an outside message", "first", "othersUse", OUTSIDER, PICKED_FIRST, "not_for_others"],
+        ["an outside message", "last", "othersUse", OUTSIDER, PICKED_LAST, "not_for_others"],
+        ["a scheduled turn", "first", "unattendedUse", SCHEDULED, PICKED_FIRST, "not_for_unattended"],
+        ["a scheduled turn", "last", "unattendedUse", SCHEDULED, PICKED_LAST, "not_for_unattended"],
+      ] as const)(
+        "refuses %s, and asks no other account, when the picked one, %s in the order, is off for it",
+        async (_name, _place, use, turn, allowed, code) => {
+          await expect(
+            accountsAsked({ use, allowed, onlyWhenPicked: BOTH, turn: { ...turn, ...PICKED } }),
+          ).rejects.toMatchObject({ name: "FailoverError", reason: "no_usable_account", code });
+
+          expect(runEmbeddedAttemptMock).not.toHaveBeenCalled();
+        },
+      );
+
+      it.each([
+        ["first", PICKED_FIRST],
+        ["last", PICKED_LAST],
+      ] as const)(
+        "refuses it in a named pool with the same reason, the picked one %s in the pool",
+        async (_place, allowed) => {
+          await expect(
+            accountsAsked({
+              use: "othersUse",
+              allowed,
+              onlyWhenPicked: BOTH,
+              poolId: "pool-account-use",
+              turn: { ...OUTSIDER, ...PICKED },
+            }),
+          ).rejects.toMatchObject({ name: "FailoverError", reason: "no_usable_account", code: "not_for_others" });
+
+          expect(runEmbeddedAttemptMock).not.toHaveBeenCalled();
+        },
+      );
+
+      it.each([
+        ["with no pool", PICKED_FIRST, {}],
+        ["with no pool, the picked one last", PICKED_LAST, {}],
+        ["in a named pool", PICKED_FIRST, { poolId: "pool-account-use" }],
+      ] as const)(
+        "refuses the owner's own message with the picked account's reason when it is off in Arc: %s",
+        async (_name, allowed, pool) => {
+          await expect(
+            accountsAsked({ use: "arcUse", allowed, onlyWhenPicked: BOTH, turn: { ...OWNER, ...PICKED }, ...pool }),
+          ).rejects.toMatchObject({
+            name: "FailoverError",
+            reason: "no_usable_account",
+            code: "not_used_in_arc",
+            profileId: "openai:p1",
+          });
+
+          expect(runEmbeddedAttemptMock).not.toHaveBeenCalled();
+        },
+      );
+
+      it("answers the owner's own message on an account that is on for Chat when the picked one is off in Arc", async () => {
+        mockSingleSuccessfulAttempt();
+
+        const asked = await accountsAsked({
+          use: "arcUse",
+          allowed: { ...PICKED_FIRST, "openai:p3": true },
+          onlyWhenPicked: BOTH,
+          turn: { ...OWNER, ...PICKED },
+        });
+
+        expect(asked).toEqual(["openai:p3"]);
+      });
+
+      it("answers an outside message on another account that is on for Chat and allowed", async () => {
+        mockSingleSuccessfulAttempt();
+
+        const asked = await accountsAsked({
+          use: "othersUse",
+          allowed: { ...PICKED_FIRST, "openai:p3": true },
+          onlyWhenPicked: BOTH,
+          turn: { ...OUTSIDER, ...PICKED },
+        });
+
+        expect(asked).toEqual(["openai:p3"]);
+      });
+
+      it.each([
+        ["an outside message", "othersUse", OUTSIDER, "not_for_others"],
+        ["a scheduled turn", "unattendedUse", SCHEDULED, "not_for_unattended"],
+        [
+          "a scheduled turn whose job names the account",
+          "unattendedUse",
+          {
+            ...SCHEDULED,
+            authProfileId: "openai:p1",
+            authProfileIdSource: "auto",
+            allowedProfileIds: ["openai:p1", "openai:p2"],
+          },
+          "not_for_unattended",
+        ],
+      ] as const)(
+        "refuses %s when no account was picked for the chat and the first in the order is off for it",
+        async (_name, use, turn, code) => {
+          await expect(
+            accountsAsked({
+              use,
+              allowed: PICKED_FIRST,
+              onlyWhenPicked: BOTH,
+              turn: turn as Partial<RunParams>,
+            }),
+          ).rejects.toMatchObject({ name: "FailoverError", reason: "no_usable_account", code });
+
+          expect(runEmbeddedAttemptMock).not.toHaveBeenCalled();
+        },
+      );
+
+      it("answers an outside message on the first account in the order when it is allowed and none was picked", async () => {
+        mockSingleSuccessfulAttempt();
+
+        const asked = await accountsAsked({
+          use: "othersUse",
+          allowed: PICKED_LAST,
+          onlyWhenPicked: BOTH,
+          turn: OUTSIDER,
+        });
+
+        expect(asked).toEqual(["openai:p2"]);
+      });
+
+      it("answers the owner's own message on the account he picked", async () => {
+        mockSingleSuccessfulAttempt();
+
+        const asked = await accountsAsked({
+          use: "othersUse",
+          allowed: PICKED_LAST,
+          onlyWhenPicked: BOTH,
+          turn: { ...OWNER, ...PICKED },
+        });
+
+        expect(asked).toEqual(["openai:p1"]);
+      });
+    });
+
+    it("runs a scheduled turn on the next allowed account when the first is off for unattended work", async () => {
+      mockSingleSuccessfulAttempt();
+
+      const asked = await accountsAsked({
+        use: "unattendedUse",
+        allowed: { "openai:p1": false, "openai:p2": true },
+        turn: SCHEDULED,
+      });
+
+      expect(asked).toEqual(["openai:p2"]);
+    });
+
+    it("answers the owner's own message on the first account, though it is off for others", async () => {
+      mockSingleSuccessfulAttempt();
+
+      const asked = await accountsAsked({
+        use: "othersUse",
+        allowed: { "openai:p1": false, "openai:p2": true },
+        turn: OWNER,
+      });
+
+      expect(asked).toEqual(["openai:p1"]);
+    });
+
+    describe("operator-picked router model", () => {
+      const ROUTER_CONNECTION = "cliproxy:default";
+      const SYNCED_ACCOUNT = "anthropic:via:cliproxy:a1";
+      const POOL_ID = "pool-router-pick";
+
+      async function runRouterPickTurn(params: {
+        turn: Partial<RunParams>;
+        syncedOffForOthers?: boolean;
+      }): Promise<Array<string | undefined>> {
+        await withAgentWorkspace(async ({ agentDir, workspaceDir }) => {
+          const cfg = makeConfig();
+          const { writeAccountPool } = await import("./routing/pools-store.js");
+          writeAccountPool({
+            id: POOL_ID,
+            name: "Router Pick Pool",
+            isDefault: false,
+            accountOrder: [SYNCED_ACCOUNT],
+            strategy: { kind: "inherit" },
+          });
+          await fs.writeFile(
+            path.join(agentDir, "auth-profiles.json"),
+            JSON.stringify({
+              version: 1,
+              profiles: {
+                [ROUTER_CONNECTION]: { type: "api_key", provider: "cliproxy", key: "test-router-key" },
+                [SYNCED_ACCOUNT]: {
+                  type: "api_key",
+                  provider: "anthropic",
+                  key: "test-copy-key",
+                  accountKind: "subscription",
+                  servedModels: ["claude-sonnet-5"],
+                  servedKinds: ["chat"],
+                  via: {
+                    adapter: "cliproxy",
+                    connectionProfileId: ROUTER_CONNECTION,
+                    prefix: "a1",
+                    ref: "ref-a1",
+                    label: "CLIProxyAPI",
+                  },
+                },
+              },
+              ...(params.syncedOffForOthers
+                ? {
+                    othersUse: {
+                      [SYNCED_ACCOUNT]: { allowed: false, by: "operator", at: "2026-12-01T00:00:00.000Z" },
+                    },
+                  }
+                : {}),
+            }),
+          );
+          await runEmbeddedPiAgentInline({
+            sessionId: "session:router-pick",
+            sessionKey: "agent:test:router-pick",
+            sessionFile: path.join(workspaceDir, "session.jsonl"),
+            workspaceDir,
+            agentDir,
+            config: cfg,
+            prompt: "hello",
+            provider: "cliproxy",
+            model: "unlisted-router-model",
+            poolId: POOL_ID,
+            timeoutMs: 5_000,
+            runId: "run:router-pick",
+            ...params.turn,
+          });
+        });
+        return runEmbeddedAttemptMock.mock.calls.map(
+          ([attempt]) => (attempt as { authProfileId?: string }).authProfileId,
+        );
+      }
+
+      it("answers the operator's pick on the router's connection when no synced account serves that model", async () => {
+        mockSingleSuccessfulAttempt();
+
+        const asked = await runRouterPickTurn({
+          turn: { ...OWNER, operatorPickedModel: true },
+        });
+
+        expect(asked).toEqual([ROUTER_CONNECTION]);
+      });
+
+      it("asks no account for the same turn without the operator's model pick flag", async () => {
+        await expect(runRouterPickTurn({ turn: OWNER })).rejects.toThrow();
+
+        expect(runEmbeddedAttemptMock).not.toHaveBeenCalled();
+      });
+
+      it("does not use the router's connection on an outside turn when a synced account behind it is off for others", async () => {
+        await expect(
+          runRouterPickTurn({
+            turn: { ...OUTSIDER, operatorPickedModel: true },
+            syncedOffForOthers: true,
+          }),
+        ).rejects.toThrow();
+
+        expect(runEmbeddedAttemptMock).not.toHaveBeenCalled();
+      });
     });
   });
 });

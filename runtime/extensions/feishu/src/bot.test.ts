@@ -360,7 +360,7 @@ describe("handleFeishuMessage ACP routing", () => {
     expect(mockSendMessageFeishu).toHaveBeenCalledWith(
       expect.objectContaining({
         to: "chat:oc_dm",
-        text: expect.stringContaining("runtime unavailable"),
+        text: "Configured ACP binding is unavailable right now. Please try again.",
       }),
     );
   });

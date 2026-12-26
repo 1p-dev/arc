@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { copilotDeviceSignIn } from "../../../extensions/github-copilot/device-sign-in.js";
+import type { TurnOrigin } from "../../sessions/message-origin.js";
 import type { GatewayClient } from "./types.js";
 
 /**
@@ -16,6 +17,13 @@ const mocks = vi.hoisted(() => ({
   start: vi.fn(),
   status: vi.fn(),
   append: vi.fn(async (_params: Record<string, unknown>) => ({ ok: true })),
+  completeDeviceSignIn: vi.fn(),
+  providerRowsOf: vi.fn((): Array<{ id: string; enabled: boolean }> => []),
+  askTurnOn: vi.fn(async () => ({ ok: true as const, approvalId: "card-1", note: "asked" })),
+  readRunTurnOrigin: vi.fn((): TurnOrigin => ({ origin: "operator", passedOn: false })),
+  readTurnOrigin: vi.fn((): TurnOrigin => ({ origin: "operator", passedOn: false })),
+  resolvePrincipal: vi.fn(() => "local" as const),
+  complete: undefined as undefined | ((finish: Record<string, unknown>) => Promise<Record<string, unknown>>),
   onEnd: undefined as undefined | ((view: Record<string, unknown>, starter: string) => void),
 }));
 
@@ -25,15 +33,33 @@ vi.mock("../../agents/auth-profiles/device-sign-in.js", () => ({
   deviceSignInStatus: mocks.status,
   liveDeviceSignInDeps: (
     _hook: unknown,
-    _complete: unknown,
+    complete: (finish: Record<string, unknown>) => Promise<Record<string, unknown>>,
     onEnd?: (view: Record<string, unknown>, starter: string) => void,
   ) => {
+    mocks.complete = complete;
     mocks.onEnd = onEnd;
     return {};
   },
 }));
-vi.mock("../../agents/auth-profiles/device-sign-in-store.js", () => ({ completeDeviceSignIn: vi.fn() }));
-vi.mock("../../agents/auth-profiles/oauth-connect-trail.js", () => ({ recordOAuthConnectStart: vi.fn() }));
+vi.mock("../../agents/auth-profiles/device-sign-in-store.js", () => ({
+  completeDeviceSignIn: mocks.completeDeviceSignIn,
+}));
+vi.mock("../../agents/providers/provider-switch.js", () => ({
+  providerRowsOf: mocks.providerRowsOf,
+}));
+vi.mock("../../agents/tools/provider-turn-on-card.js", () => ({
+  askOperatorToTurnOnAfterConnect: mocks.askTurnOn,
+}));
+vi.mock("../../agents/turn-origin.js", () => ({
+  readRunTurnOrigin: mocks.readRunTurnOrigin,
+  readTurnOrigin: mocks.readTurnOrigin,
+}));
+vi.mock("../../agents/policy/local-resource-principal.js", () => ({
+  resolveAgentLocalResourcePrincipal: mocks.resolvePrincipal,
+}));
+vi.mock("../../agents/auth-profiles/oauth-connect-trail.js", () => ({
+  recordOAuthConnectStart: vi.fn(),
+}));
 vi.mock("../system-entry.js", () => ({ appendSystemEntryInSessionLane: mocks.append }));
 // The own-account hook (Player One AI) is tested on the full route, in onboard.sign-in-routes.test.ts.
 vi.mock("../player-one-plans-own-account.js", () => ({
@@ -56,12 +82,14 @@ const VIEW = {
 const RUNTIME = { connect: {}, internal: { allowCronCreatedBy: true } } as unknown as GatewayClient;
 const BROWSER = { connect: {} } as unknown as GatewayClient;
 
-function start(profileId: unknown, starter = "operator") {
+function start(profileId: unknown, starter = "operator", extra?: { isOperator?: boolean; runId?: string }) {
   return startProviderDeviceSignIn({
     provider: "github-copilot",
     deviceSignIn: copilotDeviceSignIn,
     profileId,
     starter,
+    ...(extra?.isOperator !== undefined ? { isOperator: extra.isOperator } : {}),
+    ...(extra?.runId !== undefined ? { runId: extra.runId } : {}),
     respond: vi.fn(),
     log: undefined as never,
     onAccountChanged: () => {},
@@ -70,7 +98,13 @@ function start(profileId: unknown, starter = "operator") {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mocks.complete = undefined;
   mocks.onEnd = undefined;
+  mocks.providerRowsOf.mockReturnValue([]);
+  mocks.askTurnOn.mockResolvedValue({ ok: true, approvalId: "card-1", note: "asked" });
+  mocks.readRunTurnOrigin.mockReturnValue({ origin: "operator", passedOn: false });
+  mocks.readTurnOrigin.mockReturnValue({ origin: "operator", passedOn: false });
+  mocks.resolvePrincipal.mockReturnValue("local");
 });
 
 describe("who a sign-in belongs to", () => {
@@ -94,6 +128,7 @@ describe("onboard.oauth.start for a device sign-in provider", () => {
       deviceSignIn: copilotDeviceSignIn,
       profileId: undefined,
       starter: "operator",
+      isOperator: true,
       respond,
       log: undefined as never,
       onAccountChanged: () => {},
@@ -130,7 +165,12 @@ describe("onboard.oauth.start for a device sign-in provider", () => {
     mocks.start.mockResolvedValue({ ok: true, signIn: VIEW });
     await start(undefined, "agent:agent:main:chat-1");
     expect(mocks.start.mock.calls[0]?.[0]).toMatchObject({ starter: "agent:agent:main:chat-1" });
-    const card = mocks.append.mock.calls[0]?.[0] as { sessionKey: string; type: string; text: string; data: unknown };
+    const card = mocks.append.mock.calls[0]?.[0] as {
+      sessionKey: string;
+      type: string;
+      text: string;
+      data: unknown;
+    };
     expect(card).toMatchObject({
       sessionKey: "agent:main:chat-1",
       type: PROVIDER_SIGN_IN_ENTRY_TYPE,
@@ -147,11 +187,170 @@ describe("onboard.oauth.start for a device sign-in provider", () => {
 
     // How it ended reaches the same card, with the GitHub login and no code.
     mocks.onEnd?.({ ...VIEW, status: "done", login: "octocat", profileId: "github-copilot:octocat" }, "agent:x");
-    const end = mocks.append.mock.calls[1]?.[0] as { sessionKey: string; text: string; data: Record<string, unknown> };
+    const end = mocks.append.mock.calls[1]?.[0] as {
+      sessionKey: string;
+      text: string;
+      data: Record<string, unknown>;
+    };
     expect(end.sessionKey).toBe("agent:main:chat-1");
     expect(end.data).toMatchObject({ signInId: "boot.1.uuid", status: "done", login: "octocat" });
     expect(end.data).not.toHaveProperty("userCode");
     expect(end.text).toContain("octocat");
+  });
+
+  it("settles chat beside the free trial for a sign-in an agent started, and not for the operator's own", async () => {
+    mocks.start.mockResolvedValue({ ok: true, signIn: VIEW });
+    mocks.completeDeviceSignIn.mockResolvedValue({ ok: false, code: "x", error: "x" });
+    for (const [starter, settles] of [
+      ["agent:agent:main:chat-1", true],
+      ["runtime", true],
+      ["app:store:notes", true],
+      ["operator", false],
+    ] as const) {
+      await start(undefined, starter);
+      await mocks.complete?.({ tokens: {} });
+      expect(typeof mocks.completeDeviceSignIn.mock.calls.at(-1)?.[0].settleNewAccount, starter).toBe(
+        settles ? "function" : "undefined",
+      );
+    }
+  });
+
+  it("keeps a switched-off provider or account off for an agent sign-in and raises a non-blocking turn-on card with captured origin", async () => {
+    mocks.start.mockResolvedValue({ ok: true, signIn: VIEW });
+    mocks.providerRowsOf.mockReturnValue([{ id: "github-copilot", enabled: false }]);
+    mocks.readRunTurnOrigin.mockReturnValue({ origin: "operator", passedOn: false });
+    mocks.completeDeviceSignIn.mockResolvedValue({
+      ok: true,
+      profileId: "github-copilot:octocat",
+      outcome: "reconnected",
+      created: false,
+      expiresAt: 0,
+      login: "octocat",
+      accountStayedOff: true,
+    });
+    await start("github-copilot:octocat", "agent:agent:main:chat-1", { isOperator: false, runId: "run-start-1" });
+    // Change the live reader before completion to confirm start-time origin was captured.
+    mocks.readRunTurnOrigin.mockReturnValue({ origin: "hook", passedOn: true });
+    mocks.readTurnOrigin.mockReturnValue({ origin: "hook", passedOn: true });
+
+    const outcome = await mocks.complete?.({
+      tokens: { access: "a", refresh: "r", expires: 1 }, // secret-scan-ok: synthetic fixture
+      originProfileId: "github-copilot:octocat",
+    });
+    expect(mocks.completeDeviceSignIn).toHaveBeenCalledWith(expect.objectContaining({ preserveOperatorDisable: true }));
+    expect(mocks.askTurnOn).toHaveBeenCalledWith(
+      {
+        providerId: "github-copilot",
+        profileId: "github-copilot:octocat",
+        providerStayedOff: true,
+        accountStayedOff: true,
+        savedKind: "sign_in",
+      },
+      {
+        sessionKey: "agent:main:chat-1",
+        agentId: "main",
+        runId: "run-start-1",
+        operatorDeviceTurn: {
+          sessionKey: "agent:main:chat-1",
+          agentId: "main",
+          runId: "run-start-1",
+          origin: { origin: "operator", passedOn: false },
+        },
+        sandboxed: false,
+      },
+    );
+    expect(outcome).toMatchObject({
+      ok: true,
+      providerStayedOff: true,
+      accountStayedOff: true,
+      turnOnApprovalId: "card-1",
+    });
+
+    mocks.onEnd?.(
+      {
+        ...VIEW,
+        status: "done",
+        login: "octocat",
+        profileId: "github-copilot:octocat",
+        providerStayedOff: true,
+        accountStayedOff: true,
+        turnOnApprovalId: "card-1",
+      },
+      "agent:agent:main:chat-1",
+    );
+    const doneCard = mocks.append.mock.calls.at(-1)?.[0] as {
+      text: string;
+      data: Record<string, unknown>;
+    };
+    expect(doneCard.text).toContain("The GitHub Copilot sign-in was saved (octocat) as github-copilot:octocat.");
+    expect(doneCard.text).not.toContain("connected");
+    expect(doneCard.text).toContain("stayed off; an approval card in this chat asks whether to turn them back on.");
+    expect(doneCard.data).toMatchObject({
+      providerStayedOff: true,
+      accountStayedOff: true,
+      turnOnApprovalId: "card-1",
+    });
+  });
+
+  it("respects explicit isOperator authority independently of starter string", async () => {
+    mocks.start.mockResolvedValue({ ok: true, signIn: VIEW });
+    mocks.completeDeviceSignIn.mockResolvedValue({
+      ok: true,
+      profileId: "github-copilot:octocat",
+      outcome: "reconnected",
+      created: false,
+      expiresAt: 0,
+      login: "octocat",
+      accountStayedOff: true,
+    });
+    // Non-operator caller with default starter still preserves operator disable.
+    await start("github-copilot:octocat", "operator", { isOperator: false });
+    await mocks.complete?.({
+      tokens: { access: "a", refresh: "r", expires: 1 }, // secret-scan-ok: synthetic fixture
+      originProfileId: "github-copilot:octocat",
+    });
+    expect(mocks.completeDeviceSignIn).toHaveBeenCalledWith(expect.objectContaining({ preserveOperatorDisable: true }));
+
+    // Operator-authorized app starter lifts operator disable without raising a chat card.
+    mocks.completeDeviceSignIn.mockClear();
+    mocks.completeDeviceSignIn.mockResolvedValue({
+      ok: true,
+      profileId: "github-copilot:octocat",
+      outcome: "reconnected",
+      created: false,
+      expiresAt: 0,
+      login: "octocat",
+    });
+    await start("github-copilot:octocat", "app:store:owner-app", { isOperator: true });
+    await mocks.complete?.({
+      tokens: { access: "a", refresh: "r", expires: 1 }, // secret-scan-ok: synthetic fixture
+      originProfileId: "github-copilot:octocat",
+    });
+    expect(mocks.completeDeviceSignIn).toHaveBeenCalledWith(
+      expect.not.objectContaining({ preserveOperatorDisable: true }),
+    );
+    expect(mocks.askTurnOn).not.toHaveBeenCalled();
+  });
+
+  it("does not preserve an account disable or raise a card for the operator's own sign-in", async () => {
+    mocks.start.mockResolvedValue({ ok: true, signIn: VIEW });
+    mocks.completeDeviceSignIn.mockResolvedValue({
+      ok: true,
+      profileId: "github-copilot:octocat",
+      outcome: "reconnected",
+      created: false,
+      expiresAt: 0,
+      login: "octocat",
+    });
+    await start("github-copilot:octocat", "operator", { isOperator: true });
+    await mocks.complete?.({
+      tokens: { access: "a", refresh: "r", expires: 1 }, // secret-scan-ok: synthetic fixture
+      originProfileId: "github-copilot:octocat",
+    });
+    expect(mocks.completeDeviceSignIn).toHaveBeenCalledWith(
+      expect.not.objectContaining({ preserveOperatorDisable: true }),
+    );
+    expect(mocks.askTurnOn).not.toHaveBeenCalled();
   });
 
   it("answers a start the runtime refused as a failed start, in its words", async () => {
@@ -162,6 +361,7 @@ describe("onboard.oauth.start for a device sign-in provider", () => {
       deviceSignIn: copilotDeviceSignIn,
       profileId: undefined,
       starter: "operator",
+      isOperator: true,
       respond,
       log: undefined as never,
       onAccountChanged: () => {},

@@ -7,10 +7,12 @@ import type { SessionEntry } from "../../config/sessions/types.js";
 import { placeHarnessAccount } from "../../gateway/harness-pool/place.js";
 import { DEFAULT_ACCOUNT_POOL_ID, DEFAULT_ACCOUNT_POOL_NAME, writeAccountPool } from "../routing/pools-store.js";
 import { setRoutingDbPathForTests } from "../routing/store.js";
+import { clearRestingAccountsForTests, noteAccountResting } from "./account-rest.js";
 import { moveColdSessionAccount, placeMovingSession, settleSessionAccountForTurn } from "./place-moving-session.js";
 import { placeSessionAccount, resolvePlacementStrategy, type SessionPlacementDeps } from "./place-session-account.js";
 import { RecentPlacements } from "./placement-recent.js";
 import type { PlacementWhy } from "./placer.js";
+import { selectAuthProfile } from "./select.js";
 import type { AuthProfileStore } from "./types.js";
 
 const NOW = 1_796_900_000_000;
@@ -385,6 +387,72 @@ describe("per-pool placement override (T-1210)", () => {
     ).toBeUndefined();
     expect(spreadRow.authProfileOverride).toBe("anthropic:d1");
     expect(spreadRow.authProfileMove).toBeUndefined();
+  });
+});
+
+describe("the account a chat keeps while its router rests one after a provider overload", () => {
+  const MODEL = "claude-opus-5-5";
+  const deps = makeDeps({ [A2]: 43, [D1]: 10 });
+
+  beforeEach(() => {
+    seedPools("fill");
+    noteAccountResting({ profileId: A2, modelId: MODEL, until: NOW + MIN, now: NOW });
+  });
+  afterEach(() => {
+    clearRestingAccountsForTests();
+  });
+
+  /** A turn starts: the account written on the chat, and the one that answers. */
+  function turn(row: SessionEntry, now = NOW, { cold = true, store = buildStore() } = {}) {
+    settleSessionAccountForTurn({
+      entry: row,
+      store,
+      provider: "anthropic",
+      modelId: MODEL,
+      poolId: "g1",
+      coldMove: { cacheColdAt: cold ? now - MIN : now + MIN },
+      now,
+      deps,
+    });
+    const answers = selectAuthProfile({
+      store,
+      provider: "anthropic",
+      preferredProfile: row.authProfileOverride,
+      preferredSource: row.authProfileOverrideSource,
+      modelId: MODEL,
+      poolId: "g1",
+      now,
+      chooseMove: (among) => placeMovingSession({ store, provider: "anthropic", among, poolId: "g1", now, deps }),
+    }).profileId;
+    return { keeps: row.authProfileOverride, answers };
+  }
+
+  it("is the next one for a quiet chat, which stays there once the rest is over, quiet or not", () => {
+    const row = sessionRow({ authProfileOverride: A2, authProfileOverrideSource: "auto" });
+    expect(turn(row)).toEqual({ keeps: D1, answers: D1 });
+    expect(row.authProfileMove).toEqual({ from: A2, to: D1, at: NOW, cause: "unavailable" });
+    expect(turn(row, NOW + MIN, { cold: false })).toEqual({ keeps: D1, answers: D1 });
+    expect(turn(row, NOW + HOUR)).toEqual({ keeps: D1, answers: D1 });
+  });
+
+  it("is the next one for a chat that starts in that minute, and the pool's first for one that starts after", () => {
+    expect(turn(sessionRow())).toEqual({ keeps: D1, answers: D1 });
+    expect(turn(sessionRow(), NOW + MIN)).toEqual({ keeps: A2, answers: A2 });
+  });
+
+  it("is the one a person picked, untouched: another answers in that minute alone", () => {
+    const row = sessionRow({ authProfileOverride: A2, authProfileOverrideSource: "user" });
+    const before = structuredClone(row);
+    expect(turn(row)).toEqual({ keeps: A2, answers: D1 });
+    expect(row).toEqual(before);
+    expect(turn(row, NOW + MIN)).toEqual({ keeps: A2, answers: A2 });
+  });
+
+  it("is left again once it is at its own limit", () => {
+    const row = sessionRow({ authProfileOverride: D1, authProfileOverrideSource: "auto" });
+    row.authProfileMove = { from: A2, to: D1, at: NOW, cause: "unavailable" };
+    const store = buildStore({ usageStats: { [D1]: { usageCooldownUntil: NOW + HOUR } } });
+    expect(turn(row, NOW + MIN, { store })).toEqual({ keeps: A2, answers: A2 });
   });
 });
 

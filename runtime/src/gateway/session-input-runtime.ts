@@ -391,7 +391,7 @@ export async function deliverSandboxOwnerNudgeSessionInput(
     isAcpSessionKey(sessionKey) ||
     isA2aHostedSessionKeyShape(sessionKey) ||
     (chatType !== "direct" && chatType !== "group" && chatType !== "channel") ||
-    readAgentJailStatus(parsedKey.agentId) !== "jailed" ||
+    readAgentJailStatus(parsedKey.agentId, { sessionKey }) !== "jailed" ||
     delivery?.deliver !== true ||
     !delivery.channel ||
     !isDeliverableMessageChannel(delivery.channel) ||

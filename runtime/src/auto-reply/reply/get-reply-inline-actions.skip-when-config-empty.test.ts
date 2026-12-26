@@ -8,6 +8,13 @@ import type { TypingController } from "./typing.js";
 
 const handleCommandsMock = vi.fn();
 const getChannelPluginMock = vi.fn();
+const toolExecuteMock = vi.fn();
+const recordCardMock = vi.hoisted(() => vi.fn(async (_params: Record<string, unknown>) => ({ ok: true })));
+vi.mock("../../gateway/chat-request-failure.js", () => ({ persistChatRequestFailureInSessionLane: recordCardMock }));
+
+vi.mock("../../agents/player-one-tools.runtime.js", () => ({
+  createPlayerOneTools: () => [{ name: "probe", execute: toolExecuteMock }],
+}));
 
 vi.mock("./commands.runtime.js", () => ({
   handleCommands: (...args: unknown[]) => handleCommandsMock(...args),
@@ -316,5 +323,80 @@ describe("handleInlineActions", () => {
         }),
       }),
     );
+  });
+
+  it.each([
+    ["the owner what failed", true, "❌ tool exploded"],
+    ["an outside contact that the command is owner-only", false, "Only the owner can run /probe here."],
+  ])("tells %s when a skill command's tool fails", async (_name, owner, told) => {
+    recordCardMock.mockClear();
+    toolExecuteMock.mockReset();
+    toolExecuteMock.mockRejectedValue(new Error("tool exploded"));
+    const body = "/probe now";
+    const result = await handleInlineActions(
+      createHandleInlineActionsInput({
+        ctx: buildTestCtx({ Body: body, CommandBody: body, SessionOwnerAuthority: owner }),
+        typing: createTypingController(),
+        cleanedBody: body,
+        command: {
+          isAuthorizedSender: true,
+          ...(owner ? { senderIsOwner: true, ownerAuthoritySource: "session-stamp" as const } : {}),
+          rawBodyNormalized: body,
+          commandBodyNormalized: body,
+        },
+        overrides: {
+          allowTextCommands: true,
+          sessionKey: "agent:main:main",
+          cfg: { commands: { text: true } },
+          skillCommands: [
+            {
+              name: "probe",
+              skillName: "probe",
+              description: "Probe",
+              dispatch: { kind: "tool", toolName: "probe", argMode: "raw" },
+            },
+          ],
+        },
+      }),
+    );
+    expect(result).toEqual({ kind: "reply", reply: { text: expect.stringContaining(told) } });
+    expect(toolExecuteMock).toHaveBeenCalledTimes(owner ? 1 : 0);
+    expect(recordCardMock).toHaveBeenCalledTimes(0);
+  });
+
+  it.each([
+    ["the owner the tool name", true, "❌ Tool not available: missing_tool"],
+    ["an outside contact that the command is owner-only", false, "Only the owner can run /missing here."],
+  ])("tells %s when a skill command's tool is unavailable", async (_name, owner, told) => {
+    recordCardMock.mockClear();
+    const body = "/missing now";
+    const result = await handleInlineActions(
+      createHandleInlineActionsInput({
+        ctx: buildTestCtx({ Body: body, CommandBody: body, SessionOwnerAuthority: owner }),
+        typing: createTypingController(),
+        cleanedBody: body,
+        command: {
+          isAuthorizedSender: true,
+          ...(owner ? { senderIsOwner: true, ownerAuthoritySource: "session-stamp" as const } : {}),
+          rawBodyNormalized: body,
+          commandBodyNormalized: body,
+        },
+        overrides: {
+          allowTextCommands: true,
+          sessionKey: "agent:main:main",
+          cfg: { commands: { text: true } },
+          skillCommands: [
+            {
+              name: "missing",
+              skillName: "missing",
+              description: "Missing",
+              dispatch: { kind: "tool", toolName: "missing_tool", argMode: "raw" },
+            },
+          ],
+        },
+      }),
+    );
+    expect(result).toEqual({ kind: "reply", reply: { text: expect.stringContaining(told) } });
+    expect(recordCardMock).toHaveBeenCalledTimes(0);
   });
 });

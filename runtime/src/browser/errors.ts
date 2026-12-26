@@ -48,16 +48,16 @@ function secondsAgo(atMs: number, nowMs: number): string {
   return `${Math.max(0, Math.round((nowMs - atMs) / 1000))}s ago`;
 }
 
-export function describeOpenTabs(tabs: ReadonlyArray<{ targetId: string; url?: string }>): string {
+export function describeOpenTabs(tabs: ReadonlyArray<{ targetId: string; url?: string }>, label = "Open tabs"): string {
   if (tabs.length === 0) {
-    return "Open tabs: none.";
+    return `${label}: none.`;
   }
   const listed = tabs
     .slice(0, OPEN_TABS_LISTED)
     .map((tab) => (tab.url ? `${tab.targetId} ${tab.url}` : tab.targetId))
     .join("; ");
   const more = tabs.length > OPEN_TABS_LISTED ? ` (+${tabs.length - OPEN_TABS_LISTED} more)` : "";
-  return `Open tabs: ${listed}${more}.`;
+  return `${label}: ${listed}${more}.`;
 }
 
 /**
@@ -69,6 +69,8 @@ export function describeTabNotFound(params: {
   targetId: string;
   tabs: ReadonlyArray<{ targetId: string; url?: string }>;
   replacedBrowser?: { atMs: number; reason: string; cause?: "unresponsive" | "settings-changed" } | null;
+  /** `tabs` are the calling chat's own, not every open one. */
+  ownTabsOnly?: boolean;
   frameOf?: {
     targetId: string;
     type: string;
@@ -96,7 +98,7 @@ export function describeTabNotFound(params: {
         : `The browser stopped answering and was restarted ${when} (${params.replacedBrowser.reason}), so every tab it held is gone; open the page again.`,
     );
   }
-  parts.push(describeOpenTabs(params.tabs));
+  parts.push(describeOpenTabs(params.tabs, params.ownTabsOnly ? "This chat's open tabs" : undefined));
   return parts.join(" ");
 }
 
@@ -172,7 +174,7 @@ export function describeManagedUnhealthyBrowser(params: {
   silent?: "websocket" | "endpoint";
 }): string {
   return (
-    `Browser for profile "${params.profileName}" is managed by Player One (pid ${params.pid} on this host, named by the ` +
+    `Browser for profile "${params.profileName}" is managed by Arc (pid ${params.pid} on this host, named by the ` +
     `profile's SingletonLock) but its CDP ${params.silent ?? "websocket"} on port ${params.cdpPort} is unresponsive and the process did not ` +
     `stop when asked. state=managed-unhealthy. Stop pid ${params.pid} on this host and retry; the profile data is ` +
     "not at fault, so do not reset the profile."

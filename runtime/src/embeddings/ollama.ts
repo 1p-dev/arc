@@ -1,11 +1,16 @@
 import { resolveOllamaApiBase } from "../agents/ollama-models.js";
 import { describeConnectionUnavailable } from "../agents/providers/provider-access-message.js";
-import { accountUseRefusalOfReason, resolveProviderAccess } from "../agents/providers/provider-access.js";
+import {
+  isProviderSwitchedOff,
+  type ProviderAccessReason,
+  resolveProviderAccess,
+} from "../agents/providers/provider-access.js";
 import { formatErrorMessage } from "../infra/errors.js";
 import type { SsrFPolicy } from "../infra/net/ssrf.js";
 import { resolveEmbeddingModel } from "./catalogue.js";
 import type { EmbeddingProvider, EmbeddingProviderOptions } from "./provider.js";
 import { buildRemoteBaseUrlPolicy, withRemoteHttpResponse } from "./remote-http.js";
+import type { EmbeddingUnavailable } from "./unavailable.js";
 import { sanitizeAndNormalizeEmbedding } from "./vectors.js";
 
 export type OllamaEmbeddingClient = {
@@ -25,23 +30,37 @@ function normalizeOllamaModel(model: string): string {
   return resolveEmbeddingModel({ provider: "ollama", model, prefixes: ["ollama/"] });
 }
 
+/** Ollama's switches or its account keep it from this call: nothing is sent, and `unavailable` says why as a value. */
+export class OllamaAccessRefusedError extends Error {
+  readonly unavailable: EmbeddingUnavailable;
+  constructor(reason: ProviderAccessReason, message?: string) {
+    super(message ?? describeConnectionUnavailable("ollama", reason));
+    this.name = "OllamaAccessRefusedError";
+    this.unavailable = { reason, provider: "ollama", ...(message ? { message } : {}) };
+  }
+}
+
 /**
  * A local Ollama usually takes no key. One behind a key (Ollama connected on
  * the Accounts page with one) is called with its connection's key, through
  * the provider access seam, as chat calls it; an environment key or the
  * config's inline key is never read (plan one-provider-connection, phase 7).
+ * Only an Ollama with no stored account goes without one. With an account, whatever keeps it from the call (its
+ * switches, the chat's account pool, a cooldown) refuses the embedding: needing no key is no way past them.
  */
 async function resolveOllamaApiKey(options: EmbeddingProviderOptions): Promise<string | undefined> {
+  // Asked first: with no stored account the seam answers `not-connected`, whatever the provider's switch says.
+  if (isProviderSwitchedOff("ollama")) {
+    throw new OllamaAccessRefusedError("switched-off");
+  }
   const access = await resolveProviderAccess({ provider: "ollama", cfg: options.config, agentDir: options.agentDir });
   if (access.ok) {
     return access.apiKey;
   }
-  // An Ollama account this turn may not use refuses the embedding: called without its key, a keyed Ollama would still
-  // be reached for the turn its switch keeps it from (T-1207).
-  if (accountUseRefusalOfReason(access.reason) !== undefined) {
-    throw new Error(access.message ?? describeConnectionUnavailable("ollama", access.reason));
+  if (access.reason === "not-connected") {
+    return undefined;
   }
-  return undefined;
+  throw new OllamaAccessRefusedError(access.reason, access.message);
 }
 
 async function resolveOllamaEmbeddingClient(options: EmbeddingProviderOptions): Promise<OllamaEmbeddingClientConfig> {

@@ -383,7 +383,7 @@ describe("agents/availability/evaluateAvailability", () => {
     record(
       evaluateAvailability(
         { kind: "chat", modelRef: { provider: "anthropic", model: "claude-opus-5-5" }, caller: "automatic", now: NOW },
-        emptyDeps({ store: baseStore, getAdapter: () => undefined }),
+        emptyDeps({ store: baseStore, getAdapter: () => undefined, isExtensionInstalled: () => false }),
       ).reason,
       "extension_not_installed",
     );

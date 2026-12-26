@@ -23,7 +23,7 @@ import {
   onlyWhenPickedMessage,
   onlyWhenPickedRefusal,
   readAccountPlace,
-  storedProfileCanBill,
+  storedProfileCanBillEitherWay,
 } from "../auth-profiles/routability.js";
 import { selectAuthProfile } from "../auth-profiles/select.js";
 import { ensureAuthProfileStore } from "../auth-profiles/store.js";
@@ -40,10 +40,15 @@ import {
   readPoolAccountSetForDisplay,
   UNREADABLE_ACCOUNT_POOL_ID,
 } from "../routing/pools-store.js";
-import { OUTSIDE_ANY_TURN, type TurnContextInput, effectiveTurnUseContext } from "../turn-use-scope.js";
+import {
+  OUTSIDE_ANY_TURN,
+  type TurnContextInput,
+  effectiveTurnUseContext,
+  refusalMayNameAccounts,
+} from "../turn-use-scope.js";
 import { getKnownProvider } from "./known-providers.js";
 import { resolveOutboundTransport } from "./outbound-transport.js";
-import { describeNotInPool } from "./provider-access-message.js";
+import { describeNotInPool, describePoolsUnreadable } from "./provider-access-message.js";
 import { refusalLogDue } from "./refusal-log.js";
 import { getProvider, type ProviderRecord } from "./store.js";
 import { getVirtualAccountAdapter, isVirtualAccountProfileId } from "./virtual-account-adapter.js";
@@ -164,6 +169,8 @@ export type ProviderAccessRefused = {
    * and never an account: an outsider is told the reason only (`describeNotInPool`).
    */
   poolName?: string;
+  /** `not-in-pool` only: true when the pool holds the provider's account but has this kind switched off. */
+  lacksKind?: true;
 };
 
 /**
@@ -393,7 +400,7 @@ function accountFromStore(
     // An allowed row may take only the kept-out accounts that cannot bill; one that can needs its own yes for the kind.
     const billing =
       !params.onPurpose && params.allowed
-        ? [...keptOut].filter((id) => storedProfileCanBill(store, id, params.modelId))
+        ? [...keptOut].filter((id) => storedProfileCanBillEitherWay(store, id, params.modelId, provider))
         : [];
     const liftable = params.onPurpose ? keptOut.size : params.allowed ? keptOut.size - billing.length : 0;
     if (params.automatic && liftable === 0) {
@@ -462,7 +469,8 @@ function keptOutOfKind(
     listProfilesForProvider(store, provider).filter(
       (profileId) =>
         !exclude?.has(profileId) &&
-        !resolveAccountRoutability({ kind, place: readAccountPlace(store, profileId, kind, modelId) }).routable,
+        !resolveAccountRoutability({ kind, place: readAccountPlace(store, profileId, kind, modelId, provider) })
+          .routable,
     ),
   );
 }
@@ -487,15 +495,22 @@ function refusalForPool(params: {
   if (!poolId) {
     return undefined;
   }
+  // The provider's accounts are not the fault, so the refusal says what is and how to fix it.
+  const unreadable = (): ProviderAccessRefused => ({
+    ok: false,
+    provider,
+    reason: "unavailable",
+    message: describePoolsUnreadable({ outside: turn.outside }),
+  });
   if (poolId === UNREADABLE_ACCOUNT_POOL_ID) {
-    return { ok: false, provider, reason: "unavailable" };
+    return unreadable();
   }
   let pool: ReturnType<typeof readAccountPool>;
   try {
     pool = readAccountPool(poolId);
   } catch (err) {
     log.warn(`evt=provider_access_pool_unreadable pool=${poolId} error=${formatErrorMessage(err)}`);
-    return { ok: false, provider, reason: "unavailable" };
+    return unreadable();
   }
   if (!pool && !isHardPoolFenceId(poolId)) {
     // Default before any pool row exists, or while the store cannot open: the selector's own rule (no list to read).
@@ -519,16 +534,18 @@ function refusalForPool(params: {
   log.debug(
     `evt=provider_access_not_in_pool provider=${provider} pool=${poolId} kind=${kind ?? "any"} lacksKind=${lacksKind}`,
   );
+  const mayName = refusalMayNameAccounts(turn);
   return {
     ok: false,
     provider,
     reason: "not-in-pool",
     ...(profileId ? { profileId } : {}),
-    ...(poolName && turn.outside !== true ? { poolName } : {}),
+    ...(poolName && mayName ? { poolName } : {}),
+    ...(lacksKind ? { lacksKind: true as const } : {}),
     message: describeNotInPool({
       provider,
       ...(poolName ? { poolName } : {}),
-      outside: turn.outside,
+      outside: !mayName,
       lacksKind,
       // A kind switched off in the pool is the pool's word on the provider, not on one account: the provider is named,
       // never an account the pool may not hold (`accounts[0]` can be another pool's).

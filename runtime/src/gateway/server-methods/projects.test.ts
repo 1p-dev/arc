@@ -104,6 +104,7 @@ describe("project gateway handlers", () => {
       "project.links.list",
       "project.members.list",
       "project.membership.get",
+      "project.chatProjects.get",
       "project.entity.created",
       "project.entity.deleted",
       "project.entities.reconcile",

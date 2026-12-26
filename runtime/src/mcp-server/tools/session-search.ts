@@ -26,7 +26,7 @@ import { mcpErrorOf, sessionSearchShape } from "./search-shape.js";
  */
 
 const STANDING_REFUSAL =
-  "This session no longer stands as Player One started it: the session has ended, its starter changed, or its harness was switched off. Nothing was searched.";
+  "This session no longer stands as Arc started it: the session has ended, its starter changed, or its harness was switched off. Nothing was searched.";
 
 const DESCRIPTION =
   "Finds what Arc knows about the work in front of you: memory, past chats and jobs, files, and the code indexes this agent can search. Call it before each new step or file, and again when the task changes. " +

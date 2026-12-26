@@ -42,7 +42,7 @@ selection; the next non-voice turn returns to that model.
    wins over it; it only fills the gap when the operator has set nothing.
 6. The default chain (the catch-all).
 7. Nothing configured -- THE DEFAULT RULE: the **first provider's first model**.
-   "First provider" = the operator's provider order (Admin → Accounts,
+   "First provider" = the operator's provider order (Admin → Accounts & Pools,
    stored in the routing store; re-ordering takes effect on the next message).
    "First model" = that provider's flagship -- its `recommended` row, else its
    first model that is graded **agentic** (non-agentic specialists like coding
@@ -73,7 +73,7 @@ Auto also matches the operator's advanced routes for kinds of work. When an enab
 
 Auto's effort starts from routing's own level for the model it picks: the level a run of that model takes with no level of the chat's own, which is the chain entry's `[level]` when one carries it, else the agent, per-model, global and catalogue defaults. The decision model only moves it. A request it holds at least 0.9 likely to need little thinking (a greeting, a lookup, a translation, a short message) is lowered to `low`. One it answers `high` or `max` for (planning, design, debugging, code, research, several steps) is raised to that level, never lowered, except that on a model with more than four effort levels a `max` answer raises only to `high` unless the decision model is at least 0.9 sure of it; the `evt=auto-route-decision` line then says the top was held back. Anything else keeps routing's level, and then no level is written to the chat, so the entry and the defaults go on deciding. A chat that already holds its own level (set with `models(action=switch)`, or by a starter's `effort`) keeps it when its route's Auto pick chooses the model.
 
-Every route is an ordered chain: first entry is the primary, the rest are fallbacks tried in order when a provider fails. Models the catalogue does not know, or that a provider rejected (`model_not_found`), are skipped and flagged. These flags clear automatically when models or providers change. An operator, or the main agent on their request, can also ignore a model persistently with the `models` tool. Ignore affects automatic routing only; explicit manual selection remains available. An entry can also be unusable at a different level: its accounts or its whole provider switched off by the operator on the Accounts page -- a state with a different owner and a different fix, read from the `providers` tool, and never lifted by anything at the routing level.
+Every route is an ordered chain: first entry is the primary, the rest are fallbacks tried in order when a provider fails. Models the catalogue does not know, or that a provider rejected (`model_not_found`), are skipped and flagged. These flags clear automatically when models or providers change. An operator, or the main agent on their request, can also ignore a model persistently with the `models` tool. An ignored model is not chosen by Arc's own chats and can't be picked for them; it may still be used elsewhere, for example by coding harnesses, scheduled jobs that name it and channel chats already on it. An entry can also be unusable at a different level: its accounts or its whole provider switched off by the operator on the Accounts page -- a state with a different owner and a different fix, read from the `providers` tool, and never lifted by anything at the routing level.
 
 The selected chain is complete: a matching rule or per-agent route does **not**
 inherit the default chain. A one-model route therefore has no automatic model
@@ -107,11 +107,11 @@ Do not confuse the ordinary `scope=coding` workload lane with a coding harness. 
 
 ## Routing profiles
 
-A **routing profile** is a named, ordered list of models with an option at a limit (`onLimit`), kept in this same table: a harness agent runs on one, and an agent's own route may point at one. Each harness has a **built-in** profile, which is its `harness:<name>` rule below (`claude-code`, `codex`, `kimi-code`, `opencode`, `copilot-cli`; Admin › Harnesses edits it on the harness's tab); with no rule it is Arc's own models for the harness's family, which follow the catalogue. A **custom** profile is a named list (`lists[<id>]`, with its own `onLimit`), any models the accounts serve. The `routing` tool's profile actions are the one way to write them, the same calls Admin › Harnesses › Profiles makes: `profiles` (every one, with who uses it), `set_profile` (`profile`, `models`, `label`, `onLimit`; models left out keeps the chain), `remove_profile` (a custom one no one uses; a built-in one goes back to Arc's choice) and `assign_profile` (`agentId`, `profile` or null). Never rebuild a harness rule or a profile's list with `set_rule` or a whole-table write: the profile calls keep the fields they do not change.
+A **routing profile** is a named, ordered list of models with an option at a limit (`onLimit`), kept in this same table: a harness agent runs on one, and an agent's own route may point at one. Each harness has a **built-in** profile, which is its `harness:<name>` rule below (`claude-code`, `codex`, `kimi-code`, `opencode`, `copilot-cli`; Admin › Harnesses edits it on the harness's tab); with no rule it is Arc's own models for the harness's family, which follow the catalogue. A **custom** profile is a named list (`lists[<id>]`, with its own `onLimit`), any models the accounts serve. The `routing` tool's profile actions are the one way to write them, the same calls Admin › Routing & Models › Profiles makes: `profiles` (every one, with who uses it), `set_profile` (`profile`, `models`, `label`, `onLimit`; models left out keeps the chain), `remove_profile` (a custom one no one uses; a built-in one goes back to Arc's choice) and `assign_profile` (`agentId`, `profile` or null). Never rebuild a harness rule or a profile's list with `set_rule` or a whole-table write: the profile calls keep the fields they do not change.
 
 - **A harness agent's session** reads its agent's profile (`harness.routingProfile`, else its harness's built-in one) once, at its start, and keeps it for its life: its model is its agent's default model (or a chat's pick) when it has one, else the profile's first model that the endpoint serves and that an account in the harness's own list can serve now; a harness's own built-in profile, when the endpoint serves none of its models (a GitHub Copilot Free account is served GPT-4.1 alone), falls, for a harness on a plan, to the first of its family's catalogue models, in the catalogue's order, that the endpoint serves the harness (it holds only what each account may use) and that the rule lets run by itself; a harness that bills per token falls to nothing and must be given a model, and a profile someone named holds to its own models. Its harness is set to that model by its own settings, and Arc sets no other unless a chat picks one. The endpoint serves it every model of its profile's providers, and a model of another provider it names is served as its own model; the session's key is bound to the profile, which its address names (`/proxy/<surface>/p/<profile>`), and no other key may call that address.
 - **Its address** is its harness's surface, or that wire's translating surface when the model is from another family (Claude Code on a GPT model: `/proxy/anthropic-any`, where it is told the model's real window and which Claude model it behaves as). The translating surfaces drop what only the strict one carries (prompt caching marks and more, `llm-endpoint` reference).
-- **At a limit** the session's account walk follows the profile's `onLimit`. On a translating surface, when no account in the list can serve the asked model's provider any more, the request moves to the profile's next model whose provider one can. The strict and forwarding surfaces keep the harness's own body and do not move models: a session there waits for its accounts.
+- **At a limit** the session's account walk follows the profile's `onLimit`. On a translating surface, when no account in the list can serve the asked model's provider any more, the request moves to the profile's next model whose provider one can, unless the chat was set to another model than it started on: then it stays on that model. The strict and forwarding surfaces keep the harness's own body and do not move models: a session there waits for its accounts.
 - **An Arc agent** takes a custom profile as its own route (`assign_profile`, written as `{ list: <id> }`); a built-in one is a harness's own and is not given to it. A profile an agent's route uses is spent like that route, so a change putting a model that bills per use ahead of the plan's models is the operator's.
 
 ## Coding-harness model selection (`scope = harness:<name>`)
@@ -311,7 +311,7 @@ its need by the surface or scope it arrives with (the operator's ruling:
 
 The spoken-reply summariser and the session-memory slug ask for `cheap`
 themselves. `routing(action=get)` lists the default rules as `defaultRules`,
-and the Agent Models routing page shows them under "Default rules". They are
+and Chat & Rules, on Admin > Routing & Models, shows them under "Default rules". They are
 read-only and sit below every operator rule: a rule of the operator's whose
 conditions name the job's surface or scope wins ("which ofc gets overridden by
 any specific rules they have set"), and `overriddenBy` names it. To override
@@ -506,7 +506,7 @@ routing({ action: "set_rule", ruleId: "worker-jobs", when: [...], models: [...],
 routing({ action: "remove_rule", ruleId: "worker-jobs" })
 ```
 
-The Admin → Agent Models UI edits the same store; `routing.set` (runtime RPC)
+The Admin → Routing & Models page edits the same store; `routing.set` (runtime RPC)
 exists for whole-table replacement but is NOT the LLM path -- the tool's
 narrow actions preserve everything you didn't touch.
 
@@ -570,7 +570,7 @@ them on a card; off, it is refused with a link to the Accounts page. The grant
 the upgrade's notice about keys kept out of chat puts in the chat its button
 opens still moves those keys up for chat. Never try any other way.
 
-**Single models: their own switch.** On Agent Models the default order is
+**Single models: their own switch.** On Chat & Rules the default order is
 chat's list, and under it **Also used automatically** lists every other
 connected chat model by account, each with one switch. Switching one off
 blocks it for chat: it is never chosen by the default, a role, a need, Auto or
@@ -580,7 +580,10 @@ Each other kind's page has one list with a line across it: the rows above are
 used automatically, in order, and the rows below only when picked. A routing
 write is refused when it puts a blocked model in the default chain, in an Auto
 pick's list or as a rule's fallback (`model_not_routable_in_chain`): leave it
-out, or tell the operator. You may block a model for a kind
+out, or tell the operator. It is also refused when the default or a rule names
+a model on a router's own name while the router's accounts are synced
+(`router_name_in_chain`): write the model on one of those accounts instead,
+`provider/model@account`. You may block a model for a kind
 (`models(action=block, model, kind)`, the main agent's, since it changes the
 whole instance). Allowing a model or lifting a block makes it used
 automatically and can bill, so it is the operator's: on the kind's page, or by

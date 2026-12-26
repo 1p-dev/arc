@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { isHarnessSessionRow } from "../acp/runtime/session-meta.js";
 import {
   buildOpenWaitEscalationText,
   buildOpenWaitText,
@@ -11,8 +12,10 @@ import {
   type WaitLiveness,
 } from "../agents/open-wait-check.js";
 import type { SessionEndRow } from "../agents/session-end-notice.js";
+import { findRecordedSessionInputOutcome, type RecordedSessionInputOutcome } from "../agents/session-input/store.js";
 import type { DeliverSessionInputParams } from "../agents/session-input/types.js";
 import type { PendingReason } from "../agents/session-pending-work.js";
+import { waitEndedIdempotencyKey } from "../agents/wait-wakes.js";
 import { getJournalDb, runJournalDbWrite } from "../journal/database.js";
 import {
   filterStillLatestOpenWaitEntryIds,
@@ -27,6 +30,7 @@ import { defaultWaitRefDeps, resolveWaitRef, type WaitRefDeps, type WaitRefStatu
 import { inWriteTransaction } from "../journal/write-entry.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { createTaggedLogger } from "../logging/tagged-log.js";
+import { getPlayerOneDb } from "../player-one-db/database.js";
 import type { MessageOrigin } from "../sessions/message-origin.js";
 import { leadKeyOf } from "../sessions/session-lineage.js";
 import type { ScheduledJobMakers } from "../sessions/turn-scheduled-jobs.js";
@@ -123,6 +127,33 @@ export function storeLiveness(
   return status === "open" ? ALIVE : STALE[status];
 }
 
+function recordedInputOutcome(sessionKey: string, idempotencyKey: string): RecordedSessionInputOutcome | undefined {
+  return findRecordedSessionInputOutcome(getPlayerOneDb(), sessionKey, idempotencyKey);
+}
+
+/**
+ * `storeLiveness`, and for a wait on a session or a task also whether its wake has been used. Such a wait wakes its
+ * session once (`wait-ended:<entryId>`; the queue takes that key a single time), so one still open after its wake, as
+ * when the turn it woke was stopped, is a wait nothing will wake, even while the session or task it names is there.
+ */
+export function wakeableLiveness(
+  sessionKey: string,
+  wait: OpenWait,
+  nowMs: number,
+  deps: { liveness: typeof storeLiveness; outcomeOf: typeof recordedInputOutcome } = {
+    liveness: storeLiveness,
+    outcomeOf: recordedInputOutcome,
+  },
+): WaitLiveness {
+  const liveness = deps.liveness(sessionKey, wait, nowMs);
+  if (!liveness.alive || (wait.waitsOn?.kind !== "session" && wait.waitsOn?.kind !== "task")) {
+    return liveness;
+  }
+  const outcome = deps.outcomeOf(sessionKey, waitEndedIdempotencyKey(wait.entryId));
+  // Still queued: the wake is on its way, or its turn is the one running.
+  return outcome === "processed" || outcome === "dropped" ? { alive: false, why: "woken" } : liveness;
+}
+
 export function gatewayOpenWaitDeps(): OpenWaitCheckDeps {
   const sessionEnd = gatewaySessionEndDeps();
   return {
@@ -134,7 +165,7 @@ export function gatewayOpenWaitDeps(): OpenWaitCheckDeps {
         maxAgeMs: OPEN_WAIT_MAX_AGE_MS,
         limit: OPEN_WAIT_SCAN,
       }),
-    liveness: (sessionKey, wait, nowMs) => readSafely(() => storeLiveness(sessionKey, wait, nowMs), ALIVE),
+    liveness: (sessionKey, wait, nowMs) => readSafely(() => wakeableLiveness(sessionKey, wait, nowMs), ALIVE),
     readMarks: (sessionKey, waits) => readOpenWaitMarks(getJournalDb(), sessionKey, waits),
     markTold: (sessionKey, entryIds, at) =>
       runJournalDbWrite(() =>
@@ -173,12 +204,18 @@ function keyOf(prefix: string, sessionKey: string, waits: readonly CheckedWait[]
   return `${prefix}:${digest}`;
 }
 
-function dataOf(sessionKey: string, waits: readonly CheckedWait[], to: "self" | "manager") {
+function dataOf(
+  sessionKey: string,
+  waits: readonly CheckedWait[],
+  to: "self" | "manager",
+  ownerAuthorityWithheld: boolean,
+) {
   return {
     sessionKey,
     to,
     entryIds: waits.map((wait) => wait.entryId),
     taskIds: waits.map((wait) => wait.taskId),
+    ...(ownerAuthorityWithheld ? { ownerAuthorityWithheld: true } : {}),
     uiMessage:
       to === "self"
         ? `Open work nothing will wake: ${waits.length} task${waits.length === 1 ? "" : "s"}`
@@ -250,6 +287,7 @@ export async function checkOpenWaitsAtRunEnd(
         return { originRecorded: true };
       }
     };
+    const writerIsHarness = isHarnessSessionRow(sessionKey, row);
     let deliveredTell: CheckedWait[] = [];
     if (decision.tell.length > 0) {
       const selfStamp = await resolveStamp(sessionKey, [sessionKey]);
@@ -268,7 +306,7 @@ export async function checkOpenWaitsAtRunEnd(
             rollupKey: `open-wait:${sessionKey}`,
             modelContextLimit: 1,
             data: {
-              ...dataOf(sessionKey, tell, "self"),
+              ...dataOf(sessionKey, tell, "self", writerIsHarness),
               ...(selfStamp?.originRecorded ? { originRecorded: true } : {}),
             },
           },
@@ -311,7 +349,7 @@ export async function checkOpenWaitsAtRunEnd(
             rollupKey: `open-wait-up:${sessionKey}`,
             modelContextLimit: 1,
             data: {
-              ...dataOf(sessionKey, escalate, "manager"),
+              ...dataOf(sessionKey, escalate, "manager", writerIsHarness),
               ...(leadStamp?.originRecorded ? { originRecorded: true } : {}),
             },
           },

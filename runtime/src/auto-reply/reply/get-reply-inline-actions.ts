@@ -1,5 +1,8 @@
+import type { RunModelChoice } from "../../agents/agent-scope.js";
+import type { AuthProfileCredential } from "../../agents/auth-profiles/types.js";
 import { collectTextContentBlocks } from "../../agents/content-blocks.js";
 import type { BlockReplyChunking } from "../../agents/pi-embedded-block-chunker.js";
+import type { ResolvedRoute } from "../../agents/routing/router.js";
 import type { SkillCommandSpec } from "../../agents/skills.js";
 import { applyOwnerOnlyToolPolicy } from "../../agents/tool-policy.js";
 import { getChannelPlugin } from "../../channels/plugins/index.js";
@@ -7,7 +10,7 @@ import type { PlayerOneConfig } from "../../config/config.js";
 import type { SessionEntry } from "../../config/sessions.js";
 import { logVerbose } from "../../globals.js";
 import { generateSecureToken } from "../../infra/secure-random.js";
-import { resolveGatewayMessageChannel } from "../../utils/message-channel.js";
+import { isInternalMessageChannel, resolveGatewayMessageChannel } from "../../utils/message-channel.js";
 import { isNonUserReplyTurn } from "../command-auth.js";
 import { listReservedChatSlashCommandNames, resolveSkillCommandInvocation } from "../skill-commands-base.js";
 import type { MsgContext, TemplateContext } from "../templating.js";
@@ -19,6 +22,7 @@ import {
   shouldSkipMessageByAbortCutoff,
 } from "./abort-cutoff.js";
 import { getAbortMemory, isAbortRequestText } from "./abort-primitives.js";
+import { buildChannelOwnerRefusalText, canUseBasicChannelCommand } from "./command-gates.js";
 import type { buildStatusReply, handleCommands } from "./commands.runtime.js";
 import type { InlineDirectives } from "./directive-handling.parse.js";
 import { isDirectiveOnly } from "./directive-handling.parse.js";
@@ -122,6 +126,14 @@ export async function handleInlineActions(params: {
   blockReplyChunking?: BlockReplyChunking;
   resolvedBlockStreamingBreak?: "text_end" | "message_end";
   resolveDefaultThinkingLevel: Awaited<ReturnType<typeof createModelSelectionState>>["resolveDefaultThinkingLevel"];
+  /** The route this message was given, with its channel and surface. */
+  route?: ResolvedRoute;
+  /** Who chose this message's model, and the channel its route was read for. */
+  modelChoice?: RunModelChoice;
+  /** The picked account the message is refused for, its chat's or a parent's (`ModelSelectionState.waitingPickAlone`). */
+  waitingPickAlone?: string;
+  /** The picked account that can't run, its chat's or a parent's (`ModelSelectionState.missingExtensionPin`). */
+  missingExtensionPin?: { profileId: string; credential: AuthProfileCredential };
   provider: string;
   model: string;
   contextTokens: number;
@@ -216,6 +228,19 @@ export async function handleInlineActions(params: {
 
     const dispatch = skillInvocation.command.dispatch;
     if (dispatch?.kind === "tool") {
+      if (!isInternalMessageChannel(command.channel) && !command.senderIsOwner) {
+        logVerbose(
+          `Ignoring tool-backed skill /${skillInvocation.command.name} from non-owner channel sender: ${command.senderId || "<unknown>"}`,
+        );
+        typing.cleanup();
+        if (isGroup) {
+          return { kind: "reply", reply: undefined };
+        }
+        return {
+          kind: "reply",
+          reply: { text: buildChannelOwnerRefusalText(`/${skillInvocation.command.name}`, command.channel) },
+        };
+      }
       const rawArgs = (skillInvocation.args ?? "").trim();
       const channel =
         resolveGatewayMessageChannel(ctx.Surface) ?? resolveGatewayMessageChannel(ctx.Provider) ?? undefined;
@@ -254,12 +279,18 @@ export async function handleInlineActions(params: {
       });
       const authorizedTools = applyOwnerOnlyToolPolicy(tools, command.senderIsOwner);
 
+      const refused = async (shown: string, error?: unknown) => {
+        const { commandFailureText } = await import("./failure-reply.runtime.js");
+        const message = { ctx, cfg, sessionKey, sessionCtx };
+        const text = commandFailureText(message, { shown, reason: shown, error, runId: opts?.runId });
+        return { kind: "reply" as const, reply: { text } };
+      };
+
       const tool = authorizedTools.find((candidate) => candidate.name === dispatch.toolName);
       if (!tool) {
         typing.cleanup();
-        return { kind: "reply", reply: { text: `❌ Tool not available: ${dispatch.toolName}` } };
+        return await refused(`❌ Tool not available: ${dispatch.toolName}`);
       }
-
       const toolCallId = `cmd_${generateSecureToken(8)}`;
       const toolParams = {
         command: rawArgs,
@@ -280,7 +311,7 @@ export async function handleInlineActions(params: {
         });
         if (hookOutcome.blocked) {
           typing.cleanup();
-          return { kind: "reply", reply: { text: hookOutcome.reason } };
+          return await refused(hookOutcome.reason);
         }
         // oxlint-disable-next-line typescript/no-explicit-any
         const result = await tool.execute(toolCallId, hookOutcome.params as any);
@@ -290,7 +321,7 @@ export async function handleInlineActions(params: {
       } catch (err) {
         const message = err instanceof Error ? err.message : String(err);
         typing.cleanup();
-        return { kind: "reply", reply: { text: `❌ ${message}` } };
+        return await refused(`❌ ${message}`, err);
       }
     }
 
@@ -302,6 +333,11 @@ export async function handleInlineActions(params: {
         ]
           .filter((entry): entry is string => Boolean(entry))
           .join("\n\n");
+    if (opts?.onHandSkillToHarness) {
+      typing.cleanup();
+      opts.onHandSkillToHarness(rewrittenBody);
+      return { kind: "reply", reply: undefined };
+    }
     ctx.Body = rewrittenBody;
     ctx.BodyForAgent = rewrittenBody;
     sessionCtx.Body = rewrittenBody;
@@ -349,7 +385,7 @@ export async function handleInlineActions(params: {
   }
 
   const inlineCommand =
-    effectiveAllowTextCommands && command.isAuthorizedSender ? extractInlineSimpleCommand(cleanedBody) : null;
+    effectiveAllowTextCommands && canUseBasicChannelCommand(command) ? extractInlineSimpleCommand(cleanedBody) : null;
   if (inlineCommand) {
     cleanedBody = inlineCommand.cleaned;
     sessionCtx.Body = cleanedBody;
@@ -424,6 +460,10 @@ export async function handleInlineActions(params: {
       blockReplyChunking,
       resolvedBlockStreamingBreak,
       resolveDefaultThinkingLevel,
+      ...(params.route ? { route: params.route } : {}),
+      ...(params.modelChoice ? { modelChoice: params.modelChoice } : {}),
+      ...(params.waitingPickAlone ? { waitingPickAlone: params.waitingPickAlone } : {}),
+      ...(params.missingExtensionPin ? { missingExtensionPin: params.missingExtensionPin } : {}),
       provider,
       model,
       contextTokens,

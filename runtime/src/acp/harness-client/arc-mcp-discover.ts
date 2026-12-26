@@ -31,7 +31,7 @@ export function mcpOutcomeOf(message: Fields): McpOutcome {
   return {
     error: {
       code: typeof error.code === "number" ? error.code : -32603,
-      message: typeof error.message === "string" ? error.message : "Player One's MCP refused the request",
+      message: typeof error.message === "string" ? error.message : "Arc's MCP refused the request",
       ...(error.data !== undefined ? { data: error.data } : {}),
     },
   };

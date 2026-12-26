@@ -140,7 +140,7 @@ export type ExpiryDecision = {
 
 /** Which rows the expiry sweep changes at an instant (D14). */
 export function decideExpiry(
-  rows: ReadonlyArray<Pick<ShareRecord, "localId" | "role" | "state" | "expiresAt" | "createdAt">>,
+  rows: ReadonlyArray<Pick<ShareRecord, "localId" | "role" | "state" | "expiresAt" | "updatedAt">>,
   now: number,
 ): ExpiryDecision {
   const decision: ExpiryDecision = { expireOwned: [], expireMember: [], expireAsked: [] };
@@ -149,7 +149,8 @@ export function decideExpiry(
   }
   for (const row of rows) {
     if (row.state === "asked") {
-      if (row.createdAt + SHARE_ASK_LOCAL_EXPIRY_MS <= now) {
+      // From the ask, not from when the share was first held: asking is all that moves `updatedAt` while it waits.
+      if (row.updatedAt + SHARE_ASK_LOCAL_EXPIRY_MS <= now) {
         decision.expireAsked.push(row.localId);
       }
       continue;

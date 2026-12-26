@@ -19,7 +19,7 @@ export const XAI_DEFAULT_VOICE = "eve";
  */
 function requireConnection(connection: { apiKey: string; baseUrl?: string } | undefined) {
   if (!connection?.apiKey) {
-    throw new Error("xAI is not connected. Connect xAI on the Accounts page (Admin → Accounts).");
+    throw new Error("xAI is not connected. Connect xAI on the Accounts page (Admin → Accounts & Pools).");
   }
   // The account's endpoint may carry the chat API's `/v1`; the speech path adds its own.
   const root = (connection.baseUrl?.trim() || XAI_API_ROOT).replace(/\/+$/, "").replace(/\/v1$/, "");

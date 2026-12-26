@@ -13,6 +13,7 @@ type ResolveProviderAccess = (params: {
   agentDir?: string;
 }) => Promise<ProviderAccess>;
 const resolveProviderAccessMock = vi.hoisted(() => vi.fn<ResolveProviderAccess>());
+const isProviderSwitchedOffMock = vi.hoisted(() => vi.fn<(provider: string) => boolean>());
 
 const NOT_CONNECTED: ProviderAccess = { ok: false, provider: "ollama", reason: "not-connected" };
 
@@ -21,9 +22,11 @@ beforeEach(async () => {
   vi.doUnmock("undici");
   vi.resetModules();
   resolveProviderAccessMock.mockResolvedValue(NOT_CONNECTED);
+  isProviderSwitchedOffMock.mockReturnValue(false);
   vi.doMock("../agents/providers/provider-access.js", async (importOriginal) => ({
     ...(await importOriginal<typeof import("../agents/providers/provider-access.js")>()),
     resolveProviderAccess: resolveProviderAccessMock,
+    isProviderSwitchedOff: isProviderSwitchedOffMock,
   }));
   ({ createOllamaEmbeddingProvider } = await import("./ollama.js"));
 });
@@ -69,7 +72,7 @@ describe("embeddings-ollama", () => {
         provider: "ollama",
         model: "",
       }),
-    ).rejects.toThrow(/Admin > Embedding Models/);
+    ).rejects.toThrow(/Admin > Routing & Models > Other Uses > Memory search/);
   });
 
   it("resolves baseUrl/headers from models.providers.ollama, the key from the Ollama connection, and strips /v1", async () => {
@@ -194,6 +197,27 @@ describe("embeddings-ollama", () => {
     })();
 
     await expect(attempt).rejects.toThrow(sentence);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["the provider is switched off, with no account stored", true, NOT_CONNECTED],
+    ["its account is switched off", false, { ok: false, provider: "ollama", reason: "switched-off" } as ProviderAccess],
+  ])("sends nothing when %s, and says so as a value", async (_when, providerOff, access) => {
+    const fetchMock = vi.fn();
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+    isProviderSwitchedOffMock.mockReturnValue(providerOff);
+    resolveProviderAccessMock.mockResolvedValue(access);
+    await expect(
+      createOllamaEmbeddingProvider({
+        config: {} as PlayerOneConfig,
+        provider: "ollama",
+        model: "local-embed-fixture",
+      }),
+    ).rejects.toMatchObject({
+      name: "OllamaAccessRefusedError",
+      unavailable: { reason: "switched-off", provider: "ollama" },
+    });
     expect(fetchMock).not.toHaveBeenCalled();
   });
 });

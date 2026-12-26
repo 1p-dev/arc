@@ -167,21 +167,21 @@ describe("the generated ui-cards skill", () => {
       [
         "a required prop",
         (copy) => {
-          components(copy).Divider!.props.zzAxis = { kind: "string", required: true };
+          components(copy).Divider.props.zzAxis = { kind: "string", required: true };
         },
         "- `Divider` zzAxis*",
       ],
       [
         "an enum",
         (copy) => {
-          components(copy).Image!.props.zzFit = { kind: "enum", enum: ["zz-a", "zz-b"] };
+          components(copy).Image.props.zzFit = { kind: "enum", enum: ["zz-a", "zz-b"] };
         },
         "zzFit zz-a|zz-b",
       ],
       [
         "a list cap",
         (copy) => {
-          components(copy).Tabs!.props.zzPanels = { kind: "object", max: 9001 };
+          components(copy).Tabs.props.zzPanels = { kind: "object", max: 9001 };
         },
         "zzPanels ≤9001",
       ],
@@ -196,14 +196,14 @@ describe("the generated ui-cards skill", () => {
         "a field of a record held in a record",
         (copy) => {
           const tabs = copy.canon.RECORD_FIELDS["Tabs.tabs"] as Record<string, { fields?: Record<string, unknown> }>;
-          tabs.badge!.fields!.zzIcon = { kind: "string" };
+          tabs.badge.fields!.zzIcon = { kind: "string" };
         },
         "badge {label, tone?, zzIcon?}",
       ],
       [
         "a bindable enum",
         (copy) => {
-          components(copy).Text!.props.zzMode = { kind: "enum", enum: ["zz-a", "zz-b"], bindable: true };
+          components(copy).Text.props.zzMode = { kind: "enum", enum: ["zz-a", "zz-b"], bindable: true };
         },
         "a `Text` zzMode",
       ],
@@ -400,7 +400,7 @@ describe("the generated ui-cards skill", () => {
           return [name, sample[name]];
         }),
       );
-      const card = cards[key]!;
+      const card = cards[key];
       expect(validateCardStructure(card(item)), `${key}: every field the note writes is accepted`).toMatchObject({
         ok: true,
       });

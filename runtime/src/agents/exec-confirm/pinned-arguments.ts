@@ -1,12 +1,19 @@
 import {
   effectiveProgramIndex,
+  isDynamicProgramWord,
   isRecursiveForceDelete,
   programNameOf,
   segmentHasDynamicProgramWord,
 } from "../../canon/exec-permission-modes.js";
 import type { ExecCommandSegment } from "../../infra/exec-approvals-analysis.js";
 import { blankQuotedHeredocBodies } from "./data-regions.js";
-import { ATTACHED_REDIRECT, BARE_REDIRECT, COMPOUND_KEYWORDS, wordsWithoutRedirects } from "./program-places.js";
+import {
+  ATTACHED_REDIRECT,
+  BARE_REDIRECT,
+  COMPOUND_KEYWORDS,
+  programPlaces,
+  wordsWithoutRedirects,
+} from "./program-places.js";
 import { lexShellWords, scanBalanced } from "./shell-lex.js";
 import { resolveShellWord } from "./shell-words.js";
 
@@ -17,11 +24,12 @@ import { resolveShellWord } from "./shell-words.js";
  * delete). Anything less than certain leaves the delete to be confirmed.
  *
  * A name is pinned only when its one mention on the line is a plain
- * `NAME=value` statement (no quote, expansion, glob or tilde in the value)
- * that runs in this shell before the `rm`: the text before it holds only
- * simple commands separated by `;` or newlines, with no `&&`, `||`, pipe,
- * background, group, subshell, substitution, quote, redirection, comment or
- * compound keyword that could skip it, hide it or run it in another shell.
+ * `NAME=value` statement (no quote, glob or tilde in the value, and no
+ * expansion but `$NAME` or `${NAME}` of a name pinned before it to a value with
+ * no expansion) that runs in this shell before the `rm`: the text before it
+ * holds only simple commands separated by `;` or newlines, with no `&&`, `||`,
+ * pipe, background, group, subshell, substitution, quote, redirection, comment
+ * or compound keyword that could skip it, hide it or run it in another shell.
  *
  * Only the shell itself can change a name without naming it, so a line pins
  * nothing when it runs a builtin outside the short list that neither assigns
@@ -60,7 +68,11 @@ const SHELL_SET_NAME =
  * is read too, since a nested line may not be in the segments.
  */
 const PINS_NOTHING_TEXT = /(?:^|[\s;&|(){}])(?:eval|source|\.)(?=\s)|\bIFS\b|\$\{!/u;
-const PLAIN_ASSIGNMENT_TAIL = /^=([\w./:@%+,=-]*)[ \t]*(?:$|[;\n]|&&|\|\|)/u;
+const PLAIN_ASSIGNMENT_TAIL =
+  /^=((?:[\w./:@%+,=-]|\$[A-Za-z_]\w*(?!\w)|\$\{[A-Za-z_]\w*\})*)[ \t]*(?:$|[;\n]|&&|\|\|)/u;
+const NAME_IN_VALUE = /\$(?:([A-Za-z_]\w*)|\{([A-Za-z_]\w*)\})/gu;
+/** How many names one value may be built from; more leaves the name unpinned. */
+const MAX_NAMES_IN_VALUE = 8;
 const SEQUENTIAL_TEXT = /^[^&|(){}`'"\\<>#]*$/u;
 const COMPOUND_KEYWORD =
   /(?:^|[\s;])(?:if|then|else|elif|fi|do|done|while|until|for|select|case|esac|function|coproc)(?=[\s;]|$)/u;
@@ -77,6 +89,15 @@ const CUT_IN_WORD = /[<>&|;()]/u;
 const NON_FLAG_GLOB_START = /^[/.A-Za-z0-9_]/u;
 /** Characters allowed in an unquoted word whose only expansion is `$$`. */
 const SAFE_PID_WORD_LITERAL = /^[/.A-Za-z0-9_][\w./:@%+,=-]*$/u;
+/** A brace list and what follows it, with no quote, expansion or glob in it. */
+const PLAIN_BRACE_TAIL = /^\{[\w./:@%+,={}-]*$/u;
+/** Words that can declare a name reference, or run text that does (`trap`, `mapfile -C`, `jobs -x`). */
+const MAY_DECLARE_REFERENCE =
+  /(?:^|[\s;&|(){}])(?:\.|alias|bind|compgen|complete|declare|enable|eval|fc|function|jobs|local|mapfile|readarray|source|trap|typeset)(?=[\s;&|)]|$)/u;
+/** Opens a here-document whose body the shell passes on as it is (`<<'EOF'`, `<<"EOF"`, `<<\EOF`); no here-string. */
+const QUOTED_HEREDOC_OPENER = /(?<!<)<<-?[ \t]*(?:'[^'\n]*'|"[^"\n]*"|\\\w+)/gu;
+/** One double-quoted name and nothing else. */
+const ONE_QUOTED_NAME = /^"\$(?:[A-Za-z_]\w*|\{[A-Za-z_]\w*\})"$/u;
 
 /**
  * Whether `word` is a single closed double-quoted word whose first character
@@ -134,15 +155,17 @@ function isSafeQuotedNonFlagWord(word: string): boolean {
 /**
  * Whether `word` is an unquoted word whose only expansion is `$$` (always
  * ASCII digits) and whose first character is a literal other than `-`
- * (e.g. `/tmp/boh-$$.sh`), with no `IFS` override on the line that could split
- * digits into separate arguments.
+ * (e.g. `/tmp/boh-$$.sh`). Only an `IFS` with digits in it can split such a
+ * word, and only inside the digits, so a piece can start with `-` only where a
+ * `-` follows the `$$` (`/tmp/$$-r`). That shape also needs a line that pins
+ * names and sets no `IFS`; any other is a filename whatever else the line runs.
  */
-function isSafePidWord(command: string, word: string): boolean {
+function isSafePidWord(command: string, word: string, pins: boolean): boolean {
   return (
     word.includes("$$") &&
-    !/\bIFS\b/u.test(command) &&
     NON_FLAG_GLOB_START.test(word) &&
-    SAFE_PID_WORD_LITERAL.test(word.replace(/\$\$/gu, ""))
+    SAFE_PID_WORD_LITERAL.test(word.replace(/\$\$/gu, "")) &&
+    (!word.includes("$$-") || (pins && !/\bIFS\b/u.test(command)))
   );
 }
 
@@ -159,6 +182,58 @@ function isSafeHomeRelativePath(word: string, variable: (name: string) => string
     return false;
   }
   return resolveShellWord(word.slice(1), { variable }).kind === "literal";
+}
+
+/**
+ * Whether `word` is a brace list behind a fixed path (`/tmp/{a,b}.txt`,
+ * `$D/{a,b}` with `D` pinned). Every word it makes starts with that path, so
+ * none is a flag. The path must end in `/`: bash expands braces before names,
+ * so `$D{a,b}` is `$Da $Db`.
+ */
+function isSafeBraceList(word: string, variable: (name: string) => string | undefined | null): boolean {
+  const open = word.indexOf("{");
+  if (open < 1 || word[open - 1] !== "/" || !PLAIN_BRACE_TAIL.test(word.slice(open))) {
+    return false;
+  }
+  const path = resolveShellWord(word.slice(0, open), { variable });
+  return path.kind === "literal" && NON_FLAG_GLOB_START.test(path.value);
+}
+
+/**
+ * Whether `"$f"` is always one word on this line. It is several only when `f`
+ * is a reference to `a[@]` (`declare -n f='a[@]'`), so a line that declares, or
+ * runs text or a built program that could, does not count. Nor does one with an
+ * unquoted here-document or a here-string: the shell fills in `$f` before
+ * another shell may read the text as code, so its value can end the quotes. A
+ * quoted here-document (`<<'EOF'`) is passed on as it is.
+ */
+export function quotedNamesAreOneWord(
+  command: string,
+  commands: readonly { argv: readonly string[]; programDynamic?: boolean }[],
+): boolean {
+  return (
+    !command.replace(QUOTED_HEREDOC_OPENER, " ").includes("<<") &&
+    !MAY_DECLARE_REFERENCE.test(blankQuotedHeredocBodies(command).replace(/\\\r?\n|['"\\]/gu, "")) &&
+    !commands.some(
+      ({ argv, programDynamic }) =>
+        programDynamic === true || programPlaces(argv).some((place) => isDynamicProgramWord(argv[place] ?? "")),
+    )
+  );
+}
+
+/**
+ * Whether the simple command is exactly `rm "$f"`, past a leading `do` or
+ * `then`: where `"$f"` is one word, it is never both a flag and something to
+ * delete. A launcher can add words (`xargs rm "$f"`) or split this one again
+ * (`ssh h rm "$f"`), so neither counts. `rm -f "$f"` still asks (operator
+ * decision, 2026-10-30).
+ */
+export function removesOneQuotedName(words: readonly string[], place: number): boolean {
+  return (
+    words.length === place + 2 &&
+    words.slice(0, place).every((word) => COMPOUND_KEYWORDS.has(word)) &&
+    ONE_QUOTED_NAME.test(words[place + 1] ?? "")
+  );
 }
 
 function bare(word: string): string {
@@ -219,7 +294,13 @@ function nameMentions(command: string, name: string): number[] {
  * (`blankQuotedHeredocBodies`), same length: a name in such a body is data,
  * not a mention. Everything else is read from `command` itself.
  */
-function pinnedValue(command: string, mentionText: string, rmStart: number, name: string): string | null {
+function pinnedValue(
+  command: string,
+  mentionText: string,
+  rmStart: number,
+  name: string,
+  inValue = false,
+): string | null {
   const mentions = nameMentions(mentionText, name);
   if (SHELL_SET_NAME.test(name) || mentions.length !== 1 || new RegExp(`\\$\\{${name}(?:\\[|:?=)`, "u").test(command)) {
     return null;
@@ -236,7 +317,22 @@ function pinnedValue(command: string, mentionText: string, rmStart: number, name
   ) {
     return null;
   }
-  return tail[1] ?? "";
+  const value = tail[1] ?? "";
+  if (!value.includes("$")) {
+    return value;
+  }
+  // A value built from other names is known only when each is pinned before it,
+  // to a value with no expansion: one level, so no chain of names can grow.
+  if (inValue || [...value.matchAll(NAME_IN_VALUE)].length > MAX_NAMES_IN_VALUE) {
+    return null;
+  }
+  let known = true;
+  const filled = value.replace(NAME_IN_VALUE, (_whole, plain?: string, braced?: string) => {
+    const inner = pinnedValue(command, mentionText, at - 1, plain ?? braced ?? "", true);
+    known &&= inner !== null;
+    return inner ?? "";
+  });
+  return known ? filled : null;
 }
 
 /**
@@ -297,12 +393,14 @@ export function plainDelete(command: string, rmStart: number, args: readonly str
     } else if (
       (resolved.kind === "glob" && NON_FLAG_GLOB_START.test(resolved.pattern)) ||
       isSafeQuotedNonFlagWord(word) ||
-      (pins && isSafePidWord(command, word)) ||
-      isSafeHomeRelativePath(word, variable)
+      isSafePidWord(command, word, pins) ||
+      isSafeHomeRelativePath(word, variable) ||
+      isSafeBraceList(word, variable)
     ) {
       // Every match of this pattern (or any glob after `--`), a quoted / `$$`
-      // word starting with a literal non-`-` that cannot split, or a literal
-      // `~/...` home-relative path, is a filename, never a flag.
+      // word starting with a literal non-`-` that cannot split, a literal
+      // `~/...` home-relative path, or a brace list behind a fixed path, is a
+      // filename, never a flag.
       continue;
     } else if (resolved.kind !== "none") {
       return false;
@@ -330,5 +428,9 @@ export function pinnedToPlainDelete(
   }
   const commands = segments.map((entry) => ({ argv: argvOf(entry), programDynamic: entry.programDynamic }));
   const pins = linePinsNames(command, commands);
-  return places.every((place) => plainDelete(command, rmStart, words.slice(place + 1), pins));
+  const oneWord = quotedNamesAreOneWord(command, commands);
+  return places.every(
+    (place) =>
+      (oneWord && removesOneQuotedName(words, place)) || plainDelete(command, rmStart, words.slice(place + 1), pins),
+  );
 }

@@ -37,6 +37,7 @@ const PER_TURN_FIELDS = [
   "inboundSystemContext",
   "inboundSystemEntries",
   "inboundAttachmentPaths",
+  "inboundReadGrants",
   "clientMessageId",
   // This turn's start id, minted by its run and never repeated (`sessions/turn-start-transcript.ts`).
   "turnStartId",
@@ -44,21 +45,33 @@ const PER_TURN_FIELDS = [
   "hookSourceId",
   // Verified inbound primary-operator user message flag: belongs strictly to this turn, never replayed on compaction.
   "primaryOperatorTurn",
+  "operatorTypedText",
   "uiResponse",
   "replyToMessage",
   "suppressAssistantDisplay",
   "suppressLifecycleEvents",
   // This run's place in a fallback walk or a retry.
   "isFallbackRetry",
+  "retriesOwnModel",
   // Whether this attempt is the operator's own router pick: read from the stored pin each turn, never kept, so no record
   // can grant the router connection after the pin changed.
   "operatorPickedModel",
   "resumeFailedTurn",
   "callerHasFallbacks",
+  "callerNamesRule",
+  // The account the route named as this turn began: the next turn reads its own route.
+  "routeAccount",
+  // Whether this run's own model leaves the chat's account as saved: decided for each run.
+  "keepSessionAccount",
+  "callerHasNextCandidate",
   "acceptsModelSwitch",
+  // One answer to one message, on the account a card named.
+  "onlyAccountId",
   "preDispatchFallbackTransition",
   "fallbackTransition",
   "allowTransientCooldownProbe",
+  // Whether the pools could be read for this turn: read again by what repeats it.
+  "poolStoreUnavailableFenced",
   "onModelRefusal",
   "authProfileProbe",
   "discardAbortedTurnWithoutReply",

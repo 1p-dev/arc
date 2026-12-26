@@ -75,7 +75,8 @@ vi.mock("../commands/agent.js", async () => {
 const { agentHandlers } = await import("../gateway/server-methods/agent.js");
 const { closePlayerOneDb, setPlayerOneDbPathForTests } = await import("../player-one-db/database.js");
 const { installUiCardsAtBoot } = await import("./boot.js");
-const { readTranscriptEntries, uiCardsHandlers } = await import("./index.js");
+const { uiCardsHandlers } = await import("./index.js");
+const { readTranscriptEntriesSync } = await import("./transcript-entries.js");
 type UiCardsRuntime = import("./index.js").UiCardsRuntime;
 const { buildUiResponseMarker, parseUiResponseMarkers } = await import("./compose.js");
 const { readUiResponseStamp } = await import("./stamp.js");
@@ -203,7 +204,7 @@ describe("a card, end to end, through the gateway", () => {
     expect(dispatched.parseInlineDirectives).toBe(false);
     expect(dispatched.clientMessageId).toBe("press-1");
 
-    const entries = readTranscriptEntries(session.transcriptPath) ?? [];
+    const entries = readTranscriptEntriesSync(session.transcriptPath) ?? [];
     const row = entries.find(
       (entry) => entry.type === "message" && (entry.message as { role?: string })?.role === "user",
     );
@@ -293,7 +294,7 @@ function persistToolCall(callId: string, name: string, args: Record<string, unkn
 
 describe("changing an answer, end to end", () => {
   function userRows() {
-    return (readTranscriptEntries(session.transcriptPath) ?? []).filter(
+    return (readTranscriptEntriesSync(session.transcriptPath) ?? []).filter(
       (entry) => entry.type === "message" && (entry.message as { role?: string })?.role === "user",
     );
   }
@@ -517,7 +518,7 @@ describe("the live check on mai, 2026-10-12, through the agent door", () => {
       `Four kettles: shortlist\nproduct: Smeg KLF03\n\n${buildUiResponseMarker(uiId, { action: "shortlist", round: 1, revision: 1, values: {}, context: { product: "Smeg KLF03" } })}`,
     );
     // The row on disk carries it, so a reload can tell which row's button answered.
-    const row = (readTranscriptEntries(session.transcriptPath) ?? []).find(
+    const row = (readTranscriptEntriesSync(session.transcriptPath) ?? []).find(
       (entry) => (entry.message as { role?: string } | undefined)?.role === "user",
     );
     const text = ((row?.message as { content?: Array<{ text?: string }> } | undefined)?.content ?? [])

@@ -48,6 +48,7 @@
  */
 
 import crypto from "node:crypto";
+import { CREDENTIAL_ENV_NAME_BODY, isWordLikeFilePath, VAULT_REF_VALUE_RE } from "../canon/token-shapes.js";
 import { isMaskedToken, redactSensitiveText } from "../logging/redact.js";
 
 /** Characters of the sha256 kept in the rendered form. */
@@ -117,9 +118,12 @@ const SECRET_RUN_PATTERN = /^[A-Za-z0-9_+=-]+$/u;
 /**
  * Text a credential stands after: an assignment or a JSON field whose NAME says
  * the value is one (`PASSWORD=`, `"apiKey":`, `AWS_SECRET_ACCESS_KEY=`).
+ * Inherits the shared assignment dictionary plus pre-existing quoted-literal suffix forms.
  */
-const CREDENTIAL_ASSIGNMENT_SUFFIX =
-  /(?:^|[\s;&|(,{[])["']?[A-Za-z0-9_.-]*(?:key|token|secret|password|passwd|pass|credentials?|auth)["']?\s*[:=]\s*$/iu;
+const CREDENTIAL_ASSIGNMENT_SUFFIX = new RegExp(
+  String.raw`(?:^|[\s;&|(,{[])["']?[A-Za-z0-9_.-]*(?:${CREDENTIAL_ENV_NAME_BODY}|(?:\b|_)(?:pass|auth))["']?\s*(?:=(?![=>])|:)\s*$`,
+  "iu",
+);
 
 /** A flag whose NAME says the next word is a credential: `--password x`, `--api-key=x`. */
 const CREDENTIAL_FLAG_SUFFIX =
@@ -135,8 +139,18 @@ const CREDENTIAL_SHORT_FLAG_SUFFIX = /(?:^|\s)-[pP]$/u;
 /** `Authorization: Bearer <value>` with the value quoted on its own. */
 const BEARER_SUFFIX = /\bbearer\s+$/iu;
 
+const PWD_ASSIGNMENT_SUFFIX = /(?:^|[\s;&|(,{[])["']?[A-Za-z0-9_.-]+_pwd["']?\s*(?:=(?![=>])|:)\s*$/iu;
+
 /** Does the text immediately before a literal say the literal is a credential? */
-function looksLikeCredentialName(before: string): boolean {
+function looksLikeCredentialName(before: string, literalInner?: string): boolean {
+  if (literalInner !== undefined) {
+    if (VAULT_REF_VALUE_RE.test(literalInner)) {
+      return false;
+    }
+    if (PWD_ASSIGNMENT_SUFFIX.test(before) && isWordLikeFilePath(literalInner)) {
+      return false;
+    }
+  }
   return (
     CREDENTIAL_ASSIGNMENT_SUFFIX.test(before) ||
     CREDENTIAL_FLAG_SUFFIX.test(before) ||
@@ -222,6 +236,7 @@ function renderCommandSegment(command: string, depth: number): string {
   const parts: string[] = [];
   let plain = "";
   let sawContent = false;
+  let lastNonWsEnd = 0;
   let index = 0;
 
   const flushPlain = (): void => {
@@ -236,6 +251,7 @@ function renderCommandSegment(command: string, depth: number): string {
     if (char === "\\" && index + 1 < command.length) {
       plain += command.slice(index, index + 2);
       sawContent = true;
+      lastNonWsEnd = index + 2;
       index += 2;
       continue;
     }
@@ -244,9 +260,16 @@ function renderCommandSegment(command: string, depth: number): string {
       // The first token stays visible: when the program itself is quoted (a
       // path with spaces), that literal is kept, because the program is what an
       // operator needs to see and it is never the secret.
+      // Slice back from the last non-whitespace character so arbitrary whitespace
+      // padding cannot push a preceding flag/key/header out of the bounded window.
+      const windowStart = Math.max(0, lastNonWsEnd - 256);
+      const rawBefore = command.slice(windowStart, lastNonWsEnd);
+      const paddedBefore =
+        windowStart > 0 && /[A-Za-z0-9_.-]/u.test(command[windowStart - 1] ?? "") ? `x${rawBefore}` : rawBefore;
+      const before = lastNonWsEnd < index ? `${paddedBefore} ` : paddedBefore;
       const redact =
         depth >= MAX_LITERAL_DEPTH ||
-        (sawContent && (looksLikeCredentialName(command.slice(0, index)) || looksLikeSecretValue(literal.inner)));
+        (sawContent && (looksLikeCredentialName(before, literal.inner) || looksLikeSecretValue(literal.inner)));
       flushPlain();
       parts.push(
         redact
@@ -254,11 +277,13 @@ function renderCommandSegment(command: string, depth: number): string {
           : `${char}${renderCommandSegment(literal.inner, depth + 1)}${literal.terminated ? char : ""}`,
       );
       sawContent = true;
+      lastNonWsEnd = literal.nextIndex;
       index = literal.nextIndex;
       continue;
     }
     if (!/\s/u.test(char)) {
       sawContent = true;
+      lastNonWsEnd = index + 1;
     }
     plain += char;
     index += 1;

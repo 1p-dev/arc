@@ -24,6 +24,7 @@ import { listShareRoster } from "../../../sharing/store-roster.js";
 import type { ShareRecord, ShareRosterMember } from "../../../sharing/store-rows.js";
 import { listSharesForSession } from "../../../sharing/store.js";
 import { SHARE_INPUT_CHANNEL } from "../../../sharing/types.js";
+import { readRunOperatorTypedText } from "../../run-operator-text.js";
 import { readRunTurnOrigin } from "../../turn-origin.js";
 import type { OperatorDeviceTurn } from "../policy/operator-devices.js";
 
@@ -128,6 +129,25 @@ export function promptedByOfRun(runId: string | undefined): PermissionRequestPro
         name: provenance.remoteAuthor?.displayName ?? "a member",
       }
     : null;
+}
+
+/**
+ * Whether the operator gave this link: the message they typed on the dashboard started the run, and the link stands in
+ * it. A link that came any other way does not count, in whichever chat: from a message that waited in the queue or
+ * joined the turn, another channel, a teammate, a scheduled job or a file.
+ */
+export function operatorGaveLink(runId: string | undefined, link: string): boolean {
+  const text = readRunOperatorTypedText(runId);
+  if (!text || !link) {
+    return false;
+  }
+  for (let at = text.indexOf(link); at !== -1; at = text.indexOf(link, at + 1)) {
+    // The whole link, not a piece of a longer one.
+    if (!/[\w/]/.test(text[at - 1] ?? "") && !/[\w/-]/.test(text[at + link.length] ?? "")) {
+      return true;
+    }
+  }
+  return false;
 }
 
 /**

@@ -106,8 +106,17 @@ describe("the emoji on an agent's card", () => {
 
 type Handler = (ctx: {
   params: unknown;
+  client?: unknown;
   respond: (ok: boolean, data: Record<string, unknown>) => void;
 }) => Promise<void> | void;
+
+const OWNER_CLIENT = {
+  connect: {
+    role: "operator",
+    scopes: ["operator.admin", "operator.write"],
+    client: { id: "player-one-control-ui", mode: "ui" },
+  },
+};
 
 async function rpc(method: string, params: unknown) {
   const handlers = new Map<string, Handler>();
@@ -116,7 +125,7 @@ async function rpc(method: string, params: unknown) {
     logger: { warn: () => undefined, info: () => undefined },
   } as never);
   let result: { ok: boolean; data: Record<string, unknown> } | undefined;
-  await handlers.get(method)?.({ params, respond: (ok, data) => (result = { ok, data }) });
+  await handlers.get(method)?.({ params, client: OWNER_CLIENT, respond: (ok, data) => (result = { ok, data }) });
   if (!result) {
     throw new Error(`${method} never responded`);
   }

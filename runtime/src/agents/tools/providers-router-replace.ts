@@ -9,6 +9,7 @@
  */
 
 import type { RouterReplaceConfirmFacts } from "../../gateway/server-methods/providers-router-replace.js";
+import { parseRouterReplaceChats, routerReplaceChatsLine } from "../../gateway/server-methods/router-replace-chats.js";
 import {
   type ToolCallConfirm,
   confirmReasonRequiredMessage,
@@ -59,6 +60,7 @@ export function routerReplaceFactsOf(error: unknown): RouterReplaceConfirmFacts 
   ) {
     return undefined;
   }
+  const chats = parseRouterReplaceChats(f.chats);
   return {
     provider: f.provider,
     existingProfileId: f.existingProfileId,
@@ -72,6 +74,7 @@ export function routerReplaceFactsOf(error: unknown): RouterReplaceConfirmFacts 
     syncedAccountCount: f.syncedAccountCount,
     poolNames: f.poolNames.filter((name): name is string => typeof name === "string" && name.trim().length > 0),
     ...(typeof f.sameRouter === "boolean" ? { sameRouter: f.sameRouter } : {}),
+    ...(chats ? { chats } : {}),
     fingerprint: f.fingerprint.trim(),
   };
 }
@@ -146,7 +149,9 @@ export function describeRouterReplaceSummary(facts: RouterReplaceConfirmFacts): 
   const rotationNote = facts.isMintedKey
     ? " To rotate the client key on the same router without losing places, order, or billing, keep the same router address, use Rotate client key in Router Settings, or run providers action=connect_router with rotate: true."
     : " To rotate the client key on the same router without losing places, order, or billing, save the new key with the same router address or use Change key in Router Settings.";
-  return `replace the existing CLIProxyAPI connection ${facts.existingProfileId}${addressPart} (${keyPart})${impact}. Replacing this connection loses its places and billing settings.${unlinkNote}${rotationNote}`;
+  const chatsLine = routerReplaceChatsLine(facts.chats);
+  const chatsNote = chatsLine ? ` ${chatsLine}` : "";
+  return `replace the existing CLIProxyAPI connection ${facts.existingProfileId}${addressPart} (${keyPart})${impact}. Replacing this connection loses its places and billing settings. Chats set to this router's accounts will run on the new router's accounts with the same names, so a different account may pay.${chatsNote}${unlinkNote}${rotationNote}`;
 }
 
 type Verdict =

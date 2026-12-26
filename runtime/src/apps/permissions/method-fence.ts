@@ -79,6 +79,12 @@ export const APP_ANSWER_METHODS: ReadonlySet<string> = new Set([
 export const APP_SESSION_METHODS: ReadonlySet<string> = new Set(["apps.session.mint", "apps.session.renew"]);
 
 /**
+ * Answering a failed message card: no app's connection may press a no-answer card, this installation's included. Only
+ * the owner's own paired chat page may press it (`gateway/answer-failed/press.ts`).
+ */
+export const APP_ANSWER_FAILED_METHOD = "chat.answerFailed";
+
+/**
  * Recording one-time whole-site app confirmation: no app's connection may confirm itself or another app, this
  * installation's included. Only the operator's own paired device confirms (`apps/site-wide-rpc.ts`).
  */
@@ -119,6 +125,7 @@ export function appMethodRefusal(
   if (
     APP_SESSION_METHODS.has(method) ||
     method === APP_SITE_WIDE_CONFIRM_METHOD ||
+    method === APP_ANSWER_FAILED_METHOD ||
     APP_PAGE_WRITE_METHODS.has(method)
   ) {
     return refused(method);

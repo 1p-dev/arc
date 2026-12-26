@@ -115,6 +115,19 @@ async function runResolveDirectives(
   return { result, sessionEntry, sessionCtx };
 }
 
+describe("the account saved for the chat", () => {
+  it.each([
+    ["an ordinary message clears one that isn't stored any more", "What changed?", undefined],
+    ["a side question leaves it", "/btw what changed?", "anthropic:gone"],
+  ])("%s", async (_label, text, kept) => {
+    const { sessionEntry } = await runResolveDirectives(makeCtx(text), undefined, {
+      authProfileOverride: "anthropic:gone",
+      authProfileOverrideSource: "user",
+    });
+    expect(sessionEntry.authProfileOverride).toBe(kept);
+  });
+});
+
 describe("auto-reply directives and slash commands on non-external_user turns (T-1205)", () => {
   it.each([
     [

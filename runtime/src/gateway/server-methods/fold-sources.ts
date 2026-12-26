@@ -6,6 +6,7 @@ import {
   type FoldSourcesListInput,
   type FoldSourceUpdateInput,
 } from "../../knowledge/fold-sources/types.js";
+import { isOwnerOperatorCaller } from "./agent-config-writer.js";
 import { FOLD_SOURCES_REFUSALS, withRefusalLog } from "./refusal-log.js";
 import type { GatewayRequestHandlers } from "./types.js";
 
@@ -46,7 +47,11 @@ const handlers: GatewayRequestHandlers = {
     }
   },
 
-  "fold_sources.create": async ({ params, respond }) => {
+  "fold_sources.create": async ({ params, respond, client }) => {
+    if (client && !isOwnerOperatorCaller(client)) {
+      respond(false, { error: "owner_only", message: "Only an owner connection may create Fold sources." });
+      return;
+    }
     try {
       const service = await getFoldSourcesService();
       respond(true, await service.create((params ?? {}) as FoldSourceCreateInput, { actor: "ui" }));
@@ -55,7 +60,11 @@ const handlers: GatewayRequestHandlers = {
     }
   },
 
-  "fold_sources.update": async ({ params, respond }) => {
+  "fold_sources.update": async ({ params, respond, client }) => {
+    if (client && !isOwnerOperatorCaller(client)) {
+      respond(false, { error: "owner_only", message: "Only an owner connection may update Fold sources." });
+      return;
+    }
     try {
       const service = await getFoldSourcesService();
       respond(true, await service.update((params ?? {}) as FoldSourceUpdateInput, { actor: "ui" }));
@@ -64,7 +73,11 @@ const handlers: GatewayRequestHandlers = {
     }
   },
 
-  "fold_sources.delete": async ({ params, respond }) => {
+  "fold_sources.delete": async ({ params, respond, client }) => {
+    if (client && !isOwnerOperatorCaller(client)) {
+      respond(false, { error: "owner_only", message: "Only an owner connection may delete Fold sources." });
+      return;
+    }
     try {
       const service = await getFoldSourcesService();
       respond(true, await service.delete((params ?? {}) as FoldSourceDeleteInput, { actor: "ui" }));

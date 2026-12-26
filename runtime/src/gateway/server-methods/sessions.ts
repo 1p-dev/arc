@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import { releaseA2aConversationContacts } from "../../a2a/conversation/contact-cleanup.js";
 import { resolveDefaultAgentId } from "../../agents/agent-scope.js";
+import { harnessNextTurn } from "../../agents/harness-chat-model/next-turn.js";
 import { isAuthorizedAcpSession } from "../../agents/harness-permissions/index.js";
 import { resolveSessionLane } from "../../agents/pi-embedded-runner/lanes.js";
 import { offerRunModelSwitch } from "../../agents/pi-embedded-runner/run/model-switch-seam.js";
@@ -18,6 +19,7 @@ import { listTestHarnessRequests, readTestHarnessRequest } from "../../agents/te
 import { appIsTheOperator } from "../../apps/permissions/index.js";
 import { clearSessionQueues } from "../../auto-reply/reply/queue/cleanup.js";
 import type { ThinkLevel } from "../../auto-reply/thinking.js";
+import { NO_SIGN_IN_REVEAL_MESSAGE, verifySignedInAdminBrowser } from "../../backup/reauth.js";
 import { isSamePath } from "../../canon/paths.js";
 import { releaseHeldOperatorRequestsForSession } from "../../channels/operator/registry.js";
 import { getChat, updateChat } from "../../chat-catalog/store.js";
@@ -34,6 +36,7 @@ import {
   updateSessionStoreKeys,
 } from "../../config/sessions.js";
 import { ACCOUNT_PIN_SOURCE_NOT_STATED } from "../../config/sessions/account-pin-source.js";
+import { shownChatFastMode } from "../../config/sessions/chat-fast-mode.js";
 import { isEngramAgentId } from "../../engram/runtime-policy.js";
 import { getResourceMonitorSnapshot, isResourceSnapshotStale } from "../../infra/resource-monitor.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
@@ -56,14 +59,18 @@ import {
   readModelCopyCapture,
 } from "../../sessions/model-copy-capture.js";
 import { formatModelFitRefusal } from "../../sessions/model-fit-check.js";
+import {
+  hasModelWalkErrorText,
+  redactScheduledTaskFailureTextForNonOwner,
+} from "../../sessions/owner-failure-redaction.js";
 import { mcpHarnessPeerId } from "../../sessions/remote-author.js";
 import { isWellFormedSessionKey } from "../../sessions/session-key-utils.js";
 import { projectSessionLineage } from "../../sessions/session-lineage-stamp.js";
 import { isTopLevelMarker, leadKeyOf, leadLinkOf } from "../../sessions/session-lineage.js";
 import { assignInitialSessionProject } from "../../sessions/session-project-change.js";
-import { readSessionTarget } from "../../sessions/session-target.js";
+import { createSessionTarget, NATIVE_TARGET_NOT_STATED, readSessionTarget } from "../../sessions/session-target.js";
 import { announceSessionSettingsChange } from "../../sessions/settings-change.js";
-import { openTranscriptSync } from "../../sessions/transcript-file.js";
+import { readTranscriptPlayerOneSessionVersion } from "../../sessions/transcript-session-version.js";
 import { SCHEDULED_JOB_MAKERS_NOT_STATED } from "../../sessions/turn-scheduled-jobs.js";
 import { endSharesForDeletedChat } from "../../sharing/lifecycle.js";
 import { removeNeverRunChat } from "../../trash/never-run-chat.js";
@@ -81,10 +88,13 @@ import {
   type PermanentChatDeletePlanResult,
 } from "../chat-trash-permanent-delete.js";
 import { captureChatTrashProof, verifyCapturedChatTrashGenerationsAbsent } from "../chat-trash-proof.js";
+import { damagedChatOf, damagedChatRefusal, damagedChatResetAuthRefusal } from "../damaged-chat-refusal.js";
 import { forgetSessionStickyAccounts } from "../harness-pool/session-pin.js";
 import { FALLBACK_AGENT_ID } from "../http-utils.js";
 import { rearmIdleCompactionCheck } from "../idle-compaction-running.js";
 import { ADMIN_SCOPE } from "../method-scopes.js";
+import { filterMessagesForClient, isOwnerVisibilityClient } from "../owner-failure-visibility.js";
+import { writePickEndNotice } from "../pick-end-notice.js";
 import {
   checkPlatformCallerSessionAccess,
   isPlatformCallerClient,
@@ -127,6 +137,7 @@ import {
   performGatewaySessionReset,
 } from "../session-reset-service.js";
 import { reactivateCompletedSubagentSession } from "../session-subagent-reactivation.js";
+import { withholdsSessionTarget } from "../session-target-access.js";
 import { clearSessionTranscriptKeyCache, getSessionTranscriptKeyCacheStatus } from "../session-transcript-key.js";
 import {
   findStoreKeysIgnoreCase,
@@ -145,19 +156,21 @@ import {
   type SessionsPatchResult,
   type SessionsPreviewEntry,
   type SessionsPreviewResult,
-  readSessionMessages,
+  readSessionMessagesAsync,
   type SessionGroupTraversalProgress,
 } from "../session-utils.js";
 import { decodeSessionsListCursor } from "../sessions-list-paging.js";
 import { applySessionsPatchToStore } from "../sessions-patch.js";
 import { resolveSessionKeyFromResolveParams } from "../sessions-resolve.js";
 import { appendModelFitRefusalSystemEntry } from "../system-entry.js";
+import { isOwnerOperatorCaller } from "./agent-config-writer.js";
 import { chatHandlers } from "./chat.js";
 import {
   duplicateMessageIdErrorShape,
   findDuplicateClientMessageId,
   resolveIdempotencyTranscriptPath,
 } from "./client-message-idempotency.js";
+import { isNonOwnerDeviceConnection } from "./non-owner-device.js";
 import { rejectReservedEngramSessionMutation } from "./reserved-engram-session.js";
 import type {
   GatewayClient,
@@ -187,14 +200,28 @@ const sessionDeleteLog = createSubsystemLogger("sessions/delete");
  * Strip the runtime-internal raw `sessionTarget` (which carries paired node ids and sign-in
  * profile ids) before returning a raw `SessionEntry` from gateway RPC answers (`sessions.create`,
  * `sessions.patch`, `sessions.repoint`, `sessions.reset`). Operator screens read the display-safe
- * `sessionTarget` view on `GatewaySessionRow` instead.
+ * `sessionTarget` view on `GatewaySessionRow` instead. The fast mode switch is given as it is shown, so an "on" that
+ * doesn't count reads as off.
  */
 function omitRawSessionTarget(entry: SessionEntry): SessionEntry {
-  if (entry.sessionTarget === undefined) {
-    return entry;
+  const { sessionTarget: _omitted, harnessChosenBy: _chosenBy, modelRule: _modelRule, ...rest } = entry;
+  const fastMode = shownChatFastMode(entry);
+  return fastMode === undefined ? rest : { ...rest, fastMode };
+}
+
+/**
+ * Only the operator's own connection (never an API key, loopback tool, non-owner app, platform caller or local
+ * capability) may leave `initiatedBy` unset so a model pin counts as a person's pick. Every other caller is treated
+ * as an agent.
+ */
+function effectivePatchInitiatedBy(
+  client: GatewayClient | null | undefined,
+  requested: "agent" | undefined,
+): "agent" | undefined {
+  if (isOwnerOperatorCaller(client) && !client?.internal?.apiKeyCaller) {
+    return requested;
   }
-  const { sessionTarget: _omitted, ...rest } = entry;
-  return rest;
+  return "agent";
 }
 
 function requireSessionKey(key: unknown, respond: RespondFn, fieldName = "key"): string | null {
@@ -420,32 +447,6 @@ export function rejectWebchatSessionMutation(params: {
   return true;
 }
 
-function readTranscriptPlayerOneSessionVersion(transcriptPath: string | undefined): number | undefined {
-  if (!transcriptPath) {
-    return undefined;
-  }
-  let fd: number | undefined;
-  try {
-    fd = openTranscriptSync(transcriptPath);
-    const buffer = Buffer.alloc(16 * 1024);
-    const bytesRead = fs.readSync(fd, buffer, 0, buffer.length, 0);
-    const text = buffer.toString("utf-8", 0, bytesRead);
-    const line = text.slice(0, text.indexOf("\n") >= 0 ? text.indexOf("\n") : text.length).trim();
-    if (!line) {
-      return undefined;
-    }
-    const header = JSON.parse(line) as Record<string, unknown>;
-    const version = header.type === "session" ? header.playerOneSessionVersion : undefined;
-    return typeof version === "number" && Number.isSafeInteger(version) && version > 0 ? version : undefined;
-  } catch {
-    return undefined;
-  } finally {
-    if (fd !== undefined) {
-      fs.closeSync(fd);
-    }
-  }
-}
-
 function resolveAbortSessionKey(params: {
   context: Pick<GatewayRequestContext, "chatAbortControllers">;
   requestedKey: string;
@@ -496,7 +497,9 @@ async function interruptSessionRunIfActive(params: {
     canonicalKey: params.canonicalKey,
   });
   const hasEmbeddedRun =
-    typeof params.sessionId === "string" && params.sessionId ? isEmbeddedPiRunActive(params.sessionId) : false;
+    typeof params.sessionId === "string" && params.sessionId
+      ? isEmbeddedPiRunActive(params.sessionId, { orWaiting: true })
+      : false;
 
   if (!hasTrackedRun && !hasEmbeddedRun) {
     return { interrupted: false };
@@ -1036,7 +1039,15 @@ export const sessionsHandlers: GatewayRequestHandlers = {
       undefined,
     );
   },
-  "queue.pause": ({ params, respond }) => {
+  "queue.pause": ({ params, respond, client }) => {
+    if (client && !isOwnerOperatorCaller(client)) {
+      respond(
+        false,
+        undefined,
+        errorShape(ErrorCodes.INVALID_REQUEST, "Only an owner connection may pause background turn delivery."),
+      );
+      return;
+    }
     if (!assertValidParams(params, validateQueuePauseParams, "queue.pause", respond)) {
       return;
     }
@@ -1065,13 +1076,23 @@ export const sessionsHandlers: GatewayRequestHandlers = {
     // caller asks for (`sessions-list-paging.ts`). Still cooperative, so a
     // full page with stale usage fields never starves chat.history.page and
     // friends while it builds rows, which was the visible half of issue #372.
-    const result = await listSessionsPageCooperatively({ cfg, opts: p });
-    const withholdSessionTarget =
-      appIsTheOperator(client) === false || resolveCallerIdentity(client).kind === "api-key";
+    const ownerVisibility = isOwnerVisibilityClient(client);
+    const result = await listSessionsPageCooperatively({ cfg, opts: p, ownerVisibility });
+    const withholdSessionTarget = withholdsSessionTarget(client);
     if (result.sessions.length > 0) {
-      if (withholdSessionTarget) {
+      if (withholdSessionTarget || !ownerVisibility) {
         for (const row of result.sessions) {
-          delete row.sessionTarget;
+          if (withholdSessionTarget) {
+            delete row.sessionTarget;
+            delete row.harnessChosenBy;
+          }
+          if (
+            !ownerVisibility &&
+            typeof row.lastMessagePreview === "string" &&
+            hasModelWalkErrorText(row.lastMessagePreview)
+          ) {
+            row.lastMessagePreview = redactScheduledTaskFailureTextForNonOwner(row.lastMessagePreview);
+          }
         }
       }
       // Attach each row's project in one batched lookup (never one call per row) so All-projects views can show it.
@@ -1199,7 +1220,7 @@ export const sessionsHandlers: GatewayRequestHandlers = {
     }
     respond(true, { subscribed: false, key: canonicalKey }, undefined);
   },
-  "sessions.preview": ({ params, respond }) => {
+  "sessions.preview": ({ params, respond, client }) => {
     if (!assertValidParams(params, validateSessionsPreviewParams, "sessions.preview", respond)) {
       return;
     }
@@ -1252,6 +1273,7 @@ export const sessionsHandlers: GatewayRequestHandlers = {
           target.agentId,
           limit,
           maxChars,
+          { ownerVisibility: isOwnerVisibilityClient(client) },
         );
         previews.push({
           key,
@@ -1284,6 +1306,11 @@ export const sessionsHandlers: GatewayRequestHandlers = {
       return;
     }
     const p = params;
+    // A target lets a harness agent's chat run on Arc, so only the runtime's own connection states one.
+    if (p.nativeTarget !== undefined && client?.internal?.allowAcpSessionCreate !== true) {
+      respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, NATIVE_TARGET_NOT_STATED));
+      return;
+    }
     const cfg = loadConfig();
     const requestedKey = typeof p.key === "string" && p.key.trim() ? p.key.trim() : undefined;
     const explicitAgentId = typeof p.agentId === "string" ? p.agentId.trim() : "";
@@ -1340,12 +1367,27 @@ export const sessionsHandlers: GatewayRequestHandlers = {
       respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, "engram_coordinator_admission_required"));
       return;
     }
+    const native = p.nativeTarget
+      ? createSessionTarget({
+          sessionKey: target.canonicalKey,
+          agentId: targetAgentId,
+          kind: "native",
+          harness: "arc",
+        })
+      : undefined;
+    if (native && !native.ok) {
+      respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, native.error));
+      return;
+    }
+    const sessionTarget = native?.target;
     if (
       rejectUnregisteredAgentSession({
         cfg,
         sessionKey: target.canonicalKey,
         action: "create",
         respond,
+        // Judged as the row it is about to have.
+        ...(sessionTarget ? { entry: { sessionId: "prospective", updatedAt: 0, sessionTarget } } : {}),
         rawSessionKey: key,
       })
     ) {
@@ -1371,7 +1413,7 @@ export const sessionsHandlers: GatewayRequestHandlers = {
       caller: "gateway:sessions-rpc",
       sessionKeys: target.storeKeys,
       mutate: async (store) => {
-        if (p.failIfExists === true && store[target.canonicalKey]) {
+        if ((p.failIfExists === true || sessionTarget) && store[target.canonicalKey]) {
           return { ok: false as const, error: sessionExistsRefusal(target.canonicalKey) };
         }
         if (store[target.canonicalKey] && patchOnlyFields.length > 0 && !holdsPatchScope) {
@@ -1402,6 +1444,8 @@ export const sessionsHandlers: GatewayRequestHandlers = {
         // no lineage at all, so it listed as a lead of its own and the avatar
         // strip went blank (mai, 2026-09-15).
         const isNew = !store[target.canonicalKey];
+        const existingBefore = store[target.canonicalKey] ? { ...store[target.canonicalKey] } : undefined;
+        const initiatedBy = effectivePatchInitiatedBy(client, undefined);
         const patched = await applySessionsPatchToStore({
           cfg,
           store,
@@ -1411,23 +1455,46 @@ export const sessionsHandlers: GatewayRequestHandlers = {
             key: target.canonicalKey,
             label,
             model,
+            ...(initiatedBy ? { initiatedBy } : {}),
+            ...(isNew && initiatedBy === "agent" ? { failIfExists: true } : {}),
           },
           ...(canonicalParentSessionKey ? { parentSessionKey: canonicalParentSessionKey } : {}),
+          ...(isNew && projectId ? { projectId } : {}),
           loadGatewayModelCatalog: context.loadGatewayModelCatalog,
         });
+        // The operator's new chat is still made when only its account pool can't run the model: it runs on its route and
+        // says so (below). Any other refusal, and any caller that isn't the operator, makes no chat.
+        const startsOnItsRoute =
+          isNew && !initiatedBy && patched.ok && patched.modelRefused?.kind === "MODEL_NOT_IN_POOL";
+        if (patched.ok && patched.modelRefused && !startsOnItsRoute) {
+          if (isNew) {
+            delete store[target.canonicalKey];
+          } else if (existingBefore) {
+            store[target.canonicalKey] = existingBefore;
+          }
+          const message =
+            patched.modelRefused.kind === "MODEL_TOO_SMALL"
+              ? formatModelFitRefusal(patched.modelRefused)
+              : patched.modelRefused.message;
+          return {
+            ok: false as const,
+            error: errorShape(ErrorCodes.INVALID_REQUEST, message),
+          };
+        }
         // Only on a chat this call makes: naming an existing chat does not
         // make the harness or a non-owner app its starter, however it asks.
         if (!patched.ok || !isNew) {
           return patched;
         }
-        const nonOwnerApp = appIsTheOperator(client) === false;
-        if (!startedBy && !nonOwnerApp) {
+        const nonOwnerStarter = appIsTheOperator(client) === false || isNonOwnerDeviceConnection(client);
+        if (!startedBy && !nonOwnerStarter && !sessionTarget) {
           return patched;
         }
         const entry = {
           ...patched.entry,
+          ...(sessionTarget ? { sessionTarget } : {}),
           ...(startedBy ? { startedBy } : {}),
-          ...(nonOwnerApp ? { messageOrigin: "api" as const } : {}),
+          ...(nonOwnerStarter ? { messageOrigin: "api" as const } : {}),
         };
         store[target.canonicalKey] = entry;
         return { ...patched, entry };
@@ -1441,6 +1508,7 @@ export const sessionsHandlers: GatewayRequestHandlers = {
     // chat is. Before the `session_start` hook, which is the only other thing
     // that projects lineage and does not run until the chat takes a turn.
     projectSessionLineage(target.canonicalKey, created.lineage);
+    writePickEndNotice(target.canonicalKey, created.pickEnd);
     let bound: ReturnType<typeof ensureAndBindSessionGeneration> | { ok: false; error: string };
     try {
       bound = ensureAndBindSessionGeneration(
@@ -1492,6 +1560,20 @@ export const sessionsHandlers: GatewayRequestHandlers = {
       }
     }
 
+    // The chat is made and runs on its route's model: say so in it, before its first message, and in the answer.
+    if (created.modelRefused) {
+      const appended = await appendModelFitRefusalSystemEntry({
+        sessionKey: target.canonicalKey,
+        refusal: created.modelRefused,
+        sessionEntry: created.entry,
+        storePath: target.storePath,
+        agentId: targetAgentId,
+      });
+      if (!appended.ok) {
+        sessionGroupLog.warn(`evt=model_refusal_entry_failed key=${target.canonicalKey} error=${appended.error}`);
+      }
+    }
+
     const initialMessage = resolveOptionalInitialSessionMessage(p);
     let runPayload: Record<string, unknown> | undefined;
     let runError: unknown;
@@ -1528,7 +1610,8 @@ export const sessionsHandlers: GatewayRequestHandlers = {
     // The row without the record of its last turn (which holds the run's sender,
     // prompt additions and exec settings) or raw `sessionTarget` (internal target
     // metadata with node and sign-in profile ids; screens read the row view).
-    const { lastTurn: _lastTurn, sessionTarget: _sessionTarget, ...entry } = created.entry;
+    const { lastTurn: _lastTurn, ...createdEntry } = created.entry;
+    const entry = omitRawSessionTarget(createdEntry);
     respond(
       true,
       {
@@ -1536,6 +1619,22 @@ export const sessionsHandlers: GatewayRequestHandlers = {
         key: target.canonicalKey,
         sessionId: created.entry.sessionId,
         entry,
+        ...(created.modelRefused
+          ? {
+              modelRefused: {
+                kind: created.modelRefused.kind,
+                candidate: created.modelRefused.candidate,
+                message:
+                  created.modelRefused.kind === "MODEL_TOO_SMALL"
+                    ? formatModelFitRefusal(created.modelRefused)
+                    : created.modelRefused.message,
+                // Only the operator's own create gets here.
+                ...("operatorMessage" in created.modelRefused && created.modelRefused.operatorMessage
+                  ? { operatorMessage: created.modelRefused.operatorMessage }
+                  : {}),
+              },
+            }
+          : {}),
         runStarted,
         ...(runPayload ? runPayload : {}),
         ...(runError ? { runError } : {}),
@@ -1688,7 +1787,13 @@ export const sessionsHandlers: GatewayRequestHandlers = {
     }
 
     const { cfg, target, storePath } = resolveGatewaySessionTargetFromKey(key);
-    const existingEntry = loadSessionEntry(key).entry;
+    const loaded = loadSessionEntry(key);
+    const existingEntry = loaded.entry;
+    const damagedChat = damagedChatOf(loaded);
+    if (damagedChat) {
+      respond(false, undefined, damagedChatRefusal(damagedChat));
+      return;
+    }
     if (
       rejectUnregisteredAgentSession({
         cfg,
@@ -1702,6 +1807,8 @@ export const sessionsHandlers: GatewayRequestHandlers = {
     ) {
       return;
     }
+    const effectiveInitiatedBy = effectivePatchInitiatedBy(client, p.initiatedBy);
+    const effectivePatch = effectiveInitiatedBy !== p.initiatedBy ? { ...p, initiatedBy: effectiveInitiatedBy } : p;
     // Bounded, not whole-map (#735). Multi-key because of the migrate-and-prune;
     // the patch applier's label-uniqueness check is indexed once it knows the
     // store path.
@@ -1720,7 +1827,7 @@ export const sessionsHandlers: GatewayRequestHandlers = {
           store,
           storePath,
           storeKey: primaryKey,
-          patch: p,
+          patch: effectivePatch,
           loadGatewayModelCatalog: context.loadGatewayModelCatalog,
         });
       },
@@ -1734,9 +1841,20 @@ export const sessionsHandlers: GatewayRequestHandlers = {
     // chat becomes visible as one to the sidebar, `session_team.get` and the
     // avatar strip, whether or not it has taken a turn yet.
     projectSessionLineage(target.canonicalKey, applied.lineage);
+    writePickEndNotice(target.canonicalKey, applied.pickEnd);
     const parsed = parseAgentSessionKey(target.canonicalKey ?? key);
     const agentId = normalizeAgentId(parsed?.agentId ?? resolveDefaultAgentId(cfg));
-    const resolved = resolveSessionModelRef(cfg, applied.entry, agentId);
+    // A harness chat's model and effort are its harness's (`next-turn.ts`), not its agent's route's.
+    const harnessNext =
+      applied.entry.acp && (p.model !== undefined || p.thinkingLevel !== undefined)
+        ? await harnessNextTurn({
+            cfg,
+            sessionKey: target.canonicalKey ?? key,
+            meta: applied.entry.acp,
+          })
+        : undefined;
+    const resolved: { provider?: string; model?: string } =
+      harnessNext ?? resolveSessionModelRef(cfg, applied.entry, agentId);
     const thinking = resolveSessionThinkingState({
       cfg,
       entry: applied.entry,
@@ -1752,9 +1870,16 @@ export const sessionsHandlers: GatewayRequestHandlers = {
       resolved: {
         modelProvider: resolved.provider,
         model: resolved.model,
-        thinkingLevel: thinking.level,
-        thinkingLevelIsOverride: thinking.isOverride,
-        thinkingLevelSource: thinking.source,
+        ...(harnessNext && harnessNext.effort !== thinking.level
+          ? {
+              ...(harnessNext.effort ? { thinkingLevel: harnessNext.effort } : {}),
+              thinkingLevelIsOverride: false,
+            }
+          : {
+              thinkingLevel: thinking.level,
+              thinkingLevelIsOverride: thinking.isOverride,
+              thinkingLevelSource: thinking.source,
+            }),
       },
       ...(applied.modelRefused
         ? {
@@ -1777,6 +1902,12 @@ export const sessionsHandlers: GatewayRequestHandlers = {
                     ...(applied.modelRefused.reason ? { reason: applied.modelRefused.reason } : {}),
                     ...(applied.modelRefused.canBill !== undefined ? { canBill: applied.modelRefused.canBill } : {}),
                     message: applied.modelRefused.message,
+                    // The account's own name is for the operator's picker, never for an agent's call.
+                    ...(effectiveInitiatedBy !== "agent" &&
+                    "operatorMessage" in applied.modelRefused &&
+                    applied.modelRefused.operatorMessage
+                      ? { operatorMessage: applied.modelRefused.operatorMessage }
+                      : {}),
                   },
           }
         : {}),
@@ -1851,7 +1982,7 @@ export const sessionsHandlers: GatewayRequestHandlers = {
     // effort, and the transcript's divider lands where it took effect. The
     // agent's switch offers from its tool, which knows whether the turn took it.
     if (
-      p.initiatedBy !== "agent" &&
+      effectiveInitiatedBy !== "agent" &&
       !applied.modelRefused &&
       (p.model !== undefined || p.thinkingLevel !== undefined) &&
       resolved.provider &&
@@ -1870,7 +2001,7 @@ export const sessionsHandlers: GatewayRequestHandlers = {
       announceSessionSettingsChange({
         sessionKey: target.canonicalKey,
         delta: applied.changes,
-        ...(p.initiatedBy ? { initiatedBy: p.initiatedBy } : {}),
+        ...(effectiveInitiatedBy ? { initiatedBy: effectiveInitiatedBy } : {}),
       });
       // Idle's check follows the new settings now, not at the chat's next turn.
       if (applied.changes.compaction) {
@@ -2334,7 +2465,7 @@ export const sessionsHandlers: GatewayRequestHandlers = {
     }
     respond(true, { ok: true, key, enabled, request }, undefined);
   },
-  "sessions.reset": async ({ params, respond, context }) => {
+  "sessions.reset": async ({ params, respond, client, context }) => {
     if (!assertValidParams(params, validateSessionsResetParams, "sessions.reset", respond)) {
       return;
     }
@@ -2353,7 +2484,44 @@ export const sessionsHandlers: GatewayRequestHandlers = {
       return;
     }
     const { cfg, target } = resolveGatewaySessionTargetFromKey(key);
-    const existingEntry = loadSessionEntry(key).entry;
+    const loaded = loadSessionEntry(key);
+    const existingEntry = loaded.entry;
+    // A reset puts a damaged chat's limits back to their defaults, so only a signed-in administrator in the web
+    // Control UI may ask for it, explicitly, and only for a fixed-address chat no new one can replace.
+    const damagedChat = damagedChatOf(loaded);
+    if (damagedChat) {
+      if (damagedChat.replaceable || p.replaceDamagedSettings !== true) {
+        respond(false, undefined, damagedChatRefusal(damagedChat));
+        return;
+      }
+      if (client?.connect?.role !== "operator" || !isControlUiClientId(client?.connect?.client?.id)) {
+        respond(
+          false,
+          undefined,
+          damagedChatResetAuthRefusal(
+            damagedChat,
+            "Only a signed-in administrator in the Arc web page can reset a chat whose settings are damaged.",
+          ),
+        );
+        return;
+      }
+      const resetAuth = verifySignedInAdminBrowser({ client });
+      if (!resetAuth.ok) {
+        respond(
+          false,
+          undefined,
+          damagedChatResetAuthRefusal(
+            damagedChat,
+            resetAuth.code === "sign_in_required"
+              ? resetAuth.message === NO_SIGN_IN_REVEAL_MESSAGE
+                ? "This Arc has no sign-in set up, so this chat can't be reset here yet; set up sign-in as an administrator and try again."
+                : "Sign in as an administrator in the Arc web page to reset a chat whose settings are damaged."
+              : "Only a signed-in administrator in the Arc web page can reset a chat whose settings are damaged.",
+          ),
+        );
+        return;
+      }
+    }
     if (
       rejectUnregisteredAgentSession({
         cfg,
@@ -2372,6 +2540,7 @@ export const sessionsHandlers: GatewayRequestHandlers = {
       key,
       reason,
       commandSource: "gateway:sessions.reset",
+      ...(damagedChat ? { replaceDamagedRow: true } : {}),
     });
     if (!result.ok) {
       respond(false, undefined, result.error);
@@ -2943,7 +3112,9 @@ export const sessionsHandlers: GatewayRequestHandlers = {
       await endSeatKeysOfSession(target.canonicalKey ?? key, "session-gone");
       for (const sessionKey of new Set([target.canonicalKey, key].filter((k): k is string => Boolean(k)))) {
         cancelSessionRunNotices(sessionKey, "run_terminated");
-        await releaseHeldOperatorRequestsForSession(sessionKey, undefined, { onlyIfStoreOpen: true }).catch((error) => {
+        await releaseHeldOperatorRequestsForSession(sessionKey, undefined, {
+          onlyIfStoreOpen: true,
+        }).catch((error) => {
           sessionDeleteLog.warn(
             `failed to release held operator requests for deleted session ${sessionKey}: ${error instanceof Error ? error.message : String(error)}`,
           );
@@ -3252,7 +3423,7 @@ export const sessionsHandlers: GatewayRequestHandlers = {
       });
     }
   },
-  "sessions.get": ({ params, respond }) => {
+  "sessions.get": async ({ params, respond, client }) => {
     const p = params;
     const key = requireSessionKey(p.key ?? p.sessionKey, respond, p.key === undefined ? "sessionKey" : "key");
     if (!key) {
@@ -3266,8 +3437,10 @@ export const sessionsHandlers: GatewayRequestHandlers = {
       respond(true, { messages: [] }, undefined);
       return;
     }
-    const allMessages = readSessionMessages(entry.sessionId, storePath, entry.sessionFile);
-    const messages = limit < allMessages.length ? allMessages.slice(-limit) : allMessages;
+    const messages = filterMessagesForClient(
+      await readSessionMessagesAsync(entry.sessionId, storePath, entry.sessionFile, { limit }),
+      client,
+    );
     respond(true, { messages }, undefined);
   },
   "session_group.get": async ({ params, respond }) => {

@@ -61,8 +61,11 @@ beforeEach(() => {
 
 afterEach(() => {
   for (const [key, value] of Object.entries(savedEnv)) {
-    if (value === undefined) delete process.env[key];
-    else process.env[key] = value;
+    if (value === undefined) {
+      delete process.env[key];
+    } else {
+      process.env[key] = value;
+    }
   }
   for (const dir of tempDirs.splice(0)) {
     fs.rmSync(dir, { recursive: true, force: true });
@@ -85,7 +88,11 @@ describe("the bundled and managed skill roots", () => {
     });
 
     expect(readFromBundled(bundled)).toEqual([]);
-    expect(entries.map((entry) => [entry.skill.name, entry.skill.sourceInfo.source]).toSorted()).toEqual([
+    expect(
+      entries
+        .map((entry) => [entry.skill.name, entry.skill.sourceInfo.source] as const)
+        .toSorted((a, b) => a[0].localeCompare(b[0]) || a[1].localeCompare(b[1])),
+    ).toEqual([
       ["alpha", "player-one-managed"],
       ["beta", "player-one-managed"],
       ["forge-pack", "player-one-managed"],
@@ -105,7 +112,11 @@ describe("the bundled and managed skill roots", () => {
     });
 
     expect(readFromBundled(bundled).length).toBeGreaterThan(0);
-    expect(entries.map((entry) => [entry.skill.name, entry.skill.sourceInfo.source]).toSorted()).toEqual([
+    expect(
+      entries
+        .map((entry) => [entry.skill.name, entry.skill.sourceInfo.source] as const)
+        .toSorted((a, b) => a[0].localeCompare(b[0]) || a[1].localeCompare(b[1])),
+    ).toEqual([
       ["alpha", "player-one-managed"],
       ["beta", "player-one-bundled"],
     ]);

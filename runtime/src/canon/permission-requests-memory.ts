@@ -259,7 +259,7 @@ export function describeMemoryChangeAsked(change: MemoryRequestChange): string {
   if (change.action === "member") {
     return `give ${change.who} ${SPACE_LEVEL_LABELS[change.level]} on the memory space ${change.spaceLabel}`;
   }
-  return `let Player One use the memory account ${change.label} by itself, which ${billingWords(change.phrase)}`;
+  return `let Arc use the memory account ${change.label} by itself, which ${billingWords(change.phrase)}`;
 }
 
 /** What the asking agent is told once the card is settled. */
@@ -290,7 +290,7 @@ export function describeMemoryRequestOutcome(
   }
   switch (status) {
     case "approved":
-      return `The operator approved your request: Player One now uses the memory account ${change.label} by itself. ${change.uses} Continue the task.`;
+      return `The operator approved your request: Arc now uses the memory account ${change.label} by itself. ${change.uses} Continue the task.`;
     case "denied":
       return `The operator said no to using the memory account ${change.label} by itself. Nothing changed: it is used only when a search or a save names it. Continue the task without it.`;
     case "expired":

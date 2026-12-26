@@ -75,6 +75,17 @@ export type SessionDbEntryReadResult =
       titleSource?: SessionTitleSource | null;
     }
   | { state: "unavailable" };
+
+export type DamagedKeysReadResult = { state: "ok"; keys: string[] } | { state: "unavailable" };
+
+export type RawStoredSessionRow = {
+  sessionKey: string;
+  updatedAt: number;
+  title: string | null;
+  titleSource: string | null;
+  titleUpdatedAt: string | null;
+  dataJson: string;
+};
 export type SessionDbCorruptRow = {
   sessionKey: string;
   updatedAt: number;
@@ -329,13 +340,8 @@ function errorCode(error: unknown): string | undefined {
   return typeof code === "string" && /^[A-Z0-9_]+$/.test(code) ? code : undefined;
 }
 
-/**
- * Move rows whose data_json is not valid JSON into sessions_quarantine,
- * preserving the raw bytes for recovery instead of deleting them. json_valid()
- * classifies malformed text without throwing, unlike json_extract. Only the
- * base columns are referenced -- pre-v3 tables lack the title columns.
- */
-function quarantineMalformedSessionRows(db: DatabaseSync): number {
+/** Damaged rows kept for recovery: moved here by a migration, or copied before a write replaces one. */
+function createSessionsQuarantineTable(db: DatabaseSync): void {
   db.exec(`
     CREATE TABLE IF NOT EXISTS sessions_quarantine (
       agent_id       TEXT NOT NULL,
@@ -347,6 +353,16 @@ function quarantineMalformedSessionRows(db: DatabaseSync): number {
       PRIMARY KEY (agent_id, session_key)
     );
   `);
+}
+
+/**
+ * Move rows whose data_json is not valid JSON into sessions_quarantine,
+ * preserving the raw bytes for recovery instead of deleting them. json_valid()
+ * classifies malformed text without throwing, unlike json_extract. Only the
+ * base columns are referenced -- pre-v3 tables lack the title columns.
+ */
+function quarantineMalformedSessionRows(db: DatabaseSync): number {
+  createSessionsQuarantineTable(db);
   db.exec(`
     INSERT OR REPLACE INTO sessions_quarantine
       (agent_id, session_key, updated_at, data_json, quarantined_at, reason)
@@ -1540,6 +1556,79 @@ export function dbReadEntryAnyNamespace(sessionKey: string): SessionNamespacedEn
   return entry ? { namespace: row.agent_id, sessionKey: row.session_key, entry } : undefined;
 }
 
+/** A session that hasn't ended: see `dbListNonEndedSessionsWithPool`. */
+const NON_ENDED_SESSION_SQL = `(
+          json_extract(data_json, '$.status') IN ('running', 'waiting')
+          OR (
+            json_extract(data_json, '$.endedAt') IS NULL
+            AND COALESCE(json_extract(data_json, '$.status'), '') NOT IN ('done', 'failed', 'killed', 'timeout')
+          )
+        )`;
+
+/** One session of an agent; `idle` when its last turn has ended. */
+export type AgentSessionRef = { sessionKey: string; sessionId?: string; idle: boolean };
+
+/**
+ * The sessions of one agent (`agentId` normalized), by its namespace or by its key: every non-ended one, and every idle
+ * one that isn't a helper. A finished turn writes a terminal status and `endedAt`, and the chat goes on with its next
+ * message. A helper is a session with a lead (a key, so it has a colon; the detached mark has none), except a
+ * coding-harness conversation (`HarnessChatMode`). Returns `null` when `sessions.db` cannot be opened, so a caller
+ * never reads that as "no sessions".
+ */
+export function dbListSessionsOfAgent(agentId: string): AgentSessionRef[] | null {
+  const s = open();
+  if (!s) {
+    return null;
+  }
+  const rows = stmt(
+    s,
+    `SELECT session_key, json_extract(data_json, '$.sessionId') AS session_id, COALESCE(${NON_ENDED_SESSION_SQL}, 0) AS working
+       FROM sessions
+      WHERE (agent_id = ? OR (session_key >= ? AND session_key < ?))
+        AND json_valid(data_json)
+        AND (
+          ${NON_ENDED_SESSION_SQL}
+          OR INSTR(COALESCE(${LEAD_SQL}, ''), ':') = 0
+          OR json_extract(data_json, '$.acp.mode') = 'persistent'
+        )
+      ORDER BY session_key ASC`,
+    // `;` follows `:`, so the range holds exactly the keys that start with `agent:<id>:`.
+  ).all(agentId, `agent:${agentId}:`, `agent:${agentId};`) as Array<{
+    session_key: string;
+    session_id: unknown;
+    working: number;
+  }>;
+  return rows.map((row) => ({
+    sessionKey: row.session_key,
+    ...(typeof row.session_id === "string" ? { sessionId: row.session_id } : {}),
+    idle: row.working !== 1,
+  }));
+}
+
+/**
+ * Every stored chat of one agent (`agentId` normalized), by its namespace or by its key, whatever its state: finished
+ * helpers and runs too, and a row whose data is damaged, which has no `sessionId`. Returns `null` when `sessions.db`
+ * cannot be opened, so a caller never reads that as "no chats".
+ */
+export function dbListStoredChatsOfAgent(agentId: string): Array<{ sessionKey: string; sessionId?: string }> | null {
+  const s = open();
+  if (!s) {
+    return null;
+  }
+  const rows = stmt(
+    s,
+    `SELECT session_key, CASE WHEN json_valid(data_json) THEN json_extract(data_json, '$.sessionId') END AS session_id
+       FROM sessions
+      WHERE agent_id = ? OR (session_key >= ? AND session_key < ?)
+      ORDER BY session_key ASC`,
+    // `;` follows `:`, so the range holds exactly the keys that start with `agent:<id>:`.
+  ).all(agentId, `agent:${agentId}:`, `agent:${agentId};`) as Array<{ session_key: string; session_id: unknown }>;
+  return rows.map((row) => ({
+    sessionKey: row.session_key,
+    ...(typeof row.session_id === "string" ? { sessionId: row.session_id } : {}),
+  }));
+}
+
 /**
  * List every non-ended session row across all namespaces in `sessions.db` whose
  * own `poolId` matches `poolId` (case- and whitespace-insensitively).
@@ -1564,13 +1653,7 @@ export function dbListNonEndedSessionsWithPool(poolId: string): SessionNamespace
       WHERE json_valid(data_json)
         AND json_type(data_json, '$.poolId') = 'text'
         AND LOWER(TRIM(json_extract(data_json, '$.poolId'))) = ?
-        AND (
-          json_extract(data_json, '$.status') IN ('running', 'waiting')
-          OR (
-            json_extract(data_json, '$.endedAt') IS NULL
-            AND COALESCE(json_extract(data_json, '$.status'), '') NOT IN ('done', 'failed', 'killed', 'timeout')
-          )
-        )
+        AND ${NON_ENDED_SESSION_SQL}
       ORDER BY agent_id ASC, session_key ASC`,
   ).all(normalized) as Array<RawSessionDataRow & { agent_id: string; session_key: string }>;
   const out: SessionNamespacedEntry[] = [];
@@ -1581,6 +1664,36 @@ export function dbListNonEndedSessionsWithPool(poolId: string): SessionNamespace
     }
   }
   return out;
+}
+
+/**
+ * Every session row whose own `poolId` matches `poolId` and was picked for that chat by the operator, however its last
+ * turn ended: each finished turn writes a terminal status and `endedAt`, and the chat still pays from its picked pool
+ * on its next message. Returns `null` when `sessions.db` cannot be opened.
+ */
+export function dbListSessionsWithOperatorPickedPool(poolId: string): SessionNamespacedEntry[] | null {
+  const s = open();
+  if (!s) {
+    return null;
+  }
+  const normalized = poolId.trim().toLowerCase();
+  if (!normalized) {
+    return [];
+  }
+  const rows = stmt(
+    s,
+    `SELECT agent_id, session_key, data_json, title, titleSource, titleUpdatedAt
+       FROM sessions
+      WHERE json_valid(data_json)
+        AND json_extract(data_json, '$.poolAssignedBy') = 'operator'
+        AND json_type(data_json, '$.poolId') = 'text'
+        AND LOWER(TRIM(json_extract(data_json, '$.poolId'))) = ?
+      ORDER BY agent_id ASC, session_key ASC`,
+  ).all(normalized) as Array<RawSessionDataRow & { agent_id: string; session_key: string }>;
+  return rows.flatMap((row) => {
+    const entry = deserializeSessionRow(row);
+    return entry ? [{ namespace: row.agent_id, sessionKey: row.session_key, entry }] : [];
+  });
 }
 
 export function dbReadAllEntries(storePath: string, caller: string): Record<string, SessionEntry> {
@@ -1730,6 +1843,107 @@ export function dbReadEntryStrict(storePath: string, sessionKey: string): Sessio
  * instance -- the map this replaces was iterated in whatever order the query
  * planner returned, which was never a defined answer.
  */
+export function dbFindDamagedKeysIgnoringCase(
+  storePath: string,
+  sessionKeys: readonly string[],
+): DamagedKeysReadResult {
+  const s = open();
+  if (!s) {
+    return { state: "unavailable" };
+  }
+  const wanted = [...new Set(sessionKeys.map((key) => key.trim()).filter(Boolean))];
+  if (wanted.length === 0) {
+    return { state: "ok", keys: [] };
+  }
+  try {
+    const ns = sessionStoreNamespace(storePath);
+    const placeholders = wanted.map(() => "?").join(", ");
+    const rows = stmt(
+      s,
+      `SELECT session_key, data_json, title, titleSource, titleUpdatedAt
+         FROM sessions
+        WHERE agent_id = ? AND session_key COLLATE NOCASE IN (${placeholders})
+        ORDER BY session_key ASC`,
+    ).all(ns, ...(wanted as SQLInputValue[])) as Array<RawSessionDataRow & { session_key: string }>;
+    const damaged: string[] = [];
+    for (const row of rows) {
+      if (!deserializeSessionRow(row)) {
+        damaged.push(row.session_key);
+      }
+    }
+    return { state: "ok", keys: damaged };
+  } catch {
+    return { state: "unavailable" };
+  }
+}
+
+export function dbReadRawRows(storePath: string, sessionKeys: readonly string[]): RawStoredSessionRow[] {
+  const s = open();
+  const wanted = [...new Set(sessionKeys.map((key) => key.trim()).filter(Boolean))];
+  if (!s || wanted.length === 0) {
+    return [];
+  }
+  const ns = sessionStoreNamespace(storePath);
+  const placeholders = wanted.map(() => "?").join(", ");
+  const rows = stmt(
+    s,
+    `SELECT session_key, updated_at, title, titleSource, titleUpdatedAt, data_json
+       FROM sessions
+      WHERE agent_id = ? AND session_key IN (${placeholders})
+      ORDER BY session_key ASC`,
+  ).all(ns, ...(wanted as SQLInputValue[])) as Array<{
+    session_key: string;
+    updated_at: number;
+    title: string | null;
+    titleSource: string | null;
+    titleUpdatedAt: string | null;
+    data_json: string;
+  }>;
+  return rows.map((row) => ({
+    sessionKey: row.session_key,
+    updatedAt: row.updated_at,
+    title: row.title,
+    titleSource: row.titleSource,
+    titleUpdatedAt: row.titleUpdatedAt,
+    dataJson: row.data_json,
+  }));
+}
+
+export function dbRestoreRawRows(storePath: string, rows: readonly RawStoredSessionRow[]): void {
+  const s = open();
+  if (!s || rows.length === 0) {
+    return;
+  }
+  const ns = sessionStoreNamespace(storePath);
+  const restore = stmt(
+    s,
+    `INSERT OR REPLACE INTO sessions
+       (agent_id, session_key, updated_at, title, titleSource, titleUpdatedAt, data_json)
+     VALUES (?, ?, ?, ?, ?, ?, ?)`,
+  );
+  s.db.exec("BEGIN");
+  try {
+    for (const row of rows) {
+      restore.run(ns, row.sessionKey, row.updatedAt, row.title, row.titleSource, row.titleUpdatedAt, row.dataJson);
+    }
+    s.db.exec("COMMIT");
+  } catch (err) {
+    try {
+      s.db.exec("ROLLBACK");
+    } catch {
+      // ignore
+    }
+    throw err;
+  }
+  bumpSessionsDbWriteRevision();
+  const rev = ensureGroupRevisionState();
+  for (const row of rows) {
+    rev.groupFingerprints.delete(`${ns}\0${row.sessionKey}`);
+  }
+  bumpSessionsDbGroupRevision();
+  noteNamespaceWrite(ns);
+}
+
 export function dbReadEntriesByKeysCaseInsensitive(
   storePath: string,
   sessionKeys: readonly string[],
@@ -2265,7 +2479,7 @@ export function dbDeleteKeys(storePath: string, keys: readonly string[]): number
 
 export type DeleteCorruptSessionDbEntryResult = "deleted" | "missing" | "conflict" | "unavailable";
 
-/** Exact-CAS deletion for a row whose serialized entry cannot be decoded. */
+/** Exact-CAS deletion for a row whose serialized entry cannot be decoded. Keeps a quarantine copy first in the same transaction. */
 export function dbDeleteCorruptEntryExact(params: {
   storePath: string;
   sessionKey: string;
@@ -2279,36 +2493,52 @@ export function dbDeleteCorruptEntryExact(params: {
     return "unavailable";
   }
   try {
+    createSessionsQuarantineTable(s.db);
     const ns = sessionStoreNamespace(params.storePath);
-    const row = stmt(
-      s,
-      `SELECT updated_at, data_json, titleSource FROM sessions WHERE agent_id = ? AND session_key = ?`,
-    ).get(ns, params.sessionKey) as { updated_at: number; data_json: string; titleSource: string | null } | undefined;
-    if (!row) {
-      return "missing";
-    }
     const keepUserTitle = params.keepUserTitle === true;
-    if (
-      row.updated_at !== params.updatedAt ||
-      corruptEntryIdentity(row.data_json) !== params.identity ||
-      deserializeEntry(row.data_json) ||
-      (keepUserTitle && row.titleSource === "user")
-    ) {
-      return "conflict";
+    s.db.exec("BEGIN");
+    try {
+      const row = stmt(
+        s,
+        `SELECT updated_at, data_json, titleSource FROM sessions WHERE agent_id = ? AND session_key = ?`,
+      ).get(ns, params.sessionKey) as { updated_at: number; data_json: string; titleSource: string | null } | undefined;
+      if (!row) {
+        s.db.exec("ROLLBACK");
+        return "missing";
+      }
+      if (
+        row.updated_at !== params.updatedAt ||
+        corruptEntryIdentity(row.data_json) !== params.identity ||
+        deserializeEntry(row.data_json) ||
+        (keepUserTitle && row.titleSource === "user")
+      ) {
+        s.db.exec("ROLLBACK");
+        return "conflict";
+      }
+      keepDamagedRowInTx(s.db, ns, params.sessionKey, "damaged_row_deleted");
+      const removed = stmt(
+        s,
+        `DELETE FROM sessions
+          WHERE agent_id = ? AND session_key = ? AND updated_at = ? AND data_json = ?
+            AND (? = 0 OR titleSource IS NOT 'user')`,
+      ).run(ns, params.sessionKey, params.updatedAt, row.data_json, keepUserTitle ? 1 : 0);
+      if (Number(removed.changes ?? 0) !== 1) {
+        s.db.exec("ROLLBACK");
+        return "conflict";
+      }
+      s.db.exec("COMMIT");
+    } catch (err) {
+      try {
+        s.db.exec("ROLLBACK");
+      } catch {
+        // ignore
+      }
+      throw err;
     }
-    const removed = stmt(
-      s,
-      `DELETE FROM sessions
-        WHERE agent_id = ? AND session_key = ? AND updated_at = ? AND data_json = ?
-          AND (? = 0 OR titleSource IS NOT 'user')`,
-    ).run(ns, params.sessionKey, params.updatedAt, row.data_json, keepUserTitle ? 1 : 0);
-    if (Number(removed.changes ?? 0) === 1) {
-      bumpSessionsDbWriteRevision();
-      ensureGroupRevisionState().groupFingerprints.delete(`${ns}\0${params.sessionKey}`);
-      bumpSessionsDbGroupRevision();
-      return "deleted";
-    }
-    return "conflict";
+    bumpSessionsDbWriteRevision();
+    ensureGroupRevisionState().groupFingerprints.delete(`${ns}\0${params.sessionKey}`);
+    bumpSessionsDbGroupRevision();
+    return "deleted";
   } catch {
     return "unavailable";
   }
@@ -2316,10 +2546,9 @@ export function dbDeleteCorruptEntryExact(params: {
 
 /**
  * Reconcile a full in-memory store map to the DB in one transaction: upsert
- * every present entry and delete any namespaced row not in `store`. Used by the
- * generic whole-map writers (`saveSessionStore`, the `updateSessionStore`
- * mutator path) and by the one-time JSON import. Only the rare/maintenance and
- * migration paths pay the O(n); the hot path uses `dbUpsertEntry`.
+ * every present entry and delete any healthy namespaced row not in `store`.
+ * Existing unparseable rows are preserved in place so whole-store writes never
+ * drop damaged records.
  */
 export function dbReplaceAllEntries(storePath: string, store: Record<string, SessionEntry>): void {
   const s = open();
@@ -2329,22 +2558,43 @@ export function dbReplaceAllEntries(storePath: string, store: Record<string, Ses
   const ns = sessionStoreNamespace(storePath);
   const upsert = stmt(s, UPSERT_SQL);
   const keepKeys = new Set(Object.keys(store));
+  const keepKeysLower = new Set(Object.keys(store).map((key) => key.toLowerCase()));
   s.db.exec("BEGIN");
   try {
+    const existing = stmt(
+      s,
+      `SELECT session_key, data_json, title, titleSource, titleUpdatedAt FROM sessions WHERE agent_id = ?`,
+    ).all(ns) as Array<RawSessionDataRow & { session_key: string }>;
+    const healthyKeys = new Set<string>();
+    const corruptKeys = new Set<string>();
+    for (const row of existing) {
+      if (deserializeSessionRow(row)) {
+        healthyKeys.add(row.session_key);
+      } else {
+        corruptKeys.add(row.session_key);
+      }
+    }
+    const healthyKeysLower = new Set([...healthyKeys].map((key) => key.toLowerCase()));
+    for (const corruptKey of corruptKeys) {
+      if (
+        keepKeys.has(corruptKey) ||
+        (keepKeysLower.has(corruptKey.toLowerCase()) && !healthyKeysLower.has(corruptKey.toLowerCase()))
+      ) {
+        throw new Error(`damaged_session_row:${corruptKey}`);
+      }
+    }
     for (const [sessionKey, entry] of Object.entries(store)) {
       if (!entry) {
         continue;
       }
       upsert.run(ns, sessionKey, entry.updatedAt ?? 0, serializeEntry(entry));
     }
-    // Delete rows that are no longer present in the map (handles maintenance
-    // deletions + key renames performed by whole-map mutators).
-    const existing = stmt(s, `SELECT session_key FROM sessions WHERE agent_id = ?`).all(ns) as Array<{
-      session_key: string;
-    }>;
+    // Delete healthy rows that are no longer present in the map (handles
+    // maintenance deletions + key renames performed by whole-map mutators)
+    // while leaving damaged rows intact.
     const del = stmt(s, `DELETE FROM sessions WHERE agent_id = ? AND session_key = ?`);
     for (const row of existing) {
-      if (!keepKeys.has(row.session_key)) {
+      if (!keepKeys.has(row.session_key) && !corruptKeys.has(row.session_key)) {
         del.run(ns, row.session_key);
       }
     }
@@ -3124,6 +3374,100 @@ export function dbListStoredSessionFilesPage(after: string, limit: number): stri
       LIMIT ?`,
   ).all(after, limit) as Array<{ value: unknown }>;
   return rows.flatMap((row) => (typeof row.value === "string" ? [row.value] : []));
+}
+
+function keepDamagedRowInTx(db: DatabaseSync, ns: string, sessionKey: string, reason = "damaged_row_replaced"): void {
+  const kept = db
+    .prepare(
+      `INSERT INTO sessions_quarantine (agent_id, session_key, updated_at, data_json, quarantined_at, reason)
+       SELECT agent_id, session_key || '#' || lower(hex(randomblob(8))), updated_at, data_json, datetime('now'),
+              ?
+         FROM sessions WHERE agent_id = ? AND session_key = ?`,
+    )
+    .run(reason, ns, sessionKey);
+  if (Number(kept.changes ?? 0) !== 1) {
+    throw new Error("damaged session row could not be copied");
+  }
+}
+
+/**
+ * Keep a copy of a damaged row in sessions_quarantine, before a write that replaces or deletes the row. The copy's key is
+ * the chat's with a random ending, so no later copy and no migration replaces it. Throws when no copy could be made, so
+ * the caller's write doesn't happen.
+ */
+export function dbKeepDamagedRow(storePath: string, sessionKey: string): void {
+  const s = open();
+  if (!s) {
+    throw new Error("session_store_unavailable");
+  }
+  createSessionsQuarantineTable(s.db);
+  keepDamagedRowInTx(s.db, sessionStoreNamespace(storePath), sessionKey);
+}
+
+/**
+ * Atomically copy every damaged spelling for a chat to sessions_quarantine, write its
+ * replacement entry under `targetKey`, and remove any other damaged spellings in the
+ * same SQLite transaction.
+ */
+export function dbReplaceDamagedRowAtomic(params: {
+  storePath: string;
+  targetKey: string;
+  entry: SessionEntry;
+  damagedKeys: readonly string[];
+}): void {
+  const s = open();
+  if (!s) {
+    throw new Error("session_store_unavailable");
+  }
+  createSessionsQuarantineTable(s.db);
+  const ns = sessionStoreNamespace(params.storePath);
+  const uniqueDamaged = [...new Set(params.damagedKeys.map((key) => key.trim()).filter(Boolean))];
+  const upsert = stmt(s, UPSERT_SQL);
+  const del = stmt(s, `DELETE FROM sessions WHERE agent_id = ? AND session_key = ?`);
+  s.db.exec("BEGIN");
+  try {
+    for (const damagedKey of uniqueDamaged) {
+      keepDamagedRowInTx(s.db, ns, damagedKey);
+    }
+    upsert.run(ns, params.targetKey, params.entry.updatedAt ?? 0, serializeEntry(params.entry));
+    for (const damagedKey of uniqueDamaged) {
+      if (damagedKey !== params.targetKey) {
+        del.run(ns, damagedKey);
+      }
+    }
+    s.db.exec("COMMIT");
+  } catch (err) {
+    try {
+      s.db.exec("ROLLBACK");
+    } catch {
+      // ignore
+    }
+    throw err;
+  }
+  bumpSessionsDbWriteRevision();
+  const rev = ensureGroupRevisionState();
+  for (const damagedKey of uniqueDamaged) {
+    if (damagedKey !== params.targetKey) {
+      rev.groupFingerprints.delete(`${ns}\0${damagedKey}`);
+    }
+  }
+  observeSessionGroupFingerprint(ns, params.targetKey, params.entry);
+  bumpSessionsDbGroupRevision();
+  noteNamespaceWrite(ns);
+}
+
+/** The keys of a store's damaged rows, for a write that replaces the whole store. */
+export function dbListDamagedRowKeys(storePath: string): string[] {
+  const s = open();
+  if (!s) {
+    return [];
+  }
+  const rows = stmt(
+    s,
+    `SELECT session_key FROM sessions
+      WHERE agent_id = ? AND CASE WHEN json_valid(data_json) THEN json_type(data_json) <> 'object' ELSE 1 END`,
+  ).all(sessionStoreNamespace(storePath)) as Array<{ session_key: string }>;
+  return rows.map((row) => row.session_key);
 }
 
 /** One row of sessions_quarantine, its data_json as the raw text it was moved aside with. */

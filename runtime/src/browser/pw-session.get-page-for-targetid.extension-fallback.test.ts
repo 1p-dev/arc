@@ -53,15 +53,23 @@ function createExtensionFallbackBrowserHarness(options?: { urls?: string[]; newC
 }
 
 describe("pw-session getPageForTargetId", () => {
-  it("falls back to the only page when Playwright cannot resolve target ids", async () => {
+  it("uses the only page when Playwright cannot resolve target ids and the browser lists only the tab asked for", async () => {
     const { browserClose, pages } = createExtensionFallbackBrowserHarness();
     const [page] = pages;
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue({
+      ok: true,
+      json: async () => [{ id: "ONLY_TAB", url: "https://alpha.example" }],
+    } as Response);
 
-    const resolved = await getPageForTargetId({
-      cdpUrl: "http://127.0.0.1:18792",
-      targetId: "NOT_A_TAB",
-    });
-    expect(resolved).toBe(page);
+    try {
+      const resolved = await getPageForTargetId({
+        cdpUrl: "http://127.0.0.1:18792",
+        targetId: "ONLY_TAB",
+      });
+      expect(resolved).toBe(page);
+    } finally {
+      fetchSpy.mockRestore();
+    }
 
     await closePlaywrightBrowserConnection();
     expect(browserClose).toHaveBeenCalled();

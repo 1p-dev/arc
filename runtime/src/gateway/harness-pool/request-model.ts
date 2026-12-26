@@ -5,7 +5,8 @@
  * endpoint is handed only served ids (the acpx plugin's `harness-endpoint.ts`), so this catches what it names all the
  * same: a release's own default, a background model its settings did not reach. Only on the provider the request
  * named, since the pool, its sticky account and its limits were opened for that one. A served id is served as named,
- * and any other key's 404 stands.
+ * and any other key's 404 stands. A chat whose model was named with an account has that one as its own
+ * (`HarnessCaller.named`), never the one it started on.
  *
  * A model the catalogue has moved to a successor is served as that successor first, when the endpoint serves it and
  * its row is no bigger than the session model's (no dearer, nor more powerful at an equal price), as a stored pin on
@@ -23,7 +24,11 @@ import { parseProtocolProxyModel } from "../protocol-proxy-endpoints.js";
 import { ProtocolRequestError } from "../protocol-proxy-errors.js";
 import type { ProtocolProxyModel } from "../protocol-proxy-inference.js";
 import type { HarnessCaller } from "./caller.js";
+import type { EffectiveHarnessPoolResult } from "./effective-pool.js";
 import { logHarnessModelMapped, qualifyHarnessModel } from "./model-id.js";
+import { type EndpointWire, refusalForReader } from "./no-account-why.js";
+import { unservedEntryStop } from "./unserved-entry.js";
+import { unservedModelStop } from "./unserved-model.js";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -49,19 +54,50 @@ function noBiggerThan(moved: string, own: string): boolean {
   return a.power === undefined || b.power === undefined || a.power <= b.power;
 }
 
-/** `resolve` the request's model, falling back to the session's own for a harness's key the endpoint 404s. */
-export async function resolveHarnessRequestModel(params: {
+type ResolveParams = {
   request: unknown;
   caller: HarnessCaller | undefined;
   keyId: string | undefined;
   cfg: PlayerOneConfig | undefined;
+  /** What pays for a harness's chat, as the endpoint's first check read it (`api-key-policy.ts`). */
+  effectivePool?: EffectiveHarnessPoolResult;
+  /** The wire the request came in on; without it, the lookup's own answer stands for want of an account. */
+  wire?: EndpointWire;
   resolve: (request: unknown) => Promise<ProtocolProxyModel>;
-}): Promise<ProtocolProxyModel> {
+};
+
+/**
+ * `resolve` the request's model, falling back to the session's own for a harness's key the endpoint 404s. When neither
+ * is served and its routing entry names an account, the request stops at that entry (`entry-account.ts`).
+ */
+export async function resolveHarnessRequestModel(params: ResolveParams): Promise<ProtocolProxyModel> {
+  const asked = isRecord(params.request) ? String(params.request.model) : "";
+  try {
+    return await resolveOrOwn(params);
+  } catch (error) {
+    // The session's own model was put on the request when it was tried in the asked one's place.
+    const tried = isRecord(params.request) ? String(params.request.model) : asked;
+    const { caller, wire } = params;
+    const chat = {
+      caller,
+      ...(params.effectivePool ? { effectivePool: params.effectivePool } : {}),
+      ...(params.cfg ? { cfg: params.cfg } : {}),
+    };
+    const stop =
+      unservedEntryStop({ error, asked, triedOwn: tried !== asked, ...chat }) ??
+      (wire ? await unservedModelStop({ error, asked: tried, wire, ...chat }) : undefined) ??
+      error;
+    // A refusal (the provider switched off, the entry's account) says what to change, which not every reader may read.
+    throw refusalForReader({ error: stop, ...chat });
+  }
+}
+
+async function resolveOrOwn(params: ResolveParams): Promise<ProtocolProxyModel> {
   const { request, caller, keyId, cfg } = params;
   try {
     return await params.resolve(request);
   } catch (error) {
-    const main = caller?.harness && keyId ? harnessSessionModelOfKey(keyId) : undefined;
+    const main = caller?.named ?? (caller?.harness && keyId ? harnessSessionModelOfKey(keyId) : undefined);
     const own = main
       ? main.provider
         ? `${main.provider}/${main.id}`

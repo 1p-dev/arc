@@ -8,6 +8,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { closeProvidersStore, setProvidersDbPathForTests, upsertProvider } from "../../agents/providers/store.js";
+import type { GatewayClient } from "./types.js";
 
 const state = vi.hoisted(() => ({
   profiles: {} as Record<string, unknown>,
@@ -44,6 +45,20 @@ vi.mock("../../vault/provider-credentials.js", async (importOriginal) => ({
 vi.mock("../../agents/providers/events.js", () => ({ emitCatalogChanged: vi.fn() }));
 
 const { providersHandlers } = await import("./providers.js");
+
+const OPERATOR_CLIENT = {
+  connect: {
+    role: "operator",
+    scopes: ["operator.admin", "operator.write", "operator.read"],
+    client: {
+      id: "player-one-control-ui",
+      displayName: "Player One",
+      version: "1",
+      platform: "test",
+      mode: "ui",
+    },
+  },
+} as unknown as GatewayClient;
 
 async function connect() {
   const respond = vi.fn();
@@ -117,7 +132,7 @@ describe("providers.connect removes Player One AI for a new own account", () => 
       params: { profileId: "openai:default" },
       respond: respond as never,
       context: {} as never,
-      client: null,
+      client: OPERATOR_CLIENT,
       req: { type: "req", id: "1", method: "providers.clearAccountDisabled" },
       isWebchatConnect: () => false,
     });
@@ -139,7 +154,7 @@ describe("providers.connect removes Player One AI for a new own account", () => 
         params: { id: "openai", enabled },
         respond: respond as never,
         context: {} as never,
-        client: null,
+        client: OPERATOR_CLIENT,
         req: { type: "req", id: "1", method: "providers.setEnabled" },
         isWebchatConnect: () => false,
       });
@@ -170,7 +185,7 @@ describe("providers.connect removes Player One AI for a new own account", () => 
         params: { provider: { id: "openai", type: "openai", enabled, discovery: false } },
         respond: respond as never,
         context: {} as never,
-        client: null,
+        client: OPERATOR_CLIENT,
         req: { type: "req", id: "1", method: "providers.set" },
         isWebchatConnect: () => false,
       });

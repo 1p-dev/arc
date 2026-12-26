@@ -78,18 +78,52 @@ export async function sharpAvailable(): Promise<boolean> {
  * palette carries a tRNS table for transparency).
  */
 /**
+ * Maximum number of avatar WebP transcodes that may run concurrently. Callers
+ * beyond this limit wait in FIFO order so bulk imports, boot migrations, and
+ * parallel peer syncs complete without spiking memory.
+ */
+export const AVATAR_TRANSCODE_MAX_CONCURRENT = 2;
+
+let activeAvatarTranscodes = 0;
+const avatarTranscodeWaiters: Array<() => void> = [];
+
+async function withAvatarTranscodeSlot<T>(task: () => Promise<T>): Promise<T> {
+  if (activeAvatarTranscodes >= AVATAR_TRANSCODE_MAX_CONCURRENT) {
+    await new Promise<void>((resolve) => {
+      avatarTranscodeWaiters.push(resolve);
+    });
+  }
+  activeAvatarTranscodes += 1;
+  try {
+    return await task();
+  } finally {
+    activeAvatarTranscodes -= 1;
+    const next = avatarTranscodeWaiters.shift();
+    if (next) {
+      next();
+    }
+  }
+}
+
+/**
  * An agent avatar as it is saved: decoded, turned upright, and re-encoded as
  * WebP at most `maxEdge` on its longer side, the shape the UI's crop produces.
  * Throws when the input does not decode, which is how a caller knows the
  * format cannot be used.
  */
 export async function encodeAvatarWebp(input: Buffer, maxEdge: number): Promise<Buffer> {
-  const sharp = await loadSharp();
-  return sharp(input, { failOn: "none", animated: false, limitInputPixels: PICTURE_MAX_INPUT_PIXELS })
-    .rotate()
-    .resize(maxEdge, maxEdge, { fit: "inside", withoutEnlargement: true })
-    .webp({ quality: 90 })
-    .toBuffer();
+  return withAvatarTranscodeSlot(async () => {
+    const sharp = await loadSharp();
+    return sharp(input, {
+      failOn: "none",
+      animated: false,
+      limitInputPixels: PICTURE_MAX_INPUT_PIXELS,
+    })
+      .rotate()
+      .resize(maxEdge, maxEdge, { fit: "inside", withoutEnlargement: true })
+      .webp({ quality: 90 })
+      .toBuffer();
+  });
 }
 
 /**
@@ -100,7 +134,11 @@ export async function encodeAvatarWebp(input: Buffer, maxEdge: number): Promise<
  */
 export async function sampleRgb(input: Buffer, edge: number): Promise<Buffer> {
   const sharp = await loadSharp();
-  return sharp(input, { failOn: "none", animated: false, limitInputPixels: PICTURE_MAX_INPUT_PIXELS })
+  return sharp(input, {
+    failOn: "none",
+    animated: false,
+    limitInputPixels: PICTURE_MAX_INPUT_PIXELS,
+  })
     .rotate()
     .flatten({ background: "#ffffff" })
     .removeAlpha()
@@ -111,7 +149,11 @@ export async function sampleRgb(input: Buffer, edge: number): Promise<Buffer> {
 
 export async function compressMaster(input: Buffer, maxEdge: number): Promise<Buffer> {
   const sharp = await loadSharp();
-  return sharp(input, { failOn: "none", animated: false, limitInputPixels: PICTURE_MAX_INPUT_PIXELS })
+  return sharp(input, {
+    failOn: "none",
+    animated: false,
+    limitInputPixels: PICTURE_MAX_INPUT_PIXELS,
+  })
     .resize(maxEdge, maxEdge, { fit: "inside", withoutEnlargement: true })
     .png({ compressionLevel: 9, palette: true, effort: 7 })
     .toBuffer();
@@ -151,7 +193,9 @@ export async function renderIcon(master: Buffer, opts: RenderIconOpts): Promise<
   // transparent canvas otherwise. Compositing — rather than sharp's flatten,
   // whose fixed op-order skips the resize letterbox — guarantees no transparent
   // pixels remain on the opaque variants.
-  return sharp({ create: { width: size, height: size, channels: 4, background: opaque ? white : transparent } })
+  return sharp({
+    create: { width: size, height: size, channels: 4, background: opaque ? white : transparent },
+  })
     .composite([{ input: fitted, gravity: "center" }])
     .png({ compressionLevel: 9, palette: true, effort: 7 })
     .toBuffer();

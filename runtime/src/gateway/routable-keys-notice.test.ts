@@ -49,10 +49,46 @@ function harness(keys: KeyToPlace[], seed?: RoutableKeysRecord) {
   return { deps, calls, record: () => record };
 }
 
+describe("a key whose place can't be saved at boot", () => {
+  it("keeps no other key from its place, is in no notice, and is tried again at the next boot", async () => {
+    const { deps, calls, record } = harness([WORK, OPENAI, GOOGLE]);
+    calls.place.mockRejectedValueOnce(new Error("disk full"));
+    expect((await placeExistingKeys(deps)).keptOut.map((key) => key.profileId)).toEqual([OPENAI.profileId]);
+    expect(calls.place).toHaveBeenCalledTimes(3);
+    expect(record().placed).not.toBe(true);
+    expect(record().pending.map((key) => key.profileId)).toEqual([OPENAI.profileId]);
+
+    expect((await placeExistingKeys(deps)).keptOut.map((key) => key.profileId)).toContain(WORK.profileId);
+    expect(record().placed).toBe(true);
+    expect(
+      record()
+        .pending.map((key) => key.profileId)
+        .toSorted(),
+    ).toEqual([WORK.profileId, OPENAI.profileId].toSorted());
+  });
+
+  it("names the keys that belong out of chat and were not saved, and no key that belongs on", async () => {
+    const { deps, calls } = harness([WORK, OPENAI, GOOGLE]);
+    calls.place.mockRejectedValueOnce(new Error("disk full")).mockResolvedValueOnce(undefined);
+    calls.place.mockRejectedValueOnce(new Error("disk full"));
+    expect([...(await placeExistingKeys(deps)).chatStaysOff]).toEqual([WORK.profileId]);
+    expect([...(await placeExistingKeys(deps)).chatStaysOff]).toEqual([]);
+  });
+
+  it("names them too when the step stops before it places any", async () => {
+    const { deps, calls } = harness([WORK, GOOGLE]);
+    const full = async () => {
+      throw new Error("disk full");
+    };
+    expect([...(await placeExistingKeys({ ...deps, writeRecord: full })).chatStaysOff]).toEqual([WORK.profileId]);
+    expect(calls.place).not.toHaveBeenCalled();
+  });
+});
+
 describe("the upgrade places the API keys already connected, once", () => {
   it("places each key by the rule and remembers the ones placed not routable", async () => {
     const { deps, calls, record } = harness([WORK, OPENAI, GOOGLE]);
-    const kept = await placeExistingKeys(deps);
+    const { keptOut: kept } = await placeExistingKeys(deps);
     expect(calls.place.mock.calls).toEqual([
       ["anthropic:work", "not_routable"],
       ["openai:key", "not_routable"],
@@ -67,7 +103,7 @@ describe("the upgrade places the API keys already connected, once", () => {
     await placeExistingKeys(deps);
     expect(record().placed).toBe(true);
     calls.place.mockClear();
-    expect(await placeExistingKeys(deps)).toEqual([]);
+    expect((await placeExistingKeys(deps)).keptOut).toEqual([]);
     expect(calls.place).not.toHaveBeenCalled();
   });
 

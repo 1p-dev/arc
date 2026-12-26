@@ -94,6 +94,9 @@ export function readonlyShareView(copy: ReadonlyCopyRecord, now: number): ShareV
 
 /** The copy's link for whoever may read it: a person's connection or an approved card. */
 export function readonlyLinkFor(copy: ReadonlyCopyRecord, authority: ShareAuthority): string | null {
+  if (authority.kind === "operator" && authority.connection.owner === false) {
+    return null;
+  }
   return requireWidening(authority).ok ? deriveReadonlyLink(copy, resolveA2aExpectedOrigin()) : null;
 }
 

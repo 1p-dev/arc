@@ -163,7 +163,7 @@ describe("who gets in", () => {
     const { record, token } = harnessKey(["mcp.read"]);
     const client = await connect(token);
     expect(client.getInstructions()).toBe(mcpServerInstructions(readHarnessSkill().version));
-    expect(client.getInstructions()).toContain(`The Player One skill is at version ${readHarnessSkill().version}.`);
+    expect(client.getInstructions()).toContain(`The Arc skill is at version ${readHarnessSkill().version}.`);
     await client.close();
     const metered = listApiKeys().find((key) => key.id === record.id);
     expect(metered?.useCount).toBeGreaterThan(0);

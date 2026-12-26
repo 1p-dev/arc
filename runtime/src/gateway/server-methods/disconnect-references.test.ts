@@ -59,7 +59,7 @@ describe("disconnectGate", () => {
     expect(asked.payload.error).toBe("references_left");
     expect(asked.payload.refuses).toBe(false);
     expect(asked.payload.message).toBe(
-      "3 chats still name 1p-provider. Nothing stops these chats yet. On its next turn, a chat on one of its models gets no answer until it is changed; a chat whose model was picked on one of its router accounts moves to the same model elsewhere or to the default model. A different account may pay. Confirm to disconnect it.",
+      "3 chats still name 1p-provider. On its next turn, a chat pinned to one of its accounts stops and asks you to pick another. A chat with only one of its models picked gets no answer until it is changed, or moves to the default model. If a chat moves, a different account may pay. Confirm to disconnect it.",
     );
     expect(asked.payload.check).toMatchObject({ total: 3, fingerprint: "fp-1", more: 0 });
 
@@ -141,11 +141,53 @@ describe("disconnectGate", () => {
     expect(asked.go).toBe(false);
     if (!asked.go) {
       expect(asked.payload.refuses).toBe(false);
-      expect(asked.payload.message).toContain("no account is left after this");
+      expect(asked.payload.message).toContain(
+        "1 routing chain or fallback still names 1p-provider, and no account is left",
+      );
+      expect(asked.payload.message).toContain("so no account can serve it until you connect one");
     }
     expect((await disconnectGate("anthropic", "fp-1", deps)).go).toBe(true);
     const unread = { ...withRule, unread: ["the cron store cannot be read"] };
     expect((await disconnectGate("anthropic", "fp-1", { ...deps, check: async () => unread })).go).toBe(false);
+  });
+
+  it("promises no other account to chats when none is left on the install", async () => {
+    const deps = {
+      stores: () => ({}) as never,
+      check: async () => ({ ...checkOf(2), from: "cliproxy" }),
+      noAccountLeft: true,
+      accountless: () => [],
+    };
+    const asked = await disconnectGate("cliproxy", undefined, deps);
+    expect(asked.go).toBe(false);
+    if (!asked.go) {
+      expect(asked.payload.refuses).toBe(false);
+      expect(asked.payload.message).toBe(
+        "2 chats still name CLIProxyAPI, and no account is left after this, so no account can serve them until you connect one. Then check each one listed: until you change it, it may stop, or go on with another model. Confirm to remove CLIProxyAPI.",
+      );
+      expect(asked.payload.check.from).toBe("cliproxy");
+    }
+    expect((await disconnectGate("cliproxy", "fp-1", deps)).go).toBe(true);
+  });
+
+  it("calls the connection what the Accounts page calls it, whatever it answers", async () => {
+    const named = { ...checkOf(1), from: "openai" };
+    const rule = { ...named, counts: { ...named.counts, routing: 1 }, total: 2 };
+    const unread = { ...named, unread: ["the cron store cannot be read"] };
+    const messageOf = async (check: () => Promise<DisconnectCheck>) => {
+      const asked = await disconnectGate("openai", undefined, { stores: () => ({}) as never, check });
+      return asked.go ? undefined : asked.payload.message;
+    };
+    expect(await messageOf(async () => named)).toContain("1 chat still names OpenAI.");
+    expect(await messageOf(async () => rule)).toContain(
+      "1 chat and 1 routing chain or fallback still name OpenAI, so it was not disconnected.",
+    );
+    expect(await messageOf(async () => unread)).toContain("What still names OpenAI could not all be read");
+    expect(
+      await messageOf(async () => {
+        throw new Error("routing store locked");
+      }),
+    ).toContain("What still uses OpenAI could not be checked");
   });
 
   it("passes a router's synced accounts to the check", async () => {
@@ -310,7 +352,7 @@ describe("accountDependentsGate", () => {
       expect(asked.payload.check.spawnedBy).toEqual([{ agentId: "local-dev", chats: 3 }]);
       expect(asked.payload.check.references.map((ref) => ref.group)).toEqual(["chats", "chats"]);
       expect(asked.payload.message).toBe(
-        "2 chats pinned to it and 3 spawned chats pinned to it. Nothing stops these chats yet. On its next turn, a chat set to this account moves to another account of the same provider, and nothing in the chat says so. A chat whose model was picked on this account may move to another account or to the default model. A different account may pay. Confirm to remove anthropic:work.",
+        "2 chats pinned to it and 3 spawned chats pinned to it. On its next turn, a chat pinned to this account stops and asks you to pick another. Confirm to remove anthropic:work.",
       );
     }
     expect((await accountDependentsGate(["anthropic:work"], "afp", deps)).go).toBe(true);
@@ -371,12 +413,69 @@ describe("accountDependentsGate", () => {
     expect(asked.go).toBe(false);
     if (!asked.go) {
       expect(asked.payload.refuses).toBe(false);
-      expect(asked.payload.message).toContain("no account is left after this, so nothing can take their place");
+      expect(asked.payload.message).toContain(
+        "no account is left after this, so no account can serve them until you connect one",
+      );
+      expect(asked.payload.message).toContain(
+        "until you connect one. Then check each one listed: until you change it, it may stop, or go on with another model.",
+      );
     }
     expect((await accountDependentsGate(["anthropic:work"], "afp", deps)).go).toBe(true);
     expect((await accountDependentsGate(["anthropic:work"], "afp", { ...deps, noAccountLeft: () => false })).go).toBe(
       false,
     );
+  });
+
+  it("says no account is left, and offers no other one, when the last account goes", async () => {
+    const messageFor = async (counts: Parameters<typeof accountCheckOf>[0]) => {
+      const asked = await accountDependentsGate(["anthropic:work"], undefined, {
+        stores,
+        accountless: () => [],
+        noAccountLeft: () => true,
+        check: async () => accountCheckOf(counts),
+      });
+      return asked.go ? undefined : asked.payload.message;
+    };
+    expect(await messageFor({ emptiedPools: 1 })).toBe(
+      "1 account pool left empty. No account is left after this, so a chat that needs one gets no answer until you connect one. Confirm to remove anthropic:work.",
+    );
+    expect(await messageFor({ chats: 1, emptiedPools: 1 })).toBe(
+      "1 chat pinned to it and 1 account pool left empty. No account is left after this, so a chat that needs one gets no answer until you connect one. A chat pinned to this account may then ask you to pick the new one. Confirm to remove anthropic:work.",
+    );
+  });
+
+  it("names what may still answer without an account once none is left", async () => {
+    const accountless = () => [{ name: "Amazon Bedrock", hostLogin: "AWS" as const }, { name: "Ollama" }];
+    const listed = await accountDependentsGate(["anthropic:work"], undefined, {
+      stores,
+      accountless,
+      noAccountLeft: () => true,
+      check: async () => accountCheckOf({ pools: 1 }),
+    });
+    expect(listed.go).toBe(false);
+    if (!listed.go) {
+      expect(listed.payload.message).toContain(
+        "no account is left after this. On the Default Pool, Amazon Bedrock may still answer on this computer's AWS login, which bills per use; Ollama may still answer without an account. No account can serve it until you connect one.",
+      );
+      expect(listed.payload.message).not.toContain("so no account can serve");
+    }
+
+    const emptied = { stores, accountless, check: async () => accountCheckOf({ emptiedPools: 1 }) };
+    const last = await accountDependentsGate(["anthropic:work"], undefined, { ...emptied, noAccountLeft: () => true });
+    expect(last.go).toBe(false);
+    if (!last.go) {
+      expect(last.payload.message).toContain(
+        "On the Default Pool, Amazon Bedrock may still answer on this computer's AWS login, which bills per use; Ollama may still answer without an account.",
+      );
+    }
+    const others = await accountDependentsGate(["anthropic:work"], undefined, {
+      ...emptied,
+      noAccountLeft: () => false,
+    });
+    expect(others.go).toBe(false);
+    if (!others.go) {
+      expect(others.payload.message).not.toContain("Amazon Bedrock");
+    }
   });
 
   it("refuses when the check cannot run", async () => {
@@ -480,7 +579,7 @@ describe("judgeEmptiedPools", () => {
     expect(judged.refusing).toEqual(["account pool Default Pool (every chat not bound to another pool runs on it)"]);
   });
 
-  it("lets the only account go, own or plan, with the confirm saying no AI is left", () => {
+  it("lets the only account go, own or plan, with the confirm saying no account is left", () => {
     for (const only of ["anthropic:me", "player-one-trial:plan-1"]) {
       const judged = judgeEmptiedPools(new Set([only]), {
         ...base,
@@ -489,10 +588,27 @@ describe("judgeEmptiedPools", () => {
       });
       expect(judged).toEqual({
         refusing: [],
-        informing: ["account pool Default Pool (no AI is left until you connect an account)"],
+        informing: ["account pool Default Pool (no account is left in it until you connect one)"],
         informingPoolIds: ["default"],
       });
     }
+  });
+
+  it("names a provider that may still answer on the Default Pool, and asks about the ones that stay", () => {
+    const asked: string[][] = [];
+    const judged = judgeEmptiedPools(new Set(["anthropic:me"]), {
+      ...base,
+      pools: () => [{ id: "default", name: "Default Pool", isDefault: true, accountOrder: ["anthropic:me"] }],
+      storedAccounts: () => ["anthropic:me"],
+      accountless: (leaving) => {
+        asked.push([...leaving]);
+        return [{ name: "Amazon Bedrock", hostLogin: "AWS" }];
+      },
+    });
+    expect(asked).toEqual([["anthropic"]]);
+    expect(judged.informing).toEqual([
+      "account pool Default Pool (no account is left; Amazon Bedrock may still answer on this computer's AWS login, which bills per use)",
+    ]);
   });
 
   it("lets a router delete that takes every account on the install go to the confirm", () => {

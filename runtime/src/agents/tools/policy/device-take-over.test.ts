@@ -76,6 +76,7 @@ function call(
     record?: (call: unknown) => Promise<void>;
     operatorSays?: boolean | null;
     asked?: Ask[];
+    resolveCanonicalPath?: () => Promise<string | undefined>;
   } = {},
 ) {
   return deviceTakeOverRefusal(
@@ -92,6 +93,7 @@ function call(
       args,
       surface: tool === "browser" ? "browser" : "computer",
       computerName: async () => (args.node === "WORKSTATION1" ? "Frank's PC" : undefined),
+      ...(opts.resolveCanonicalPath ? { resolveCanonicalPath: opts.resolveCanonicalPath } : {}),
     },
     {
       now: () => clock,
@@ -419,6 +421,49 @@ describe("a look where credentials live (the Arc lead, 13:11)", () => {
       await call("nodes", { action: "fs_list", node: "WORKSTATION1", path: "/home/operator/projects" }, { asked }),
     ).toMatch(/^confirm_required: /u);
     expect(await call("nodes", LOOK, { asked })).toMatch(/^confirm_required: /u);
+    expect(asked).toEqual([]);
+  });
+
+  it.each([
+    ["fs_read", "/home/operator/docs/link.txt", "/home/operator/.ssh/id_ed25519"],
+    ["fs_stat", "/home/operator/docs/link.txt", "/home/operator/.env"],
+    ["fs_list", "C:\\Users\\operator\\Documents\\linked-dir", "C:\\Users\\operator\\.aws\\credentials"],
+  ] as const)(
+    "routes %s to the approval card when canonical path resolves to a secret location",
+    async (action, requestedPath, canonicalPath) => {
+      const asked: Ask[] = [];
+      const answer = await call(
+        "nodes",
+        { action, node: "WORKSTATION1", path: requestedPath },
+        { asked, resolveCanonicalPath: async () => canonicalPath },
+      );
+      expect(answer).toContain("did not give it");
+      expect(asked).toHaveLength(1);
+      expect(asked[0]?.line).toContain(canonicalPath.replace(/\\/gu, "\\\\"));
+    },
+  );
+
+  it("routes file looks to the approval card when canonical path resolution fails or returns empty", async () => {
+    const asked: Ask[] = [];
+    const missing = await call("nodes", LOOK, { asked, resolveCanonicalPath: async () => undefined });
+    expect(missing).toContain("did not give it");
+    const errored = await call("nodes", LOOK, {
+      asked,
+      resolveCanonicalPath: async () => {
+        throw new Error("node offline");
+      },
+    });
+    expect(errored).toContain("did not give it");
+    expect(asked).toHaveLength(2);
+  });
+
+  it("keeps ordinary reads on agent confirm when canonical path resolves outside secret locations", async () => {
+    const asked: Ask[] = [];
+    const answer = await call("nodes", LOOK, {
+      asked,
+      resolveCanonicalPath: async () => "/home/operator/notes.txt",
+    });
+    expect(answer).toMatch(/^confirm_required: /u);
     expect(asked).toEqual([]);
   });
 });

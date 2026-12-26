@@ -85,6 +85,9 @@ describe("plans sorted by tier", () => {
       upsertProvider: (record, updatedBy) => {
         rows.set(record.id, { ...record, updatedBy, position: rows.get(record.id)?.position ?? rows.size });
       },
+      deleteProvider: (id: string) => {
+        rows.delete(id);
+      },
       emitCatalogChanged: vi.fn(),
       applyPlanModel: vi.fn(() => true),
       now: () => 1_765_000_000_000,

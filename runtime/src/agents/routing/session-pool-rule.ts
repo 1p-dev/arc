@@ -29,7 +29,12 @@
 import type { SessionPoolAssignedBy } from "../../config/sessions/types.js";
 import type { ProjectPoolPolicyReadResult } from "../../projects/pool-read.js";
 import { isAcpSessionKey } from "../../sessions/session-key-utils.js";
-import { type AgentPoolReadResult, DEFAULT_ACCOUNT_POOL_ID, normalizeAccountPoolId } from "./pools-store.js";
+import {
+  type AgentPoolReadResult,
+  DEFAULT_ACCOUNT_POOL_ID,
+  normalizeAccountPoolId,
+  UNREADABLE_ACCOUNT_POOL_ID,
+} from "./pools-store.js";
 
 export type ResolvedPoolSource = "session_explicit" | "session_inherited" | "agent" | "project" | "default";
 
@@ -42,13 +47,34 @@ export type ResolvedPoolSource = "session_explicit" | "session_inherited" | "age
 export type ResolvedPoolRef = {
   poolId: string;
   source: ResolvedPoolSource;
+  /** True when the pool store or project policy could not be read and Default Pool is fail-closed. */
+  storeUnavailableFenced?: true;
 };
 
+/**
+ * The pool id to hand on where only an id travels (a turn context, a run, a side call). Pools that could not be read
+ * give `UNREADABLE_ACCOUNT_POOL_ID`, which refuses every stored account: the Default Pool they resolve to only stands
+ * in for the chat's own, and its id alone would let it pay.
+ */
+export function payingPoolIdOf(resolved: Pick<ResolvedPoolRef, "poolId" | "storeUnavailableFenced">): string {
+  return resolved.storeUnavailableFenced ? UNREADABLE_ACCOUNT_POOL_ID : resolved.poolId;
+}
+
+/** `payingPoolIdOf`, with none for a Default Pool nobody assigned, which a caller reads as no pool named. */
+export function assignedPayingPoolIdOf(resolved: ResolvedPoolRef): string | undefined {
+  return resolved.source === "default" && !resolved.storeUnavailableFenced ? undefined : payingPoolIdOf(resolved);
+}
+
 /** Build a `ResolvedPoolRef` from an already-resolved route (falling back to Default Pool when unseeded). */
-export function resolvedPoolOfRoute(route: { poolId?: string; poolSource?: ResolvedPoolSource }): ResolvedPoolRef {
+export function resolvedPoolOfRoute(route: {
+  poolId?: string;
+  poolSource?: ResolvedPoolSource;
+  poolStoreUnavailableFenced?: true;
+}): ResolvedPoolRef {
   return {
     poolId: route.poolId ?? DEFAULT_ACCOUNT_POOL_ID,
     source: route.poolSource ?? "default",
+    ...(route.poolStoreUnavailableFenced ? { storeUnavailableFenced: true as const } : {}),
   };
 }
 
@@ -387,8 +413,13 @@ export function normalizePoolRuleRef(value: string | undefined): string | undefi
  */
 export function effectiveAllowedPoolsForProject(project?: {
   allowedPools?: readonly string[];
+  /** The stored list cannot be read: no pool may be used without asking (`Project.allowedPoolsUnreadable`). */
+  allowedPoolsUnreadable?: true;
   defaultPoolId?: string;
 }): string[] {
+  if (project?.allowedPoolsUnreadable) {
+    return [];
+  }
   const set = new Set<string>();
   const raw = project?.allowedPools ?? [];
   for (const id of raw) {

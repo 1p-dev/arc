@@ -83,6 +83,7 @@ export function liveRetargetStores(): RetargetStores {
         { label: "providers-retarget" },
       );
     },
+    storedAccounts: () => new Set(Object.keys(loadAuthProfileStore().profiles)),
     sessions: function* () {
       for (const storePath of resolveLineageBackfillStorePaths(loadConfig())) {
         const rows: Array<{ sessionKey: string; entry: SessionEntry }> = [];

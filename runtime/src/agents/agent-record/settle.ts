@@ -109,7 +109,7 @@ export type NewAgentRecord = {
   /** The profile the agent's creator chose for it, and the tool override that profile stores. */
   chosen?: {
     profile: AgentProfileId;
-    toolOverride?: { group: ToolGroup; deny: string[]; alsoAllow?: string[] };
+    toolOverride?: { group: ToolGroup; deny: string[]; alsoAllow?: string[]; operatorDeny?: string[] };
   };
   /** The plugin-state sections the creation wrote for this agent before it registered it. */
   storedAtCreation?: readonly SectionWrittenAtCreation[];
@@ -157,7 +157,10 @@ export async function settleNewAgentRecord(agentId: string, given: NewAgentRecor
   if (chosen?.toolOverride) {
     try {
       const { setAgentToolConfig } = await import("../tools/registry/agent-tool-config.js");
-      await setAgentToolConfig(agentId, chosen.toolOverride);
+      await setAgentToolConfig(agentId, {
+        ...chosen.toolOverride,
+        operatorDeny: chosen.toolOverride.operatorDeny ?? [],
+      });
     } catch (error) {
       const reason = formatErrorMessage(error);
       log.warn(`the tool override of new agent ${agentId} (${chosen.profile} profile) could not be stored: ${reason}`);

@@ -74,7 +74,7 @@ export const ONEDRIVE_DESCRIPTOR: CloudDriveDescriptor = {
     description:
       "Sync workspace folders with OneDrive and SharePoint document libraries through the user's own Microsoft Entra app registration.",
     optionsDescription:
-      "Player One signs in to OneDrive through an app registration you create in Microsoft Entra. Enter the registration's details.",
+      "Arc signs in to OneDrive through an app registration you create in Microsoft Entra. Enter the registration's details.",
     optionFields: [
       {
         type: "text",

@@ -14,7 +14,9 @@
 import { mutateConfigFile, SKIP_WRITE } from "../../config/mutate.js";
 import { formatErrorMessage } from "../../infra/errors.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
+import { isAuthSingleStoreEnabled } from "../auth-profiles/paths.js";
 import { chainEntryProfile } from "./removed-account-entries.js";
+import { isRemovedAccount } from "./removed-accounts.js";
 
 const log = createSubsystemLogger("model-router");
 
@@ -33,44 +35,34 @@ function namesRemoved(entry: unknown, isRemoved: (profileId: string) => boolean)
 }
 
 /**
- * One model setting without its dead entries: `{ next, changed }`, `next` undefined when nothing is left. A string
- * setting is one entry; an object is `primary` then `fallbacks`, and a dead primary gives way to the first live
- * fallback.
+ * One model setting without its dead fallback entries: `{ next, changed }`.
+ * A string setting or an object's `primary` is NEVER promoted or deleted when it names a removed account:
+ * keeping it intact lets the agent's turn refuse with a fix line instead of silently moving to a fallback
+ * or default route. Only dead `fallbacks` entries are dropped.
  */
 function cleanModelSetting(
   value: unknown,
   isRemoved: (profileId: string) => boolean,
 ): { next: unknown; changed: boolean } {
   if (typeof value === "string") {
-    return namesRemoved(value, isRemoved) ? { next: undefined, changed: true } : { next: value, changed: false };
+    return { next: value, changed: false };
   }
   if (!isRecord(value)) {
     return { next: value, changed: false };
   }
   const fallbacks = Array.isArray(value.fallbacks) ? value.fallbacks : undefined;
-  const primaryDead = namesRemoved(value.primary, isRemoved);
-  const liveFallbacks = fallbacks?.filter((entry) => !namesRemoved(entry, isRemoved));
-  const fallbacksChanged = fallbacks !== undefined && liveFallbacks?.length !== fallbacks.length;
-  if (!primaryDead && !fallbacksChanged) {
+  if (fallbacks === undefined) {
+    return { next: value, changed: false };
+  }
+  const liveFallbacks = fallbacks.filter((entry) => !namesRemoved(entry, isRemoved));
+  if (liveFallbacks.length === fallbacks.length) {
     return { next: value, changed: false };
   }
   const next: PlainRecord = { ...value };
-  let remaining = liveFallbacks ?? [];
-  if (primaryDead) {
-    const promoted = remaining.find((entry): entry is string => typeof entry === "string");
-    if (promoted === undefined) {
-      delete next.primary;
-    } else {
-      next.primary = promoted;
-      remaining = remaining.filter((entry) => entry !== promoted);
-    }
-  }
-  if (fallbacks !== undefined) {
-    if (remaining.length > 0) {
-      next.fallbacks = remaining;
-    } else {
-      delete next.fallbacks;
-    }
+  if (liveFallbacks.length > 0) {
+    next.fallbacks = liveFallbacks;
+  } else {
+    delete next.fallbacks;
   }
   const empty = next.primary === undefined && next.fallbacks === undefined;
   return { next: empty && Object.keys(next).length === 0 ? undefined : next, changed: true };
@@ -136,17 +128,19 @@ export function configNamesRemovedAccounts(config: PlainRecord, isRemoved: (prof
 }
 
 /**
- * The boot pass over the agents' model settings: entries naming an account the credential store no longer holds go.
- * Skipped when the store holds no accounts at all. Returns how many settings changed (0 when none, or on failure).
+ * The boot pass over the agents' model settings: dead fallback entries naming an account that has a `removed_accounts`
+ * record (and is still missing from the credential store, in single-store mode) go. Primaries are never promoted or
+ * deleted. Skipped when the store holds no accounts at all, or in per-agent store mode.
  */
 export async function cleanAgentChainsOfAccountsNotInStore(
   profileIdsInStore: ReadonlySet<string>,
   deps: { mutateConfig?: typeof mutateConfigFile; signal?: AbortSignal } = {},
 ): Promise<number> {
-  if (profileIdsInStore.size === 0) {
+  if (profileIdsInStore.size === 0 || !isAuthSingleStoreEnabled()) {
     return 0;
   }
-  const isRemoved = (profileId: string) => !profileIdsInStore.has(profileId);
+  const isRemoved = (profileId: string) =>
+    !profileIdsInStore.has(profileId) && isRemovedAccount(profileId, profileIdsInStore);
   try {
     const result = await (deps.mutateConfig ?? mutateConfigFile)(
       (config) => {

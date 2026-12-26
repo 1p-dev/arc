@@ -7,6 +7,7 @@ import {
   setAuthProfileOrder,
   upsertAuthProfileWithLock,
 } from "../../agents/auth-profiles.js";
+import { accountUsableInArc } from "../../agents/auth-profiles/account-use-refusal.js";
 import {
   authProfileDisplayName,
   PROVIDER_ACCOUNT_NAME_MAX_LENGTH,
@@ -23,10 +24,17 @@ import { clearOperatorDisable, setOperatorDisable } from "../../agents/auth-prof
 import { clearProviderOwnerBilling } from "../../agents/auth-profiles/owner-billing.js";
 import { beginProviderPoolRemoval, reconcileAccountPoolMembership } from "../../agents/auth-profiles/pool-members.js";
 import {
+  ROUTER_MOVE_NEEDS_OPERATOR,
+  routerMoveNeedsOperator,
+} from "../../agents/auth-profiles/router-address-guard.js";
+import { holdMovedRouter, routerConnectionMoves } from "../../agents/auth-profiles/router-moved.js";
+import { notSavedOr } from "../../agents/auth-profiles/save-accounts.js";
+import {
   getAuthStoreLoadError,
   loadAuthProfileStore,
   updateAuthProfileStoreWithLock,
 } from "../../agents/auth-profiles/store.js";
+import { providersInStore } from "../../agents/auth-profiles/stored-providers.js";
 import { isVirtualAccountCredential } from "../../agents/auth-profiles/virtual-account-fields.js";
 import { clearModelPicksPlanCache } from "../../agents/model-picks.js";
 import { flushModelProviderCaches } from "../../agents/model-provider-cache.js";
@@ -58,6 +66,7 @@ import {
   knownProvidersWithoutPlugin,
   officialProviderEndpoints as knownOfficialProviderEndpoints,
 } from "../../agents/providers/known-providers.js";
+import { readSwitchedOffProviderIds } from "../../agents/providers/player-one-plans-own-chat.js";
 import {
   heldPlayerOnePlanProfileIds,
   keepPlayerOnePlanMarker,
@@ -66,6 +75,7 @@ import {
   usePlayerOnePlan,
 } from "../../agents/providers/player-one-plans.js";
 import { probeProviderConnection } from "../../agents/providers/probe.js";
+import { providerRowsOf, switchProvider } from "../../agents/providers/provider-switch.js";
 import { providerListsModelsPerKey } from "../../agents/providers/router-discovery.js";
 import {
   beginRouterKeyRotation,
@@ -81,7 +91,6 @@ import {
   deleteProvider,
   getProvider,
   readProviders,
-  setProviderEnabled,
   upsertProvider,
   type ProviderRecord,
 } from "../../agents/providers/store.js";
@@ -98,7 +107,9 @@ import {
   upstreamProvidersOfVirtualProfiles,
 } from "../../agents/routing/removed-account-entries.js";
 import { isHeldRunOwnerTurn } from "../../agents/turn-origin.js";
+import { uncheckedKeyMetadata } from "../../canon/account-key-check.js";
 import { accountPlanMetadata } from "../../canon/account-plan.js";
+import { isOperatorDisableActive } from "../../canon/availability.js";
 import { isMachineSignInProvider } from "../../canon/machine-sign-in.js";
 import { resolvePlayerOneStateDir } from "../../canon/paths.js";
 import {
@@ -115,6 +126,7 @@ import {
   withoutPlanModelsMeta,
 } from "../../canon/player-one-plans.js";
 import { PLAYER_ONE_VOICE_DISPLAY_NAME, isVoiceOnlyProvider } from "../../canon/player-one-voice.js";
+import { profileLabelSlug } from "../../canon/profile-label.js";
 import type { ProviderAccount } from "../../catalog/catalogue-format.js";
 import {
   curatedProviderAccount,
@@ -178,7 +190,8 @@ import {
 } from "../router-panel/config.js";
 import { isAuthoritativeRouterOperator } from "../router-panel/rpc.js";
 import { forgetRouterPanelSessions } from "../router-panel/signin.js";
-import { isInternalLoopbackToolCaller, isOperatorCaller } from "./agent-config-writer.js";
+import { trialChatHold } from "../trial-chat-hold.js";
+import { isInternalLoopbackToolCaller, isOperatorCaller, isOwnerOperatorCaller } from "./agent-config-writer.js";
 import {
   disconnectGate,
   leavesNoAccount,
@@ -186,9 +199,15 @@ import {
   removalLeavesEmptyRefusal,
 } from "./disconnect-references.js";
 import { forgetProviderOrders } from "./kind-positions.js";
+import { consumeOperatorRouterConnectToken } from "./operator-router-connect-approval.js";
 import { confirmedLinkCallerProblem } from "./providers-confirmed-link.js";
 import { mintedKeyMoveProblem } from "./providers-minted-binding.js";
-import { buildCliProxyReplaceConfirmFacts, checkCliProxyReplace } from "./providers-router-replace.js";
+import { planCorrectionOnConnect } from "./providers-plan-reconnect.js";
+import {
+  buildCliProxyReplaceConfirmFacts,
+  checkCliProxyReplace,
+  withChatsOnRouter,
+} from "./providers-router-replace.js";
 import type { GatewayRequestHandlers } from "./types.js";
 
 const PLAN_CHECK_META_PROTECTED_MESSAGE =
@@ -196,12 +215,17 @@ const PLAN_CHECK_META_PROTECTED_MESSAGE =
 const ROUTER_PANEL_META_PROTECTED_MESSAGE =
   "meta.routerPanel is server-owned and can only be managed via operator router panel RPCs.";
 const LINKED_ROUTER_OPERATOR_ONLY_MESSAGE =
-  "Only the operator may change the endpoint, type, enabled state, or registration of a router provider with a linked management key.";
+  "Only the operator may change the endpoint, type, enabled state, or registration of a router provider with a linked management key: they do it in Admin → Accounts, where the router's address is in its Settings.";
 
 function routerProviderSecurityChange(
   existing: ReturnType<typeof getProvider>,
   next: { baseUrl?: string; type: string; enabled: boolean },
-): { endpointOrTypeChanged: boolean; rootOrTypeChanged: boolean; enabledChanged: boolean; disabled: boolean } {
+): {
+  endpointOrTypeChanged: boolean;
+  rootOrTypeChanged: boolean;
+  enabledChanged: boolean;
+  disabled: boolean;
+} {
   if (!existing) {
     return {
       endpointOrTypeChanged: false,
@@ -339,6 +363,7 @@ const PROVIDER_CONNECT_FIELDS = new Set([
   "acknowledgeReplace",
   "credentialRef",
   "holdBillingUses",
+  "operatorConnectToken",
   "profileLabel",
   "projectId",
   "provider",
@@ -448,6 +473,7 @@ function parseConnectParams(params: Record<string, unknown>):
       requestedFrom?: string;
       requestedRunId?: string;
       acknowledgeReplace?: string;
+      operatorConnectToken?: string;
     }
   | { ok: false; message: string } {
   if (hasRawProviderCredentialField(params)) {
@@ -513,6 +539,13 @@ function parseConnectParams(params: Record<string, unknown>):
   ) {
     return { ok: false, message: "acknowledgeReplace must be a non-empty string" };
   }
+  const operatorConnectToken = params.operatorConnectToken;
+  if (
+    operatorConnectToken !== undefined &&
+    (typeof operatorConnectToken !== "string" || !operatorConnectToken.trim() || operatorConnectToken.length > 200)
+  ) {
+    return { ok: false, message: "operatorConnectToken must be a non-empty string" };
+  }
   try {
     return {
       ok: true,
@@ -525,6 +558,7 @@ function parseConnectParams(params: Record<string, unknown>):
       ...(typeof requestedFrom === "string" ? { requestedFrom: requestedFrom.trim() } : {}),
       ...(typeof requestedRunId === "string" ? { requestedRunId: requestedRunId.trim() } : {}),
       ...(typeof acknowledgeReplace === "string" ? { acknowledgeReplace: acknowledgeReplace.trim() } : {}),
+      ...(typeof operatorConnectToken === "string" ? { operatorConnectToken: operatorConnectToken.trim() } : {}),
     };
   } catch (error) {
     return { ok: false, message: error instanceof Error ? error.message : String(error) };
@@ -543,7 +577,10 @@ function parseConnectParams(params: Record<string, unknown>):
  * do, each with its own served kinds), so its card leaves image generation out, as `servedKindsOfStoredProfile` does
  * once it is stored.
  */
-function newAccountPreviewOfRow(providerId: string): { key: NewAccountPreview; signIn: NewAccountPreview } {
+function newAccountPreviewOfRow(providerId: string): {
+  key: NewAccountPreview;
+  signIn: NewAccountPreview;
+} {
   const preview = newAccountPreview(providerId);
   if (!isRouterParentProvider(providerId)) {
     return preview;
@@ -736,11 +773,13 @@ function itemEndpointsVia(provider: string, itemId: string): string[] {
   );
 }
 
-function resolveProviderTarget(p: {
-  id?: string;
-  provider?: unknown;
-}):
-  | { ok: true; providerId: string; inline: boolean; target: { type: string; api?: string; baseUrl?: string } }
+function resolveProviderTarget(p: { id?: string; provider?: unknown }):
+  | {
+      ok: true;
+      providerId: string;
+      inline: boolean;
+      target: { type: string; api?: string; baseUrl?: string };
+    }
   | { ok: false; message: string } {
   if (p.provider !== undefined) {
     const parsed = parseProviderPayload(p.provider);
@@ -774,22 +813,33 @@ function resolveProviderTarget(p: {
 }
 
 /**
- * What `enabled` does a provider upsert carry? (#488, {e9c}'s writer audit)
+ * What `enabled` does a provider upsert carry?
  *
- * The operator's switch is INTENT and nothing automatic-ish may overwrite it
- * silently: reconnecting a credential, or editing a base URL, is not "turn
- * the provider back on". So an existing row's bit is PRESERVED unless the
- * caller states `enabled` explicitly; only a NEW row defaults to on. Ruling
- * 21 (a deliberate reconnect lifts a disable) is an ACCOUNT-level rule and
- * deliberately does not reach the provider switch -- mixing the levels is the
- * conflation the three-level family exists to prevent. The operator flips the
- * provider back on deliberately, with the control built for it.
+ * The operator's switch is deliberate intent: an existing row's off state is
+ * preserved unless the operator states `enabled: true` explicitly; only a new
+ * row defaults to on. A non-operator caller cannot turn a stored off row into
+ * on.
  */
 export function resolveUpsertEnabled(params: {
   requested: boolean | undefined;
   existing: boolean | undefined;
+  /** Whether the caller has operator authority to re-enable a switched-off provider. */
+  canEnable?: boolean;
 }): boolean {
+  if (params.existing === false && params.canEnable === false) {
+    return false;
+  }
   return params.requested ?? params.existing ?? true;
+}
+
+/** Whether a provider with no row is connected all the same: an account in the credential store, or a config entry. */
+function isConnectedWithoutRow(id: string): boolean {
+  const wanted = normalizeProviderIdForAuth(id);
+  return (
+    isVoiceOnlyProvider(wanted) ||
+    providersInStore(loadAuthProfileStore({ mode: "canonical-no-external-sync" })).includes(wanted) ||
+    Object.keys(loadConfig().models?.providers ?? {}).some((key) => normalizeProviderIdForAuth(key) === wanted)
+  );
 }
 
 /**
@@ -841,7 +891,11 @@ export type ProviderRemoval = {
  */
 export async function removeProviderAfterGates(
   id: string,
-  plan: { isPlanProvider: boolean; planProfiles: string[]; allowedConfigEntries?: readonly string[] },
+  plan: {
+    isPlanProvider: boolean;
+    planProfiles: string[];
+    allowedConfigEntries?: readonly string[];
+  },
 ): Promise<ProviderRemoval> {
   const { isPlanProvider, planProfiles } = plan;
   const normalizedId = normalizeProviderId(id);
@@ -1065,7 +1119,7 @@ export const providersHandlers: GatewayRequestHandlers = {
     );
   },
 
-  "providers.get": async ({ params, respond }) => {
+  "providers.get": async ({ params, respond, client }) => {
     if (!validateProvidersGetParams(params)) {
       respond(
         false,
@@ -1089,7 +1143,10 @@ export const providersHandlers: GatewayRequestHandlers = {
       true,
       {
         provider: record ? withoutPlanModels(record) : null,
-        ...(replaceConfirm ? { replaceConfirm } : {}),
+        // Chat titles are for the operator's own page; any other reader gets the router's facts alone.
+        ...(replaceConfirm
+          ? { replaceConfirm: isOperatorCaller(client) ? withChatsOnRouter(replaceConfirm) : replaceConfirm }
+          : {}),
       },
       undefined,
     );
@@ -1134,11 +1191,15 @@ export const providersHandlers: GatewayRequestHandlers = {
       return;
     }
     try {
+      const operatorCaller = isOperatorCaller(client);
       const existing = getProvider(parsed.value.id);
+      const providerWasOff = existing?.enabled === false || providerRowsOf(parsed.value.id).some((row) => !row.enabled);
       const nextEnabled = resolveUpsertEnabled({
         requested: parsed.value.enabled,
-        existing: existing?.enabled,
+        existing: providerWasOff ? false : existing?.enabled,
+        canEnable: operatorCaller,
       });
+      const providerStayedOff = providerWasOff && !nextEnabled;
       const change = routerProviderSecurityChange(existing, {
         baseUrl: parsed.value.baseUrl,
         type: parsed.value.type,
@@ -1150,6 +1211,15 @@ export const providersHandlers: GatewayRequestHandlers = {
         !isAuthoritativeRouterOperator(client)
       ) {
         respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, LINKED_ROUTER_OPERATOR_ONLY_MESSAGE));
+        return;
+      }
+      const routerMoves = routerConnectionMoves({ existing, next: parsed.value, cfg: loadConfig() });
+      if (routerMoves && !isOperatorCaller(client) && routerMoveNeedsOperator(parsed.value.id)) {
+        respond(
+          false,
+          undefined,
+          errorShape(ErrorCodes.INVALID_REQUEST, `providers.set refused: ${ROUTER_MOVE_NEEDS_OPERATOR}.`),
+        );
         return;
       }
       // A key Arc made for a router never follows the row to another address, whoever moves it (review-750 P2-1).
@@ -1169,6 +1239,12 @@ export const providersHandlers: GatewayRequestHandlers = {
       // Re-enabling a disabled provider via providers.set can make its accounts the operator's AI for chat again.
       const reenabledAccounts =
         existing?.enabled === false && nextEnabled === true ? ownChatAccountsOfProvider(parsed.value.id) : [];
+      // Before the row moves: the operator's yes was for the router at the old address (router-moved.ts).
+      if (routerMoves) {
+        await holdMovedRouter({ provider: parsed.value.id, agentDir: resolvePlayerOneCodingAgentDir() });
+        clearModelPicksPlanCache();
+        forgetProviderOrders();
+      }
       upsertProvider(
         {
           id: parsed.value.id,
@@ -1229,7 +1305,20 @@ export const providersHandlers: GatewayRequestHandlers = {
       for (const account of reenabledAccounts) {
         afterChatUseMayHaveStarted(account);
       }
-      respond(true, { ok: true }, undefined);
+      respond(
+        true,
+        {
+          ok: true,
+          ...(providerStayedOff
+            ? {
+                enabled: false,
+                providerStayedOff: true,
+                note: `Provider "${parsed.value.id}" is switched off and stays off; only the operator can turn it back on.`,
+              }
+            : {}),
+        },
+        undefined,
+      );
     } catch (err) {
       respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, String(err)));
     }
@@ -1261,9 +1350,12 @@ export const providersHandlers: GatewayRequestHandlers = {
     }
     const normalizedId = normalizeProviderId(id);
     const isPlanProvider = isPlayerOnePlanProvider(normalizedId);
+    const operatorCaller = isOperatorCaller(client);
     const readDeleteState = async () => {
       const currentRow = getProvider(id);
       const authStore = loadAuthProfileStore({ mode: "canonical-no-external-sync" });
+      const now = Date.now();
+      const providerSwitchedOff = providerRowsOf(id).some((row) => !row.enabled);
       const planProfiles = isPlanProvider
         ? heldPlayerOnePlanProfileIds(authStore.profiles).filter(
             (profileId) => playerOnePlanProviderOfProfile(profileId) === normalizedId,
@@ -1274,6 +1366,11 @@ export const providersHandlers: GatewayRequestHandlers = {
         (profileId) => !isVirtualAccountCredential(authStore.profiles[profileId]),
       );
       const derivedProfiles = ownProfiles.flatMap((profileId) => virtualAccountProfilesOf(authStore, profileId));
+      const accountSwitchedOff = [...ownProfiles, ...derivedProfiles].some(
+        (profileId) =>
+          isOperatorDisableActive(authStore.operatorDisabled?.[profileId], now) ||
+          !accountUsableInArc(authStore, profileId),
+      );
       const livePools = poolsContainingProfiles([
         ...ownProfiles,
         ...derivedProfiles,
@@ -1292,6 +1389,8 @@ export const providersHandlers: GatewayRequestHandlers = {
       const configEntriesPending =
         needsConfigConfirm && !matchesConfirmedConfigEntries(configScan.entries, confirmConfigEntries);
       return {
+        providerSwitchedOff,
+        accountSwitchedOff,
         goingProfiles: [...ownProfiles, ...derivedProfiles, `${id}:config`, `${normalizedId}:config`],
         planProfiles,
         planPending,
@@ -1302,8 +1401,28 @@ export const providersHandlers: GatewayRequestHandlers = {
         existsAnywhere,
       };
     };
+    const switchedOffDeleteError = (state: {
+      providerSwitchedOff: boolean;
+      accountSwitchedOff: boolean;
+    }): string | null => {
+      if (operatorCaller) {
+        return null;
+      }
+      if (state.providerSwitchedOff) {
+        return `Provider "${id}" is switched off; only the operator can disconnect a switched-off provider in Admin → Accounts & Pools.`;
+      }
+      if (state.accountSwitchedOff) {
+        return `Provider "${id}" has an account switched off; only the operator can disconnect it in Admin → Accounts & Pools.`;
+      }
+      return null;
+    };
     try {
       const initial = await readDeleteState();
+      const initialSwitchedOffError = switchedOffDeleteError(initial);
+      if (initialSwitchedOffError) {
+        respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, initialSwitchedOffError));
+        return;
+      }
       if (!initial.existsAnywhere) {
         respond(false, undefined, {
           code: "not_found",
@@ -1320,6 +1439,8 @@ export const providersHandlers: GatewayRequestHandlers = {
       // Re-read auth profiles, live pools, and raw 1p.json AFTER `await disconnectGate` so a concurrent edit during
       // the references scan cannot slip past the guard (T-1208 review P3-1 / T-1209).
       const {
+        providerSwitchedOff,
+        accountSwitchedOff,
         goingProfiles,
         planProfiles,
         planPending,
@@ -1329,6 +1450,11 @@ export const providersHandlers: GatewayRequestHandlers = {
         configEntriesPending,
         existsAnywhere,
       } = await readDeleteState();
+      const postGateSwitchedOffError = switchedOffDeleteError({ providerSwitchedOff, accountSwitchedOff });
+      if (postGateSwitchedOffError) {
+        respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, postGateSwitchedOffError));
+        return;
+      }
       if (!existsAnywhere) {
         respond(false, undefined, {
           code: "not_found",
@@ -1438,18 +1564,38 @@ export const providersHandlers: GatewayRequestHandlers = {
       return;
     }
     const { id, enabled } = params as { id: string; enabled: boolean };
-    const existing = getProvider(id);
-    if (isLinkedRouterProvider(existing) && !isAuthoritativeRouterOperator(client)) {
-      respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, LINKED_ROUTER_OPERATOR_ONLY_MESSAGE));
+    if (enabled && !isOperatorCaller(client)) {
+      respond(
+        false,
+        undefined,
+        errorShape(ErrorCodes.INVALID_REQUEST, `Only the operator can turn provider "${id}" back on.`),
+      );
       return;
     }
     try {
+      const rows = providerRowsOf(id);
+      if (rows.some((row) => isLinkedRouterProvider(row)) && !isAuthoritativeRouterOperator(client)) {
+        respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, LINKED_ROUTER_OPERATOR_ONLY_MESSAGE));
+        return;
+      }
       // Switching a provider back on can make its accounts the operator's AI for chat again: read them first.
       const before = enabled ? ownChatAccountsOfProvider(id) : [];
-      setProviderEnabled(id, enabled, "operator");
+      if (!switchProvider({ id, enabled, source: "operator", connected: () => isConnectedWithoutRow(id) })) {
+        respond(
+          false,
+          undefined,
+          errorShape(
+            ErrorCodes.INVALID_REQUEST,
+            `Provider "${id}" isn't connected, so nothing was saved. Connect it under Admin → Accounts first.`,
+          ),
+        );
+        return;
+      }
       pruneDiscoveredRowsToLiveRouters();
-      if (!enabled || (existing && existing.enabled !== enabled)) {
-        forgetRouterPanelSessions(id);
+      for (const row of rows) {
+        if (!enabled || !row.enabled) {
+          forgetRouterPanelSessions(row.id);
+        }
       }
       emitCatalogChanged("providers.setEnabled");
       for (const account of before) {
@@ -1461,12 +1607,10 @@ export const providersHandlers: GatewayRequestHandlers = {
     }
   },
 
-  // Per-provider ACCOUNT (auth-profile) failover order. `order` is the ordered
-  // list of profile ids for ONE provider (e.g. anthropic:default before
-  // anthropic:work). This is what resolveAuthProfileOrder reads, so the
-  // model-fallback engine tries the operator's preferred account first, then
-  // falls over (cooldown-aware) to the next. An empty `order` clears the explicit
-  // order (back to round-robin). The provider-level order is the routing store's `providerOrder`.
+  // The auth store's own per-provider account list. `resolveAuthProfileOrder` takes the order from the account pool
+  // and reads this list only while no pool is stored; a pool's order changes through `pools.update`. Model discovery,
+  // the model probe, a harness's own list (`harness-pool/list.ts`) and `placeAccountForAllowedModel` read it too. An
+  // empty `order` clears it. The provider-level order is the routing store's `providerOrder`.
   "providers.setAccountOrder": async ({ params, respond }) => {
     if (!validateProvidersSetAccountOrderParams(params)) {
       respond(
@@ -1592,11 +1736,11 @@ export const providersHandlers: GatewayRequestHandlers = {
         undefined,
       );
     } catch (err) {
-      respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, String(err)));
+      respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, notSavedOr(err)));
     }
   },
 
-  "providers.clearAccountDisabled": async ({ params, respond }) => {
+  "providers.clearAccountDisabled": async ({ params, respond, client }) => {
     if (!validateProvidersClearAccountDisabledParams(params)) {
       respond(
         false,
@@ -1611,6 +1755,14 @@ export const providersHandlers: GatewayRequestHandlers = {
       return;
     }
     const { profileId } = params as { profileId: string };
+    if (!isOperatorCaller(client)) {
+      respond(
+        false,
+        undefined,
+        errorShape(ErrorCodes.INVALID_REQUEST, `Only the operator can turn account "${profileId}" back on.`),
+      );
+      return;
+    }
     try {
       const wasRoutableForChat = isRoutableOwnChatAccountNow(profileId);
       const cleared = await clearOperatorDisable({
@@ -1623,7 +1775,7 @@ export const providersHandlers: GatewayRequestHandlers = {
       afterChatUseMayHaveStarted({ profileId, wasRoutableForChat });
       respond(true, { ok: true, profileId, cleared }, undefined);
     } catch (err) {
-      respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, String(err)));
+      respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, notSavedOr(err)));
     }
   },
 
@@ -1780,6 +1932,21 @@ export const providersHandlers: GatewayRequestHandlers = {
       );
       return;
     }
+    // Whether an account is on a plan is the operator's to say: refused from anyone else, before anything is linked.
+    // Where it is on one unless declined, a new account an agent connects waits for their answer on a card.
+    if (credentialInput.accountPlan !== undefined && !isOperatorCaller(client)) {
+      respond(
+        false,
+        undefined,
+        errorShape(
+          ErrorCodes.INVALID_REQUEST,
+          `Only the operator says whether this account ${planQuestion?.planWords?.asks ?? "is on a plan"}. Nothing was connected: connect it again without accountPlan.`,
+          { details: { safeToDiscardCredentialRef: true } },
+        ),
+      );
+      return;
+    }
+    const asksPlan = planQuestion?.planUnlessDeclined === true && !isOperatorCaller(client);
     const connectionProblem = providerConnectionProblem(parsed.value);
     if (connectionProblem) {
       respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, connectionProblem));
@@ -1807,10 +1974,28 @@ export const providersHandlers: GatewayRequestHandlers = {
         );
         return;
       }
+      const label = profileLabelSlug((params as { profileLabel?: unknown }).profileLabel);
+      const profileId = `${providerId}:${label}`;
+      if (isReservedPlayerOnePlanProfileId(profileId)) {
+        respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, PLAYER_ONE_PLAN_LABEL_RESERVED_MESSAGE));
+        return;
+      }
+      const operatorCaller =
+        isOperatorCaller(client) ||
+        (credentialInput.operatorConnectToken !== undefined &&
+          isInternalLoopbackToolCaller(client) &&
+          consumeOperatorRouterConnectToken(credentialInput.operatorConnectToken, {
+            provider: providerId,
+            label,
+            baseUrl: nextBaseUrl,
+          }));
+      const providerWasOff = existing?.enabled === false || providerRowsOf(providerId).some((row) => !row.enabled);
       const nextEnabled = resolveUpsertEnabled({
         requested: parsed.value.enabled,
-        existing: existing?.enabled,
+        existing: providerWasOff ? false : existing?.enabled,
+        canEnable: operatorCaller,
       });
+      const providerStayedOff = providerWasOff && !nextEnabled;
       const change = routerProviderSecurityChange(existing, {
         baseUrl: nextBaseUrl,
         type: parsed.value.type,
@@ -1822,26 +2007,6 @@ export const providersHandlers: GatewayRequestHandlers = {
         !isAuthoritativeRouterOperator(client)
       ) {
         respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, LINKED_ROUTER_OPERATOR_ONLY_MESSAGE));
-        return;
-      }
-      // Multi-account: the credential is stored under `<provider>:<label>`
-      // (default "default"). A DISTINCT label adds a SECOND account for the same
-      // provider instead of overwriting the first -- and resolveAuthProfileOrder
-      // scans every `<provider>:*` store profile into the failover chain, so the
-      // new account is picked up automatically with no auth.order config wiring.
-      // The provider id stays CANONICAL, so the real provider extension's hooks
-      // (tool-stream, thinking policy, usage) apply to every account.
-      const labelRaw = (params as { profileLabel?: unknown }).profileLabel;
-      const label =
-        (typeof labelRaw === "string"
-          ? labelRaw
-              .trim()
-              .toLowerCase()
-              .replace(/[^a-z0-9._-]+/g, "-")
-          : "") || "default";
-      const profileId = `${providerId}:${label}`;
-      if (isReservedPlayerOnePlanProfileId(profileId)) {
-        respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, PLAYER_ONE_PLAN_LABEL_RESERVED_MESSAGE));
         return;
       }
       // Changing base_url on a provider row redirects EVERY profile on that
@@ -1871,11 +2036,26 @@ export const providersHandlers: GatewayRequestHandlers = {
             undefined,
             errorShape(
               ErrorCodes.INVALID_REQUEST,
-              `Cannot change ${providerId}'s baseUrl while other accounts (${otherProfiles.join(", ")}) use this provider row; only the operator may change a shared provider endpoint.`,
+              `Cannot change ${providerId}'s baseUrl while other accounts (${otherProfiles.join(", ")}) use this provider row; only the operator may change a shared provider endpoint${isCliProxyTarget(providerId, parsed.value.type) ? " (Admin → Accounts, the router's address)" : ""}.`,
             ),
           );
           return;
         }
+      }
+      const routerMoves = routerConnectionMoves({
+        existing,
+        next: { id: providerId, type: parsed.value.type, ...(nextBaseUrl ? { baseUrl: nextBaseUrl } : {}) },
+        cfg: loadConfig(),
+      });
+      if (routerMoves && !isOperatorCaller(client) && routerMoveNeedsOperator(providerId)) {
+        respond(
+          false,
+          undefined,
+          errorShape(ErrorCodes.INVALID_REQUEST, `providers.connect refused: ${ROUTER_MOVE_NEEDS_OPERATOR}.`, {
+            details: { safeToDiscardCredentialRef: true },
+          }),
+        );
+        return;
       }
       // A key Arc made for a router never follows the row to another address, whoever moves it (review-750 P2-1).
       if (baseUrlChanging) {
@@ -1982,6 +2162,12 @@ export const providersHandlers: GatewayRequestHandlers = {
               provenFacts = proven?.metadata ?? {};
             })
           : await linkProviderVaultCredential(vaultInput);
+        // Before the key and the row change: the operator's yes was for the router at the old address (router-moved.ts).
+        if (routerMoves) {
+          await holdMovedRouter({ provider: providerId, agentDir: resolvePlayerOneCodingAgentDir() });
+          clearModelPicksPlanCache();
+          forgetProviderOrders();
+        }
         // Read before the write: an account already routable for chat (a reconnect) does not remove Player One AI.
         const wasRoutableForChat = isRoutableOwnChatAccountNow(`${providerId}:${label}`);
         const isCliProxyConnect = isCliProxyTarget(providerId, parsed.value.type);
@@ -2010,17 +2196,31 @@ export const providersHandlers: GatewayRequestHandlers = {
         // agent turn holding the server-resolved owner flag). Any non-owner caller, any different-address
         // move, and every non-CLIProxyAPI provider keep P2-3's billing reset intact.
         const keepOwnerBillingAndOrder =
-          isOperatorCaller(client) ||
+          operatorCaller ||
           (isSameAddressCliProxyRotation && callerHasOwnerAuthorityForSameRouterRotation(client, credentialInput));
+        // Anyone but the operator: chat waits for them where it would end their free trial. The row below is not written
+        // yet, so the hold is told how the provider reads once it is.
+        const trialHold = isOperatorCaller(client)
+          ? undefined
+          : trialChatHold(profileId, {
+              switchedOffProviders: new Set([
+                ...[...readSwitchedOffProviderIds()].filter((id) => normalizeProviderId(id) !== providerId),
+                ...(nextEnabled ? [] : [providerId]),
+              ]),
+              getProvider: (id) =>
+                id === parsed.value.id ? { type: parsed.value.type, meta: parsed.value.meta } : getProvider(id),
+            });
         // 2) Native vault ref -> auth-profiles (the fail-safe locked writer).
         //    The cutover marker deliberately suppresses ENV/config fallback for
         //    this account after a successful connect.
+        const planCorrection = credentialInput.accountPlan === true ? planCorrectionOnConnect(profileId) : undefined;
         const authStore = await upsertAuthProfileWithLock({
           profileId: `${providerId}:${label}`,
           credential: /* secret-scan-ok */ buildApiKeyCredential(providerId, storedCredential.ref, {
             // What the provider said about the account as the key was proved (GitHub Copilot: whether usage past the
             // plan bills), first, so nothing it says can stand in for the Vault fields below.
             ...provenFacts,
+            ...(proveKey ? {} : uncheckedKeyMetadata()),
             vaultCutover: VAULT_CUTOVER_MARKER,
             vaultCutoverMode: "secure",
             vaultMigrationSource: storedCredential.sourceId,
@@ -2032,15 +2232,22 @@ export const providersHandlers: GatewayRequestHandlers = {
           agentDir,
           // A new key's uses that can bill start off until the last step of adding confirms them.
           // An agent's connect is held whatever it asks: no call an agent makes leaves a use that bills automatic.
-          ...(credentialInput.holdBillingUses || !isOperatorCaller(client)
+          ...(credentialInput.holdBillingUses || !operatorCaller
             ? { holdBillingUses: true }
             : // The operator's own connect that does not hold: the uses it switches on are their yes.
               { yes: { via: "add" as const } }),
+          ...(asksPlan ? { holdEveryUse: true } : {}),
+          ...(trialHold ? { aroundWrite: trialHold.aroundWrite } : {}),
           ...(!keepOwnerBillingAndOrder ? { clearOwnerBilling: true } : {}),
+          ...(planCorrection ? { aroundWrite: planCorrection.aroundWrite } : {}),
+          ...(!operatorCaller ? { preserveOperatorDisable: true } : {}),
         });
         if (!authStore) {
           throw new Error(`Unable to update auth profile ${providerId}:${label}`);
         }
+        const clearedAllowed = planCorrection?.clearedAllowed() ?? [];
+        const accountStayedOff =
+          !operatorCaller && isOperatorDisableActive(authStore.operatorDisabled?.[profileId], Date.now());
         if (!keepOwnerBillingAndOrder) {
           if (existing && change.endpointOrTypeChanged) {
             await clearProviderOwnerBilling({
@@ -2159,7 +2366,17 @@ export const providersHandlers: GatewayRequestHandlers = {
         // discovery providers reappear when the refresh above lands their live list.
         emitCatalogChanged("providers.connect");
         // An own AI routable for chat removes Player One AI, in the background (never fails this connect).
-        afterChatUseMayHaveStarted({ profileId: `${providerId}:${label}`, wasRoutableForChat });
+        if (!providerStayedOff && !accountStayedOff) {
+          afterChatUseMayHaveStarted({ profileId: `${providerId}:${label}`, wasRoutableForChat });
+        }
+        const stayedOffNote =
+          providerStayedOff && accountStayedOff
+            ? `The key was saved, but provider "${providerId}" and account "${profileId}" are switched off and stay off; only the operator can turn them back on.`
+            : providerStayedOff
+              ? `The key was saved, but provider "${providerId}" is switched off and stays off; only the operator can turn it back on.`
+              : accountStayedOff
+                ? `The key was saved, but account "${profileId}" is turned off and stays off; only the operator can turn it back on.`
+                : undefined;
         respond(
           true,
           {
@@ -2168,6 +2385,13 @@ export const providersHandlers: GatewayRequestHandlers = {
             provider: providerId,
             ...(nextBaseUrl ? { baseUrl: nextBaseUrl } : {}),
             ...(isSameAddressCliProxyRotation ? { rotated: true } : {}),
+            // Saved, with chat stored off: switching it on ends the operator's free trial, so they allow it on a card.
+            ...(trialHold?.held() ? { chatHeldForTrial: true as const } : {}),
+            // The models allowed one by one that the operator's corrected plan answer switched off.
+            ...(clearedAllowed.length > 0 ? { clearedAllowed } : {}),
+            ...(providerStayedOff ? { providerStayedOff: true } : {}),
+            ...(accountStayedOff ? { accountStayedOff: true } : {}),
+            ...(stayedOffNote ? { note: stayedOffNote } : {}),
           },
           undefined,
         );
@@ -2274,7 +2498,15 @@ export const providersHandlers: GatewayRequestHandlers = {
    * `providers_migrate_error`, because the Settings MIGRATE button
    * distinguishes them.
    */
-  "providers.migrateFromEnv": async ({ params, respond, context }) => {
+  "providers.migrateFromEnv": async ({ params, respond, context, client }) => {
+    if (client && !isOwnerOperatorCaller(client) && !isInternalLoopbackToolCaller(client)) {
+      respond(
+        false,
+        undefined,
+        errorShape(ErrorCodes.INVALID_REQUEST, "Only an owner connection may migrate provider credentials."),
+      );
+      return;
+    }
     try {
       const result = await handleMigrateProviderFromEnv({
         provider: (params as { provider?: string } | undefined)?.provider ?? "",

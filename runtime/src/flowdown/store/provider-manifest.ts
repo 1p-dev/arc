@@ -243,7 +243,8 @@ function stringValue(value: unknown): string {
   return typeof value === "string" ? value.trim() : "";
 }
 
-function makeProviderId(workspaceId: string, name: string): string {
+/** A provider's id follows from its workspace and name, so a provider that moves to another workspace gets another id. */
+export function makeProviderId(workspaceId: string, name: string): string {
   return `flow_provider_${sha256(`${workspaceId}\u0000${name}`).slice(0, 32)}`;
 }
 

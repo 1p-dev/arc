@@ -7,6 +7,8 @@ import {
   resetInboxWritingGateForTests,
 } from "../../agents/tools/operator/inbox-writing-gate.js";
 import { createQuestionsTool } from "../../agents/tools/operator/questions.js";
+import { onArcChanged } from "../../arc-live/events.js";
+import { createContact, MAIN_LIST_ID } from "../../flowdown/runtime/contacts.js";
 import { INBOX_THREAD_POINTER_SKEW_MS } from "../../gateway/inbox-thread-turn-read.js";
 import {
   clearNotificationChannelsForTests,
@@ -42,12 +44,14 @@ import { extractPointedTurnMessages, type RawTranscriptMessage } from "./inbox-t
 import { updateOwnQuestion } from "./own-questions.js";
 import {
   askOperator,
+  cancelOperatorRequest,
   clearOperatorChannelAdapters,
   closeOperatorRequest,
   dismissOperatorRequest,
   getOperatorInboxThread,
   getOperatorRequest,
   listOperatorRequests,
+  markOperatorNoticesRead,
   noteOperatorBodyCardUpdated,
   notifyOperator,
   replyToOperatorRequest,
@@ -55,6 +59,7 @@ import {
   setOperatorConfigReader,
   setOperatorOutboundSender,
   stopOperatorDeadlineTimer,
+  timeoutPastDeadline,
   undoDismissOperatorRequest,
 } from "./registry.js";
 import {
@@ -515,6 +520,98 @@ describe("unified inbox step 2b: same-agent replyTo, queued replies, observer st
     expect(outsideTree).toMatchObject({ ok: false, error: "invalid_reply_to" });
   });
 
+  it("leaves the entry unanswered when a reply's file is refused, and passes the reason on", async () => {
+    const asked = await callQuestions({
+      action: "ask",
+      question: "Ship it?",
+      options: ["Ship", "Hold"],
+      expiresInMinutes: 60,
+    });
+    const requestId = String(asked.requestId);
+    replyOverride = () => ({ delivered: false, refusal: "Not that file." });
+    const refused = await replyToOperatorRequest({ requestId, message: "See this.", via: "in-app" });
+    expect(refused).toMatchObject({ ok: false, error: "attachment_refused", message: "Not that file." });
+    const stored = getOperatorRequest(requestId)!;
+    expect(stored.status).toBe("pending");
+    expect(stored.replyTurnAt).toBeUndefined();
+    expect(stored.thread ?? []).toEqual([]);
+  });
+
+  it("writes nothing to the entry (including rolling back a changed replyTo) when a coding-app reply is refused before queueing", async () => {
+    const asked = await callQuestions({
+      action: "ask",
+      question: "Ship it?",
+      options: ["Ship", "Hold"],
+      expiresInMinutes: 60,
+    });
+    const requestId = String(asked.requestId);
+    const originalReplyTo = getOperatorRequest(requestId)!.replyTo;
+    nextSessionResolution = () => ({
+      ok: true,
+      sessionKey: ALPHA_ALT,
+      sessionId: "sid-alt-live",
+      changed: true,
+      createdFresh: false,
+    });
+    replyOverride = () => ({
+      delivered: false,
+      refusalError: "harness_reply_refused",
+      refusal:
+        "Kai runs on Claude Code, which doesn't take Inbox replies sent to another chat. Your reply wasn't sent. Open the chat in Arc and write there instead.",
+    });
+    const refused = await replyToOperatorRequest({ requestId, message: "See this.", via: "in-app" });
+    expect(refused).toMatchObject({
+      ok: false,
+      error: "harness_reply_refused",
+      message:
+        "Kai runs on Claude Code, which doesn't take Inbox replies sent to another chat. Your reply wasn't sent. Open the chat in Arc and write there instead.",
+    });
+    const stored = getOperatorRequest(requestId)!;
+    expect(stored.status).toBe("pending");
+    expect(stored.replyTo).toBe(originalReplyTo);
+    expect(stored.replyTurnAt).toBeUndefined();
+    expect(stored.replyTurnRunId).toBeUndefined();
+    expect(stored.thread ?? []).toEqual([]);
+  });
+
+  it("reuses the same fresh chat across two refused tries if a fresh session was created before refusal", async () => {
+    const asked = await callQuestions({
+      action: "ask",
+      question: "Ship it?",
+      options: ["Ship", "Hold"],
+      expiresInMinutes: 60,
+    });
+    const requestId = String(asked.requestId);
+    let freshCreates = 0;
+    nextSessionResolution = ({ preferredSessionKey }) => {
+      if (preferredSessionKey === ALPHA_FRESH) {
+        return {
+          ok: true,
+          sessionKey: ALPHA_FRESH,
+          sessionId: "sid-fresh-1",
+          changed: false,
+          createdFresh: false,
+        };
+      }
+      freshCreates += 1;
+      return {
+        ok: true,
+        sessionKey: ALPHA_FRESH,
+        sessionId: "sid-fresh-1",
+        changed: true,
+        createdFresh: true,
+      };
+    };
+    replyOverride = () => ({ delivered: false, refusal: "Not that file." });
+
+    const first = await replyToOperatorRequest({ requestId, message: "Try 1", via: "in-app" });
+    const second = await replyToOperatorRequest({ requestId, message: "Try 2", via: "in-app" });
+    expect(first).toMatchObject({ ok: false, error: "attachment_refused", message: "Not that file." });
+    expect(second).toMatchObject({ ok: false, error: "attachment_refused", message: "Not that file." });
+    expect(freshCreates).toBe(1);
+    expect(getOperatorRequest(requestId)!.replyTo).toBe(ALPHA_FRESH);
+  });
+
   it("queues follow-up turns with steerMode defer (never steer), carries entry + attachments, records capped thread pointers, and tracks conversationState via runId without DB work on unrelated sessions", async () => {
     const asked = await callQuestions({
       action: "ask",
@@ -675,6 +772,115 @@ describe("unified inbox step 2b: same-agent replyTo, queued replies, observer st
     // Closing drops from observer
     await closeOperatorRequest({ requestId, outcome: "Resolved" });
     expect(operatorConversationObserverStats().trackedEntries).toBe(0);
+  });
+
+  /** Asks, opens (reads) the entry and writes in it: what is left is the agent's reply. */
+  async function askReadAndReply(question: string, extra: Partial<Parameters<typeof askOperator>[0]> = {}) {
+    const { requestId } = await askOperator({
+      question,
+      source: { kind: "agent", agentId: "alpha", sessionKey: ALPHA_CHILD },
+      channels: [],
+      timeoutMs: 60 * 60_000,
+      ...extra,
+    });
+    markOperatorNoticesRead([requestId]);
+    const reply = await replyToOperatorRequest({ requestId, message: "Why now?", via: "in-app" });
+    expect(reply.ok).toBe(true);
+    expect(getOperatorRequest(requestId)?.unread).toBeUndefined();
+    vi.advanceTimersByTime(5_000);
+    const agentReplies = () =>
+      observeOperatorReplyAssistantOutput({
+        sessionKey: ALPHA_CHILD,
+        runId: reply.runId,
+        text: "It is ready.",
+      });
+    return { requestId, agentReplies };
+  }
+
+  it("makes a read entry unread again when the agent replies, announces it once, and notifies nobody", async () => {
+    const { requestId, agentReplies } = await askReadAndReply("Ship it?");
+    const sent = vi.fn(async () => ({ ok: true }));
+    setOperatorOutboundSender(sent);
+    const changes: unknown[] = [];
+    const off = onArcChanged((change) => changes.push(change));
+    try {
+      expect(agentReplies()).toBe(1);
+    } finally {
+      off();
+    }
+    const entry = getOperatorRequest(requestId)!;
+    expect(entry.unread).toBe(true);
+    expect(entry.agentRepliedAt).toBeTruthy();
+    // The list and the badge read again on this one event.
+    expect(changes).toHaveLength(1);
+    expect(changes[0]).toMatchObject({ what: "session", sessionKey: ALPHA_CHILD, reason: "question" });
+    expect(sent).not.toHaveBeenCalled();
+
+    // Read again, it stays read: the reply counts once.
+    markOperatorNoticesRead([requestId]);
+    expect(agentReplies()).toBe(0);
+    expect(getOperatorRequest(requestId)?.unread).toBeUndefined();
+  });
+
+  it("still loses the unread mark a reply set when the entry is answered, cancelled, dismissed or timed out", async () => {
+    const settle: Array<[string, (requestId: string) => Promise<unknown>]> = [
+      ["answered", (requestId) => respondToOperatorRequest({ requestId, answer: "Yes", via: "in-app" })],
+      ["cancelled", (requestId) => cancelOperatorRequest({ requestId, reason: "No longer needed" })],
+      ["dismissed", (requestId) => dismissOperatorRequest({ requestId, via: "in-app", undoWindowMs: 0 })],
+      [
+        "timed_out",
+        async () => {
+          vi.advanceTimersByTime(2 * 60 * 60_000);
+          await timeoutPastDeadline();
+        },
+      ],
+    ];
+    for (const [status, act] of settle) {
+      const { requestId, agentReplies } = await askReadAndReply(`Entry that ends ${status}?`);
+      expect(agentReplies()).toBe(1);
+      expect(getOperatorRequest(requestId)?.unread).toBe(true);
+      await act(requestId);
+      expect(getOperatorRequest(requestId)).toMatchObject({ status });
+      expect(getOperatorRequest(requestId)?.unread, status).toBeUndefined();
+    }
+  });
+
+  it("stamps a late reply without making a settled, held, dismissed or expired entry unread", async () => {
+    // Written straight to the row, so the observer still tracks the reply, as when the two cross.
+    const states: Array<[string, string]> = [
+      ["answered", "status = 'answered'"],
+      ["closed", "status = 'closed'"],
+      ["being dismissed", "pendingDismissAt = '2026-12-15T23:00:00.000Z'"],
+      ["held", "heldUntil = '2026-12-15T23:00:00.000Z'"],
+      ["past its deadline", "deadline = '2026-12-15T09:00:00.000Z'"],
+    ];
+    for (const [name, change] of states) {
+      const { requestId, agentReplies } = await askReadAndReply(`Entry that is ${name}?`);
+      getOrchestrationDb().prepare(`UPDATE operator_requests SET ${change} WHERE id = ?`).run(requestId);
+      expect(agentReplies(), name).toBe(1);
+      const entry = getOperatorRequest(requestId)!;
+      expect(entry.agentRepliedAt, name).toBeTruthy();
+      expect(entry.unread, name).toBeUndefined();
+    }
+  });
+
+  it("makes only the primary operator's entries unread, never another contact's", async () => {
+    const operator = createContact({
+      listId: MAIN_LIST_ID,
+      displayName: "Owner Alex",
+      kind: "operator",
+      isPrimary: true,
+    });
+    const other = createContact({ listId: MAIN_LIST_ID, kind: "customer", displayName: "Kim Example" });
+    const mine = await askReadAndReply("For the operator?");
+    expect(getOperatorRequest(mine.requestId)?.recipientContactId).toBe(operator.id);
+    expect(mine.agentReplies()).toBe(1);
+    expect(getOperatorRequest(mine.requestId)?.unread).toBe(true);
+
+    const theirs = await askReadAndReply("For Kim?", { recipientContactId: other.id });
+    expect(theirs.agentReplies()).toBe(1);
+    expect(getOperatorRequest(theirs.requestId)?.agentRepliedAt).toBeTruthy();
+    expect(getOperatorRequest(theirs.requestId)?.unread).toBeUndefined();
   });
 
   it("records no run id for a reply the bridge found no run for (a repeat of one whose turn already ran), and still delivers it", async () => {

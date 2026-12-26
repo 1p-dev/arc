@@ -40,6 +40,19 @@ export interface OpenedVaultUseSession {
   session: VaultUseSession;
 }
 
+/** Why a use session did not authorize a request. */
+export type VaultUseSessionRefusal = "session_released" | "session_expired" | "session_mismatch";
+
+export class VaultUseSessionError extends Error {
+  readonly reason: VaultUseSessionRefusal;
+
+  constructor(reason: VaultUseSessionRefusal, message: string) {
+    super(message);
+    this.name = "VaultUseSessionError";
+    this.reason = reason;
+  }
+}
+
 type SessionRecord = VaultUseSessionOpenInput & {
   session: VaultUseSession;
 };
@@ -179,12 +192,12 @@ export class VaultUseSessionStore {
     const hash = capabilityHash(capability);
     const record = this.#records.get(hash);
     if (!record) {
-      throw new Error("Vault use session is invalid or released");
+      throw new VaultUseSessionError("session_released", "Vault use session is invalid or released");
     }
     const now = this.#now();
     if (record.session.expiresAt <= now || record.session.idleExpiresAt <= now) {
       this.#records.delete(hash);
-      throw new Error("Vault use session has expired");
+      throw new VaultUseSessionError("session_expired", "Vault use session has expired");
     }
     const normalized: VaultUseSessionBinding = {
       principalId: required(binding.principalId, "principal"),
@@ -196,7 +209,7 @@ export class VaultUseSessionStore {
       purpose: required(binding.purpose, "purpose"),
     };
     if (!bindingMatches(record, normalized)) {
-      throw new Error("Vault use session binding does not match the request");
+      throw new VaultUseSessionError("session_mismatch", "Vault use session binding does not match the request");
     }
     record.session.lastUsedAt = now;
     record.session.idleExpiresAt = Math.min(now + record.idleTimeoutMs, record.session.expiresAt);

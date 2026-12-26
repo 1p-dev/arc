@@ -157,7 +157,7 @@ Do not parallelise `flow_build` with reads or shell commands. If it rejects, fix
 
 Treat acceptance as a suite. Confirm every returned run passed; do not report only the first run ID.
 
-An accepted artifact is an immutable server snapshot with an integrity seal. Do not edit its snapshot or assume later source-directory changes alter the accepted build. Any change requires `flowdown-revise`, `flow_patch` where supported, or a new accepted build with a new logical revision.
+An accepted artifact is an immutable server snapshot with an integrity seal. Do not edit its snapshot or assume later source-directory changes alter the accepted build. Any change requires `flowdown-revise` or a new accepted build with a new logical revision.
 
 ## 10. Finish with evidence
 

@@ -30,7 +30,7 @@
 import { isAgentJailed } from "../../agents/policy/local-resource-principal.js";
 import { teammateSendToolOfAgent } from "../../agents/team-chat/reply-tool.js";
 import { TEAMMATE_SEND_TOOL_NAME } from "../../agents/tools/policy/teammate-tools.js";
-import { isA2aSessionKeyShape } from "../../sessions/session-key-utils.js";
+import { isA2aSessionKeyShape, normalizeSessionKey } from "../../sessions/session-key-utils.js";
 import { isA2aOpenGranteePeerId } from "../open/types.js";
 import { listA2aContextsForSession } from "../store/contexts.js";
 import { getA2aGrant } from "../store/grants.js";
@@ -98,8 +98,9 @@ export type A2aHostedAdmission =
   | { kind: "unknown" };
 
 export function resolveA2aHostedAdmission(sessionKey: string | null | undefined): A2aHostedAdmission | null {
-  const hosted = resolveA2aHostedTurn(sessionKey)?.context;
-  if (hosted === undefined || !sessionKey) {
+  const normalized = normalizeSessionKey(sessionKey);
+  const hosted = resolveA2aHostedTurn(normalized)?.context;
+  if (hosted === undefined || !normalized) {
     return null;
   }
   if (hosted === null) {
@@ -110,7 +111,7 @@ export function resolveA2aHostedAdmission(sessionKey: string | null | undefined)
     // room), so it is asked of every one of them and never of the first: a
     // public link's in it at all makes it a public link's, the narrow answer
     // for the tool list and the crossing alike.
-    const grants = listA2aContextsForSession(sessionKey)
+    const grants = listA2aContextsForSession(normalized)
       .filter((row) => row.role === "server")
       .map((row) => getA2aGrant(row.grantId));
     const [first] = grants;
@@ -156,10 +157,11 @@ export function resolveA2aHostedAdmission(sessionKey: string | null | undefined)
 export type A2aHostedCrossing = "send" | "capture";
 
 export function a2aHostedCrossing(hostedSessionKey: string): A2aHostedCrossing {
-  if (!isAgentJailed(hostedSessionKey.split(":")[1])) {
+  const normalized = normalizeSessionKey(hostedSessionKey);
+  if (!isAgentJailed(normalized.split(":")[1], { sessionKey: normalized })) {
     return "send";
   }
-  return resolveA2aHostedAdmission(hostedSessionKey)?.kind === "connection" ? "send" : "capture";
+  return resolveA2aHostedAdmission(normalized)?.kind === "connection" ? "send" : "capture";
 }
 
 /**
@@ -168,11 +170,12 @@ export function a2aHostedCrossing(hostedSessionKey: string): A2aHostedCrossing {
  * ordinary agent, which sends with `teammate`.
  */
 export function a2aHostedChatOffersRemoteSend(sessionKey: string | null | undefined): boolean {
+  const normalized = normalizeSessionKey(sessionKey);
   return Boolean(
-    sessionKey &&
-    isA2aHostedSessionKeyShape(sessionKey) &&
-    isAgentJailed(sessionKey.split(":")[1]) &&
-    a2aHostedCrossing(sessionKey) === "send",
+    normalized &&
+    isA2aHostedSessionKeyShape(normalized) &&
+    isAgentJailed(normalized.split(":")[1], { sessionKey: normalized }) &&
+    a2aHostedCrossing(normalized) === "send",
   );
 }
 
@@ -201,8 +204,9 @@ export const A2A_CAPTURE_CHAT_OWNER_REFUSAL =
  * carries the same bytes.
  */
 export function buildA2aSharedChatReminder(hostedSessionKey: string): string {
-  const agentId = hostedSessionKey.split(":")[1] ?? "";
-  const send = isAgentJailed(agentId)
+  const normalized = normalizeSessionKey(hostedSessionKey);
+  const agentId = normalized.split(":")[1] ?? "";
+  const send = isAgentJailed(agentId, { sessionKey: normalized })
     ? `${A2A_REMOTE_SEND_TOOL}(to="<handle>", message="...")`
     : teammateSendToolOfAgent(agentId) === TEAMMATE_SEND_TOOL_NAME
       ? `${TEAMMATE_SEND_TOOL_NAME}(to="<handle>", message="...")`
@@ -215,11 +219,12 @@ export function buildA2aSharedChatReminder(hostedSessionKey: string): string {
 }
 
 export function resolveA2aHostedTurn(sessionKey: string | null | undefined): A2aHostedTurn | null {
-  if (!sessionKey || !isA2aHostedSessionKeyShape(sessionKey)) {
+  const normalized = normalizeSessionKey(sessionKey);
+  if (!normalized || !isA2aHostedSessionKeyShape(normalized)) {
     return null;
   }
   try {
-    const context = listA2aContextsForSession(sessionKey).find((row) => row.role === "server");
+    const context = listA2aContextsForSession(normalized).find((row) => row.role === "server");
     return context ? { context } : null;
   } catch {
     return { context: null };
@@ -233,10 +238,11 @@ export function a2aHostedTurnForceLoadedSkills(hostedTurn: A2aHostedTurn | null)
 
 /** The tail line of a hosted chat's turn, and nothing for any other chat. */
 export function buildA2aHostedTurnContext(sessionKey: string | null | undefined): string | undefined {
-  if (!sessionKey || !resolveA2aHostedTurn(sessionKey)) {
+  const normalized = normalizeSessionKey(sessionKey);
+  if (!normalized || !resolveA2aHostedTurn(normalized)) {
     return undefined;
   }
-  return a2aHostedCrossing(sessionKey) === "capture"
+  return a2aHostedCrossing(normalized) === "capture"
     ? A2A_HOSTED_TURN_REMINDER
-    : buildA2aSharedChatReminder(sessionKey);
+    : buildA2aSharedChatReminder(normalized);
 }

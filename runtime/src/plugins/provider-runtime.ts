@@ -13,6 +13,7 @@ import type {
   RouterManagementRead,
   RouterUpstream,
 } from "../agents/providers/router-provider.types.js";
+import { setVirtualAccountAdapterLoader } from "../agents/providers/virtual-account-adapter.js";
 import type { AgentUseProviderFacts } from "../canon/agent-use.js";
 import { isMachineSignInProvider } from "../canon/machine-sign-in.js";
 import { isOptionalAddonId } from "../canon/optional-addons.js";
@@ -1986,3 +1987,19 @@ export async function probeProviderRouterCapabilities(params: {
     })) ?? undefined
   );
 }
+
+let loadingVirtualAccountAdapter = false;
+setVirtualAccountAdapterLoader((adapterId, config) => {
+  if (loadingVirtualAccountAdapter) {
+    return;
+  }
+  loadingVirtualAccountAdapter = true;
+  try {
+    resolveProviderRuntimePlugin({
+      provider: adapterId,
+      config: config as PlayerOneConfig | undefined,
+    });
+  } finally {
+    loadingVirtualAccountAdapter = false;
+  }
+});

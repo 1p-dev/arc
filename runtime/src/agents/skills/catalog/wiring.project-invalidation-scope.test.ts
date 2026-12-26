@@ -62,8 +62,11 @@ afterAll(() => {
   resetSkillCatalogForTest();
   vi.restoreAllMocks();
   for (const [name, value] of Object.entries(previous)) {
-    if (value === undefined) delete process.env[name];
-    else process.env[name] = value;
+    if (value === undefined) {
+      delete process.env[name];
+    } else {
+      process.env[name] = value;
+    }
   }
   fs.rmSync(home, { recursive: true, force: true });
 });

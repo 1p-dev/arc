@@ -54,7 +54,7 @@ describe("voice_setup and the voice lists", () => {
     getAgentVoiceConfig.mockReturnValue({ ttsProvider: "elevenlabs", ttsVoiceId: "h8eW5xfRUGVJrZhAFxqK" });
     const own = await run({ action: "get_config", agentId: "main" });
     expect(own).toMatchObject({ ownVoice: true });
-    expect(String(own.voiceSource)).toContain("whatever the Voice Models lists say");
+    expect(String(own.voiceSource)).toContain("whatever the lists on Admin > Voice > Services say");
 
     getAgentVoiceConfig.mockReturnValue({ ttsSpeed: 1.1 });
     expect(await run({ action: "get_config", agentId: "main" })).toMatchObject({ ownVoice: false });

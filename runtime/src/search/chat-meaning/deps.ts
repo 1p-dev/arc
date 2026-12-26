@@ -1,4 +1,5 @@
 import { loadConfig } from "../../config/config.js";
+import { embeddingAccountsStamp } from "../../embeddings/accounts-stamp.js";
 import type { EmbeddingBinding } from "../../embeddings/binding.js";
 import type { KindEmbedder, KindEmbedderResult } from "../../embeddings/kind-embedder.js";
 import { indexerVectors, type IndexerVectors } from "./indexer-vectors.js";
@@ -21,6 +22,8 @@ export type ChatMeaningDeps = {
   embedDocuments: (embedder: KindEmbedder, texts: string[]) => Promise<number[][]>;
   embedQuery: (embedder: KindEmbedder, text: string) => Promise<number[]>;
   now: () => Date;
+  /** What an opened embedder was judged by; undefined: reuse none (accounts-stamp.ts). */
+  accountsStamp: () => string | undefined;
 };
 
 const embedding = () => import("../../embeddings/kind-embedder.runtime.js");
@@ -33,4 +36,5 @@ export const productionChatMeaningDeps: ChatMeaningDeps = {
   embedDocuments: async (embedder, texts) => (await embedding()).embedDocuments(embedder.provider, texts),
   embedQuery: async (embedder, text) => (await embedding()).embedQueryText(embedder.provider, text),
   now: () => new Date(),
+  accountsStamp: () => embeddingAccountsStamp(),
 };

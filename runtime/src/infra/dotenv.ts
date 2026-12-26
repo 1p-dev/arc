@@ -3,14 +3,21 @@ import path from "node:path";
 import dotenv from "dotenv";
 import { resolvePlayerOneStateDir } from "../canon/paths.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
-import { isFixtureProviderEnvVarName } from "./host-env-security.js";
+import {
+  isFixtureProviderEnvVarName,
+  isOutboundTrustEnvVarName,
+  isStateDirDotEnvRefusedOutboundTrustVarName,
+} from "./host-env-security.js";
 
 const log = createSubsystemLogger("env");
 
 /** Exported so a log sweep or a test matches the refusal exactly. */
 export const STATE_DIR_DOTENV_VAR_REFUSED_EVENT = "state-dir-dotenv-var-refused";
+/** Exported so a log sweep or a test matches the legacy outbound-trust warning. */
+export const STATE_DIR_DOTENV_VAR_WARN_EVENT = "state-dir-dotenv-var-warn";
 
 const reportedRefusals = new Set<string>();
+const reportedWarnings = new Set<string>();
 
 /** Once per name and process, never with its value. */
 function reportRefusedDotEnvVar(key: string): void {
@@ -20,6 +27,18 @@ function reportRefusedDotEnvVar(key: string): void {
   reportedRefusals.add(key);
   log.warn(`state dir .env var ${key} not applied: only the host's own environment may set it`, {
     evt: STATE_DIR_DOTENV_VAR_REFUSED_EVENT,
+    name: key,
+  });
+}
+
+/** Once per name and process, never with its value. */
+function reportLegacyOutboundTrustDotEnvVar(key: string): void {
+  if (reportedWarnings.has(key)) {
+    return;
+  }
+  reportedWarnings.add(key);
+  log.warn(`state dir .env var ${key} is an outbound trust setting; move it to the host or service environment`, {
+    evt: STATE_DIR_DOTENV_VAR_WARN_EVENT,
     name: key,
   });
 }
@@ -73,9 +92,12 @@ export function loadDotEnv(_opts?: { quiet?: boolean }): void {
     return;
   }
   for (const [key, value] of Object.entries(parsed)) {
-    if (isFixtureProviderEnvVarName(key)) {
+    if (isFixtureProviderEnvVarName(key) || isStateDirDotEnvRefusedOutboundTrustVarName(key)) {
       reportRefusedDotEnvVar(key);
       continue;
+    }
+    if (isOutboundTrustEnvVarName(key)) {
+      reportLegacyOutboundTrustDotEnvVar(key);
     }
     // Never override a name already set (dotenv's `override: false`).
     if (process.env[key] === undefined) {
@@ -114,5 +136,6 @@ export const __testing = {
   },
   resetReportedRefusals(): void {
     reportedRefusals.clear();
+    reportedWarnings.clear();
   },
 };

@@ -46,6 +46,7 @@ Arc finds agy on the computer at `~/.local/bin/agy` (where Google's installer pu
 ## 2. Sign it in
 
 1. Run `agy acp --login` (on Windows, `agy.exe` by the full path above) on the computer. It prints a Google sign-in link.
+   - On Windows, run `$env:AGY_CLI_FORCE_FILE_TOKEN_STORAGE = "1"` first, in the same PowerShell window. It keeps the coder's sign-in in a store of its own, apart from the Antigravity app's: the one Harnesses › Machines shows, and the one its sessions use. Set it for every `agy` command you run there by hand.
    - On a computer with a desktop, agy opens Google's sign-in page in the default browser by itself, which may be signed in to a different Google account. Tell the person which account to choose.
    - After sign-in, Google's page shows the code with a copy-to-clipboard button. The person copies it and pastes it back into the chat.
 2. Send the link to the person in chat if the page did not open by itself. They open it, sign in with their own Google account and get a code.
@@ -70,9 +71,11 @@ Its models and thinking levels are the ones its sign-in serves, listed by its se
 
 ### Where sign-ins live
 
-- **Windows holds one sign-in** for the account Sidekick runs as, shared with the Antigravity app and IDE there (Google's one sign-in across them), so signing in or switching account in the app can change the coder's account too. Sign-in homes are refused there, so a second account goes on Linux (that PC's WSL, say) or macOS.
+- **Windows keeps the coder's sign-in in a store of its own** for the account Sidekick runs as, apart from the Antigravity app and IDE there (step 2, point 1). Sessions run on it whenever it holds a sign-in, so switching account in the app does not change the coder's. While it holds none, sessions run on the sign-in shared with the app, and changing that one changes the coder's account too. To give the coder its own, sign in from Harnesses › Machines or as in step 2; its sessions move to that account at their next turn. Sign-in homes are refused on Windows, so a second account goes on Linux (that PC's WSL, say) or macOS.
 - **Linux and macOS take a sign-in home per coder.** Sign each extra account in by hand in its own folder with `HOME=~/<home> agy login --no-browser` (a lower-case folder name), then set the coder's `signInHome` to `<home>`. A home keeps its own account where agy stores its token in files (WSL and servers with no keyring); where it uses the system keyring (macOS Keychain, a Linux desktop), check each with `HOME=~/<home> agy login --status` before relying on it. Setup or a Refresh on Harnesses › Machines records its account, and it shows as `<computer> (~/<home>)`. Its 'Let my agents use it' starts the same as that computer's own sign-in.
-- **Two accounts are two coders,** each on its own sign-in, used side by side. When one runs out, its next job goes to the other. A session already running stays on its own account.
+- **A sign-in home needs no coder of its own.** Arc first records a home while a coder's `signInHome` names it, and keeps it after that with no coder on it. An account pool can list several sign-ins: **Harness sign-ins** on Accounts & Pools (`ui-providers`), or the `routing` tool's `set_pool_harness_sign_ins`, which also sets their order.
+- **Which sign-in a new chat takes.** A coder made on Antigravity takes its own: the one in its `signInHome` on its computer, or in the account's own home there when none is set. An ordinary agent started on Antigravity takes the first usable one in its pool's list, and a coder made on another harness the first usable one there on its own paired computer. One that can't be used (its computer offline, signed out, turned off, or not allowed for agents when an agent starts the chat) is passed over in a list; when it is the coder's own, the start is refused. One at its limit or held for quota is never skipped for the next in the list: the start is refused with the wait, unless the chat's routing rule or profile goes on to another entry that can run.
+- **A coder per account still works,** each on its own sign-in, used side by side. Once the chat's pool has a sign-in list, the coder's own sign-in must be on it. A session already running stays on its own account.
 
 ## 4. Check
 

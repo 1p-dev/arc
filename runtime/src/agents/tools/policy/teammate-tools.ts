@@ -43,13 +43,22 @@ type PolicyLists = {
   readonly deny?: readonly string[];
 };
 
+function isSameToolName(entry: string, target: string): boolean {
+  const lower = entry.trim().toLowerCase();
+  return lower === target || lower === `oc_${target}`;
+}
+
 /** Whether this policy holds `teammate_send` in place of `teammate`: it denies the one by name and grants the other. */
 export function holdsTeammateSendInstead(policy: PolicyLists | null | undefined): boolean {
-  if (!policy?.deny?.includes(TEAMMATE_TOOL_NAME) || policy.deny.includes(TEAMMATE_SEND_TOOL_NAME)) {
+  if (
+    !policy?.deny?.some((name) => isSameToolName(name, TEAMMATE_TOOL_NAME)) ||
+    policy.deny.some((name) => isSameToolName(name, TEAMMATE_SEND_TOOL_NAME))
+  ) {
     return false;
   }
   return Boolean(
-    policy.alsoAllow?.includes(TEAMMATE_SEND_TOOL_NAME) || policy.allow?.includes(TEAMMATE_SEND_TOOL_NAME),
+    policy.alsoAllow?.some((name) => isSameToolName(name, TEAMMATE_SEND_TOOL_NAME)) ||
+    policy.allow?.some((name) => isSameToolName(name, TEAMMATE_SEND_TOOL_NAME)),
   );
 }
 

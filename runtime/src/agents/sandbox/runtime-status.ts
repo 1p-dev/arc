@@ -127,3 +127,19 @@ export function formatSandboxToolPolicyBlockedMessage(params: {
 
   return lines.join("\n");
 }
+
+/**
+ * Whether a session's runs are sandboxed, for deciding what its agent may read: a check that fails answers as
+ * sandboxed, so an unknown session is shown no more than a sandboxed one. A run with no session key is judged by its
+ * session id, as the run itself picks its sandbox (`pi-embedded-runner/run/attempt.ts`).
+ */
+export function sessionSandboxedOrUnknown(
+  params: { cfg?: PlayerOneConfig; sessionKey?: string; sessionId?: string },
+  resolve: typeof resolveSandboxRuntimeStatus = resolveSandboxRuntimeStatus,
+): boolean {
+  try {
+    return resolve({ cfg: params.cfg, sessionKey: params.sessionKey?.trim() || params.sessionId }).sandboxed;
+  } catch {
+    return true;
+  }
+}

@@ -9,8 +9,9 @@ import { NO_ROUTABLE_MODEL_MESSAGE, NO_ROUTABLE_MODEL_TITLE } from "./model-fall
 import { runWithModelFallback } from "./model-fallback.js";
 import { noModelToRunOnFailure, routeIsEmptyBecauseNotRoutable } from "./no-model-failure.js";
 import { setProvidersDbPathForTests, upsertProvider } from "./providers/store.js";
-import { _routerInternals, flushRouterCaches, resolveProviderConnectivity } from "./routing/router.js";
-import { setRoutingDbPathForTests } from "./routing/store.js";
+import { writeAccountPool } from "./routing/pools-store.js";
+import { _routerInternals, flushRouterCaches, resolveProviderConnectivity, resolveRoute } from "./routing/router.js";
+import { openRoutingStoreHandle, setRoutingDbPathForTests } from "./routing/store.js";
 
 // Every connected account placed out of automatic use: routing names no model,
 // does not fall back to one, and a turn that is not a person's pick (a job, a
@@ -126,6 +127,81 @@ describe("a turn with nothing routable to run on", () => {
       });
       expect(result.result).toBe("served");
       expect(tried).toEqual(["anthropic/flag-a"]);
+    });
+  });
+
+  describe("when Default Pool holds no account that can chat", () => {
+    const pools = (defaultOrder: string[], otherOrder: string[]) => {
+      writeAccountPool({
+        id: "default",
+        name: "Default Pool",
+        isDefault: true,
+        accountOrder: defaultOrder,
+        strategy: { kind: "inherit" },
+      });
+      writeAccountPool({
+        id: "pool-2",
+        name: "Pool #2",
+        isDefault: false,
+        accountOrder: otherOrder,
+        strategy: { kind: "inherit" },
+      });
+      flushRouterCaches();
+      prime();
+    };
+    const routed = () => resolveRoute({ cfg: {}, context: {} });
+
+    it("says the pool is empty and what to do, not that a model has to be selected", async () => {
+      await withStateDirEnv("no-model-empty-pool-", async () => {
+        saveAuthProfileStore({ version: 1, profiles: KEYS_OUT.profiles });
+        pools([], ["anthropic:work", "openai:key"]);
+        const route = routed();
+        expect(route.source).toBe("none");
+
+        const told = noModelToRunOnFailure({}, route).presentation;
+        expect(told.title).toBe("No account can answer");
+        expect(told.message).toBe(
+          'Account pool "Default Pool" has no accounts configured for chat. Add an account to that pool or choose another pool.',
+        );
+        expect(told.remedy).toContain("add an account to that pool or choose another pool");
+      });
+    });
+
+    it("says the pool's account list can't be read and how to repair it, not that the pool is empty", async () => {
+      await withStateDirEnv("no-model-damaged-pool-", async () => {
+        saveAuthProfileStore({ version: 1, profiles: KEYS_OUT.profiles });
+        pools(["anthropic:work", "openai:key"], []);
+        const handle = openRoutingStoreHandle()!;
+        handle.db.prepare("UPDATE account_pools SET account_order_json = ? WHERE id = ?").run("{bad", "default");
+        handle.bump();
+        flushRouterCaches();
+        prime();
+
+        const told = noModelToRunOnFailure({}, routed()).presentation;
+        expect(told.message).toContain('Could not read which accounts are in account pool "Default Pool"');
+        expect(told.message).not.toContain("has no accounts configured");
+        expect(told.remedy).toContain("open the pool under Admin → Accounts & Pools to repair it");
+      });
+    });
+
+    it("still says to select a model when the pool's accounts are used only when picked", async () => {
+      await withStateDirEnv("no-model-picked-only-pool-", async () => {
+        saveAuthProfileStore(KEYS_OUT);
+        pools(["anthropic:work", "openai:key"], []);
+        const route = routed();
+        expect(route.source).toBe("none");
+        expect(noModelToRunOnFailure({}, route).presentation.title).toBe(NO_ROUTABLE_MODEL_TITLE);
+      });
+    });
+
+    it("still says to connect a provider when no account can chat in any pool", async () => {
+      await withStateDirEnv("no-model-no-account-", async () => {
+        const dir = fs.mkdtempSync(path.join(os.tmpdir(), "no-model-no-account-"));
+        setProvidersDbPathForTests(path.join(dir, "providers.db"));
+        saveAuthProfileStore({ version: 1, profiles: {} });
+        pools([], []);
+        expect(noModelToRunOnFailure({}, routed()).presentation.title).toBe("No model provider is connected");
+      });
     });
   });
 });

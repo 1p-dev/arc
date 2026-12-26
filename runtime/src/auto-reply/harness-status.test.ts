@@ -478,6 +478,33 @@ describe("harness chat /status and oc_session_status card", () => {
     expect(noSupportedEffort).not.toContain("Effort:");
   });
 
+  it("shows only the bare model name on the Model line when the chat model carries an account suffix", async () => {
+    const pinned = "anthropic/claude-opus-4-6@anthropic:kept";
+    const card = await buildHarnessStatusCard(
+      {
+        cfg: BASE_CFG,
+        sessionKey: HARNESS_SESSION,
+        sessionEntry: { sessionId: "sid-bare-1", updatedAt: 1_700_000_000_000 },
+        hideAccount: true,
+        now: 1_700_000_060_000,
+      },
+      {
+        chatModels: async () => ({
+          agentId: "claude",
+          harness: "claude",
+          models: [pinned],
+          source: "agent",
+          running: pinned,
+          efforts: { [pinned]: ["low", "high"] },
+          effort: "high",
+        }),
+      },
+    );
+    expect(card).toContain("🧠 Model: anthropic/claude-opus-4-6");
+    expect(card).toContain("⚙️ Effort: high");
+    expect(card).not.toContain("@anthropic:kept");
+  });
+
   it("leaves ordinary non-harness Arc chats on the existing status card", async () => {
     mocks.harnessChatModels.mockResolvedValue(undefined);
     const reply = await buildStatusReply({

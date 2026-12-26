@@ -65,6 +65,25 @@ describe("providers tool: connect refuses a managed provider", () => {
     }
   });
 
+  it("gives that same reason when no credentialRef is passed", async () => {
+    for (const params of [
+      { provider: "player-one-trial" },
+      { name: "Player One Trial", baseUrl: "https://example.test/v1" },
+    ]) {
+      requests.length = 0;
+      const result = await connect({ ...params, credentialRef: undefined });
+      expect(result, JSON.stringify(params)).toMatchObject({ status: "error", error: "managed_provider" });
+      expect(JSON.stringify(result), JSON.stringify(params)).toMatch(MANAGED);
+      expect(requests, JSON.stringify(params)).toEqual([]);
+    }
+  });
+
+  it("still asks for a credentialRef on a provider that is connected by hand", async () => {
+    const result = await connect({ provider: "openai", credentialRef: undefined });
+    expect(result).toMatchObject({ status: "error", error: "invalid_credential_ref" });
+    expect(requests).toEqual([]);
+  });
+
   it("refuses a custom endpoint whose name or id names it", async () => {
     for (const params of [
       { name: "Player One Trial", baseUrl: "https://providers.1p.dev/v1" },

@@ -1,7 +1,7 @@
 /**
  * A pin on `<router>/<model>` from the chat's own model selection to the walk, by who pinned it. Only the operator's
  * own pick (a pin with no actor stamp: their picker or `/model`) may use the router: its copies when one serves the
- * model, the router connection itself when none does. Auto's pin and an agent's pin are refused plainly, never moved
+ * model, the router connection itself when none does. Auto's, an agent's and a rule's pins are refused plainly, never moved
  * to the route's model unseen.
  */
 
@@ -22,7 +22,12 @@ import * as authProfilesRuntime from "../../agents/auth-profiles.runtime.js";
 import { recheckAuthSingleStoreEnabled } from "../../agents/auth-profiles/paths.js";
 import { clearRuntimeAuthProfileStoreSnapshots } from "../../agents/auth-profiles/store.js";
 import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
+import { MODEL_CONTEXT_TOKEN_CACHE } from "../../agents/context-cache.js";
 import { getApiKeyForModel } from "../../agents/model-auth.js";
+import {
+  formatTerminalModelFailureForUser,
+  type ModelFallbackFailureError,
+} from "../../agents/model-fallback-failure.js";
 import { runWithModelFallback } from "../../agents/model-fallback.js";
 import { closeProvidersStore, setProvidersDbPathForTests } from "../../agents/providers/store.js";
 import {
@@ -66,7 +71,7 @@ const STORE = {
 
 const SESSION_KEY = "agent:main:telegram:router-pin";
 
-async function selectionFor(model: string, modelInitiatedBy?: "auto" | "agent") {
+async function selectionFor(model: string, modelInitiatedBy?: "auto" | "agent" | "rule") {
   const entry: SessionEntry = {
     sessionId: "router-pin",
     updatedAt: Date.now(),
@@ -234,9 +239,44 @@ describe("a <router>/<model> pin by who pinned it", () => {
     );
   });
 
-  for (const by of ["auto", "agent"] as const) {
+  it.each([
+    ["unprefixed-model", { provider: "cliproxy", operatorPickedModel: true }],
+    [
+      "claude-opus-5-5",
+      { provider: "anthropic", allowedProfileIds: ["anthropic:via:cliproxy:a1", "anthropic:via:cliproxy:a2"] },
+    ],
+  ])("compacts a chat too long for the operator's pin of %s on the accounts its turn runs on", async (model, asked) => {
+    MODEL_CONTEXT_TOKEN_CACHE.set(`cliproxy/${model}`, 32_000);
+    let projected = 40_000;
+    const beforeUndersizedCandidate = vi.fn(async () => {
+      projected = 4_000;
+      return { compacted: true, projectedInputTokens: projected };
+    });
+    try {
+      await runWithModelFallback({
+        cfg: {},
+        agentDir,
+        provider: "cliproxy",
+        model,
+        pickedModel: true,
+        operatorPickedModel: true,
+        poolId: poolsStore.DEFAULT_ACCOUNT_POOL_ID,
+        fallbacksOverride: [],
+        sessionInputTokens: projected,
+        getProjectedInputTokens: () => projected,
+        beforeUndersizedCandidate,
+        run: vi.fn(async () => "ok"),
+      });
+    } finally {
+      MODEL_CONTEXT_TOKEN_CACHE.delete(`cliproxy/${model}`);
+    }
+    expect(beforeUndersizedCandidate).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ model, ...asked }));
+  });
+
+  const owners = { auto: "Auto's", agent: "an agent's", rule: "a rule's" };
+  for (const by of ["auto", "agent", "rule"] as const) {
     for (const model of ["unprefixed-model", "claude-opus-5-5"]) {
-      it(`${by === "auto" ? "Auto's" : "an agent's"} pin of cliproxy/${model} is kept, not operator's, and refused plainly`, async () => {
+      it(`${owners[by]} pin of cliproxy/${model} is kept, not operator's, and refused plainly`, async () => {
         const state = await selectionFor(model, by);
         // Kept, so the turn does not move to the route's model unseen.
         expect({ provider: state.provider, model: state.model }).toEqual({ provider: "cliproxy", model });
@@ -244,19 +284,24 @@ describe("a <router>/<model> pin by who pinned it", () => {
         expect(state.operatorPinned).toBeUndefined();
 
         const run = vi.fn(async () => "unexpected");
-        await expect(
-          runWithModelFallback({
-            cfg: {},
-            agentDir,
-            provider: state.provider,
-            model: state.model ?? "",
-            pickedModel: true,
-            ...(state.operatorPinned ? { operatorPickedModel: true } : {}),
-            poolId: poolsStore.DEFAULT_ACCOUNT_POOL_ID,
-            fallbacksOverride: ["anthropic/claude-sonnet-4-6"],
-            run,
-          }),
-        ).rejects.toThrow(/only the operator's own pick may use it/);
+        const failure = await runWithModelFallback({
+          cfg: {},
+          agentDir,
+          provider: state.provider,
+          model: state.model ?? "",
+          pickedModel: true,
+          ...(state.operatorPinned ? { operatorPickedModel: true } : {}),
+          poolId: poolsStore.DEFAULT_ACCOUNT_POOL_ID,
+          fallbacksOverride: ["anthropic/claude-sonnet-4-6"],
+          run,
+        }).then(
+          () => undefined,
+          (error: unknown) => error as ModelFallbackFailureError,
+        );
+        // What the person reads: the refusal's own words, never advice to reconnect.
+        const text = formatTerminalModelFailureForUser(failure!);
+        expect(text).toMatch(/only the operator's own pick may use it/);
+        expect(text).not.toMatch(/reconnect/i);
         expect(run).not.toHaveBeenCalled();
       });
     }

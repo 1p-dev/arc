@@ -388,6 +388,18 @@ describe("add and remove leave other pins alone", () => {
     expect(added.details.pins.map((pin: { value: string }) => pin.value)).toEqual(["One.", "Two."]);
   });
 
+  it("an add and a remove sent together each answer with the list they left", async () => {
+    const old = (await call(WORKER, { action: "add", kind: "text", value: "Old." }, TIMER)).details.pin;
+    const [added, removed] = await Promise.all([
+      call(WORKER, { action: "add", kind: "text", value: "New." }, TIMER),
+      call(WORKER, { action: "remove", id: old.id }, TIMER),
+    ]);
+    const values = (details: Record<string, any>) => details.pins.map((pin: { value: string }) => pin.value);
+    expect(values(added.details)).toEqual(["Old.", "New."]);
+    expect(values(removed.details)).toEqual(["New."]);
+    expect(row(WORKER)?.pins?.map((pin) => pin.value)).toEqual(["New."]);
+  });
+
   // Review of pins, should-fix 8.
   it("removing a pin someone else made says whose it was and that it is gone until they pin it again", async () => {
     await fromManager(["arc/DIRECTIVE.md"]);

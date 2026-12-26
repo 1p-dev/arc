@@ -13,7 +13,7 @@ disable-model-invocation: true
 
 The customer opened this chat from the notice on the new-chat page, which shows while Arc has no decision model it can use. Your goal: they leave with one connected and answering, or with a clear next step they can take themselves.
 
-Say "decision model" to the customer. Older notes, the `decide` tool and some config keys still say "judgement model"; it is the same thing. Name a screen as it reads when you send them there (Admin > Decision Models).
+Say "decision model" to the customer. Older notes, the `decide` tool and some config keys still say "judgement model"; it is the same thing. Name a screen as it reads when you send them there (Admin > Routing & Models > Other Uses > Decisions).
 
 ## Why it matters
 
@@ -27,8 +27,8 @@ Checked on 2026-11-08.
 
 - **TypeSafe, Jev** (`https://typesafe.ai`): built for exactly this, the cheapest and fastest, and the one to recommend. Public sign-up is open: anyone can create an account with Google or an email code. $0.042 per million input tokens, output free. It works as soon as its key is connected.
 - **OpenAI, Decisions API** (GPT-6 Luna): generally available since 22 October 2026, $0.10 per million input tokens. It needs an OpenAI API key with billing set up, and works as soon as that key is connected.
-- **Vercel AI Gateway**: one key reaches several decision models (Jev, Microsoft Decision-1, Perplexity Decider, OpenAI's). Jev answers as soon as the key is connected; the others are picked on Admin > Decision Models. For a customer who wants a vendor TypeSafe and OpenAI are not.
-- **OpenRouter**: one key reaches four decision models (Jev, Microsoft Decision-1, Perplexity Decider, OpenAI's GPT-6 Luna), through OpenRouter's Decisions API, which is an alpha and may change (checked on 2026-11-12). Jev answers as soon as the key is connected; the others are picked on Admin > Decision Models. For a customer who already has an OpenRouter key.
+- **Vercel AI Gateway**: one key reaches several decision models (Jev, Microsoft Decision-1, Perplexity Decider, OpenAI's). Jev answers as soon as the key is connected; the others are picked on Admin > Routing & Models > Other Uses > Decisions. For a customer who wants a vendor TypeSafe and OpenAI are not.
+- **OpenRouter**: one key reaches four decision models (Jev, Microsoft Decision-1, Perplexity Decider, OpenAI's GPT-6 Luna), through OpenRouter's Decisions API, which is an alpha and may change (checked on 2026-11-12). Jev answers as soon as the key is connected; the others are picked on Admin > Routing & Models > Other Uses > Decisions. For a customer who already has an OpenRouter key.
 - **Google, Gemini Decision 1** (Gemini API): released 11 November 2026, $0.10 per million input tokens, output free (checked on 2026-11-12). It needs a Google API key from Google AI Studio and works as soon as that key is connected, after the other decision providers. Google's free tier costs nothing but lets Google use what is sent to improve its products, so a customer who sends private text adds billing to the Google project first. For a customer who already has a Gemini key.
 - **Any other decisions server**: one that speaks OpenAI's Decisions API (`POST /v1/decisions`), TypeSafe's (`POST {base}/systemone`) or Google's (`POST {base}/decisions`) connects with `providers` `connect`, `apiType: "decisions"`, a name, its `baseUrl` and the model ids it serves in `models`, plus `judgementApi: "typesafe-decisions"` or `"google-decisions"` when it is not OpenAI's. The judge then uses it, with no pick needed: its first model, then the others in the order given. It stands ahead of the built-in fallbacks unless it is connected with a `rank`. For a vendor none of the above carries.
 

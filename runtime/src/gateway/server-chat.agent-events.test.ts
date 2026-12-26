@@ -361,6 +361,29 @@ describe("agent event handler", () => {
     expect(onTeamChatTerminalFailure).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ["waited the overload out and failed", true, { phase: "error", error: "Overloaded" }, true],
+    ["failed on the overload with no wait", false, { phase: "error", error: "x", overloadedEnd: "partway" }, true],
+    ["waited the overload out and answered", true, { phase: "end" }, undefined],
+    ["failed for another reason", false, { phase: "error", error: "Bad request" }, undefined],
+  ] as const)("persists whether a sender got no answer when its run %s", async (_what, waited, end, unanswered) => {
+    const { handler } = createHarness();
+    registerTeamChatRun("run-overload");
+    const emit = (seq: number, data: Record<string, unknown>) =>
+      handler({ runId: "run-overload", seq, stream: "lifecycle", ts: Date.now(), data });
+    if (waited) {
+      emit(1, { phase: "provider_wait", text: "ChatGPT is overloaded." });
+    }
+    emit(waited ? 2 : 1, { ...end });
+    await vi.waitFor(() =>
+      expect(persistGatewaySessionLifecycleEventMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          startedBy: { sessionKey: "agent:main:main", ...(unanswered ? { unanswered } : {}) },
+        }),
+      ),
+    );
+  });
+
   // Arc lane F: a halted session's halt is lifted only by a turn its own
   // manager's message starts, so the run's start is persisted with the sender.
   it("persists a run's start with the session whose message started it", async () => {
@@ -1732,5 +1755,73 @@ describe("agent event handler", () => {
       },
     });
     expect(onTeamChatTerminalFailure).not.toHaveBeenCalled();
+  });
+
+  it("redacts lifecycle modelFailure and rawError before sending agent or chat events to subscribed nodes", () => {
+    const { handler, broadcast, nodeSendToSession, chatRunState } = createHarness();
+    const sessionKey = "agent:main:main";
+    chatRunState.registry.add("run-node-vis", { sessionKey, clientRunId: "run-node-vis" });
+    registerAgentRunContext("run-node-vis", { sessionKey, isControlUiVisible: true });
+
+    handler({
+      runId: "run-node-vis",
+      seq: 1,
+      stream: "lifecycle",
+      ts: Date.now(),
+      sessionKey,
+      data: {
+        phase: "error",
+        error: "Work: hit its usage limit.",
+        rawError: "openai-codex:work rate limited",
+        modelFailure: {
+          reason: "rate_limit",
+          provider: "openai-codex",
+          title: "GPT-6.3 Astra can't answer right now",
+          message: "Work: hit its usage limit.",
+          action: { label: "Check accounts", path: "/admin/accounts" },
+          attempts: [{ provider: "openai-codex", model: "gpt-6.3-astra", error: "Work hit limit" }],
+          availableProviders: [],
+          trace: [],
+          why: "Work hit limit",
+          errors: [],
+          remedy: "Switch to Spare",
+          noAnswer: {
+            model: { ref: "openai-codex/gpt-6.3-astra", name: "GPT-6.3 Astra" },
+            accounts: [{ name: "Work", profileId: "openai-codex:work", reason: "usage_limit", pool: "Work Pool" }],
+            use: {
+              ref: "openai-codex/gpt-6.2-astra",
+              name: "GPT-6.2 Astra",
+              account: "Spare",
+              profileId: "openai-codex:spare",
+              provider: "OpenAI",
+              bill: "may_bill",
+              billing: "plan",
+            },
+            mayHaveActed: false,
+            ownMessage: true,
+          },
+        },
+      },
+    });
+
+    const nodeAgentCalls = nodeSendToSession.mock.calls.filter(([, event]) => event === "agent");
+    expect(nodeAgentCalls).toHaveLength(1);
+    const nodeAgentSerialized = JSON.stringify(nodeAgentCalls[0]?.[2]);
+    expect(nodeAgentSerialized).not.toContain("Work");
+    expect(nodeAgentSerialized).not.toContain("Spare");
+    expect(nodeAgentSerialized).not.toContain("openai-codex:work");
+    expect(nodeAgentSerialized).not.toContain("Work Pool");
+    expect(nodeAgentSerialized).not.toContain('"rawError"');
+    expect(nodeAgentSerialized).not.toContain('"noAnswer"');
+
+    const nodeChatCalls = nodeSendToSession.mock.calls.filter(([, event]) => event === "chat");
+    expect(nodeChatCalls).toHaveLength(1);
+    const nodeChatSerialized = JSON.stringify(nodeChatCalls[0]?.[2]);
+    expect(nodeChatSerialized).not.toContain("Work");
+    expect(nodeChatSerialized).not.toContain("openai-codex:work");
+
+    const wsAgentCalls = broadcast.mock.calls.filter(([event]) => event === "agent");
+    expect(wsAgentCalls).toHaveLength(1);
+    expect(JSON.stringify(wsAgentCalls[0]?.[1])).toContain("openai-codex:work");
   });
 });

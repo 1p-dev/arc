@@ -13,6 +13,7 @@
 
 import type { PlayerOneConfig } from "../../config/config.js";
 import { resolveAgentModelChoice } from "../agent-model-choice.js";
+import { knownCanBill } from "../availability/known-can-bill.js";
 import { loadModelCatalog } from "../model-catalog.js";
 import { modelKey } from "../model-key.js";
 import { resolveRefFromTool } from "../model-pin-approval.js";
@@ -71,7 +72,12 @@ export async function startOutsideRouting<T>(
     return { result: await start() };
   }
   const key = modelKey(ref.provider, ref.model);
-  const warning = outsideRoutingWarning({ subject: key, agentsMayAsk: true, toldBy: choice.toldBy });
+  const warning = outsideRoutingWarning({
+    subject: key,
+    agentsMayAsk: true,
+    toldBy: choice.toldBy,
+    canBill: knownCanBill("chat", ref),
+  });
   const run = (toldStarts.get(key) ?? Promise.resolve()).then(async () => {
     // The operator's yes on a card already waits for this pin: the pin writer spends it.
     if (hasModelPinGrant(key)) {

@@ -57,10 +57,16 @@ beforeAll(async () => {
 
 afterAll(() => {
   resetSkillCatalogForTest();
-  if (previousHome === undefined) delete process.env.PLAYER_ONE_HOME;
-  else process.env.PLAYER_ONE_HOME = previousHome;
-  if (previousState === undefined) delete process.env.PLAYER_ONE_STATE_DIR;
-  else process.env.PLAYER_ONE_STATE_DIR = previousState;
+  if (previousHome === undefined) {
+    delete process.env.PLAYER_ONE_HOME;
+  } else {
+    process.env.PLAYER_ONE_HOME = previousHome;
+  }
+  if (previousState === undefined) {
+    delete process.env.PLAYER_ONE_STATE_DIR;
+  } else {
+    process.env.PLAYER_ONE_STATE_DIR = previousState;
+  }
   rmSync(home, { recursive: true, force: true });
 });
 

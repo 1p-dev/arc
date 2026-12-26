@@ -1778,8 +1778,12 @@ describe("connected-provider filter on resolved chains (#345)", () => {
     });
     for (const poolId of [undefined, "client-b"]) {
       for (const context of [{ scope: "coding" }, { agentId: "linus" }, {}]) {
-        const route = resolveRoute({ cfg: {}, context: { ...context, ...(poolId ? { poolId } : {}) } });
+        const route = resolveRoute({
+          cfg: {},
+          context: { ...context, ...(poolId ? { poolId, sessionPoolAssignedBy: "operator" as const } : {}) },
+        });
         const label = JSON.stringify({ poolId, context });
+        expect(route.poolId ?? "default", label).toBe(poolId ?? "default");
         expect(route.source, label).toBe("none");
         expect(route.primary, label).toBeUndefined();
         expect(route.source === "none" ? route.reason : undefined, label).toBe("no provider is connected");

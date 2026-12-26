@@ -41,6 +41,22 @@ function claudePlan(overrides: Partial<ProviderUsageSnapshot> = {}): ProviderUsa
   };
 }
 
+/** A ChatGPT account's reading with a full week: the kind of account a limit reset is for. */
+function chatgptPlan(overrides: Partial<ProviderUsageSnapshot> = {}): ProviderUsageSnapshot {
+  return {
+    provider: "openai-codex",
+    displayName: "ChatGPT",
+    profileId: "openai-codex:sam",
+    accountLabel: "sam@example.com",
+    plan: "Pro",
+    windows: [{ label: "Week", usedPercent: 100, resetAt: NOW + 3 * 24 * HOUR }],
+    lastSuccessAt: NOW - 4 * 60_000,
+    observedAt: NOW - 4 * 60_000,
+    nextRefreshAt: NOW + 60_000,
+    ...overrides,
+  };
+}
+
 describe("account usage view", () => {
   it("shows a Claude plan's 5-hour and weekly windows with used share and reset, and its extra usage", () => {
     const view = accountUsageView(claudePlan(), { now: NOW });
@@ -137,6 +153,63 @@ describe("account usage view", () => {
     ]);
     expect(view.cooldown).toEqual({ until: "2026-11-25T13:00:00.000Z", untilIn: "in 1d 13h", reason: "usage-meter" });
     expect(accountUsageView(claudePlan(), { now: NOW, cooldown: { until: NOW - 1 } }).cooldown).toBeNull();
+  });
+
+  it("shows the limit resets the provider granted, why one can't be used yet, and none that has expired", () => {
+    const view = accountUsageView(
+      chatgptPlan({
+        limitResets: {
+          count: 3,
+          use: "link",
+          linkUrl: "https://chatgpt.com/settings/usage",
+          resets: [
+            { id: "old", expiresAt: NOW - 1, left: 1, refills: ["Week"], usableNow: true },
+            { id: "full", label: "Full reset", expiresAt: NOW + 2 * HOUR, left: 1, refills: ["Week"], usableNow: true },
+            { id: "later", left: 1, refills: [], usableNow: false, reason: "not_at_limit" },
+          ],
+          readAt: NOW,
+        },
+      }),
+      { now: NOW },
+    );
+    expect(view.limitResets).toEqual({
+      available: 2,
+      usedAt: "https://chatgpt.com/settings/usage",
+      resets: [
+        {
+          id: "full",
+          label: "Full reset",
+          left: 1,
+          refills: ["Week"],
+          expiresAt: "2026-11-24T02:00:00.000Z",
+          expiresIn: "in 2h",
+          usableNow: true,
+          whyNot: null,
+        },
+        {
+          id: "later",
+          label: NOT_REPORTED,
+          left: 1,
+          refills: NOT_REPORTED,
+          expiresAt: NOT_REPORTED,
+          expiresIn: NOT_REPORTED,
+          usableNow: false,
+          whyNot: "The provider allows it only once one of the account's limits is full.",
+        },
+      ],
+    });
+    expect(accountUsageView(chatgptPlan(), { now: NOW }).limitResets).toBe(NOT_REPORTED);
+    const usable = chatgptPlan({
+      limitResets: {
+        count: 1,
+        use: "arc",
+        resets: [{ id: "full", left: 1, refills: [], usableNow: true }],
+        readAt: NOW,
+      },
+    });
+    expect(accountUsageView(usable, { now: NOW }).limitResets).toMatchObject({
+      usedAt: expect.stringContaining("action=use_reset"),
+    });
   });
 
   it("leaks no token, account id or long response body", () => {

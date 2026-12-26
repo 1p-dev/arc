@@ -3,6 +3,11 @@ import type { BrowserServerState } from "./server-context.types.js";
 
 let cfgProfiles: Record<string, { cdpPort?: number; cdpUrl?: string; color?: string }> = {};
 
+/** The gateway's in-memory config, when a test gives it one; it can be older than the file. */
+let runtimeSnapshot: ReturnType<typeof buildConfig> | null = null;
+let diskReads = 0;
+let diskFails = false;
+
 // Simulate module-level cache behavior
 let cachedConfig: ReturnType<typeof buildConfig> | null = null;
 
@@ -22,10 +27,14 @@ vi.mock("../config/config.js", () => ({
   createConfigIO: () => ({
     loadConfig: () => {
       // Always return fresh config for createConfigIO to simulate fresh disk read
+      diskReads += 1;
+      if (diskFails) {
+        throw new Error("the config file cannot be read");
+      }
       return buildConfig();
     },
   }),
-  getRuntimeConfigSnapshot: () => null,
+  getRuntimeConfigSnapshot: () => runtimeSnapshot,
   loadConfig: () => {
     // simulate stale loadConfig that doesn't see updates unless cache cleared
     if (!cachedConfig) {
@@ -54,6 +63,66 @@ describe("server-context hot-reload profiles", () => {
       "player-one": { cdpPort: 18800, color: "#FF4500" },
     };
     cachedConfig = null; // Clear simulated cache
+    runtimeSnapshot = null;
+    diskReads = 0;
+    diskFails = false;
+  });
+
+  describe("with a runtime snapshot older than the file", () => {
+    /** A server that knows a profile just created, beside a snapshot from before it. */
+    function stateAfterCreate(): BrowserServerState {
+      runtimeSnapshot = buildConfig();
+      cfgProfiles.work = { cdpPort: 18805, color: "#0066CC" };
+      const cfg = buildConfig();
+      const resolved = resolveBrowserConfig(cfg.browser as never, cfg as never);
+      return { server: null, port: 18791, resolved, profiles: new Map() };
+    }
+
+    const lookUp = (state: BrowserServerState, name: string) =>
+      resolveBrowserProfileWithHotReload({ current: state, refreshConfigFromDisk: true, name });
+
+    it("finds a profile that was just created", () => {
+      expect(lookUp(stateAfterCreate(), "work")?.cdpPort).toBe(18805);
+    });
+
+    it("does not mark the new profile's running browser for a relaunch", () => {
+      const state = stateAfterCreate();
+      const running = { pid: 123 } as never;
+      state.profiles.set("work", {
+        profile: resolveProfile(state.resolved, "work")!,
+        running,
+        lastTargetId: "tab-1",
+        reconcile: null,
+      });
+      lookUp(state, "work");
+      lookUp(state, "player-one");
+      expect(state.profiles.get("work")).toMatchObject({ running, lastTargetId: "tab-1", reconcile: null });
+    });
+
+    it("finds a profile this server has not seen, from the file", () => {
+      runtimeSnapshot = buildConfig();
+      const resolved = resolveBrowserConfig(runtimeSnapshot.browser as never, runtimeSnapshot as never);
+      cfgProfiles.work = { cdpPort: 18805, color: "#0066CC" };
+      const state: BrowserServerState = { server: null, port: 18791, resolved, profiles: new Map() };
+      expect(lookUp(state, "work")?.cdpPort).toBe(18805);
+    });
+
+    it("drops a profile the file no longer has, and then reads the file no more", () => {
+      const state = stateAfterCreate();
+      delete cfgProfiles.work;
+      expect(lookUp(state, "player-one")).not.toBeNull();
+      expect(state.resolved.profiles.work).toBeUndefined();
+      const reads = diskReads;
+      lookUp(state, "player-one");
+      expect(diskReads).toBe(reads);
+    });
+
+    it("answers from the snapshot when the file cannot be read", () => {
+      const state = stateAfterCreate();
+      diskFails = true;
+      expect(lookUp(state, "player-one")?.cdpPort).toBe(18800);
+      expect(lookUp(state, "work")).toBeNull();
+    });
   });
 
   it("forProfile hot-reloads newly added profiles from config", async () => {

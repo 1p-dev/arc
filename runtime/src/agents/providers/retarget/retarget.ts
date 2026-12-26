@@ -34,6 +34,7 @@ import {
   sameProvider,
   type RetargetIds,
 } from "./refs.js";
+import { withSessionsAsRead } from "./session-as-read.js";
 import { isEndedSpawnedChat, retargetSessionEntry } from "./session-entry.js";
 import {
   planFingerprint,
@@ -63,6 +64,8 @@ export type RetargetStores = {
   readConfig: () => Promise<Record<string, unknown>>;
   /** Write through the config transaction: `mutate` gets the config as it is then and returns it moved. */
   writeConfig: (mutate: (current: Record<string, unknown>) => Record<string, unknown> | undefined) => Promise<void>;
+  /** The ids of the accounts stored now. Checks only; without it a chat is read as it is stored, no move followed. */
+  storedAccounts?: () => ReadonlySet<string>;
   /** Every chat entry, with its store path and key. */
   sessions: () => Iterable<{ storePath: string; sessionKey: string; entry: SessionEntry }>;
   /** Write one chat under its store's lock: `mutate` gets the entry as it is then. */
@@ -485,7 +488,7 @@ export async function checkDisconnect(
   };
   const found: Collected = { ids, targetAccounts: [], references: [], kept: [], blockers: [], pinnedModels: [] };
   if (from) {
-    await collectPasses(stores, ids, found);
+    await collectPasses(withSessionsAsRead(stores), ids, found);
   }
   const references: DisconnectReference[] = [];
   for (const ref of found.references) {
@@ -666,7 +669,7 @@ export async function checkAccountDependents(
   const found: Collected = { ids, targetAccounts: [], references: [], kept: [], blockers: [], pinnedModels: [] };
   const references: AccountDependentReference[] = [];
   if (accounts.length > 0) {
-    await collectPasses(stores, ids, found);
+    await collectPasses(withSessionsAsRead(stores), ids, found);
     for (const ref of found.references) {
       const group = ACCOUNT_GROUP_OF[ref.kind];
       if (!group) {

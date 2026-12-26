@@ -14,21 +14,26 @@
 import { randomUUID } from "node:crypto";
 import fs from "node:fs/promises";
 import { resolveAgentDir } from "../../agents/agent-scope.js";
+import { createDirectProviderAccountFailureReporter } from "../../agents/cooldown/provider-account-failure.js";
 import { operatorLanguageForTurn } from "../../agents/prompt/operator-section.js";
 import { runInTurnUseScope } from "../../agents/turn-use-scope.js";
 import type { AccountUseRefusal } from "../../canon/availability-verdict.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { prepareAudioForTranscription } from "../../media-understanding/audio-silence.js";
+import { isMediaUnderstandingSkipError } from "../../media-understanding/errors.js";
 import {
   RECORDING_TRANSCRIBER_REFUSAL,
+  recordingTranscriberPoolRefusal,
   transcribeWithRecordingChain,
+  transcriptionPoolLack,
   type RecordingTranscriber,
 } from "../../media-understanding/recording-transcriber.js";
 import { transcribeAudioFileWithProvider } from "../../media-understanding/runtime.js";
 import { withTempDownloadPath } from "../../plugin-sdk/temp-path.js";
 import type { TurnUseContext } from "../../sessions/turn-use-context.js";
 import {
+  dictationAccountFailureError,
   dictationAccountFailureKind,
   dictationAccountFailureText,
   type DictationAccountFailureKind,
@@ -266,6 +271,28 @@ function clearReplay(session: ActiveDictationSession): void {
 }
 
 /**
+ * Records a transcriber account that can't serve, as every other call to a provider does, so the next take and calls
+ * listening on the same list pass over it until it recovers. The live candidates' accounts are read from the main
+ * store, so it is recorded there. A record that fails never stops the take.
+ */
+function recordAccountFailure(
+  candidate: LiveDictationCandidate,
+  kind: DictationAccountFailureKind,
+  cfg: PlayerOneConfig,
+): void {
+  const { provider, providerName, model, connection } = candidate;
+  const reporter = createDirectProviderAccountFailureReporter({
+    provider,
+    profileId: connection.profileId,
+    modelId: model,
+    cfg,
+  });
+  reporter
+    ?.report(dictationAccountFailureError({ provider, providerName, profileId: connection.profileId, kind }))
+    .catch(() => logVoice.warn(`evt=dictation.account_failure_unrecorded provider=${provider}`));
+}
+
+/**
  * A live session on one candidate. Its callbacks act only while it is the take's
  * current upstream, so a superseded socket's late frames never reach the browser.
  */
@@ -275,6 +302,7 @@ function openCandidateLive(params: {
   sampleRate: number;
   language?: string;
   context?: DictationContext;
+  cfg: PlayerOneConfig;
   createLive: LiveSttSessionFactory;
   getSession: () => ActiveDictationSession | null;
 }): LiveSttSession {
@@ -324,6 +352,7 @@ function openCandidateLive(params: {
         );
         const accountFailure = dictationAccountFailureKind(err.code);
         if (accountFailure) {
+          recordAccountFailure(candidate, accountFailure, params.cfg);
           void moveToNextLiveCandidate(session, accountFailure);
           return;
         }
@@ -496,6 +525,7 @@ export async function startDictationSession(
       sampleRate,
       language,
       context: params.context,
+      cfg: params.cfg,
       createLive,
       getSession: () => sessionRef,
     });
@@ -634,7 +664,10 @@ export async function startDictationSession(
       routePlan.accountRefusals.find((r) => r.reason === "not_used_in_arc") ?? routePlan.accountRefusals[0];
     throw new DictationAccountUseError(refusal);
   }
-  throw new Error(RECORDING_TRANSCRIBER_REFUSAL);
+  // The chat's pool holds no transcriber's account: its own pool by name for its own person, never an account.
+  throw new Error(
+    routePlan.poolLack ? recordingTranscriberPoolRefusal(routePlan.poolLack) : RECORDING_TRANSCRIBER_REFUSAL,
+  );
 }
 
 export async function pushDictationAudio(
@@ -739,11 +772,17 @@ export async function pushDictationAudio(
         return;
       }
       logVoice.warn(`evt=dictation.chunk_error id=${session.dictationId}`);
+      let message = error instanceof Error ? error.message : "Could not transcribe audio chunk.";
+      if (isMediaUnderstandingSkipError(error) && error.connectionReason === "not-in-pool" && !error.lacksKind) {
+        const readLack = () => transcriptionPoolLack(session.cfg);
+        const poolLack = session.turnContext ? runInTurnUseScope(session.turnContext, readLack) : readLack();
+        message = recordingTranscriberPoolRefusal(poolLack);
+      }
       session.emit({
         dictationId: session.dictationId,
         kind: "error",
         code: "chunk_transcription_failed",
-        message: error instanceof Error ? error.message : "Could not transcribe audio chunk.",
+        message,
         fatal: false,
       });
     }

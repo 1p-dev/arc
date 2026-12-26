@@ -42,7 +42,7 @@ const WHAT_TO_DO: Record<GoalStop, (detail: string | undefined) => string> = {
   paused: () =>
     "Stopped at once: the person has taken control of the browser. Wait for them to hand back, and do not retry.",
   "not-attachable": (detail) =>
-    `Handed back: another extension's frame keeps Player One off the page${detail ? ` (${detail})` : ""}. No snapshot could be taken.`,
+    `Handed back: another extension's frame keeps Arc off the page${detail ? ` (${detail})` : ""}. No snapshot could be taken.`,
   refused: (detail) => `Stopped: the browser refused (${detail ?? "no reason given"}).`,
   "browser-failed": (detail) => `Stopped: the browser failed (${detail ?? "no reason given"}).`,
 };

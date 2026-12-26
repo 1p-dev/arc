@@ -19,5 +19,11 @@ describe("a held harness session's failure", () => {
     expect(error.code).toBe("ACP_SESSION_INIT_FAILED");
     expect(error.cause).toBe(cause);
     expect(error.message).toContain("could not be resumed: adapter gone. It is held");
+    expect(error).not.toHaveProperty("knownRefusal");
+  });
+
+  it("stays a refusal Arc understands when the start's was one", () => {
+    const refused = new AcpRuntimeError("ACP_SESSION_INIT_FAILED", "It is turned off.", { knownRefusal: true });
+    expect(resumeHeldError(refused).knownRefusal).toBe(true);
   });
 });

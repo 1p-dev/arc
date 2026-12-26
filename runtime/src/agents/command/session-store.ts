@@ -4,12 +4,21 @@ import {
   applyModelOverrideToSessionEntry,
   dropThinkingLevelDisplacedByPromotion,
 } from "../../sessions/model-overrides.js";
+import { isA2aSessionKeyShape } from "../../sessions/session-key-utils.js";
 import { estimateUsageCost, resolveModelCostConfig } from "../../utils/usage-format.js";
+import { pinnedAccountExtensionNotConfirmedInstalled } from "../auth-profiles/extension-ready.js";
+import { ensureAuthProfileStore, getAuthStoreLoadError } from "../auth-profiles/store.js";
 import { setCliSessionId } from "../cli-session.js";
 import { resolveContextTokensForModel } from "../context.js";
 import { DEFAULT_CONTEXT_TOKENS } from "../defaults.js";
 import { isCliProvider } from "../model-selection.js";
-import { hasExplicitSessionModelPin } from "../session-model-authority.js";
+import {
+  namedUserAccountPinOf,
+  pendingRouterDropSessionPin,
+  pickedAccountBesideModelOf,
+  removedDirectSessionPin,
+} from "../routing/removed-account-refusal.js";
+import { hasPickedSessionModelPin } from "../session-model-authority.js";
 import {
   resolveSessionOwnerAuthority,
   type SessionOwnerAuthoritySource,
@@ -56,12 +65,19 @@ function selectionMatchesSnapshot(entry: SessionEntry, expected: SessionSelectio
 export async function promoteSessionFallbackModel(params: {
   sessionKey: string;
   storePath: string;
-  sessionStore: Record<string, SessionEntry>;
+  sessionStore?: Record<string, SessionEntry>;
+  agentDir?: string;
   expectedSelection: SessionSelectionSnapshot;
   provider: string;
   model: string;
   /** `provider/model` of the model that failed, recorded on the pin for the chat's chip. */
   failedModel?: string;
+  /**
+   * True when this turn ran on an inherited model pin (for example a thread or topic
+   * following its parent chat's pick with no own `modelOverride`). Leaving the row unpinned
+   * keeps the child following its parent instead of detaching it onto a fallback.
+   */
+  inheritedModelPin?: boolean;
   /**
    * The effort level the operator typed on THIS turn, if any. It is the only
    * level that survives the move -- the rule, and why, live with the override
@@ -81,20 +97,37 @@ export async function promoteSessionFallbackModel(params: {
         // be recreated from the run-start snapshot.
         return existing;
       }
-      // The pin is a wish and the run is a fact (#715). An explicit pin already
-      // on the session is intent too -- the same reasoning as the mid-run
-      // change above, one step further back -- so a failover must not overwrite
-      // it. Without this, one transient provider outage would silently and
-      // PERMANENTLY repin the session to the substitute and wipe the
-      // `modelInitiatedBy` stamp that says who had chosen, and nothing would
-      // bring the session back when the provider recovers. The substitution is
-      // recorded against the run, where the displacement trace already lives.
-      //
-      // Promotion still happens when nothing was pinned, which is the case it
-      // was built for: the chain's own head is not a choice anyone made, so
-      // moving off a durably dead model is a service, not an override.
-      if (hasExplicitSessionModelPin({ model: existing.modelOverride, provider: existing.providerOverride })) {
+      // The pin is a wish and the run is a fact (#715). A deliberate pick
+      // already on the session (or inherited from its parent chat) is intent
+      // too, so a failover must not overwrite it. A previously promoted
+      // fallback (`modelPromotedFrom`) is not a pick and may move again if it
+      // fails durably.
+      if (hasPickedSessionModelPin(existing)) {
         return existing;
+      }
+      // An account picked for the chat is a pick too, whoever chose the model: the fallback answers this turn alone.
+      if (pickedAccountBesideModelOf(existing)) {
+        return existing;
+      }
+      if (params.inheritedModelPin && !existing.modelOverride?.trim()) {
+        return existing;
+      }
+      const pinnedAccountId = namedUserAccountPinOf(existing);
+      if (pinnedAccountId) {
+        try {
+          const pinStore = ensureAuthProfileStore(params.agentDir, { allowKeychainPrompt: false });
+          if (
+            removedDirectSessionPin(existing, (id) => Boolean(pinStore.profiles[id])) ||
+            pendingRouterDropSessionPin(existing, (id) => Boolean(pinStore.profiles[id])) ||
+            pinnedAccountExtensionNotConfirmedInstalled(existing, pinStore) ||
+            (!pinStore.profiles[pinnedAccountId] &&
+              Boolean(getAuthStoreLoadError(params.agentDir) || getAuthStoreLoadError(undefined)))
+          ) {
+            return existing;
+          }
+        } catch {
+          return existing;
+        }
       }
       const next = { ...existing };
       const result = applyModelOverrideToSessionEntry({
@@ -116,10 +149,12 @@ export async function promoteSessionFallbackModel(params: {
       return next;
     },
   });
-  if (persisted) {
-    params.sessionStore[params.sessionKey] = persisted;
-  } else {
-    delete params.sessionStore[params.sessionKey];
+  if (params.sessionStore) {
+    if (persisted) {
+      params.sessionStore[params.sessionKey] = persisted;
+    } else {
+      delete params.sessionStore[params.sessionKey];
+    }
   }
   return { promoted, entry: persisted ?? undefined };
 }
@@ -151,6 +186,9 @@ export async function promoteSessionFallbackModel(params: {
  * Returns whether this call was the one that wrote it.
  */
 export async function stampSessionOwnerAuthority(params: { storePath: string; sessionKey: string }): Promise<boolean> {
+  if (isA2aSessionKeyShape(params.sessionKey)) {
+    return false;
+  }
   let stamped = false;
   await mutateSessionStoreEntry({
     storePath: params.storePath,
@@ -307,7 +345,9 @@ export async function updateSessionStoreAfterAgentRun(params: {
           model: modelUsed,
         });
         if (cliSessionId) {
-          setCliSessionId(next, providerUsed, cliSessionId);
+          setCliSessionId(next, providerUsed, cliSessionId, {
+            startedHere: result.meta.agentMeta?.cliSessionStarted === true,
+          });
         }
       }
       if (result.meta.systemPromptReport) {
@@ -325,7 +365,9 @@ export async function updateSessionStoreAfterAgentRun(params: {
       if (params.incrementMemoryReminderReply) {
         next.memoryReminderReplyCount = Math.floor(resolveNonNegativeNumber(base.memoryReminderReplyCount) ?? 0) + 1;
       }
-      if (marksSessionAsOwners) {
+      if (isA2aSessionKeyShape(sessionKey)) {
+        delete next.ownerAuthority;
+      } else if (marksSessionAsOwners) {
         next.ownerAuthority = true;
       }
       return next;

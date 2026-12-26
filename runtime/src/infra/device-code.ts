@@ -673,3 +673,23 @@ export async function withdrawDeviceCode(params: {
     return true;
   });
 }
+
+/** Drop every code this person made that is not redeemed yet. */
+export async function removeDeviceCodesForUser(params: {
+  baseDir?: string;
+  now?: () => number;
+  userId: string;
+}): Promise<number> {
+  const now = params.now ?? Date.now;
+  return await withLock(async () => {
+    const state = await loadState(params.baseDir, now());
+    const theirs = Object.keys(state).filter((key) => state[key]?.userId === params.userId);
+    for (const key of theirs) {
+      delete state[key];
+    }
+    if (theirs.length > 0) {
+      await persistState(state, params.baseDir);
+    }
+    return theirs.length;
+  });
+}

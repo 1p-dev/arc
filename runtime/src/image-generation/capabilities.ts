@@ -108,7 +108,7 @@ export function findImageGenerationCapabilityIssue(
 
   if (request.size) {
     if (!modeCaps.supportsSize) {
-      return `${provider.id} ${mode} does not support size overrides.`;
+      return `${provider.id} ${mode} does not support size overrides. Call again without size.`;
     }
     if ((geometry?.sizes?.length ?? 0) > 0 && !geometry?.sizes?.includes(request.size)) {
       return `${provider.id} ${mode} size must be one of ${geometry?.sizes?.join(", ")}.`;

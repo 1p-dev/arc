@@ -15,9 +15,11 @@ import {
   resolveAgentNotRoutablePinRefusal,
   spendAgentNotRoutablePinGrant,
 } from "../model-pin-approval.js";
+import { splitTrailingAuthProfile } from "../model-ref-profile.js";
 
 export type HarnessPinGate = {
-  refusal: (ref: { provider: string; model: string }) => AgentNotRoutablePinRefusal | null;
+  /** `profileId`: the account named with the model, which may be one only a person picks. */
+  refusal: (ref: { provider: string; model: string; profileId?: string }) => AgentNotRoutablePinRefusal | null;
   spend: (ref: { provider: string; model: string }) => boolean;
   /**
    * Whether the operator keeps the model out of automatic use at all, whatever yes they gave: for a model an agent's
@@ -32,9 +34,13 @@ export const HARNESS_PIN_GATE: HarnessPinGate = {
   keptOut: isKeptOutOfAutomaticUse,
 };
 
-function selectionOf(ref: string): { provider: string; model: string } | undefined {
-  const slash = ref.indexOf("/");
-  return slash > 0 ? { provider: ref.slice(0, slash), model: ref.slice(slash + 1) } : undefined;
+/** `provider/model[@account]`, read into its parts, so the model is judged by its own name and the account by its. */
+function selectionOf(ref: string): { provider: string; model: string; profileId?: string } | undefined {
+  const { model: bare, profile } = splitTrailingAuthProfile(ref);
+  const slash = bare.indexOf("/");
+  return slash > 0
+    ? { provider: bare.slice(0, slash), model: bare.slice(slash + 1), ...(profile ? { profileId: profile } : {}) }
+    : undefined;
 }
 
 /**
@@ -46,7 +52,8 @@ export function harnessKeptOut(ref: string, gate: HarnessPinGate = HARNESS_PIN_G
   if (!selection) {
     return false;
   }
-  return gate.keptOut ? gate.keptOut(selection) : gate.refusal(selection) !== null;
+  const model = { provider: selection.provider, model: selection.model };
+  return gate.keptOut ? gate.keptOut(model) : gate.refusal(model) !== null;
 }
 
 /** Why an agent may not choose `ref` (a `provider/model`), asked before anything is written; undefined when it may. */
@@ -67,10 +74,11 @@ export function spendHarnessPin(
   gate: HarnessPinGate = HARNESS_PIN_GATE,
 ): AgentNotRoutablePinRefusal | undefined {
   const selection = selectionOf(ref);
-  if (!selection || gate.spend(selection)) {
+  if (!selection || gate.spend({ provider: selection.provider, model: selection.model })) {
     return undefined;
   }
-  return { kind: "MODEL_NOT_ROUTABLE", candidate: ref, message: formatNotRoutablePinRefusal(ref) };
+  const candidate = `${selection.provider}/${selection.model}`;
+  return { kind: "MODEL_NOT_ROUTABLE", candidate, message: formatNotRoutablePinRefusal(candidate) };
 }
 
 /** Both, for a choice written at once: the refusal, else the spend's refusal, else undefined. */

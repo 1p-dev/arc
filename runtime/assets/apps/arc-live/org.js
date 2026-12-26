@@ -140,7 +140,8 @@
     var noSessions = h("p", { class: "quiet" });
     var gone = h("p", { class: "quiet", hidden: true }, "This is no longer in the arc.");
     var body = h("div", { class: "org-pb" }, status, latest, noLatest, h("div", { class: "org-sess" }, h("h3", { class: "org-lh" }, sessionWord, sessionCount), sessions.pill, sessionRows, noSessions));
-    var el = h("aside", { class: "org-panel", role: "dialog", "aria-labelledby": "org-detail-name", hidden: true }, h("div", { class: "org-ph" }, face, h("div", { class: "org-pt" }, title, meta), close), gone, body);
+    var scroll = h("div", { class: "org-scroll", "data-arc-overlay-scrollbar-box": "y" }, h("div", { class: "org-ph" }, face, h("div", { class: "org-pt" }, title, meta), close), gone, body);
+    var el = h("aside", { class: "org-panel", role: "dialog", "aria-labelledby": "org-detail-name", hidden: true }, scroll);
 
     /** The name at the top: the way into its chat while there is one, else plain text. */
     function name(text, chat, kind) {
@@ -658,7 +659,8 @@
     );
     var resultRows = h("ul", { class: "org-rows", "aria-label": "What matches" });
     var results = dom.held(resultRows, dom.keyedList(resultRows, rowSpec(pressItem)), keyOf);
-    var resultsBox = h("div", { class: "org-results", hidden: true }, h("div", { class: "org-rh" }, found, clear), results.pill, resultRows);
+    var resultsScroll = h("div", { class: "org-scroll", "data-arc-overlay-scrollbar-box": "y" }, h("div", { class: "org-rh" }, found, clear), results.pill, resultRows);
+    var resultsBox = h("div", { class: "org-results", hidden: true }, resultsScroll);
     var bar = h("div", { class: "org-bar" }, input, resultsBox);
 
     var calm = h("p", { class: "quiet org-calm" }, "Reading the arc…");

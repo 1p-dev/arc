@@ -1,6 +1,6 @@
 import type { ExternalContentSource } from "../../security/external-content.js";
 import type { FlowEventKind, FlowRun } from "../lib/types.js";
-import { getRun, listEvents } from "../store/runs.js";
+import { appendRuntimeEvent, getRun, listEvents } from "../store/runs.js";
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
@@ -64,6 +64,25 @@ export function flowRunOutsideSources(
     }
   }
   return OUTSIDE_SOURCES.filter((source) => found.has(source));
+}
+
+/**
+ * A run that takes a child run's answer in carries what the child carried: recorded on the parent before it is given
+ * the answer, so what it passes on is fenced as the child's own would be. Throws when it cannot be recorded, so the
+ * caller gives no answer rather than an unmarked one.
+ */
+export function carryOutsideTextToParent(child: FlowRun, parentRunId: string): void {
+  const known = new Set(flowRunOutsideSources(getRun(parentRunId)));
+  for (const source of flowRunOutsideSources(child)) {
+    if (!known.has(source)) {
+      appendRuntimeEvent(
+        parentRunId,
+        OUTSIDE_TEXT_INGESTED_EVENT[source],
+        { source: "child_run", channel: source, childRunId: child.id },
+        "runtime",
+      );
+    }
+  }
 }
 
 /** What a fence around text from these sources names as its source: the one there is, or "External" for more. */

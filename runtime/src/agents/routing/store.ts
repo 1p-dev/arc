@@ -2,6 +2,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { AGENTS_MAY_ASK_OUTSIDE_ROUTING_DEFAULT } from "../../canon/agent-model-choice.js";
+import { splitTrailingThinkingLevel } from "../../canon/chain-entry.js";
 import { normalizeLegacyModelRef, normalizeLegacyProviderId } from "../../canon/legacy-names.js";
 import type { ModelSwitch } from "../../canon/model-routability.js";
 import { isRoutingKind, type RoutingKind } from "../../canon/routing-kinds.js";
@@ -19,9 +20,11 @@ import { copyStoreBeforeMigration, readSettingsSchema } from "../../player-one-d
 import { runSqliteWrite } from "../../player-one-db/write-slot.js";
 import { DEFAULT_PROJECT_ID } from "../../projects/types.js";
 import { canonicalModelKey } from "../model-key.js";
-import { normalizeProviderId } from "../provider-id.js";
+import { splitTrailingAuthProfile } from "../model-ref-profile.js";
+import { normalizeProviderId, normalizeProviderIdForAuth } from "../provider-id.js";
 import { emitStoreOpenFailure, emitStoreSchemaUnknown } from "../store-open-events.js";
 import { emitRouteEvent } from "./events.js";
+import { REPLACED_HARNESS_SETTINGS_PREFIX } from "./replaced-harness-settings.js";
 
 const log = createSubsystemLogger("model-router");
 
@@ -730,14 +733,37 @@ export function readRoutingTable(): ModelRoutingConfig {
       ...(isRoutingOnLimit(row.on_limit) ? { onLimit: row.on_limit } : {}),
     });
   }
+  const defaultUse = readSetting<RoutingListRef>(s, "default");
+  // Read through the check: a renamed or removed entry rewrites the default without this setting.
+  const defaultFromOffer = defaultStillFromOffer(
+    { lists, default: defaultUse },
+    readSetting<string>(s, "defaultFromOffer"),
+  );
+  const agentNamed = readSetting<Record<string, string[]>>(s, AGENT_NAMED_SETTING);
   return {
     lists,
     rules,
-    default: readSetting<RoutingListRef>(s, "default"),
+    default: defaultUse,
     providerOrder: readSetting<string[]>(s, "providerOrder"),
     autoNote: readSetting<string>(s, "autoNote"),
+    ...(defaultFromOffer ? { defaultFromOffer } : {}),
+    ...(agentNamed ? { agentNamed } : {}),
     migratedFrom: readSetting<string>(s, "migratedFrom"),
   };
+}
+
+/** `offered` while the default's first entry is still that model, whatever account or level the entry carries. */
+export function defaultStillFromOffer(table: ModelRoutingConfig, offered: string | undefined): string | undefined {
+  const use = table.default;
+  const models = !use
+    ? undefined
+    : "list" in use
+      ? table.lists?.[use.list]?.models
+      : "models" in use && !("auto" in use)
+        ? use.models
+        : undefined;
+  const first = models?.[0] ? splitTrailingAuthProfile(splitTrailingThinkingLevel(models[0]).ref).model : undefined;
+  return offered && first === offered ? offered : undefined;
 }
 
 function readSetting<T>(s: StoreState, key: string): T | undefined {
@@ -787,6 +813,8 @@ export function writeRoutingTable(table: ModelRoutingConfig): void {
     writeSetting(s, "default", table.default);
     writeSetting(s, "providerOrder", table.providerOrder);
     writeSetting(s, "autoNote", table.autoNote);
+    writeSetting(s, "defaultFromOffer", defaultStillFromOffer(table, table.defaultFromOffer));
+    writeSetting(s, AGENT_NAMED_SETTING, table.agentNamed);
     writeSetting(s, "migratedFrom", table.migratedFrom);
     tx.exec("COMMIT");
   } catch (err) {
@@ -909,6 +937,7 @@ export async function rewriteStoredModelChains(
         db.prepare(`UPDATE routing_settings SET value_json = ? WHERE key = 'default'`).run(nextDefault);
         count += 1;
       }
+      rewriteAgentNamed(db, rewrite);
       db.exec("COMMIT");
       return count;
     } catch (err) {
@@ -923,13 +952,173 @@ export async function rewriteStoredModelChains(
   return changed ?? 0;
 }
 
+/** The record of which entries an agent wrote follows them when a pass renames their models. */
+function rewriteAgentNamed(db: DatabaseSync, rewrite: (models: readonly string[]) => string[] | undefined): void {
+  const row = db.prepare(`SELECT value_json FROM routing_settings WHERE key = ?`).get(AGENT_NAMED_SETTING) as
+    | { value_json: string }
+    | undefined;
+  const stored = parseJson<Record<string, string[]>>(row?.value_json);
+  if (!stored) {
+    return;
+  }
+  const next = Object.fromEntries(Object.entries(stored).map(([place, refs]) => [place, rewrite(refs) ?? refs]));
+  db.prepare(`UPDATE routing_settings SET value_json = ? WHERE key = ?`).run(JSON.stringify(next), AGENT_NAMED_SETTING);
+}
+
+/** One chain entry a one-time sweep removed: where it was (`default`, `rule:<id>`, `list:<id>`) and the entry. */
+export type StoredChainEntryRemoval = { where: string; entry: string };
+
+/** The old sides of the migration redirects. */
+export type RedirectSources = { modelRefs: readonly string[]; profiles: readonly string[] };
+
+/** What the routing store says of accounts and models, read in the sweep's own transaction. */
+export type StoredChainSweepFacts = {
+  redirects: RedirectSources;
+  /** The profile ids in `removed_accounts`. */
+  removedAccounts: ReadonlySet<string>;
+  /** The named lists that chats' own routes and activations point at. */
+  listsUsedByChats: ReadonlySet<string>;
+};
+
+export type StoredChain = {
+  models: readonly string[];
+  /** The entries are the models an Auto pick is limited to. */
+  auto?: boolean;
+  /** A named list that a chat's own route or an activation points at. */
+  usedByChat?: boolean;
+};
+
+export type StoredChainSweepResult =
+  | { status: "already_done" }
+  | { status: "done"; removals: StoredChainEntryRemoval[] };
+
+/**
+ * A one-time sweep of chain entries (`routing_lists`, `routing_rules`, the `default` setting), behind a
+ * `routing_settings` marker. In one `BEGIN IMMEDIATE`: a marker already there ends it with nothing changed;
+ * otherwise `positions` names the entries of each chain to remove, `onPlan` hears the whole plan before any write, the
+ * entries go, and the marker is written by the same commit, so the rows and the marker never disagree.
+ * Null when the store is unavailable. Throws what the transaction threw (rolled back).
+ */
+export async function sweepStoredChainEntriesOnce(params: {
+  markerKey: string;
+  positions: (chain: StoredChain, facts: StoredChainSweepFacts) => ReadonlySet<number>;
+  onPlan: (removals: readonly StoredChainEntryRemoval[]) => void;
+  marker: (removals: readonly StoredChainEntryRemoval[]) => unknown;
+}): Promise<StoredChainSweepResult | null> {
+  const s = open();
+  if (!s) {
+    return null;
+  }
+  const result = await runRoutingDbWrite((db): StoredChainSweepResult => {
+    db.exec("BEGIN IMMEDIATE");
+    try {
+      const marked = db.prepare(`SELECT 1 FROM routing_settings WHERE key = ?`).get(params.markerKey);
+      if (marked) {
+        db.exec("ROLLBACK");
+        return { status: "already_done" };
+      }
+      const facts = readStoredChainSweepFacts(db);
+      const removals: StoredChainEntryRemoval[] = [];
+      const updates: Array<() => void> = [];
+      const plan = (where: string, chain: StoredChain): string[] | undefined => {
+        const { models } = chain;
+        const positions = params.positions(chain, facts);
+        removals.push(...models.filter((_, index) => positions.has(index)).map((entry) => ({ where, entry })));
+        return positions.size > 0 ? models.filter((_, index) => !positions.has(index)) : undefined;
+      };
+      const planListRef = (where: string, raw: string): string | undefined => {
+        const use = parseJson<RoutingListRef>(raw);
+        const auto = typeof use === "object" && use !== null && "auto" in use;
+        return rewriteListRef(raw, (models) => plan(where, { models, auto }));
+      };
+      for (const row of db.prepare(`SELECT id, models_json FROM routing_lists`).all() as Array<{
+        id: string;
+        models_json: string;
+      }>) {
+        const models = parseJson<string[]>(row.models_json);
+        const next = Array.isArray(models)
+          ? plan(`list:${row.id}`, { models, usedByChat: facts.listsUsedByChats.has(row.id) })
+          : undefined;
+        if (next) {
+          updates.push(() =>
+            db.prepare(`UPDATE routing_lists SET models_json = ? WHERE id = ?`).run(JSON.stringify(next), row.id),
+          );
+        }
+      }
+      for (const row of db.prepare(`SELECT id, use_json FROM routing_rules`).all() as Array<{
+        id: string;
+        use_json: string;
+      }>) {
+        const next = planListRef(`rule:${row.id}`, row.use_json);
+        if (next) {
+          updates.push(() => db.prepare(`UPDATE routing_rules SET use_json = ? WHERE id = ?`).run(next, row.id));
+        }
+      }
+      const defaultRow = db.prepare(`SELECT value_json FROM routing_settings WHERE key = 'default'`).get() as
+        | { value_json: string }
+        | undefined;
+      const nextDefault = defaultRow ? planListRef("default", defaultRow.value_json) : undefined;
+      if (nextDefault) {
+        updates.push(() =>
+          db.prepare(`UPDATE routing_settings SET value_json = ? WHERE key = 'default'`).run(nextDefault),
+        );
+      }
+      params.onPlan(removals);
+      for (const update of updates) {
+        update();
+      }
+      db.prepare(`INSERT INTO routing_settings (key, value_json) VALUES (?, ?)`).run(
+        params.markerKey,
+        JSON.stringify(params.marker(removals)),
+      );
+      db.exec("COMMIT");
+      return { status: "done", removals };
+    } catch (err) {
+      db.exec("ROLLBACK");
+      throw err;
+    }
+  });
+  if (result?.status === "done") {
+    bump(s);
+    if (result.removals.length > 0) {
+      emitRouteEvent({ type: "route.table_updated" });
+    }
+  }
+  return result;
+}
+
+function readStoredChainSweepFacts(db: DatabaseSync): StoredChainSweepFacts {
+  const column = (sql: string): string[] =>
+    (db.prepare(sql).all() as Array<{ id: string }>).map((row) => row.id.trim()).filter(Boolean);
+  return {
+    redirects: {
+      modelRefs: column(`SELECT old_model_ref AS id FROM migrated_model_refs`),
+      profiles: column(`SELECT old_profile_id AS id FROM migrated_profiles`),
+    },
+    removedAccounts: new Set(column(`SELECT profile_id AS id FROM removed_accounts`)),
+    listsUsedByChats: new Set(
+      column(`SELECT use_json AS id FROM routing_sessions UNION SELECT use_json FROM routing_activations`).flatMap(
+        (raw) => {
+          const use = parseJson<RoutingListRef>(raw);
+          return typeof use === "object" && use !== null && "list" in use ? [use.list] : [];
+        },
+      ),
+    ),
+  };
+}
+
 function rewriteListRef(raw: string, rewrite: (models: readonly string[]) => string[] | undefined): string | undefined {
   const use = parseJson<RoutingListRef>(raw);
   if (!use || !("models" in use) || !Array.isArray(use.models)) {
     return undefined;
   }
   const models = rewrite(use.models);
-  return models ? JSON.stringify({ ...use, models }) : undefined;
+  if (!models) {
+    return undefined;
+  }
+  // An Auto pick with no models chooses among all of them, so one limited to models that are all gone ends as an empty
+  // chain, not as Auto.
+  return JSON.stringify("auto" in use && models.length === 0 ? { models } : { ...use, models });
 }
 
 /**
@@ -1534,6 +1723,9 @@ export function setAgentsMayAskOutsideRouting(on: boolean): boolean {
   return true;
 }
 
+/** Which entries naming an account an agent wrote (`agent-named-entries.ts`). */
+const AGENT_NAMED_SETTING = "agentNamed";
+
 const HARNESS_POOL_SETTING_PREFIX = "harnessPool:";
 const HARNESS_POOLS_SEEDED_SETTING = "harnessPoolsSeededAt";
 
@@ -1567,13 +1759,18 @@ export function readHarnessPoolValueStrict(harness: string): HarnessPoolValueRea
   } catch (error) {
     return { status: "unavailable", error: error instanceof Error ? error.message : String(error) };
   }
+  return harnessPoolValueOfRow(row);
+}
+
+function harnessPoolValueOfRow(row: { value_json: string } | undefined): HarnessPoolValueReadResult {
   if (!row) {
     return { status: "absent" };
   }
   try {
     return { status: "present", value: JSON.parse(row.value_json) as unknown };
-  } catch (error) {
-    return { status: "malformed", error: error instanceof Error ? error.message : String(error) };
+  } catch {
+    // Not the parser's own message: it quotes the stored text, and this one reaches logs and answers.
+    return { status: "malformed", error: "stored harness settings are not valid JSON" };
   }
 }
 
@@ -1599,31 +1796,89 @@ export function writeHarnessPoolValue(harness: string, value: unknown): void {
 }
 
 /**
- * Every stored `harnessPool:<name>` setting in `routing_settings`, keyed by harness name.
- * Unparseable rows are omitted (call `readHarnessPoolValueStrict` when strictness is required).
+ * Store a harness's list only where it has no row at all, and say whether it was stored. Any row there stays as it is,
+ * one that can't be read included: the database decides, not an earlier read. Throws when the store cannot be written.
  */
-export function listHarnessPoolValues(): Record<string, unknown> {
+export function addHarnessPoolValue(harness: string, value: object): boolean {
   const s = open();
   if (!s) {
-    return {};
+    throw new Error("routing store unavailable");
   }
-  const rows = stmt(s, `SELECT key, value_json FROM routing_settings WHERE key LIKE 'harnessPool:%'`).all() as Array<{
-    key: string;
-    value_json: string;
-  }>;
-  const result: Record<string, unknown> = {};
-  for (const row of rows) {
-    const harness = row.key.slice(HARNESS_POOL_SETTING_PREFIX.length);
-    if (!harness) {
-      continue;
-    }
+  const { changes } = s.db
+    .prepare(`INSERT INTO routing_settings (key, value_json) VALUES (?, ?) ON CONFLICT(key) DO NOTHING`)
+    .run(`${HARNESS_POOL_SETTING_PREFIX}${harness}`, JSON.stringify(value));
+  if (Number(changes) === 0) {
+    return false;
+  }
+  bump(s);
+  return true;
+}
+
+/** The copy of a harness's setting that was about to be replaced could not be written, so it was not replaced. */
+export class HarnessPoolCopyError extends Error {
+  constructor(cause: unknown) {
+    super("the stored harness settings could not be copied", { cause });
+    this.name = "HarnessPoolCopyError";
+  }
+}
+
+function keepReplacedHarnessPoolValue(db: DatabaseSync, harness: string): void {
+  try {
+    // Copied by the database, so text that is damaged is kept exactly as it is.
+    db.prepare(
+      `INSERT INTO routing_settings (key, value_json) SELECT ?, value_json FROM routing_settings WHERE key = ?`,
+    ).run(`${REPLACED_HARNESS_SETTINGS_PREFIX}${harness}:${Date.now()}`, `${HARNESS_POOL_SETTING_PREFIX}${harness}`);
+  } catch (error) {
+    throw new HarnessPoolCopyError(error);
+  }
+}
+
+/**
+ * Read a harness's stored setting and store what `decide` makes of it, under one write lock: what `decide` saw is what
+ * is replaced, whatever another writer did just before. With no `value` in its answer nothing is written. `decide` only
+ * reads, and its reads of this store are inside the same transaction. Returns its `result`, or null when the store is
+ * unavailable; throws what the transaction threw (rolled back).
+ *
+ * What is replaced is kept first, byte for byte, in this store and in the same transaction, so there is never a
+ * replacement without its copy: when the copy cannot be written, `HarnessPoolCopyError`, with nothing changed.
+ */
+export async function decideHarnessPoolValue<T extends object>(
+  harness: string,
+  decide: (stored: HarnessPoolValueReadResult) => { result: T; value?: object },
+): Promise<T | null> {
+  const s = open();
+  if (!s) {
+    return null;
+  }
+  const key = `${HARNESS_POOL_SETTING_PREFIX}${harness}`;
+  const decided = await runRoutingDbWrite((db) => {
+    db.exec("BEGIN IMMEDIATE");
     try {
-      result[harness] = JSON.parse(row.value_json) as unknown;
-    } catch {
-      // Ignore corrupt rows here; strict callers use readHarnessPoolValueStrict.
+      const row = db.prepare(`SELECT value_json FROM routing_settings WHERE key = ?`).get(key) as
+        | { value_json: string }
+        | undefined;
+      const decision = decide(harnessPoolValueOfRow(row));
+      if (decision.value !== undefined) {
+        if (row) {
+          keepReplacedHarnessPoolValue(db, harness);
+        }
+        writeSetting(s, key, decision.value);
+      }
+      db.exec("COMMIT");
+      return decision;
+    } catch (err) {
+      try {
+        db.exec("ROLLBACK");
+      } catch {
+        // SQLite ends the transaction itself on some failures (a full disk); the failure is what the caller needs.
+      }
+      throw err;
     }
+  });
+  if (decided?.value !== undefined) {
+    bump(s);
   }
-  return result;
+  return decided?.result ?? null;
 }
 
 /**
@@ -1725,6 +1980,44 @@ export function markHarnessPoolsSeeded(at: number): void {
   writeSetting(s, HARNESS_POOLS_SEEDED_SETTING, at);
 }
 
+const MODEL_LIST_READS_SETTING_PREFIX = "modelListReads:";
+
+/** When each account's own model list was last read for `model`, and whether it named it (`gateway/account-model-list.ts`). */
+export type ModelListReads = Record<string, { at: number; lists: boolean }>;
+
+export function readModelListReads(model: string): ModelListReads {
+  const s = open();
+  const stored = s ? readSetting<unknown>(s, `${MODEL_LIST_READS_SETTING_PREFIX}${model}`) : undefined;
+  if (!stored || typeof stored !== "object" || Array.isArray(stored)) {
+    return {};
+  }
+  return Object.fromEntries(
+    Object.entries(stored as Record<string, { at?: unknown; lists?: unknown } | null>).flatMap(([profileId, read]) =>
+      typeof read?.at === "number" ? [[profileId, { at: read.at, lists: read.lists === true }]] : [],
+    ),
+  );
+}
+
+export function writeModelListReads(model: string, reads: ModelListReads): void {
+  const s = open();
+  if (!s) {
+    throw new Error("routing store unavailable");
+  }
+  writeSetting(s, `${MODEL_LIST_READS_SETTING_PREFIX}${model}`, reads);
+}
+
+/** Whether a chat's own route names this list. Throws when the store cannot be read. */
+export function isRoutingListOnAChat(listId: string): boolean {
+  const s = open();
+  if (!s) {
+    throw new Error("routing store unavailable");
+  }
+  return (
+    stmt(s, `SELECT 1 FROM routing_sessions WHERE json_extract(use_json, '$.list') = ? LIMIT 1`).get(listId) !==
+    undefined
+  );
+}
+
 /** The operator's blocked chat models, as `provider/model` keys. Empty when the store cannot be read. */
 export function readNotRoutableModelKeys(): Set<string> {
   return new Set(readModelSwitches("chat").blocked);
@@ -1742,16 +2035,28 @@ export function readTurnedOffModelsOfProvider(kind: RoutingKind, provider: strin
 }
 
 /**
- * Switch off the models allowed one by one for a kind whose key is `provider`
- * itself or `provider/<model>`: what switching a provider's last account off
- * for the kind does ("the last word"). Returns the keys it cleared.
+ * Switch off the models allowed one by one for a kind that run on a key of
+ * `provider` (its own, and those of the coding plan or vendor that shares the
+ * key): what switching a provider's last account off for the kind does ("the
+ * last word"). `stillOn` is the account level's answer for one of the two: the
+ * models of one with an account still on stay. Returns the keys it cleared.
  */
-export function clearAllowedModelsOfProvider(kind: RoutingKind, provider: string): string[] {
+export function clearAllowedModelsOfProvider(
+  kind: RoutingKind,
+  provider: string,
+  stillOn: (provider: string) => boolean = () => false,
+): string[] {
   const s = open();
   if (!s) {
     return [];
   }
-  const cleared = readModelSwitches(kind).allowed.filter((key) => isKeyOfProvider(key, provider));
+  const vendor = normalizeProviderIdForAuth(provider);
+  const { allowed } = readModelSwitches(kind);
+  const onKey = new Set(
+    allowed.map((key) => key.split("/", 1)[0].toLowerCase()).filter((id) => normalizeProviderIdForAuth(id) === vendor),
+  );
+  const off = [...onKey].filter((id) => !stillOn(id));
+  const cleared = allowed.filter((key) => off.some((id) => isKeyOfProvider(key, id)));
   for (const key of cleared) {
     s.db.prepare(`DELETE FROM routing_model_switches WHERE kind = ? AND row_key = ?`).run(kind, key);
   }
@@ -2390,6 +2695,7 @@ export async function retargetRoutingReferences(
       chainRows("routing_rules", "id", "use_json", "routing-rule", "routing rule");
       chainRows("routing_sessions", "session_key", "use_json", "chat-route", "chat route");
       chainRows("routing_activations", "session_key", "use_json", "route-activation", "route activation");
+      rewriteAgentNamed(db, rewrite.chain);
 
       for (const row of db
         .prepare(

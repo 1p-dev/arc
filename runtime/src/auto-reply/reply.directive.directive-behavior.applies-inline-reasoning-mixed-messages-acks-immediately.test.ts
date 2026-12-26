@@ -103,22 +103,32 @@ async function runInlineReasoningMessage(params: {
   );
 }
 
-function makeRunConfig(home: string, storePath: string) {
-  return makeWhatsAppDirectiveConfig(home, { model: TEST_MODEL_REF }, { session: { store: storePath } });
-}
-
 async function runInFlightVerboseToggleCase(params: {
   home: string;
   shouldEmitBefore: boolean;
+  shouldEmitAfter: boolean;
   toggledVerboseLevel: "on" | "off";
   seedVerboseOn?: boolean;
+  /** An outside contact writes, not the owner. */
+  contact?: boolean;
 }) {
   const storePath = sessionStorePath(params.home);
   const ctx = {
     Body: "please do the thing",
     From: "+1004",
     To: "+2000",
+    Provider: "whatsapp",
+    SenderE164: "+1004",
   };
+  const makeConfig = () =>
+    makeWhatsAppDirectiveConfig(
+      params.home,
+      { model: TEST_MODEL_REF },
+      {
+        session: { store: storePath },
+        commands: { ownerAllowFrom: [params.contact ? "whatsapp:+1999" : "whatsapp:+1004"] },
+      },
+    );
   const sessionKey = resolveSessionKey("per-sender", { From: ctx.From, To: ctx.To, Body: ctx.Body }, "main");
 
   runEmbeddedPiAgentMock.mockImplementation(async (agentParams) => {
@@ -135,24 +145,23 @@ async function runInFlightVerboseToggleCase(params: {
       updatedAt: Date.now(),
     };
     await saveSessionStore(storePath, store);
-    expect(shouldEmit?.()).toBe(!params.shouldEmitBefore);
+    expect(shouldEmit?.()).toBe(params.shouldEmitAfter);
     return makeEmbeddedTextResult("done");
   });
 
   if (params.seedVerboseOn) {
     await getReplyFromConfig(
       {
+        ...ctx,
         Body: "/verbose on",
-        From: ctx.From,
-        To: ctx.To,
         CommandAuthorized: true,
       },
       {},
-      makeRunConfig(params.home, storePath),
+      makeConfig(),
     );
   }
 
-  const res = await getReplyFromConfig(ctx, {}, makeRunConfig(params.home, storePath));
+  const res = await getReplyFromConfig(ctx, {}, makeConfig());
   return { res };
 }
 
@@ -226,17 +235,25 @@ describe("directive behavior", () => {
       expect(runEmbeddedPiAgentMock).not.toHaveBeenCalled();
     });
   });
-  it("updates tool verbose during in-flight runs for toggle on/off", async () => {
+  it("updates tool verbose during in-flight runs for toggle on/off, for the owner alone", async () => {
     await withTempHome(async (home) => {
       for (const testCase of [
         {
           shouldEmitBefore: false,
+          shouldEmitAfter: true,
           toggledVerboseLevel: "on" as const,
         },
         {
           shouldEmitBefore: true,
+          shouldEmitAfter: false,
           toggledVerboseLevel: "off" as const,
           seedVerboseOn: true,
+        },
+        {
+          contact: true,
+          shouldEmitBefore: false,
+          shouldEmitAfter: false,
+          toggledVerboseLevel: "on" as const,
         },
       ]) {
         runEmbeddedPiAgentMock.mockClear();

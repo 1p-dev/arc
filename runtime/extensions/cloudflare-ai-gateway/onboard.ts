@@ -17,7 +17,7 @@ const PROVIDER_ID = "cloudflare-ai-gateway";
 export function cloudflareAiGatewaySetupNotes(): string[] {
   return [
     "Cloudflare AI Gateway forwards your Anthropic API key to Anthropic, which serves and bills each request.",
-    `Player One adds no models for it. Add the Anthropic models you route through the gateway as rows under models.providers.${PROVIDER_ID}.models in your config, each with its id, price and context window.`,
+    `Arc adds no models for it. Add the Anthropic models you route through the gateway as rows under models.providers.${PROVIDER_ID}.models in your config, each with its id, price and context window.`,
     "Cloudflare and Anthropic handle your data under their own terms, not Player One's. Check how they use your data, including whether they train on it.",
   ];
 }

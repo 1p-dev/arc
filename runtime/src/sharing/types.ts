@@ -156,6 +156,7 @@ export const SHARE_RPC_REFUSALS = [
   "cannot_remove_owner",
   "member_not_found",
   "share_chat_paused",
+  "harness_chat_no_wake",
   // The fold's kinds keep today's tokens (A24): a public link's ...
   "not_sandboxed",
   "already_open",
@@ -275,8 +276,16 @@ export const SHARE_SWEEP_INTERVAL_MS = 10 * MINUTE_MS;
  * non-person operator connection and the share chat's own agent.
  */
 export type ShareAuthority =
-  | { kind: "operator"; connection: { personDriven: boolean } }
-  | { kind: "decision"; requestId: string }
+  | {
+      kind: "operator";
+      /**
+       * `personDriven`: a person's own page. `owner`: the owner's own connection, by the rule that makes a message typed on it
+       * the operator's; only the owner's press acts with the owner's rights.
+       */
+      connection: { personDriven: boolean; owner?: boolean };
+    }
+  /** `approvedByOperator`: the operator approved it on the card, and gave the link it is about in their own message. */
+  | { kind: "decision"; requestId: string; approvedByOperator?: boolean }
   | { kind: "agent"; agentId: string; sessionKey: string };
 
 /** What an instance says about the person behind it, as data (peer text, bounded on read). */

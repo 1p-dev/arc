@@ -93,7 +93,7 @@ describe("the GA Realtime transcription session (#818)", () => {
     const session = new OpenAIRealtimeSTTProvider({
       apiKey: async () => "sk-test", // pragma: allowlist secret
       ...config,
-    }).createSession();
+    }).createSession("CA-1");
     const connecting = session.connect();
     // The key is read from the connection before the socket opens.
     await vi.waitFor(() => expect(sockets).toHaveLength(1));
@@ -215,9 +215,9 @@ describe("the key a Realtime transcription session runs on", () => {
     // and no socket is opened, so no key is ever sent to OpenAI's host.
     const session = new OpenAIRealtimeSTTProvider({
       apiKey: async () => {
-        throw new Error("OpenAI is not connected. Connect OpenAI on the Accounts page (Admin → Accounts).");
+        throw new Error("OpenAI is not connected. Connect OpenAI on the Accounts page (Admin → Accounts & Pools).");
       },
-    }).createSession();
+    }).createSession("CA-1");
     await expect(session.connect()).rejects.toThrow(/Accounts page/);
     expect(sockets).toHaveLength(0);
   });

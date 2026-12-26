@@ -130,7 +130,9 @@ describe("sessions.messages.open", () => {
       limit: 175,
       maxBytes: CHAT_OPEN_MAX_HISTORY_BYTES,
     });
-    expect(mocks.resolveChatActivitySnapshot).toHaveBeenCalledWith("agent:main:main", expect.anything());
+    expect(mocks.resolveChatActivitySnapshot).toHaveBeenCalledWith("agent:main:main", expect.anything(), {
+      ownerVisibility: false,
+    });
     expect(respond).toHaveBeenCalledWith(
       true,
       {

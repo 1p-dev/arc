@@ -20,7 +20,7 @@ const state = vi.hoisted(() => ({
 const place = vi.hoisted(() => ({
   placeAccountForKind: vi.fn(async (_params: unknown) => ({ found: true, clearedAllowed: [] as string[] })),
   clearAccountPlace: vi.fn(async () => true),
-  confirmAccountPlaces: vi.fn(async () => ({ found: true, closed: true, places: {} })),
+  confirmAccountPlaces: vi.fn(async () => ({ found: true, closed: true, places: {}, clearedAllowed: [] })),
 }));
 
 vi.mock("../../agents/auth-profiles/account-place.js", () => place);

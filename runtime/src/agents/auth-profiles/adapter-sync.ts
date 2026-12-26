@@ -24,6 +24,7 @@ import {
   type AccountUseSetting,
   type AccountUseStoreKey,
 } from "../../canon/account-use.js";
+import { parseVirtualAccountProfileId } from "../../canon/provider-account-subject.js";
 import { normalizeRouterUpstreamRootUrl, readRouterPanelMeta } from "../../gateway/router-panel/config.js";
 import { guardRouterManagementFetch } from "../../gateway/router-panel/management-hold.js";
 import { resolveRouterManagementUsageKey } from "../../gateway/router-panel/usage-key.js";
@@ -42,6 +43,7 @@ import {
   setAdapterSnapshots,
   setAdapterSyncRefusals,
   virtualAccountProfileId,
+  type AdapterAccountListing,
   type AdapterConnectionContext,
   type AdapterSyncRefusalReason,
   type VirtualAccountAdapter,
@@ -55,6 +57,7 @@ import {
   writeMigratedModelRefs,
   writeMigratedProfiles,
 } from "../routing/migration-redirects.js";
+import { plainConnectionServes } from "../routing/plain-connection-serves.js";
 import {
   placeNewlySyncedRouterCopies,
   rememberVanishedRouterCopyPools,
@@ -64,35 +67,54 @@ import {
   type VanishedRouterCopyRef,
 } from "../routing/pool-membership.js";
 import {
-  listAccountPools,
-  readDefaultAccountPool,
   removeProfilesFromAccountPools,
   rewriteProfilesInAccountPools,
   rewriteStrategyModelsInAccountPools,
 } from "../routing/pools-store.js";
-import { readRoutingTable, retargetRoutingReferences, type RoutingReferenceRewrite } from "../routing/store.js";
+import {
+  forgetRemovedAccounts,
+  readAdapterAccountHighWater,
+  readPendingRouterDrops,
+  readRemovedAccounts,
+  reconcilePendingRouterDrops,
+  recordAdapterAccountHighWater,
+  routerAccountIdentityHash,
+} from "../routing/removed-accounts.js";
+import {
+  openRoutingStoreHandle,
+  readRoutingTable,
+  retargetRoutingReferences,
+  type RoutingReferenceRewrite,
+} from "../routing/store.js";
 import {
   applySavedChoicesConfigRewrite,
   buildMigratedModelRefPlan,
   buildSavedChoicesRoutingRewrite,
+  modelRefsOfProviders,
+  planHasAccountsOf,
+  profileRefsOfRouters,
   rewriteHarnessAgentsSavedChoices,
   rewriteMigratedModelChain,
 } from "./migrate-saved-choices.js";
 import {
   clearPendingSavedChoicesRepair,
+  finishRoutersTurnedBackOn,
   hasLegacyRouterDerivedLink,
   hasLegacyRouterDerivedMarker,
   hasLegacyRouterDerivedProfiles,
   hasPendingSavedChoicesRepair,
+  isSavedChoicesRepairPendingNow,
   listLegacyRouterDerivedProfiles,
   migrateVirtualAccountsIfNeeded,
   placeConnectionUnpinnedOffByDefault,
+  pooledAccounts,
   snapshotsFromRouterManagementView,
   type SnapshotEvidenceSource,
   type VirtualAccountMigrationResult,
 } from "./migrate-virtual-accounts.js";
 import { writeNewAccountPlacements } from "./routability.js";
 import { retireRouterLeftovers } from "./router-leftovers.js";
+import { dropRouterSwitchOffNotice, saveRouterSwitchOffChanges } from "./router-switch-off.js";
 import { ensureAuthProfileStore, loadAuthProfileStoreForAgent, updateAuthProfileStoreWithLock } from "./store.js";
 import type { ApiKeyCredential, AuthProfileCredential, AuthProfileStore, VirtualAccountCredential } from "./types.js";
 import { liftVendorSuspensionDisable } from "./usage.js";
@@ -141,6 +163,131 @@ export function resetAdapterSyncRefusalLogForTests(): void {
 
 const DEFAULT_ADAPTER_SYNC_TIMEOUT_MS = 15_000;
 const RESERVED_PREFIXES = new Set(["default"]);
+const VIRTUAL_SLOT_NUMBER_RE = /^a([1-9]\d*)$/i;
+
+/**
+ * True when a removed `:via:` profile id cannot be claimed by an incoming account:
+ * only a matching routerRoot + via.ref identity hash allows the same account to return
+ * to its original slot; removals recorded without an identity fail closed.
+ */
+function isRemovedSlotBlockedForIdentity(
+  profileId: string,
+  removed: ReadonlyMap<string, { identityHash?: string }>,
+  incomingHash: string | undefined,
+): boolean {
+  const row = removed.get(profileId);
+  if (!row) {
+    return false;
+  }
+  return !(row.identityHash && incomingHash && row.identityHash === incomingHash);
+}
+
+/**
+ * Find a free removed `:via:` slot for the same upstream provider and adapter whose recorded
+ * identity hash matches `incomingHash` so a returning account reclaims its previous slot
+ * (even when that slot was allocated as a fresh number such as `a2`).
+ */
+function findMatchingRemovedSlotForIdentity(params: {
+  upstreamProvider: string;
+  adapterId: string;
+  incomingHash: string | undefined;
+  removed: ReadonlyMap<string, { identityHash?: string }>;
+  storeProfiles: Readonly<Record<string, unknown>>;
+  plannedTargetIds: ReadonlySet<string>;
+}): string | undefined {
+  if (!params.incomingHash) {
+    return undefined;
+  }
+  for (const [profileId, row] of params.removed.entries()) {
+    if (row.identityHash !== params.incomingHash) {
+      continue;
+    }
+    const parsed = parseVirtualAccountProfileId(profileId);
+    if (
+      !parsed ||
+      normalizeProviderIdForAuth(parsed.provider) !== params.upstreamProvider ||
+      parsed.adapter.toLowerCase() !== params.adapterId
+    ) {
+      continue;
+    }
+    if (!Object.hasOwn(params.storeProfiles, profileId) && !params.plannedTargetIds.has(profileId)) {
+      return profileId;
+    }
+  }
+  return undefined;
+}
+
+/**
+ * Allocate the next free Arc virtual profile id (`<upstream>:via:<adapter>:a<n>`) for an
+ * incoming router account whose wire prefix collides with a removed slot, without changing
+ * its wire `via.prefix`. Always starts strictly above the highest known number across stored
+ * profiles, live prefixes, removal records, saved counter, and the adapter high-water mark
+ * so unrecorded gaps are never filled.
+ */
+function allocateFreshVirtualProfileId(params: {
+  upstreamProvider: string;
+  adapterId: string;
+  storeProfiles: Readonly<Record<string, unknown>>;
+  plannedTargetIds: ReadonlySet<string>;
+  livePrefixCounts: ReadonlyMap<string, number>;
+  removed: ReadonlyMap<string, { identityHash?: string }>;
+  minNextNumber?: number;
+}): string {
+  const usedNumbers = new Set<number>();
+  const usedPrefixes = new Set<string>(RESERVED_PREFIXES);
+  let maxUsedNumber = 0;
+  const recordPrefix = (raw: string | undefined) => {
+    const p = raw?.trim().toLowerCase();
+    if (!p) {
+      return;
+    }
+    usedPrefixes.add(p);
+    const m = VIRTUAL_SLOT_NUMBER_RE.exec(p);
+    if (m?.[1]) {
+      const num = Number(m[1]);
+      usedNumbers.add(num);
+      if (num > maxUsedNumber) {
+        maxUsedNumber = num;
+      }
+    }
+  };
+  for (const id of Object.keys(params.storeProfiles)) {
+    const parsed = parseVirtualAccountProfileId(id);
+    if (parsed && parsed.adapter.toLowerCase() === params.adapterId) {
+      recordPrefix(parsed.prefix);
+    }
+  }
+  for (const id of params.plannedTargetIds) {
+    const parsed = parseVirtualAccountProfileId(id);
+    if (parsed && parsed.adapter.toLowerCase() === params.adapterId) {
+      recordPrefix(parsed.prefix);
+    }
+  }
+  for (const livePrefix of params.livePrefixCounts.keys()) {
+    recordPrefix(livePrefix);
+  }
+  for (const id of params.removed.keys()) {
+    const parsed = parseVirtualAccountProfileId(id);
+    if (parsed && parsed.adapter.toLowerCase() === params.adapterId) {
+      recordPrefix(parsed.prefix);
+    }
+  }
+  let next = Math.max(1, maxUsedNumber + 1, Math.floor(params.minNextNumber ?? 1));
+  while (true) {
+    while (usedNumbers.has(next) || usedPrefixes.has(`a${next}`)) {
+      next += 1;
+    }
+    const candidate = virtualAccountProfileId(params.upstreamProvider, params.adapterId, `a${next}`);
+    if (
+      !Object.hasOwn(params.storeProfiles, candidate) &&
+      !params.plannedTargetIds.has(candidate) &&
+      !params.removed.has(candidate)
+    ) {
+      return candidate;
+    }
+    next += 1;
+  }
+}
 
 /** The parent connection profile id for a virtual or legacy router-derived account, or undefined. */
 export function virtualAccountConnectionOf(stored: AuthProfileCredential | undefined): string | undefined {
@@ -502,7 +649,8 @@ function removeOrphanedVirtualAccounts(
 }
 
 /**
- * Pure store reconciler for one `VirtualAccountAdapter` connection.
+ * Reconciles one `VirtualAccountAdapter` connection's virtual accounts into `store.profiles`,
+ * reading `removed_accounts` and advancing `adapterAccountHighWater` in `routing.db`.
  * Runs inside `updateAuthProfileStoreWithLock`.
  */
 export function applyAdapterAccountsToStore(
@@ -511,6 +659,12 @@ export function applyAdapterAccountsToStore(
     adapterId: string;
     provider: string;
     connectionProfileId?: string;
+    /** Normalized upstream root URL of the router connection, used to verify returning account identity. */
+    routerRoot?: string;
+    /** Saved router panel counter (`nextAccountNumber`), used as a floor when allocating fresh slots. */
+    minNextAccountNumber?: number;
+    /** When false, routing.db could not be opened so new virtual accounts are skipped rather than risking slot reuse. */
+    routingStoreAvailable?: boolean;
     snapshots: readonly VirtualAccountSnapshot[];
     now?: number;
   },
@@ -611,8 +765,43 @@ export function applyAdapterAccountsToStore(
   const plannedTargetIds = new Set<string>();
   const stayingInPlaceIds = new Set<string>();
   const keptProfileIds = new Set<string>();
+  const liveSnapshotRefs = new Set<string>();
+  for (const snap of params.snapshots) {
+    const trimmedRef = snap.ref.trim();
+    if (trimmedRef) {
+      liveSnapshotRefs.add(trimmedRef);
+    }
+  }
+  const removedAccounts = new Map<string, { identityHash?: string }>(readPendingRouterDrops());
+  for (const [id, row] of readRemovedAccounts()) {
+    removedAccounts.set(id, row);
+  }
+  const providerRowForSync = (() => {
+    try {
+      return getProvider(params.provider);
+    } catch {
+      return undefined;
+    }
+  })();
+  const resolvedRouterRoot = params.routerRoot ?? normalizeRouterUpstreamRootUrl(providerRowForSync?.baseUrl);
+  const savedCounter =
+    params.minNextAccountNumber ?? readRouterPanelMeta(providerRowForSync?.meta)?.nextAccountNumber ?? 1;
+  const minFreshNextNumber = Math.max(1, Math.floor(savedCounter), readAdapterAccountHighWater(adapterId) + 1);
+  const allowNewAccounts = params.routingStoreAvailable !== false;
   let prunedPlaces = false;
   let syncedCount = 0;
+  let maxObservedSlotNumber = 0;
+  const noteObservedSlot = (slotProfileId: string, wirePrefix: string) => {
+    for (const candidatePrefix of [parseVirtualAccountProfileId(slotProfileId)?.prefix, wirePrefix]) {
+      const m = candidatePrefix ? VIRTUAL_SLOT_NUMBER_RE.exec(candidatePrefix.trim()) : null;
+      if (m?.[1]) {
+        const num = Number(m[1]);
+        if (num > maxObservedSlotNumber) {
+          maxObservedSlotNumber = num;
+        }
+      }
+    }
+  };
 
   for (const snap of params.snapshots) {
     const ref = snap.ref.trim();
@@ -622,6 +811,12 @@ export function applyAdapterAccountsToStore(
     }
 
     const existingMatch = existingByRef.get(ref);
+    if (
+      !allowNewAccounts &&
+      (!existingMatch || normalizeProviderIdForAuth(existingMatch.credential.provider) !== upstreamProvider)
+    ) {
+      continue;
+    }
     const livePrefix = snap.prefix?.trim();
     const carriedPrefix =
       !livePrefix && snap.servedModels.length === 0 ? existingMatch?.credential.via.prefix : undefined;
@@ -642,7 +837,65 @@ export function applyAdapterAccountsToStore(
       continue;
     }
 
-    const targetProfileId = virtualAccountProfileId(upstreamProvider, adapterId, prefix);
+    const preferredProfileId = virtualAccountProfileId(upstreamProvider, adapterId, prefix);
+    const incomingIdentityHash = routerAccountIdentityHash(resolvedRouterRoot, ref);
+    const isLiveInSlot = (slotId: string): boolean =>
+      existingMatch !== undefined &&
+      existingMatch.profileId === slotId &&
+      normalizeProviderIdForAuth(existingMatch.credential.provider) === upstreamProvider;
+    const existingAtPreferred = store.profiles[preferredProfileId];
+    const preferredHeldByRemappedAccount =
+      isVirtualAccountCredential(existingAtPreferred) &&
+      initialOwnedProfileIds.has(preferredProfileId) &&
+      existingAtPreferred.via.ref !== ref &&
+      liveSnapshotRefs.has(existingAtPreferred.via.ref) &&
+      parseVirtualAccountProfileId(preferredProfileId)?.prefix !== existingAtPreferred.via.prefix;
+
+    let targetProfileId: string;
+    if (!allowNewAccounts && existingMatch) {
+      // Without routing.db, removed_accounts cannot be read; keep existing accounts in their current slot.
+      targetProfileId = existingMatch.profileId;
+    } else {
+      // A returning account (no live match yet) first reclaims any free removed slot whose
+      // identity hash matches, even when that slot was previously allocated as a fresh number.
+      const matchedRemovedSlot = !existingMatch
+        ? findMatchingRemovedSlotForIdentity({
+            upstreamProvider,
+            adapterId,
+            incomingHash: incomingIdentityHash,
+            removed: removedAccounts,
+            storeProfiles: store.profiles,
+            plannedTargetIds,
+          })
+        : undefined;
+
+      targetProfileId = matchedRemovedSlot ?? preferredProfileId;
+      if (
+        !matchedRemovedSlot &&
+        ((!isLiveInSlot(preferredProfileId) &&
+          isRemovedSlotBlockedForIdentity(preferredProfileId, removedAccounts, incomingIdentityHash)) ||
+          preferredHeldByRemappedAccount ||
+          plannedTargetIds.has(preferredProfileId))
+      ) {
+        const canKeepExistingSlot =
+          existingMatch !== undefined &&
+          normalizeProviderIdForAuth(existingMatch.credential.provider) === upstreamProvider &&
+          (isLiveInSlot(existingMatch.profileId) ||
+            !isRemovedSlotBlockedForIdentity(existingMatch.profileId, removedAccounts, incomingIdentityHash)) &&
+          !plannedTargetIds.has(existingMatch.profileId);
+        targetProfileId = canKeepExistingSlot
+          ? existingMatch.profileId
+          : allocateFreshVirtualProfileId({
+              upstreamProvider,
+              adapterId,
+              storeProfiles: store.profiles,
+              plannedTargetIds,
+              livePrefixCounts,
+              removed: removedAccounts,
+              minNextNumber: minFreshNextNumber,
+            });
+      }
+    }
     const existingAtTarget = store.profiles[targetProfileId];
     if (existingAtTarget && !initialOwnedProfileIds.has(targetProfileId)) {
       result.refused.push({ profileId: targetProfileId, ref, reason: "hand-made-profile" });
@@ -652,6 +905,7 @@ export function applyAdapterAccountsToStore(
       result.refused.push({ profileId: targetProfileId, reason: "invalid-snapshot" });
       continue;
     }
+    noteObservedSlot(targetProfileId, prefix);
 
     const display: VirtualAccountDisplay | undefined = (() => {
       const base = snap.display ? { ...snap.display } : {};
@@ -851,6 +1105,9 @@ export function applyAdapterAccountsToStore(
     tombstonesCleared ||
     prunedPlaces ||
     result.unpinnedDefaultOff;
+  if (maxObservedSlotNumber > 0) {
+    recordAdapterAccountHighWater(adapterId, maxObservedSlotNumber);
+  }
   return result;
 }
 
@@ -914,9 +1171,11 @@ function harnessPoolWithRenamedProfiles(value: unknown, renamed: ReadonlyMap<str
   let changed = false;
   if (Array.isArray(record.out)) {
     const seen = new Set<string>();
-    const out: string[] = [];
+    const out: unknown[] = [];
     for (const id of record.out) {
       if (typeof id !== "string") {
+        // Kept, so a damaged list still reads as damaged (`harnessPoolRecordOfValue`).
+        out.push(id);
         continue;
       }
       const mapped = renamed.get(id) ?? id;
@@ -1036,6 +1295,8 @@ export type SyncAdapterAccountsParams = {
   conn?: AdapterConnectionContext;
   /** Pre-fetched snapshots (optional; calls `adapter.listAccounts(conn)` when omitted). */
   snapshots?: readonly VirtualAccountSnapshot[];
+  /** What the read behind `snapshots` listed. Without it those snapshots don't count toward an account being deleted. */
+  listing?: AdapterAccountListing;
   /** Fallback stripped view from discovery when an adapter is not registered in a unit test. */
   fallbackView?: RouterManagementView;
   getProvider?: (id: string) => ProviderRecord | undefined;
@@ -1067,7 +1328,7 @@ export type SyncAdapterAccountsParams = {
  */
 export async function syncAdapterAccounts(
   params: SyncAdapterAccountsParams,
-): Promise<AdapterAccountsSyncResult | undefined> {
+): Promise<AppliedAdapterAccounts | undefined> {
   const nowFn = params.now ?? Date.now;
   const now = nowFn();
   const providerId = params.provider.trim();
@@ -1095,6 +1356,7 @@ export async function syncAdapterAccounts(
     : {};
 
   let snapshots: readonly VirtualAccountSnapshot[] | undefined = params.snapshots;
+  let listing = params.snapshots ? params.listing : undefined;
   let snapshotSource: SnapshotEvidenceSource = "live";
 
   if (!snapshots) {
@@ -1150,6 +1412,9 @@ export async function syncAdapterAccounts(
         snapshots = await adapter.listAccounts({
           ...conn,
           knownPrefixesByRef: { ...knownPrefixesByRef, ...conn.knownPrefixesByRef },
+          onListing: (read) => {
+            listing = read;
+          },
         });
       } catch (err) {
         const errCode = err instanceof Error ? err.name : "error";
@@ -1224,15 +1489,31 @@ export async function syncAdapterAccounts(
 
   let syncResult: AppliedAdapterAccounts | undefined;
   let postStoreSnapshot: AuthProfileStore | undefined;
+  let liveProfileIdsBeforeSync: string[] = [];
+  let liveProfileIdsAfterSync: string[] = [];
   let preOwnedRefs = new Map<
     string,
     { connectionProfileId: string; ref: string; provider: string; accountId?: string; email?: string }
   >();
   let migrationStillPendingForConnection = false;
+  let routerChangedInFlight = false;
+  const initialRecordRoot = normalizeRouterUpstreamRootUrl(record?.baseUrl);
 
   const saved = await updateAuthProfileStoreWithLock({
     ...(params.agentDir ? { agentDir: params.agentDir } : {}),
     updater: (store) => {
+      if (record) {
+        const latestRecord = (params.getProvider ?? getProvider)(providerId);
+        const latestRoot = normalizeRouterUpstreamRootUrl(latestRecord?.baseUrl);
+        if (
+          !latestRecord ||
+          (record.enabled && !latestRecord.enabled) ||
+          (initialRecordRoot && latestRoot !== initialRecordRoot)
+        ) {
+          routerChangedInFlight = true;
+          return false;
+        }
+      }
       if (
         connectionProfileId &&
         listLegacyRouterDerivedProfiles(store).some((entry) => entry.connectionProfileId === connectionProfileId)
@@ -1240,6 +1521,7 @@ export async function syncAdapterAccounts(
         migrationStillPendingForConnection = true;
         return false;
       }
+      liveProfileIdsBeforeSync = Object.keys(store.profiles ?? {});
       const refsBefore = new Map<
         string,
         { connectionProfileId: string; ref: string; provider: string; accountId?: string; email?: string }
@@ -1255,15 +1537,21 @@ export async function syncAdapterAccounts(
           });
         }
       }
+      const routerRoot = normalizeRouterUpstreamRootUrl(params.conn?.baseUrl ?? record?.baseUrl);
+      const savedCounter = readRouterPanelMeta(record?.meta)?.nextAccountNumber;
       const outcome = applyAdapterAccountsToStore(store, {
         adapterId,
         provider: providerId,
         ...(connectionProfileId ? { connectionProfileId } : {}),
+        ...(routerRoot ? { routerRoot } : {}),
+        ...(savedCounter !== undefined ? { minNextAccountNumber: savedCounter } : {}),
+        routingStoreAvailable: openRoutingStoreHandle() !== null,
         snapshots,
         now,
       });
       syncResult = outcome;
       preOwnedRefs = refsBefore;
+      liveProfileIdsAfterSync = Object.keys(store.profiles ?? {});
       if (outcome.changed) {
         postStoreSnapshot = structuredClone(store);
       }
@@ -1271,8 +1559,43 @@ export async function syncAdapterAccounts(
     },
   });
 
-  if (migrationStillPendingForConnection || !saved || !syncResult) {
+  if (routerChangedInFlight || migrationStillPendingForConnection || !saved || !syncResult) {
     return undefined;
+  }
+
+  // Clear stale removal rows for any account that was already live before this sync or is
+  // live after it succeeded (even when the sync changed nothing in the auth store, or when
+  // the first sync after upgrade dropped a previously-live account).
+  const liveSeenIds = new Set([...liveProfileIdsBeforeSync, ...liveProfileIdsAfterSync]);
+  if (liveSeenIds.size > 0) {
+    const removedNow = readRemovedAccounts();
+    if (removedNow.size > 0) {
+      const staleLiveIds = [...liveSeenIds].filter((id) => removedNow.has(id));
+      if (staleLiveIds.length > 0) {
+        forgetRemovedAccounts(staleLiveIds);
+      }
+    }
+  }
+
+  if (snapshotSource === "live" && connectionProfileId) {
+    const routerRoot = normalizeRouterUpstreamRootUrl(params.conn?.baseUrl ?? record?.baseUrl);
+    const newlyMissing = syncResult.removed
+      .filter((id) => !Object.hasOwn(syncResult!.renamedProfiles, id))
+      .map((profileId) => ({
+        profileId,
+        identityHash: routerAccountIdentityHash(routerRoot, preOwnedRefs.get(profileId)?.ref),
+      }));
+    const listedIdentities =
+      routerRoot && listing?.complete
+        ? new Set(listing.refs.flatMap((ref) => routerAccountIdentityHash(routerRoot, ref) ?? []))
+        : undefined;
+    reconcilePendingRouterDrops({
+      connectionProfileId,
+      liveProfileIds: new Set(liveProfileIdsAfterSync),
+      ...(listedIdentities ? { listedIdentities } : {}),
+      newlyMissing,
+      now,
+    });
   }
 
   for (const line of refusalLinesToLog(connectionProfileId ?? providerId, syncResult.refused)) {
@@ -1355,9 +1678,8 @@ export async function syncAdapterAccounts(
     await retargetRoutingReferences(rewrite, { apply: true }).catch((err) => {
       log.warn(`evt=adapter_sync_harness_pool_cleanup_failed provider=${providerId} err=${String(err)}`);
     });
-    // Rules naming a vanished account are NOT edited here (Use in Arc, T-1206, plan 05): a router may stop listing an
-    // account for a moment. Compile skips the entry as `account_removed` meanwhile, and the boot pass cleans what is
-    // still gone (`gateway/account-use-notice.ts`).
+    // Rules naming a vanished account are NOT edited, here or at start: a router may stop listing an account for a
+    // moment. Compile skips the entry as `account_removed`, and it serves again once the router lists the account.
   }
 
   // Restore saved pools/harnessPools for returning copies (via.ref -> accountId -> email, fail-closed on ambiguity),
@@ -1461,25 +1783,56 @@ export async function syncAdapterAccounts(
   const storeForRefs = postStoreSnapshot ?? saved;
   const repairPending = Boolean(connectionProfileId && hasPendingSavedChoicesRepair(storeForRefs, connectionProfileId));
   const shouldRepairSavedChoices = syncResult.unpinnedDefaultOff || repairPending;
-  if (shouldRepairSavedChoices || syncResult.added.length > 0) {
+  // The operator has the plain connection on again, and it serves: nothing more moves, and its chats get no redirect.
+  const staysOnConnection = Boolean(connectionProfileId && plainConnectionServes(storeForRefs, connectionProfileId));
+  if (staysOnConnection && repairPending) {
+    await finishRoutersTurnedBackOn(storeForRefs, params.agentDir);
+  }
+  if (!staysOnConnection && (shouldRepairSavedChoices || syncResult.added.length > 0)) {
     const writeModelRefsFn = params.repairDeps?.writeMigratedModelRefs ?? writeMigratedModelRefs;
     const retargetFn = params.repairDeps?.retargetRoutingReferences ?? retargetRoutingReferences;
     const rewritePoolStrategiesFn = params.repairDeps?.rewritePoolStrategies ?? rewriteStrategyModelsInAccountPools;
     const rewriteConfigFn = params.repairDeps?.rewriteConfig ?? applySavedChoicesConfigRewrite;
     const rewriteHarnessAgentsFn = params.repairDeps?.rewriteHarnessAgents ?? rewriteHarnessAgentsSavedChoices;
     try {
+      if (syncResult.unpinnedDefaultOff && connectionProfileId) {
+        dropRouterSwitchOffNotice(connectionProfileId);
+      }
       const existingModelRefs = readMigratedModelRefs();
-      const existingProfileRefs = readMigratedProfiles();
-      const allPools = listAccountPools();
-      const pooledProfileIds = allPools.length > 0 ? new Set(allPools.flatMap((pool) => pool.accountOrder)) : undefined;
+      const existingProfileRefs = profileRefsOfRouters(
+        readMigratedProfiles(),
+        storeForRefs,
+        connectionProfileId ? [connectionProfileId] : [],
+      );
+      const routerProvider = normalizeProviderIdForAuth(
+        storeForRefs.profiles[connectionProfileId ?? ""]?.provider ?? providerId,
+      );
       const plan = buildMigratedModelRefPlan({
         store: storeForRefs,
-        defaultPoolAccountOrder: readDefaultAccountPool()?.accountOrder,
-        ...(pooledProfileIds ? { pooledProfileIds } : {}),
+        ...pooledAccounts(),
         ...(connectionProfileId ? { connectionProfileIds: [connectionProfileId] } : {}),
-        existingModelRefs,
+        existingModelRefs: modelRefsOfProviders(existingModelRefs, (provider) => provider === routerProvider),
         now,
       });
+      const savedChoicesRewrite = buildSavedChoicesRoutingRewrite({
+        profileMap: existingProfileRefs,
+        plan,
+        rewriteHarnessPool: () => undefined,
+      });
+      // With no account of this router to move to (none in a pool yet), nothing is rewritten and the mark stays.
+      const rewriting = shouldRepairSavedChoices && connectionProfileId && planHasAccountsOf(plan, connectionProfileId);
+      if (rewriting) {
+        // Before anything moves, the chats' redirects below included: when it throws, the next sync tries again.
+        await saveRouterSwitchOffChanges({
+          connectionProfileIds: [connectionProfileId],
+          store: storeForRefs,
+          plan,
+          profileMap: existingProfileRefs,
+          routing: savedChoicesRewrite,
+          stillPending: (id) => isSavedChoicesRepairPendingNow(id, params.agentDir),
+          now,
+        });
+      }
       const newSingleRefs: Record<string, string> = {};
       for (const [oldRef, newRef] of Object.entries(plan.singleRefs)) {
         if (existingModelRefs.get(oldRef) !== newRef) {
@@ -1495,12 +1848,7 @@ export async function syncAdapterAccounts(
           log.warn(`evt=adapter_sync_migrated_model_refs_write_failed provider=${providerId} err=${String(err)}`);
         }
       }
-      if (shouldRepairSavedChoices && plan.chainRefsLower.size > 0) {
-        const savedChoicesRewrite = buildSavedChoicesRoutingRewrite({
-          profileMap: existingProfileRefs,
-          plan,
-          rewriteHarnessPool: () => undefined,
-        });
+      if (rewriting) {
         let routingOk = true;
         try {
           const scan = await retargetFn(savedChoicesRewrite, { apply: true });
@@ -1518,7 +1866,7 @@ export async function syncAdapterAccounts(
         }
         const configOk = await rewriteConfigFn(plan, existingProfileRefs);
         const harnessOk = await rewriteHarnessAgentsFn(plan, existingProfileRefs);
-        if (refsOk && routingOk && poolStrategiesOk && configOk && harnessOk && connectionProfileId && repairPending) {
+        if (refsOk && routingOk && poolStrategiesOk && configOk && harnessOk && repairPending) {
           const cleared = await clearPendingSavedChoicesRepair({
             ...(params.agentDir ? { agentDir: params.agentDir } : {}),
             connectionProfileIds: [connectionProfileId],

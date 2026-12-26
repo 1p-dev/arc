@@ -93,6 +93,25 @@ describe("the harness_pools tool", () => {
     );
   });
 
+  it("calls what a harness sends its maker telemetry and error reports, not usage", async () => {
+    mocks.request.mockResolvedValue({
+      ...VIEW,
+      settings: {
+        maker: "Anthropic",
+        reporting: { on: false, source: "default", switches: "DISABLE_TELEMETRY=1" },
+      },
+    });
+    const result = (await run({ action: "list", harness: "claude" })) as unknown as {
+      settings: { reporting: { meaning: string } };
+    };
+    expect(result.settings.reporting.meaning).toBe(
+      "Sends telemetry and error reports to Anthropic. Off, Arc sets DISABLE_TELEMETRY=1.",
+    );
+    const { description } = createHarnessPoolsTool({ agentId: "main" });
+    expect(description).toContain("send telemetry and error reports to its maker");
+    expect(description).not.toContain("usage and errors");
+  });
+
   it("says an account joined by itself only when it did, not for a stored plan account of the family (D-1214)", async () => {
     mocks.request.mockImplementation(async (method: string) =>
       method === "harnesses.pool.get"
@@ -113,6 +132,43 @@ describe("the harness_pools tool", () => {
     });
   });
 
+  it.each([
+    [
+      "damaged",
+      "Claude Code's saved settings are damaged",
+      "The operator can reset these settings on Admin, Harnesses.",
+    ],
+    ["unavailable", "Arc can't read Claude Code's settings right now", "Try again in a moment."],
+  ])("lists no accounts while the stored settings are %s, and says what ends it", async (state, why, fix) => {
+    mocks.request.mockResolvedValue({ ...VIEW, storedSettings: { state } });
+    const result = (await run({ action: "list", harness: "claude" })) as Record<string, unknown>;
+    expect(result).toMatchObject({ status: "error", error: "harness_settings_unreadable" });
+    expect(result.message).toContain(why);
+    expect(result.message).toContain(fix);
+    expect(result).not.toHaveProperty("list");
+  });
+
+  it("says how to make the account of a computer's sign-in that Arc has none for, and nothing of it for another", async () => {
+    const add = (harness: string) => run({ action: "add", harness, profileId: "google-antigravity:node-1" });
+    expect(await add("antigravity")).toMatchObject({
+      error: "not_found",
+      message: expect.stringContaining('harness_setup (agent: "antigravity", agentId: '),
+    });
+    expect(await add("claude")).toMatchObject({
+      error: "not_found",
+      message: expect.not.stringContaining("harness_setup"),
+    });
+  });
+
+  it("says what taking an account out of a harness's own list stops: a pool can still use it, an Antigravity chat never", async () => {
+    const note = async (harness: string) =>
+      ((await run({ action: "remove", harness, profileId: "acct:one" })) as unknown as { note: string }).note;
+    expect(await note("claude")).toContain("can still use this account while it is in the pool");
+    expect(await note("claude")).toContain("unless the account can bill and is off for Chat");
+    expect(await note("antigravity")).toContain("whatever pool the chat has");
+    expect(await note("antigravity")).not.toContain("still use");
+  });
+
   it("adds an account that cannot bill at once, through the page's own method", async () => {
     await run({ action: "add", harness: "claude", profileId: "anthropic:home", position: 0 });
 
@@ -122,6 +178,40 @@ describe("the harness_pools tool", () => {
       position: 0,
     });
     expect(mocks.askForAccess).not.toHaveBeenCalled();
+  });
+
+  it("says an account it added isn't used while it waits for the operator", async () => {
+    const added = { ...VIEW.list[0], profileId: "anthropic:home", label: "Home" };
+    const answerWith = (state: string) =>
+      mocks.request.mockImplementation(async (method: string) =>
+        method === "harnesses.pool.get"
+          ? { ...VIEW, list: [...VIEW.list, { ...added, state }] }
+          : { changed: true, list: VIEW.list },
+      );
+    const note = async () =>
+      ((await run({ action: "add", harness: "claude", profileId: "anthropic:home" })) as unknown as { note: string })
+        .note;
+
+    answerWith("needs-ok");
+    expect(await note()).toContain(
+      "Home is in Claude Code's accounts now, but Claude Code doesn't use it until the operator allows it in its window on the Accounts page.",
+    );
+    // The list can't be read again after the add: its own answer says it.
+    let reads = 0;
+    mocks.request.mockImplementation(async (method: string) => {
+      if (method !== "harnesses.pool.get") {
+        const { state: _none, ...entry } = added;
+        return { changed: true, list: [...VIEW.list, { ...entry, needsOk: true }] };
+      }
+      reads += 1;
+      if (reads > 1) {
+        throw new Error("unavailable");
+      }
+      return { ...VIEW, list: [...VIEW.list, { ...added, state: "needs-ok" }] };
+    });
+    expect(await note()).toContain("doesn't use it until the operator allows it");
+    answerWith("ready");
+    expect(await note()).toContain("it cannot bill. It applies from Claude Code's next request.");
   });
 
   it("asks on a card to add an account that can bill, and adds nothing itself", async () => {
@@ -166,6 +256,59 @@ describe("the harness_pools tool", () => {
     );
     expect(result).toMatchObject({ asked: true, pending: true, bills: "Pay per use" });
     expect(String(result.note)).toMatch(/model chain names one of openai's models/);
+  });
+
+  it("refuses a sandboxed caller an add that needs the operator's card, raising none", async () => {
+    mocks.request.mockImplementation(async (method: string, params?: Record<string, unknown>) => {
+      if (method === "harnesses.pool.get") {
+        return VIEW;
+      }
+      if (method === "harnesses.pool.add" && params?.profileId === "openai:default") {
+        throw Object.assign(new Error("openai:default can bill, so it goes in only with the operator's yes."), {
+          details: { code: "needs_yes", phrase: "pay_per_use", provider: "openai", label: "Jane Doe" },
+        });
+      }
+      return { changed: true, list: VIEW.list };
+    });
+    const result = (await createHarnessPoolsTool({
+      agentId: "main",
+      sessionKey: "agent:main:main",
+      sandboxed: true,
+    }).execute("call-1", { action: "add", harness: "claude", profileId: "openai:default" })) as Record<string, unknown>;
+    expect(JSON.stringify(result)).toMatch(/sandboxed/);
+    expect(JSON.stringify(result)).not.toContain("Jane");
+    expect(mocks.askForAccess).not.toHaveBeenCalled();
+  });
+
+  it("refuses a sandboxed caller an add of another project's account, raising no card and naming neither", async () => {
+    mocks.request.mockImplementation(async (method: string, params?: Record<string, unknown>) => {
+      if (method === "harnesses.pool.get") {
+        return VIEW;
+      }
+      if (method === "harnesses.pool.add" && params?.profileId === "openai:default") {
+        throw Object.assign(new Error("openai:default belongs to another project."), {
+          details: {
+            code: "harness_pool_account_in_other_project",
+            phrase: "in_your_plan",
+            provider: "openai",
+            label: "Jane Doe",
+          },
+        });
+      }
+      return { changed: true, list: VIEW.list };
+    });
+    const resolveOtherProject = vi.fn(() => ({ accountProject: "Orion", harnessProject: "Alpha" }));
+    const result = await createHarnessPoolsTool({
+      agentId: "main",
+      sessionKey: "agent:main:main",
+      sandboxed: true,
+      resolveOtherProject,
+    }).execute("call-1", { action: "add", harness: "claude", profileId: "openai:default" });
+    const text = JSON.stringify(result);
+    expect(text).toMatch(/sandboxed/);
+    expect(text).not.toContain("Jane");
+    expect(text).not.toContain("Orion");
+    expect(mocks.askForAccess).not.toHaveBeenCalled();
   });
 
   it("raises one combined billing + other-project card via the RPC refusal for another project's billing account, applies cleanly on approval, and keeps the project name out of the agent payload", async () => {
@@ -260,10 +403,9 @@ describe("the harness_pools tool", () => {
       otherProject: "Orion",
       harnessProject: "Alpha",
     });
-    // Operator's card names both projects and billing; agent payload stays neutral (no other project name).
+    // Operator's card names the account's project and billing; agent payload stays neutral (no other project name).
     const cardDescription = describeHarnessPoolChangeAsked(raisedChange);
-    expect(cardDescription).toContain("Orion");
-    expect(cardDescription).toContain("Alpha");
+    expect(cardDescription).toContain("belongs to Orion");
     expect(cardDescription).toContain("bills per use");
     expect(result).toMatchObject({
       status: "ok",
@@ -302,6 +444,70 @@ describe("the harness_pools tool", () => {
       harness: "claude",
       order: ["anthropic:home", "anthropic:work"],
     });
+  });
+
+  it.each([
+    { by: "an order", params: { action: "order", order: ["anthropic:account-1"] } },
+    { by: "an add that moves it", params: { action: "add", profileId: "anthropic:account-1", position: 0 } },
+  ])("asks on the order's card when $by puts an account that can bill ahead, and writes nothing", async (row) => {
+    const { params } = row;
+    const accounts = [
+      { profileId: "anthropic:account-1", label: "Work key", phrase: "pay_per_use" },
+      { profileId: "anthropic:account-2", label: "Work", phrase: "in_your_plan" },
+    ];
+    const before = ["anthropic:account-2", "anthropic:account-1"];
+    mocks.request.mockImplementation(async (method: string) => {
+      if (method === "harnesses.pool.get") {
+        return VIEW;
+      }
+      throw Object.assign(new Error("only the operator does it"), {
+        details: {
+          code: "bills_first",
+          ahead: ["anthropic:account-1"],
+          provider: "anthropic",
+          accounts,
+          before,
+        },
+      });
+    });
+
+    const asked = await run({ harness: "claude", reason: "The plan is used up.", ...params });
+    expect(asked).toMatchObject({ status: "ok", changed: false, asked: true, pending: true, requestId: "req-1" });
+    // Nothing reads the harness's view on the way to an order's card: that read may bind it to a pool.
+    if (params.action !== "add") {
+      expect(mocks.request).not.toHaveBeenCalledWith("harnesses.pool.get", expect.anything());
+    }
+    expect(mocks.askForAccess).toHaveBeenCalledWith(
+      expect.objectContaining({
+        reason: "The plan is used up.",
+        change: {
+          kind: "model-default",
+          setting: "harness-order",
+          provider: "anthropic",
+          model: "anthropic",
+          label: "Work key",
+          harness: "claude",
+          harnessLabel: "Claude Code",
+          accounts,
+          before,
+        },
+      }),
+    );
+
+    // Ids that name nobody reach the tool as sent; a sandboxed caller's others are refused before it (sandboxed-profile-ids.ts).
+    mocks.askForAccess.mockClear();
+    const sandboxed = createHarnessPoolsTool({ agentId: "main", sessionKey: "agent:main:main", sandboxed: true });
+    expect(await sandboxed.execute("call-2", { harness: "claude", ...params })).toMatchObject({ error: "sandboxed" });
+    expect(mocks.askForAccess).not.toHaveBeenCalled();
+  });
+
+  it("says that only the operator takes out an account the harness uses with their yes, and asks on no card", async () => {
+    const message = "Claude Code uses this account only with the operator's yes. Nothing was changed.";
+    mocks.request.mockRejectedValue(Object.assign(new Error(message), { details: { code: "keeps_yes" } }));
+
+    const refused = await run({ action: "remove", harness: "claude", profileId: "anthropic:work" });
+    expect(refused).toMatchObject({ status: "error", error: "operator_only", message });
+    expect(mocks.askForAccess).not.toHaveBeenCalled();
   });
 
   it("refuses a harness that is not a routing name, and an account it does not know", async () => {
@@ -417,10 +623,20 @@ describe("the harness_pools tool", () => {
     });
 
     await tool.execute("call-1", { action: "add", harness: "claude", profileId: "openai:orion-key" });
+    // No reason given: the card's line stays empty, with no account id or words meant for the agent.
+    expect(mocks.askForAccess.mock.calls[0]?.[0]?.reason).toBe("");
+    await tool.execute("call-2", {
+      action: "add",
+      harness: "claude",
+      profileId: "openai:orion-key",
+      reason: " You asked for it. ",
+    });
+    expect(mocks.askForAccess.mock.calls[1]?.[0]?.reason).toBe("You asked for it.");
     const raised = mocks.askForAccess.mock.calls[0]?.[0]?.change as HarnessPoolRequestChange;
     expect(raised).toMatchObject({
       provider: "openai",
       phrase: "pay_per_use",
+      accountForm: "account",
       fingerprint: credentialIdentity(store, "openai:orion-key"),
     });
 
@@ -438,7 +654,49 @@ describe("the harness_pools tool", () => {
     });
   });
 
-  it("says another project's account, once in the list, may never be used, rather than that it applies", async () => {
+  it("puts on both kinds of card what the account is, read in the gateway and not guessed from its ids", async () => {
+    const via = { connectionProfileId: "cliproxy-2:default", adapter: "cliproxy", prefix: "a1", ref: "r1", label: "R" };
+    const store = {
+      version: 1,
+      profiles: {
+        // Two connections of one type: only the one with an account synced behind it has no switch of its own.
+        "cliproxy:default": { type: "api_key", provider: "cliproxy", key: "sk-one" }, // secret-scan-ok: test fixture
+        "cliproxy-2:default": { type: "api_key", provider: "cliproxy-2", key: "sk-two" }, // secret-scan-ok: test fixture
+        "openai:via:cliproxy:a1": { type: "api_key", provider: "openai", key: "sk-via", via, servedModels: [] }, // secret-scan-ok: test fixture
+        "google-antigravity:pc": {
+          type: "machine",
+          provider: "google-antigravity",
+          nodeId: "pc",
+          status: "signed-in",
+          statusAt: 1,
+        },
+      },
+    } as unknown as AuthProfileStore;
+    for (const code of ["needs_yes", "harness_pool_account_in_other_project"]) {
+      for (const [profileId, accountForm] of [
+        ["cliproxy:default", "account"],
+        ["cliproxy-2:default", "router-connection"],
+        ["google-antigravity:pc", "computer-sign-in"],
+      ]) {
+        mocks.askForAccess.mockClear();
+        mocks.request.mockImplementation(async (method: string) => {
+          if (method === "harnesses.pool.get") {
+            return VIEW;
+          }
+          throw Object.assign(new Error("refused"), { details: { code, phrase: "pay_per_use" } });
+        });
+        await createHarnessPoolsTool({
+          agentId: "main",
+          sessionKey: "agent:main:main",
+          resolveOtherProject: () => undefined,
+          describeAccount: (id) => describeHarnessPoolAccount(store, id),
+        }).execute("call-1", { action: "add", harness: "claude", profileId });
+        expect(mocks.askForAccess.mock.calls[0]?.[0]?.change).toMatchObject({ profileId, accountForm });
+      }
+    }
+  });
+
+  it("says that when another project's account is used depends on what pays, rather than that it applies", async () => {
     mocks.request.mockImplementation(async (method: string) => {
       if (method === "harnesses.pool.get") {
         return VIEW;
@@ -449,8 +707,7 @@ describe("the harness_pools tool", () => {
       string,
       unknown
     >;
-    expect(result.note).toMatch(/another project/);
-    expect(result.note).toMatch(/may never be used/);
+    expect(result.note).toMatch(/depends on what pays for that chat/);
     expect(result.note).not.toMatch(/applies from/);
   });
 
@@ -545,6 +802,7 @@ describe("the harness_pools tool's settings", () => {
         harness: "claude",
         setting: "reporting",
         value: "off",
+        requestedRunId: "run-operator",
       });
     } finally {
       release();

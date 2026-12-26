@@ -45,10 +45,11 @@ import {
   resolveSessionToolContext,
   resolveVisibleSessionReference,
 } from "../tools/sessions-helpers.js";
-import { isHeldHostedOwnerTurn } from "../turn-origin.js";
+import { isHeldHostedOwnerTurn, readHeldRunTurnUseContext } from "../turn-origin.js";
 import { API_TURN_TEAM_CHAT_TREE_REFUSAL, isWithinApiTurnSessionTree } from "./api-turn-tree.js";
 import { resolveSenderTurnOrigin } from "./sender-turn-origin.js";
 import { hasTeamChatThreadOpenedBy } from "./thread-store.js";
+import { TRUSTED_PERSON_CHAT_REFUSAL, trustedOutsideRoute, trustedPersonChatTakes } from "./trusted-contact.js";
 
 const log = createSubsystemLogger("agents/team-chat");
 
@@ -82,8 +83,15 @@ export type AgentChatToolContext = {
    * `teammate` / `teammate_send` strictly to the session's own tree (P2-2).
    */
   unconfirmedPinTelephony: boolean;
+  /** A person's own message started the sending turn (`turnUseContext`, held by its run); false when no run holds one. */
+  startedByPerson: boolean;
   /** The owner's own turn in this chat, which another instance opened (`isHeldHostedOwnerTurn`). */
   hostedOwnerTurn: boolean;
+  /**
+   * Set for a waking send alone, with the message ids it says it answers: only a send may take a trusted contact's
+   * two paths (`trusted-contact.ts`), never a post, a wait or a relabel.
+   */
+  sendReplyTo?: readonly string[];
 };
 
 export const OUTSIDE_TEAM_CHAT_TARGET_REFUSAL =
@@ -150,8 +158,10 @@ export function isConfiguredTrustedRelayHook(
  * 3. `targetSessionKey` is a descendant in the requester's own session tree (`isSessionAncestor`);
  * 4. `targetSessionKey` is the requester's own `:subagent:` lead (`leadKeyOf`, never an operator chat);
  * 5. `targetSessionKey` is the canonical `:subagent:` session that opened a team-chat thread to the
- *    requester's own chat (checked from the runtime's thread store, never from caller input); or
- * 6. `targetSessionKey` is explicitly listed in the requester's `outsideRelayTargets` (per-agent or defaults).
+ *    requester's own chat (checked from the runtime's thread store, never from caller input);
+ * 6. `targetSessionKey` is explicitly listed in the requester's `outsideRelayTargets` (per-agent or defaults); or
+ * 7. the send is a trusted contact's own, to the operator's chat named on their card or to the one whose question it
+ *    answers (`trustedOutsideRoute`).
  */
 function isAllowedOutsideTeamChatTarget(params: {
   context: AgentChatToolContext;
@@ -173,7 +183,8 @@ function isAllowedOutsideTeamChatTarget(params: {
   }
   const targetKey = normalizeSessionKey(params.targetSessionKey);
   if (!isCanonicalSubagentKey(targetKey)) {
-    return false;
+    const replyTo = params.context.sendReplyTo;
+    return replyTo !== undefined && trustedOutsideRoute(params.context, targetKey, replyTo) !== undefined;
   }
   const requesterKey = normalizeSessionKey(params.context.requesterSessionKey);
   const requesterLead = leadKeyOf(params.context.loadSessionEntry(params.context.requesterSessionKey).entry);
@@ -242,6 +253,7 @@ export function resolveAgentChatToolContext(opts?: {
     senderOrigin,
     outsideTurn,
     unconfirmedPinTelephony,
+    startedByPerson: readHeldRunTurnUseContext(opts?.operatorDeviceTurn?.runId ?? opts?.runId)?.unattended === false,
     hostedOwnerTurn: isHeldHostedOwnerTurn(opts?.operatorDeviceTurn?.runId ?? opts?.runId, requesterSessionKey),
   };
 }
@@ -409,6 +421,9 @@ export async function checkAgentChatTargetAccess(params: {
   const access = guard.check(params.targetSessionKey);
   if (!access.allowed) {
     return { ok: false, status: access.status, error: access.error };
+  }
+  if (!params.isProspectiveNewChild && !trustedPersonChatTakes(params.context, params.targetSessionKey)) {
+    return { ok: false, status: "forbidden", error: TRUSTED_PERSON_CHAT_REFUSAL };
   }
   if (
     params.context.senderOrigin?.origin !== "api" &&

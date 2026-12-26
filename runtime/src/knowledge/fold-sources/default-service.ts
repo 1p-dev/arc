@@ -98,6 +98,11 @@ async function buildDefaultService(): Promise<FoldSourcesService> {
       return source ? toRecord(source) : null;
     },
 
+    async keptMissingSourceNote(id) {
+      const { listKeptMissingSources } = await import("../../context-sources/kept-source.js");
+      return (await listKeptMissingSources()).find((source) => source.id === id)?.note;
+    },
+
     async findSourceByIdentity(endpointUrl, foldProjectId) {
       const { findFoldSourceByIdentity } = await import("../../context-sources/store.js");
       const source = findFoldSourceByIdentity(endpointUrl, foldProjectId);

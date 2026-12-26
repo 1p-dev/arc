@@ -155,6 +155,19 @@ describe("a harness agent, which runs through Arc", () => {
     expect(parked.nextStep?.step).toMatch(/Turn .* back on/);
   });
 
+  it("sends the operator to switch Chat on for an account used only when picked", () => {
+    const result = decide("claude", {
+      arc: arc({
+        route: "only-when-picked",
+        provider: "anthropic",
+        listed: [plan("anthropic:me", "anthropic", "only-when-picked")],
+      }),
+    });
+    expect(result.ready).toBe(false);
+    expect(result.nextStep).toMatchObject({ by: "operator" });
+    expect(result.nextStep?.step).toMatch(/Switch Chat on .*used only when picked/);
+  });
+
   it("names the models Arc serves when its model is not one of them", () => {
     const result = decide("kimi", {
       agent: { row: row("kimi", { model: "kimi/old" }) },

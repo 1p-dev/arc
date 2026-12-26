@@ -2,11 +2,14 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { recheckAuthSingleStoreEnabled } from "../agents/auth-profiles/paths.js";
 import {
   clearDiscoveredModelMetadata,
   setDiscoveredModelMetadata,
 } from "../agents/providers/discovered-model-metadata.js";
 import { isOperatorModelPin } from "../agents/routing/chosen-by.js";
+import { recordRemovedAccounts } from "../agents/routing/removed-accounts.js";
+import { closeRoutingStore, setRoutingDbPathForTests } from "../agents/routing/store.js";
 import type { AvailabilityVerdict } from "../canon/availability-verdict.js";
 import { curatedSuccessor } from "../catalog/curated-models.js";
 import { loadSessionStore, saveSessionStore } from "../config/sessions/store.js";
@@ -76,6 +79,7 @@ describe("reconcileSessionModelPin", () => {
         reason: "cooldown_account_model",
         retryAt: 5000,
       },
+      poolFenceNoticeSentKey: "told",
     });
     const result = reconcileSessionModelPinDetailed({
       entry,
@@ -99,6 +103,7 @@ describe("reconcileSessionModelPin", () => {
     expect(entry.providerOverride).toBe("openai");
     expect(entry.modelOverride).toBe("gpt-6-sol");
     expect(entry.temporaryFallback).toBeUndefined();
+    expect(entry.poolFenceNoticeSentKey).toBeUndefined();
   });
 
   it("repins once lazily to active enabled default and emits repinNotice when pin is disabled", () => {
@@ -183,6 +188,39 @@ describe("reconcileSessionModelPin", () => {
     expect(result.temporaryFallback).toEqual(entry.temporaryFallback);
   });
 
+  it.each([
+    ["clears", "the operator's", undefined],
+    ["keeps", "an agent's", "agent"],
+    ["keeps", "a rule's", "rule"],
+  ] as const)(
+    "%s the fallback recorded for %s model while only an account that is only when picked is left",
+    (does, _whose, by) => {
+      const temporaryFallback = {
+        active: true as const,
+        pinnedModel: "anthropic/claude-opus-5-5",
+        fallbackModel: "openai-codex/gpt-6-sol",
+        reason: "cooldown_account_model" as const,
+      };
+      const entry = makeEntry({ temporaryFallback, ...(by ? { modelInitiatedBy: by } : {}) });
+      const result = reconcileSessionModelPinDetailed({
+        entry,
+        cfg: {},
+        deps: {
+          // As the real check answers it: only the operator's own pick may use such an account.
+          evaluate: (query) =>
+            makeVerdict({
+              automatic: false,
+              reason: "only_when_picked_account",
+              readyProfiles: query.caller === "operator" ? ["anthropic:kept"] : [],
+            }),
+        },
+      });
+      expect(entry.temporaryFallback).toEqual(does === "keeps" ? temporaryFallback : undefined);
+      expect(result.repinned).toBe(false);
+      expect(entry.modelOverride).toBe("claude-opus-5-5");
+    },
+  );
+
   it("never lets Antigravity hijack a direct Anthropic pin", () => {
     const entry = makeEntry({
       providerOverride: "anthropic",
@@ -239,6 +277,7 @@ describe("reconcileSessionModelPin", () => {
     expect(result.repinned).toBe(true);
     expect(entry.providerOverride).toBe("anthropic");
     expect(entry.modelOverride).toBe("claude-opus-5-5@anthropic:via:cliproxy:a1");
+    expect(entry.modelAccountByArc).toBe(true);
   });
 
   it("repins once, with the notice, a pin on an account off in Arc (T-1206)", () => {
@@ -527,7 +566,8 @@ describe("reconcileSessionModelPin", () => {
       }),
     };
 
-    for (const by of [undefined, "auto", "agent", "promoted"] as const) {
+    const modelRule = { ruleId: "coding", when: [{ provider: "scope", value: "coding" }] };
+    for (const by of [undefined, "auto", "agent", "rule", "promoted"] as const) {
       it(`keeps ${by ?? "the operator's (no stamp)"} on the repinned entry and the persisted row`, async () => {
         setDiscoveredModelMetadata("cliproxy", "claude-haiku-5-5", { canonicalRef: "anthropic/claude-haiku-5-5" });
         const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "repin-keeps-stamp-"));
@@ -542,7 +582,7 @@ describe("reconcileSessionModelPin", () => {
             ...(by === "promoted"
               ? { modelPromotedFrom: "anthropic/claude-opus-5-5" }
               : by
-                ? { modelInitiatedBy: by }
+                ? { modelInitiatedBy: by, ...(by === "rule" ? { modelRule } : {}) }
                 : {}),
           });
           await saveSessionStore(storePath, { [sessionKey]: stored });
@@ -563,6 +603,7 @@ describe("reconcileSessionModelPin", () => {
             expect(row?.providerOverride).toBe("cliproxy");
             expect(row?.modelOverride).toBe("claude-haiku-5-5");
             expect(row?.modelInitiatedBy).toBe(by === "promoted" ? undefined : by);
+            expect(row?.modelRule).toEqual(by === "rule" ? modelRule : undefined);
             expect(row?.modelPromotedFrom).toBe(by === "promoted" ? "anthropic/claude-opus-5-5" : undefined);
             // Only the operator's own pin may then use the router (model-selection, the walk): Auto's and an agent's
             // are refused there.
@@ -585,7 +626,11 @@ const NEW_OPUS = curatedSuccessor("anthropic", OLD_OPUS)!;
 describe("reconcileSessionModelPinDetailed's supersededFrom", () => {
   it("names the pin as stored when it moved off a superseded model", () => {
     const entry = makeEntry({ modelOverride: OLD_OPUS });
-    const result = reconcileSessionModelPinDetailed({ entry, cfg: {}, deps: { evaluate: () => makeVerdict({}) } });
+    const result = reconcileSessionModelPinDetailed({
+      entry,
+      cfg: {},
+      deps: { evaluate: () => makeVerdict({}) },
+    });
     expect(result.superseded).toBe(true);
     expect(result.supersededFrom).toBe(`anthropic/${OLD_OPUS}`);
     expect(entry.modelOverride).toBe(NEW_OPUS);
@@ -609,7 +654,10 @@ describe("previewSessionModelPin", () => {
     const entry = makeEntry({ modelOverride: OLD_OPUS });
     const before = structuredClone(entry);
     const preview = previewSessionModelPin({ entry, deps: { evaluateDeps: { store } } });
-    expect(preview).toMatchObject({ model: `anthropic/${NEW_OPUS}`, supersededFrom: `anthropic/${OLD_OPUS}` });
+    expect(preview).toMatchObject({
+      model: `anthropic/${NEW_OPUS}`,
+      supersededFrom: `anthropic/${OLD_OPUS}`,
+    });
     expect(preview?.entry).not.toBe(entry);
     expect(entry).toEqual(before);
   });
@@ -634,7 +682,225 @@ describe("previewSessionModelPin", () => {
   it("is undefined with no pin, and for a harness chat", () => {
     expect(previewSessionModelPin({ entry: makeEntry({ modelOverride: undefined }) })).toBeUndefined();
     expect(
-      previewSessionModelPin({ entry: makeEntry({ modelOverride: OLD_OPUS, acp: {} as SessionEntry["acp"] }) }),
+      previewSessionModelPin({
+        entry: makeEntry({ modelOverride: OLD_OPUS, acp: {} as SessionEntry["acp"] }),
+      }),
     ).toBeUndefined();
+  });
+});
+
+describe("reconcileSessionModelPin removed account gate", () => {
+  let prevSingleStore: string | undefined;
+  let tmpDir: string | undefined;
+
+  afterEach(() => {
+    closeRoutingStore();
+    setRoutingDbPathForTests(null);
+    if (prevSingleStore === undefined) {
+      delete process.env.PLAYER_ONE_AUTH_SINGLE_STORE;
+    } else {
+      process.env.PLAYER_ONE_AUTH_SINGLE_STORE = prevSingleStore;
+    }
+    recheckAuthSingleStoreEnabled();
+    if (tmpDir) {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+      tmpDir = undefined;
+    }
+  });
+
+  function setupRemoved(profileIds: string[]) {
+    prevSingleStore = process.env.PLAYER_ONE_AUTH_SINGLE_STORE;
+    process.env.PLAYER_ONE_AUTH_SINGLE_STORE = "1";
+    recheckAuthSingleStoreEnabled();
+    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "reconcile-removed-"));
+    setRoutingDbPathForTests(path.join(tmpDir, "routing.db"));
+    recordRemovedAccounts(profileIds, "operator", Date.UTC(2026, 11, 21));
+  }
+
+  it("does not lazily repin a chat pinned to a removed direct authProfileOverride when other provider accounts are off", () => {
+    setupRemoved(["anthropic:removed-direct"]);
+    const entry = makeEntry({
+      providerOverride: "anthropic",
+      modelOverride: "claude-opus-5-5",
+      authProfileOverride: "anthropic:removed-direct",
+      authProfileOverrideSource: "user",
+    });
+    const store = {
+      version: 1,
+      profiles: { "anthropic:off": { type: "api_key", provider: "anthropic", key: "sk-off" } },
+    } as never;
+
+    const result = reconcileSessionModelPinDetailed({
+      entry,
+      cfg: {},
+      deps: {
+        evaluateDeps: { store },
+        evaluate: () =>
+          makeVerdict({
+            automatic: false,
+            pickable: false,
+            enabled: false,
+            reason: "not_in_pool",
+            explanation: "Other Anthropic accounts are outside the pool.",
+            readyProfiles: [],
+          }),
+        resolveDefaultRoute: () => ({
+          primary: { provider: "openai", model: "gpt-5.5" },
+          fallbacks: [],
+          source: "default",
+        }),
+      },
+    });
+
+    expect(result.repinned).toBe(false);
+    expect(entry.providerOverride).toBe("anthropic");
+    expect(entry.modelOverride).toBe("claude-opus-5-5");
+    expect(entry.authProfileOverride).toBe("anthropic:removed-direct");
+    expect(entry.repinNotice).toBeUndefined();
+  });
+
+  it("does not lazily repin a chat pinned to model@<removed direct account> when other provider accounts are off", () => {
+    setupRemoved(["anthropic:removed-direct"]);
+    const entry = makeEntry({
+      providerOverride: "anthropic",
+      modelOverride: "claude-opus-5-5@anthropic:removed-direct",
+    });
+    const store = {
+      version: 1,
+      profiles: { "anthropic:off": { type: "api_key", provider: "anthropic", key: "sk-off" } },
+    } as never;
+
+    const result = reconcileSessionModelPinDetailed({
+      entry,
+      cfg: {},
+      deps: {
+        evaluateDeps: { store },
+        evaluate: () =>
+          makeVerdict({
+            automatic: false,
+            pickable: false,
+            enabled: false,
+            reason: "disabled_account",
+            explanation: "Other Anthropic accounts are disabled.",
+            readyProfiles: [],
+          }),
+        resolveDefaultRoute: () => ({
+          primary: { provider: "openai", model: "gpt-5.5" },
+          fallbacks: [],
+          source: "default",
+        }),
+      },
+    });
+
+    expect(result.repinned).toBe(false);
+    expect(entry.providerOverride).toBe("anthropic");
+    expect(entry.modelOverride).toBe("claude-opus-5-5@anthropic:removed-direct");
+    expect(entry.repinNotice).toBeUndefined();
+  });
+
+  it("keeps a missing router (:via:) pin intact when a removal record exists", () => {
+    setupRemoved(["anthropic:via:cliproxy:a2"]);
+    const entry = makeEntry({
+      providerOverride: "anthropic",
+      modelOverride: "claude-opus-5-5@anthropic:via:cliproxy:a2",
+    });
+    const store = { version: 1, profiles: {} } as never;
+
+    const result = reconcileSessionModelPinDetailed({
+      entry,
+      cfg: {},
+      deps: {
+        evaluateDeps: { store },
+        evaluate: () =>
+          makeVerdict({
+            automatic: false,
+            pickable: false,
+            enabled: false,
+            reason: "not_connected",
+            explanation: "No live accounts.",
+            readyProfiles: [],
+          }),
+        resolveDefaultRoute: () => ({
+          primary: { provider: "openai", model: "gpt-5.5" },
+          fallbacks: [],
+          source: "default",
+        }),
+      },
+    });
+
+    expect(result.repinned).toBe(false);
+    expect(entry.providerOverride).toBe("anthropic");
+    expect(entry.modelOverride).toBe("claude-opus-5-5@anthropic:via:cliproxy:a2");
+    expect(entry.repinNotice).toBeUndefined();
+  });
+
+  it("control: lazily repins a missing router (:via:) pin when no removal record exists", () => {
+    setupRemoved([]);
+    const entry = makeEntry({
+      providerOverride: "anthropic",
+      modelOverride: "claude-opus-5-5@anthropic:via:cliproxy:a2",
+    });
+    const store = { version: 1, profiles: {} } as never;
+
+    const result = reconcileSessionModelPinDetailed({
+      entry,
+      cfg: {},
+      deps: {
+        evaluateDeps: { store },
+        evaluate: () =>
+          makeVerdict({
+            automatic: false,
+            pickable: false,
+            enabled: false,
+            reason: "not_connected",
+            explanation: "No live accounts.",
+            readyProfiles: [],
+          }),
+        resolveDefaultRoute: () => ({
+          primary: { provider: "openai", model: "gpt-5.5" },
+          fallbacks: [],
+          source: "default",
+        }),
+      },
+    });
+
+    expect(result.repinned).toBe(true);
+    expect(entry.providerOverride).toBe("openai");
+    expect(entry.modelOverride).toBe("gpt-5.5");
+  });
+
+  it("still lazily repins a missing direct pin when no removal record exists", () => {
+    setupRemoved([]);
+    const entry = makeEntry({
+      providerOverride: "anthropic",
+      modelOverride: "claude-opus-5-5@anthropic:missing-unrecorded",
+    });
+    const store = { version: 1, profiles: {} } as never;
+
+    const result = reconcileSessionModelPinDetailed({
+      entry,
+      cfg: {},
+      deps: {
+        evaluateDeps: { store },
+        evaluate: () =>
+          makeVerdict({
+            automatic: false,
+            pickable: false,
+            enabled: false,
+            reason: "not_in_pool",
+            explanation: "Outside pool.",
+            readyProfiles: [],
+          }),
+        resolveDefaultRoute: () => ({
+          primary: { provider: "openai", model: "gpt-5.5" },
+          fallbacks: [],
+          source: "default",
+        }),
+      },
+    });
+
+    expect(result.repinned).toBe(true);
+    expect(entry.providerOverride).toBe("openai");
+    expect(entry.modelOverride).toBe("gpt-5.5");
   });
 });

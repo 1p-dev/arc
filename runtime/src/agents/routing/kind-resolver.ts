@@ -58,8 +58,8 @@ export const LISTED_KINDS = [
   // with no voice of its own, fixed when the call starts.
   "embedding",
   "live-voice",
-  // A call's own lists (voice routing plan, section 02): the streaming transcribers a chained call listens with, on
-  // the Transcription tab, and the speech-to-speech models a realtime call runs on, on the Calls tab. Rows are
+  // A call's own lists (voice routing plan, section 02): the streaming transcribers a chained call listens with,
+  // and the speech-to-speech models a realtime call runs on, both on the Voice page's Services tab. Rows are
   // `provider/model`; their accounts answer for the Live calls use (canon `accountUseOf`).
   "call-listening",
   "realtime",
@@ -78,12 +78,12 @@ export const LISTED_KIND_PAGES: Readonly<Record<ListedKind, string>> = {
   "image-description": "Routing & Models → Other Uses → Vision & PDFs → Images",
   "video-description": "Routing & Models → Other Uses → Vision & PDFs → Video",
   "pdf-reading": "Routing & Models → Other Uses → Vision & PDFs → PDFs",
-  transcription: "Routing & Models → Other Uses → Voice & Audio → Transcription",
-  "spoken-replies": "Routing & Models → Other Uses → Voice & Audio → Speech",
-  "live-voice": "Routing & Models → Other Uses → Voice & Audio → Calls",
-  // The Live calls tab is Calls, with the Realtime list on it (voice routing phase 3).
-  "call-listening": "Routing & Models → Other Uses → Voice & Audio → Transcription → Listening on calls",
-  realtime: "Routing & Models → Other Uses → Voice & Audio → Calls → Realtime",
+  transcription: "Voice → Services → What turns speech into text → Change → Voice notes",
+  "spoken-replies": "Voice → Services → What speaks → Change",
+  "live-voice": "Voice → Services → Services allowed on calls → Change",
+  // Voice has a page of its own, and its lists open under Change on its Services tab.
+  "call-listening": "Voice → Services → What turns speech into text → Change → Dictation and calls",
+  realtime: "Voice → Services → Fast calls → Change",
   embedding: "Routing & Models → Other Uses → Memory search",
 };
 
@@ -119,6 +119,10 @@ export type KindFacts = {
    * provider's does, so the kind falls to its next row.
    */
   modelUnserved?: (row: KindRow) => string | undefined;
+  /** The provider refused the row's model within the last day, so its default gives way to the provider's next row. */
+  modelRefused?: (row: KindRow) => boolean;
+  /** Whether a row may answer for the refused one for no more money. Without it none may. */
+  noDearer?: (row: KindRow, refused: KindRow) => boolean;
   /** The account level's verdict for the row's provider, when the kind reads an account's place. */
   accountReason?: (row: KindRow) => NotRoutableReason | undefined;
   /**
@@ -400,9 +404,12 @@ export function resolveKindOrder(params: {
   // A provider's default its account does not serve gives way to the provider's first row the account does serve
   // (GitHub Copilot Free: Claude Sonnet 5.5 leads describing images, GPT-4.1 is what Free serves), so the kind's
   // default never lands on a model the account is refused; with none, the kind falls to its next provider.
+  // One the provider refused gives way too, but stays behind its stand-in: nothing says it is refused for good.
   const standIns = new Set<string>();
+  const standInOf = new Map<string, KindRow>();
   for (const row of rest) {
-    if (row.offeredOnly || !facts.modelUnserved?.(row)) {
+    const refused = facts.modelRefused?.(row) === true;
+    if (row.offeredOnly || (!refused && !facts.modelUnserved?.(row))) {
       continue;
     }
     const standIn = rest.find(
@@ -411,10 +418,15 @@ export function resolveKindOrder(params: {
         other.offeredOnly &&
         !allowedKeys.has(other.key) &&
         !standIns.has(other.key) &&
-        !facts.modelUnserved?.(other),
+        !facts.modelUnserved?.(other) &&
+        !facts.modelRefused?.(other) &&
+        (!refused || facts.noDearer?.(other, row) === true),
     );
     if (standIn) {
       standIns.add(standIn.key);
+      if (refused) {
+        standInOf.set(row.key, standIn);
+      }
     }
   }
   const poolProviders = facts.poolAccountOrder?.length ? deriveProviderOrderFromPool(facts.poolAccountOrder) : [];
@@ -422,10 +434,14 @@ export function resolveKindOrder(params: {
     poolProviders.length > 0
       ? [...poolProviders, ...facts.providerOrder.filter((provider) => !poolProviders.includes(provider))]
       : facts.providerOrder;
+  const ahead = new Set([...standInOf.values()].map((row) => row.key));
   const defaults = defaultOrder(
     rest.filter((row) => !row.offeredOnly || allowedKeys.has(row.key) || standIns.has(row.key)),
     effectiveProviderOrder,
-  );
+  ).flatMap((row) => {
+    const standIn = standInOf.get(row.key);
+    return standIn ? [standIn, row] : ahead.has(row.key) ? [] : [row];
+  });
   const offered = rest.filter((row) => row.offeredOnly && !allowedKeys.has(row.key) && !standIns.has(row.key));
 
   const upper = [...ordered, ...defaults];

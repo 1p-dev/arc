@@ -207,6 +207,10 @@ export type MsgContext = {
   CommandTargetSessionKey?: string;
   /** Runtime client scopes when the message originates from the runtime. */
   GatewayClientScopes?: string[];
+  /** The message came over an Arc app's connection, which can't say yes to what needs the operator's own. */
+  GatewayClientIsApp?: boolean;
+  /** Server-stamped when an internal chat message came over a direct owner-operator connection (`isDirectOwnerOperatorCaller`). */
+  GatewayClientIsDirectOwnerOperator?: boolean;
   /**
    * The session this turn runs in carries the sticky owner-authority stamp
    * (`SessionEntry.ownerAuthority`). Read only by the one owner-authority

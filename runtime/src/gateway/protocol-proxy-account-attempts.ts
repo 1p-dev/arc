@@ -1,14 +1,20 @@
+import { noteAccountResting } from "../agents/auth-profiles/account-rest.js";
 import { applyModelCooldownUpdate, getActiveModelCooldown } from "../agents/auth-profiles/model-cooldowns.js";
 import { recordProfileModelCooldown } from "../agents/auth-profiles/usage.js";
+import { classifyFailoverReasonFromHttpStatus } from "../agents/pi-embedded-helpers/errors.js";
 import { recordVirtualAccountFailureTrace } from "../agents/providers/outbound-transport.js";
+import { noteModelServedByAccount, recordModelRefusedByAccount } from "../canon/model-account-refusal.js";
+import { isModelRefusalReason } from "../canon/reason-policy.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import type { PoolLimit } from "./harness-pool/answer.js";
 import { readAccountLimit, type Refusal } from "./harness-pool/limit-signal.js";
+import { ModelWaitsForYesError } from "./harness-pool/model-yes.js";
 import type { HarnessPool } from "./harness-pool/pool.js";
 import { restAccountAtLimit } from "./harness-pool/resting.js";
 import { routerUnreachableRefusal } from "./harness-pool/router-connection-health.js";
 import { shouldTryNextAccount, type AccountAttempt, type AccountWalk } from "./protocol-proxy-account-walk.js";
+import { ProtocolRequestError } from "./protocol-proxy-errors.js";
 import { isVirtualTransportNetworkRefusal } from "./protocol-proxy-virtual-transport.js";
 
 /**
@@ -45,6 +51,28 @@ export type AccountAttemptsResult<T> =
   | { limit: PoolLimit }
   /** No account was handed out at all. */
   | { none: true };
+
+const ACCOUNT_REFUSED = new Set<string | null>(["auth", "auth_permanent", "billing", "suspended"]);
+
+/**
+ * A pool-bound key's last refusal with the pool's notice: after a limit's own message, whose status, codes and reset a
+ * client reads, or as a 503 when no account was called or the account itself was refused. Any other stays as it is.
+ */
+function withChatOffNotice(notice: string, refusal: Refusal | undefined, limit: boolean): Refusal | undefined {
+  if (!refusal || (!limit && ACCOUNT_REFUSED.has(classifyFailoverReasonFromHttpStatus(refusal.status, refusal.body)))) {
+    throw new ProtocolRequestError(503, notice);
+  }
+  try {
+    const body = JSON.parse(refusal.body) as { error?: { message?: unknown } } | null;
+    if (limit && body?.error && typeof body.error.message === "string") {
+      body.error.message = `${body.error.message}\n\n${notice}`;
+      return { ...refusal, body: JSON.stringify(body) };
+    }
+  } catch {
+    // Not JSON: relayed as the provider wrote it.
+  }
+  return refusal;
+}
 
 export async function attemptAccounts<T>(params: {
   provider: string;
@@ -87,6 +115,9 @@ export async function attemptAccounts<T>(params: {
       if (refusal === undefined && walk.routerUnreachable?.()) {
         return { refusal: routerUnreachableRefusal() };
       }
+      if (pool.chatOffNotice) {
+        refusal = withChatOffNotice(pool.chatOffNotice, refusal, lastWasLimit);
+      }
       const last = refusal === undefined ? "none" : lastWasLimit ? "limit" : "other";
       const end = pool.limitAtEnd(last, modelCall);
       // Only when the pool withheld its answer for a ready account that refused (the pool decides for whom): a
@@ -94,16 +125,36 @@ export async function attemptAccounts<T>(params: {
       if (end && "refusedReady" in end && lastNonLimitRefusal) {
         return { refusal: lastNonLimitRefusal };
       }
-      return await answer(end && "limit" in end ? end.limit : undefined);
+      const limit = end && "limit" in end ? end.limit : undefined;
+      if (pool.modelWaits && last !== "other") {
+        // The next account to try is one the operator has not said yes to for this model: they are asked.
+        const waits = await pool.modelWaits(modelCall);
+        if (waits !== undefined && !limit && last === "none") {
+          throw new ModelWaitsForYesError(waits);
+        }
+      }
+      return await answer(limit);
     }
     const outcome = await params.attempt(account);
     if ("served" in outcome) {
       if (modelCall) {
         await pool.served(account.profileId);
+        if (params.modelId && account.profileId) {
+          noteModelServedByAccount({ provider, modelId: params.modelId, profileId: account.profileId });
+        }
       }
       return { served: outcome.served, ...(account.profileId ? { profileId: account.profileId } : {}) };
     }
     refusal = account.profileId ? { ...outcome.refusal, profileId: account.profileId } : outcome.refusal;
+    if (modelCall && params.modelId && account.profileId && refusesModel(refusal)) {
+      // The account no longer counts as offering the model for a harness's start; the walk's own answer is unchanged.
+      recordModelRefusedByAccount({
+        provider,
+        modelId: params.modelId,
+        profileId: account.profileId,
+        kind: "not_found",
+      });
+    }
     // Every refused send is logged where it is handled: status, where it went and the account, never the body or the
     // key (T-1206: refused calls left no line, so a key sent to the wrong host could not be ruled in or out).
     log.warn(
@@ -152,6 +203,7 @@ export async function attemptAccounts<T>(params: {
               profileId: account.profileId,
               modelId,
               until: classified.retryAt,
+              ...(classified.trace.retryAfterSec !== undefined ? { untilGiven: true } : {}),
               reason: classified.reason,
               traceId: classified.trace.traceId,
               upstreamError: classified.trace.upstreamError,
@@ -165,6 +217,7 @@ export async function attemptAccounts<T>(params: {
             const updatedStats = applyModelCooldownUpdate(walk.store.usageStats?.[account.profileId], {
               modelId,
               until: classified.retryAt,
+              ...(classified.trace.retryAfterSec !== undefined ? { untilGiven: true } : {}),
               reason: classified.reason,
               traceId: classified.trace.traceId,
               upstreamError: classified.trace.upstreamError,
@@ -177,7 +230,7 @@ export async function attemptAccounts<T>(params: {
         }
         lastWasLimit = true;
         const stay = account.profileId
-          ? pool.limitMet(account.profileId, { until: classified.retryAt, reason: classified.reason })
+          ? pool.limitMet(account.profileId, { until: classified.retryAt, reason: classified.reason, modelId })
           : undefined;
         if (stay) {
           return await answer(stay.answer);
@@ -207,7 +260,10 @@ export async function attemptAccounts<T>(params: {
       // The router is resting the account after a provider overload. No limit, so nothing is recorded, but a harness
       // set to wait stays on its account as it does at one, and is answered with this refusal.
       if (classified.kind === "upstream_error" && classified.pausedUntil !== undefined) {
-        if (account.profileId && pool.limitMet(account.profileId, undefined)) {
+        if (modelCall && account.profileId) {
+          noteAccountResting({ profileId: account.profileId, modelId, until: classified.pausedUntil, now });
+        }
+        if (account.profileId && pool.limitMet(account.profileId, undefined, "paused")) {
           return { refusal };
         }
         walk.liftRestriction();
@@ -244,6 +300,10 @@ export async function attemptAccounts<T>(params: {
             now,
           })
         : undefined;
+    if (stated.kind === "model") {
+      // A limit on one model rests nothing, so the walk can't read it off the account.
+      walk.releaseHoldAtLimit?.();
+    }
     const stay = account.profileId && lastWasLimit ? pool.limitMet(account.profileId, rest) : undefined;
     if (stay) {
       return await answer(stay.answer);
@@ -261,4 +321,9 @@ export async function attemptAccounts<T>(params: {
     }
     log.debug?.(`${refusal.status} from ${provider} on one account, trying the next`);
   }
+}
+
+/** A refusal of the model itself, by the same reading chat gives it (`classifyFailoverReasonFromHttpStatus`). */
+function refusesModel(refusal: Refusal): boolean {
+  return isModelRefusalReason(classifyFailoverReasonFromHttpStatus(refusal.status, refusal.body));
 }

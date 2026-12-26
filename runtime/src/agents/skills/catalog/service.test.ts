@@ -19,7 +19,9 @@ async function writeSkill(rootDir: string, name: string, body = "does things", n
   const d = path.join(rootDir, name);
   await fsp.mkdir(d, { recursive: true });
   await fsp.writeFile(path.join(d, "SKILL.md"), `---\nname: ${name}\ndescription: "${body}"\n---\n${body}\n`);
-  if (notes) await fsp.writeFile(path.join(d, "NOTES.md"), notes);
+  if (notes) {
+    await fsp.writeFile(path.join(d, "NOTES.md"), notes);
+  }
 }
 
 function src(kind: string, sub?: string): SourceId {
@@ -37,7 +39,9 @@ function src(kind: string, sub?: string): SourceId {
 
 async function buildCatalog(sources: SourceId[], opts: { snapshotPath?: string; onChange?: () => void } = {}) {
   const cat = new SkillCatalog(opts);
-  for (const s of sources) cat.registerSource(s);
+  for (const s of sources) {
+    cat.registerSource(s);
+  }
   await cat.buildAll();
   return cat;
 }
@@ -86,7 +90,7 @@ describe("build + resolve", () => {
       cat2
         .allEntries()
         .map((e) => e.name)
-        .sort(),
+        .toSorted(),
     ).toEqual(["a", "b"]);
   });
 });
@@ -193,7 +197,7 @@ describe("snapshot warm boot", () => {
     cat2.registerSource(bundled);
     cat2.registerSource(custom);
     const { reused, rescanned } = await cat2.loadSnapshotAndValidate();
-    expect(reused.sort()).toEqual(["bundled", "custom"]);
+    expect(reused.toSorted()).toEqual(["bundled", "custom"]);
     expect(rescanned).toEqual([]);
     expect(cat2.resolve("alpha", {})?.description).toBe("a");
     expect(cat2.noteHomesFor("alpha", {})).toHaveLength(0); // bundled notes are not a home

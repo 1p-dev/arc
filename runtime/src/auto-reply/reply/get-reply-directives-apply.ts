@@ -4,11 +4,13 @@ import { enqueueSystemEvent } from "../../infra/system-events.js";
 import type { MsgContext } from "../templating.js";
 import type { ElevatedLevel } from "../thinking.js";
 import type { ReplyPayload } from "../types.js";
+import { canUseBasicChannelCommand } from "./command-gates.js";
 import type { CommandContext } from "./commands-types.js";
 import type { ApplyInlineDirectivesFastLaneParams } from "./directive-handling.params.js";
 import { isDirectiveOnly, type InlineDirectives } from "./directive-handling.parse.js";
-import { clearInlineDirectives } from "./get-reply-directives-utils.js";
+import { clearInlineDirectives, keepBasicChannelDirectives } from "./get-reply-directives-utils.js";
 import type { createModelSelectionState } from "./model-selection.js";
+import { isOperatorsOwnMessage } from "./operators-own-message.js";
 import type { TypingController } from "./typing.js";
 
 type AgentDefaults = NonNullable<PlayerOneConfig["agents"]>["defaults"];
@@ -136,6 +138,11 @@ export async function applyInlineDirectiveOverrides(params: {
     allowedModelCatalog: modelState.allowedModelCatalog,
     resetModelOverride: modelState.resetModelOverride,
   };
+  const fromOperator = isOperatorsOwnMessage({
+    senderIsOwner: command.senderIsOwner,
+    ownerAuthoritySource: command.ownerAuthoritySource,
+    ...(ctx.InputProvenance ? { inputProvenance: ctx.InputProvenance } : {}),
+  });
   const accountChat = { forOwner: command.senderIsOwner, sessionKey, isGroup, chatType: sessionEntry.chatType };
   const createDirectiveHandlingBase = () => ({
     cfg,
@@ -158,6 +165,7 @@ export async function applyInlineDirectiveOverrides(params: {
     initialModelLabel,
     formatModelSwitchEvent,
     ...(modelRefusalRequestId ? { modelRefusalRequestId } : {}),
+    fromOperator,
   });
 
   let directiveAck: ReplyPayload | undefined;
@@ -169,8 +177,11 @@ export async function applyInlineDirectiveOverrides(params: {
     });
   }
 
+  const allowBasicCommands = canUseBasicChannelCommand(command);
   if (!command.isAuthorizedSender) {
-    directives = clearInlineDirectives(directives.cleaned);
+    directives = allowBasicCommands
+      ? keepBasicChannelDirectives(directives, { allowStatusDirective: allowTextCommands })
+      : clearInlineDirectives(directives.cleaned);
   }
 
   const hasAnyDirective =
@@ -204,7 +215,7 @@ export async function applyInlineDirectiveOverrides(params: {
       isGroup,
     })
   ) {
-    if (!command.isAuthorizedSender) {
+    if (!allowBasicCommands) {
       typing.cleanup();
       return { kind: "reply", reply: undefined };
     }
@@ -238,7 +249,7 @@ export async function applyInlineDirectiveOverrides(params: {
       isGroup,
     });
     let statusReply: ReplyPayload | undefined;
-    if (directives.hasStatusDirective && allowTextCommands && command.isAuthorizedSender) {
+    if (directives.hasStatusDirective && allowTextCommands && allowBasicCommands) {
       const { buildStatusReply } = await loadCommandsStatus();
       statusReply = await buildStatusReply({
         cfg,
@@ -298,6 +309,7 @@ export async function applyInlineDirectiveOverrides(params: {
       model,
       initialModelLabel,
       formatModelSwitchEvent,
+      fromOperator,
       agentCfg,
       modelState: {
         resolveDefaultThinkingLevel: modelState.resolveDefaultThinkingLevel,

@@ -223,7 +223,7 @@ const entries: SubCliEntry[] = [
   },
   {
     name: "plugins",
-    description: "Manage Player One plugins and extensions",
+    description: "Manage Arc plugins and extensions",
     hasSubcommands: true,
     register: async (program) => {
       const mod = await import("../plugins-cli.js");
@@ -282,7 +282,7 @@ const entries: SubCliEntry[] = [
   },
   {
     name: "update",
-    description: "Update Player One and inspect update channel status",
+    description: "Update Arc and inspect update channel status",
     hasSubcommands: true,
     register: async (program) => {
       const mod = await import("../update-cli.js");

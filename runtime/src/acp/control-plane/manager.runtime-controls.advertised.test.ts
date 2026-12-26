@@ -1,10 +1,17 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fixtureModel, useFixtureCatalogue } from "../../../test/helpers/models.js";
+import { recheckAuthSingleStoreEnabled } from "../../agents/auth-profiles/paths.js";
+import { clearRuntimeAuthProfileStoreSnapshots, saveAuthProfileStore } from "../../agents/auth-profiles/store.js";
 import {
   forgetOwnOfferedModelsForTest,
   rememberOwnOfferedModels,
 } from "../../agents/harness-chat-model/own-offered-models.js";
 import type { HarnessRoute } from "../../agents/harness-model.js";
+import { recordRemovedAccounts } from "../../agents/routing/removed-accounts.js";
+import { setRoutingDbPathForTests } from "../../agents/routing/store.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { AcpRuntimeError } from "../runtime/errors.js";
 import type { AcpRuntime, AcpRuntimeStatus } from "../runtime/types.js";
@@ -22,8 +29,12 @@ vi.mock("../../agents/harness-model.js", async (importOriginal) => ({
   resolveHarnessRoute: () => route.next,
 }));
 
-const { applyManagerRuntimeControls, chooseSessionHarnessModel, verifyOwnSignInPinnedModel } =
-  await import("./manager.runtime-controls.js");
+const {
+  applyManagerRuntimeControls,
+  chooseSessionHarnessModel,
+  verifyHarnessModelAccountNotRemoved,
+  verifyOwnSignInPinnedModel,
+} = await import("./manager.runtime-controls.js");
 
 type StatusReply = AcpRuntimeStatus | Error | "no-status";
 
@@ -127,14 +138,15 @@ describe("applyManagerRuntimeControls picks the model from what the agent advert
     );
   });
 
-  it("treats the session's own model as a pin", async () => {
-    const { sentModel, result } = await apply(
-      "codex",
-      { availableModels: [top().id], currentModel: top().id },
-      { runtimeOptions: { model: mid().ref } },
-    );
-    expect(sentModel).toBeUndefined();
-    expect(result.modelNotice).toContain("the model pinned for it");
+  it("treats a model picked for the session as a pin, and one it only started with as its agent's default", async () => {
+    const status = { availableModels: [top().id], currentModel: top().id };
+    const runtimeOptions = { model: mid().ref };
+    const picked = await apply("codex", status, { runtimeOptions, modelPinned: true });
+    expect(picked.sentModel).toBeUndefined();
+    expect(picked.result.modelNotice).toContain("the model pinned for it");
+    const started = await apply("codex", status, { runtimeOptions });
+    expect(started.sentModel).toBeUndefined();
+    expect(started.result.modelNotice).toContain("this agent's default model");
   });
 
   it("keeps today's behaviour when the status names no models", async () => {
@@ -325,13 +337,43 @@ describe("the model the agent reports as current (old tracker #852 follow-up)", 
     expect(created.getStatus).toHaveBeenCalledTimes(2);
   });
 
-  it("is the agent's own default when it refuses the model sent", async () => {
+  it("is what the agent states after it refuses the model sent, since that may have reopened its session", async () => {
     const top = fixtureModel("l17-top");
     route.next = { model: top.ref, source: "catalogue" };
-    const created = runtimeWithStatuses([{ availableModels: [top.id], currentModel: "cli-model-a" }], true);
+    const created = runtimeWithStatuses(
+      [
+        { availableModels: [top.id], currentModel: "cli-model-a" },
+        { availableModels: [top.id], currentModel: "cli-model-b" },
+      ],
+      true,
+    );
     const result = await run(created);
-    expect(result.currentModel).toBe("cli-model-a");
-    expect(created.getStatus).toHaveBeenCalledTimes(1);
+    expect(result.currentModel).toBe("cli-model-b");
+    expect(result.modelNotice).toBe(`The codex agent couldn't be set to ${top.id}; used its own default, cli-model-b.`);
+    expect(created.getStatus).toHaveBeenCalledTimes(2);
+  });
+
+  it("fails the turn, with no line about a model, when the session never opened", async () => {
+    // Claude Code with no effort set: the model is the only control sent, so nothing after it would fail the turn.
+    const created = createRuntime({ summary: "status=idle" });
+    created.setConfigOption.mockRejectedValue(
+      new AcpRuntimeError("ACP_SESSION_INIT_FAILED", "The harness could not be started."),
+    );
+    const cached = {} as { appliedControlSignature?: string };
+    await expect(
+      applyManagerRuntimeControls({
+        cfg,
+        sessionKey: "agent:claude:acp:s-open",
+        runtime: created.runtime,
+        handle: { ...handle, sessionKey: "agent:claude:acp:s-open" },
+        meta: meta("claude", { runtimeOptions: { model: fixtureModel("l17-top").ref } }),
+        getCachedRuntimeState: () => cached as never,
+        platform: "darwin",
+      }),
+    ).rejects.toMatchObject({ code: "ACP_SESSION_INIT_FAILED", message: "The harness could not be started." });
+    expect(created.setConfigOption).toHaveBeenCalledTimes(1);
+    // The next turn sends it again.
+    expect(cached.appliedControlSignature).toBeUndefined();
   });
 
   it("is absent, with no second read, when the agent names no current model", async () => {
@@ -428,7 +470,7 @@ describe("own-sign-in harness explicit model pin verification (T-1214)", () => {
       platform: "linux",
     });
     expect(rowReadLive).not.toHaveBeenCalled();
-    expect(rowRes.modelNotice).toContain("doesn't offer claude-opus-5-5");
+    expect(rowRes.modelNotice).toContain("doesn't offer Claude Opus 5.5");
     expect(rowRes.currentModel).toBe("gemini-4-neon");
 
     // 2. Operator rule route (routed.source === "rule", no meta.modelPinned) stays consistent on setConfigOption rejection.
@@ -444,7 +486,40 @@ describe("own-sign-in harness explicit model pin verification (T-1214)", () => {
       platform: "linux",
     });
     expect(ruled.readLiveModels).toBeUndefined();
-    expect(ruleRes.modelNotice).toBeUndefined();
+    expect(ruleRes.modelNotice).toBe(
+      "Antigravity CLI couldn't be set to Claude Opus 5.5, the model pinned for it; used its own default.",
+    );
+  });
+
+  it("says which model runs when the agent's default is refused on a session that opens as it is sent", async () => {
+    // A first turn: no list and no current model are stated until the first control opens the session.
+    const created = createRuntime("no-status");
+    let open = false;
+    created.setConfigOption.mockImplementation(async (input: { key: string; value: string }) => {
+      open = true;
+      if (input.key === "model") {
+        throw new AcpRuntimeError("ACP_BACKEND_UNSUPPORTED_CONTROL", "Unknown model ID: claude-opus-5-6");
+      }
+    });
+    const getStatus = vi.fn(async () =>
+      open ? { availableModels: ["gemini-4-neon", "claude-opus-5-5"], currentModel: "gemini-4-neon" } : {},
+    );
+    const result = await applyManagerRuntimeControls({
+      cfg,
+      sessionKey: agyHandle.sessionKey,
+      runtime: { ...created.runtime, getStatus } as AcpRuntime,
+      handle: agyHandle,
+      meta: agyMeta({ runtimeOptions: { model: "anthropic/claude-opus-5-6" } }),
+      getCachedRuntimeState: () => null,
+      platform: "linux",
+    });
+    expect(created.setConfigOption).toHaveBeenCalledWith(
+      expect.objectContaining({ key: "model", value: "claude-opus-5-6" }),
+    );
+    expect(result.currentModel).toBe("gemini-4-neon");
+    expect(result.modelNotice).toMatch(
+      /^Antigravity CLI's signed-in account doesn't offer .+, this agent's default model; used its own default, Gemini 4 Neon\.$/,
+    );
   });
 
   it("opens early for an explicit pin and sends it when the signed-in account offers it", async () => {
@@ -571,5 +646,135 @@ describe("own-sign-in harness explicit model pin verification (T-1214)", () => {
       code: "ACP_BACKEND_UNSUPPORTED_CONTROL",
       message: expect.stringContaining("antigravity/claude-opus-5-5"),
     });
+  });
+
+  it("starts nothing and refuses when an Antigravity own-sign-in saved model names a forgotten sign-in with a removal record", async () => {
+    const prevStateDir = process.env.PLAYER_ONE_STATE_DIR;
+    const prevAgentDir = process.env.PLAYER_ONE_AGENT_DIR;
+    const prevSingleStore = process.env.PLAYER_ONE_AUTH_SINGLE_STORE;
+    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "agy-own-signin-removed-"));
+    const tempAgentDir = path.join(tempDir, "agent");
+    fs.mkdirSync(tempAgentDir, { recursive: true });
+    process.env.PLAYER_ONE_STATE_DIR = tempDir;
+    process.env.PLAYER_ONE_AGENT_DIR = tempAgentDir;
+    process.env.PLAYER_ONE_AUTH_SINGLE_STORE = "1";
+    recheckAuthSingleStoreEnabled();
+    setRoutingDbPathForTests(path.join(tempDir, "routing.db"));
+    saveAuthProfileStore({ version: 1, profiles: {} });
+    clearRuntimeAuthProfileStoreSnapshots();
+
+    try {
+      const forgottenSignIn = "google-antigravity:node-old";
+      recordRemovedAccounts([forgottenSignIn], "operator", Date.UTC(2026, 11, 21));
+      const { runtime, readLiveModels, setConfigOption } = agyRuntime({
+        liveLists: [{ availableModels: ["gemini-4-neon", "claude-opus-5-5"], currentModel: "gemini-4-neon" }],
+      });
+
+      const promise = applyManagerRuntimeControls({
+        cfg,
+        sessionKey: agyHandle.sessionKey,
+        runtime,
+        handle: agyHandle,
+        meta: agyMeta({
+          modelPinned: true,
+          runtimeOptions: { model: `antigravity/claude-opus-5-5@${forgottenSignIn}` },
+        }),
+        getCachedRuntimeState: () => null,
+        platform: "linux",
+      });
+
+      await expect(promise).rejects.toThrow(AcpRuntimeError);
+      await expect(promise).rejects.toMatchObject({
+        code: "ACP_BACKEND_UNSUPPORTED_CONTROL",
+        message: expect.stringMatching(
+          /agy-local's chosen model antigravity\/claude-opus-5-5 is on removed .*change it on the agent's page/,
+        ),
+      });
+      expect(readLiveModels).not.toHaveBeenCalled();
+      expect(setConfigOption).not.toHaveBeenCalled();
+    } finally {
+      setRoutingDbPathForTests(null);
+      if (prevStateDir === undefined) {
+        delete process.env.PLAYER_ONE_STATE_DIR;
+      } else {
+        process.env.PLAYER_ONE_STATE_DIR = prevStateDir;
+      }
+      if (prevAgentDir === undefined) {
+        delete process.env.PLAYER_ONE_AGENT_DIR;
+      } else {
+        process.env.PLAYER_ONE_AGENT_DIR = prevAgentDir;
+      }
+      if (prevSingleStore === undefined) {
+        delete process.env.PLAYER_ONE_AUTH_SINGLE_STORE;
+      } else {
+        process.env.PLAYER_ONE_AUTH_SINGLE_STORE = prevSingleStore;
+      }
+      recheckAuthSingleStoreEnabled();
+      clearRuntimeAuthProfileStoreSnapshots();
+      fs.rmSync(tempDir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("verifyHarnessModelAccountNotRemoved", () => {
+  let tempDir = "";
+
+  beforeEach(() => {
+    tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "manager-controls-removed-"));
+    setRoutingDbPathForTests(path.join(tempDir, "routing.db"));
+  });
+
+  afterEach(() => {
+    setRoutingDbPathForTests(null);
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  });
+
+  it("refuses when the chosen model names a removed account with a removal record", () => {
+    const removed = "anthropic:via:cliproxy:a2";
+    recordRemovedAccounts([removed], "operator", Date.UTC(2026, 11, 21));
+    expect(() =>
+      verifyHarnessModelAccountNotRemoved({
+        rawModel: `anthropic/claude-opus-5-5@${removed}`,
+        sessionKey: "agent:coder-x:acp:s1",
+        store: { version: 1, profiles: {} },
+      }),
+    ).toThrow(/coder-x's chosen model anthropic\/claude-opus-5-5 is on removed Claude.*change it on the agent's page/);
+  });
+
+  it("refuses an account its router deleted only where the chat picked it, not on its agent's own model", () => {
+    const deleted = "anthropic:via:cliproxy:a2";
+    recordRemovedAccounts([deleted], "router-dropped", Date.UTC(2026, 0, 5));
+    const check = (pickedForChat: boolean) => () =>
+      verifyHarnessModelAccountNotRemoved({
+        rawModel: `anthropic/claude-opus-5-5@${deleted}`,
+        sessionKey: "agent:coder-x:acp:s1",
+        pickedForChat,
+        store: { version: 1, profiles: {} },
+      });
+    expect(check(true)).toThrow(/is on removed Claude/);
+    expect(check(false)).not.toThrow();
+  });
+
+  it("does not refuse when missing without a removal record, or when present in the store", () => {
+    const profile = "anthropic:via:cliproxy:a2";
+    expect(() =>
+      verifyHarnessModelAccountNotRemoved({
+        rawModel: `anthropic/claude-opus-5-5@${profile}`,
+        sessionKey: "agent:coder-x:acp:s1",
+        store: { version: 1, profiles: {} },
+      }),
+    ).not.toThrow();
+
+    recordRemovedAccounts([profile], "operator", Date.UTC(2026, 11, 21));
+    expect(() =>
+      verifyHarnessModelAccountNotRemoved({
+        rawModel: `anthropic/claude-opus-5-5@${profile}`,
+        sessionKey: "agent:coder-x:acp:s1",
+        store: {
+          version: 1,
+          profiles: { [profile]: { type: "api_key", provider: "anthropic", key: "k" } }, // secret-scan-ok
+        },
+      }),
+    ).not.toThrow();
   });
 });

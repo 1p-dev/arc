@@ -9,6 +9,8 @@
  * connect that succeeded proves nothing about billing.
  */
 
+import { FailoverError, resolveFailoverStatus } from "../../agents/failover-error.js";
+
 export type DictationAccountFailureKind = "credit" | "auth";
 
 const ACCOUNT_FAILURE_CODES: ReadonlyMap<string, DictationAccountFailureKind> = new Map([
@@ -31,4 +33,20 @@ export function dictationAccountFailureKind(code: string): DictationAccountFailu
 /** A plain reason for the operator, e.g. "OpenAI is out of credit". */
 export function dictationAccountFailureText(providerName: string, kind: DictationAccountFailureKind): string {
   return kind === "credit" ? `${providerName} is out of credit or quota` : `${providerName} refused its key`;
+}
+
+/** The failure as the shared account-failure reporter reads it. It carries Arc's words, never the provider's message. */
+export function dictationAccountFailureError(params: {
+  provider: string;
+  providerName: string;
+  profileId: string;
+  kind: DictationAccountFailureKind;
+}): FailoverError {
+  const reason = params.kind === "credit" ? "billing" : "auth";
+  return new FailoverError(dictationAccountFailureText(params.providerName, params.kind), {
+    reason,
+    provider: params.provider,
+    profileId: params.profileId,
+    status: resolveFailoverStatus(reason),
+  });
 }

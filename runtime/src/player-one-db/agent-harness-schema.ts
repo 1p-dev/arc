@@ -75,6 +75,9 @@ export function ensureAgentHarnessSchema(db: DatabaseSync): void {
   if (!present.has("routing_profile")) {
     db.exec("ALTER TABLE agent_harness ADD COLUMN routing_profile TEXT");
   }
+  if (!present.has("routing_profile_set_by")) {
+    db.exec("ALTER TABLE agent_harness ADD COLUMN routing_profile_set_by TEXT");
+  }
   if (!present.has("seat_json")) {
     db.exec("ALTER TABLE agent_harness ADD COLUMN seat_json TEXT");
   }

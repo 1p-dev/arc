@@ -4,6 +4,9 @@
  * harness's chat records the failure itself; a teammate's send was accepted long before the turn failed, so without
  * this its sender, and a lead that did not send it, would hear nothing.
  *
+ * A sender hears of each message of its own. A lead that did not send the input hears that the harness is held once per
+ * window (`held-notice-window.ts`), however many inputs were waiting for it.
+ *
  * A restart's resume is left out: its relay already tells the lead (`agents/acp-spawn-parent-stream.ts`).
  */
 
@@ -12,8 +15,16 @@ import type { SessionEntry } from "../config/sessions.js";
 import { resolveTurnSenderSession } from "../gateway/session-lifecycle-state.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import type { InputProvenance } from "../sessions/input-provenance.js";
+import { cleanTagLabel } from "../sessions/session-label.js";
 import { leadKeyOf } from "../sessions/session-lineage.js";
 import type { TeamChatRunContext } from "../sessions/team-chat.js";
+import { harnessNoticeStamp } from "./harness-notice-stamp.js";
+import {
+  forgetHeldNotices,
+  heldNoticeIsRecent,
+  openHeldNoticeWindow,
+  resetHeldNoticeWindows,
+} from "./held-notice-window.js";
 import { isArcMcpMissingMessage } from "./runtime/arc-mcp-missing.js";
 import { RESUME_HELD_LEAD } from "./runtime/resume-held.js";
 
@@ -29,6 +40,14 @@ export type HeldHarnessTurn = {
   message: string;
 };
 
+/** Pure. The session whose own message this turn was, when another session sent it. */
+function senderOf(turn: Pick<HeldHarnessTurn, "teamChat" | "inputProvenance">): string | undefined {
+  return resolveTurnSenderSession({
+    ...(turn.teamChat ? { teamChat: turn.teamChat } : {}),
+    ...(turn.inputProvenance ? { inputProvenance: turn.inputProvenance } : {}),
+  });
+}
+
 /** Pure. The sessions to tell, in order (the sender, then the lead), each once and never the harness itself. */
 export function heldHarnessTurnAudience(turn: HeldHarnessTurn): string[] {
   const held = turn.message.startsWith(RESUME_HELD_LEAD);
@@ -40,10 +59,7 @@ export function heldHarnessTurnAudience(turn: HeldHarnessTurn): string[] {
   ) {
     return [];
   }
-  const sender = resolveTurnSenderSession({
-    ...(turn.teamChat ? { teamChat: turn.teamChat } : {}),
-    ...(turn.inputProvenance ? { inputProvenance: turn.inputProvenance } : {}),
-  });
+  const sender = senderOf(turn);
   const lead = typeof turn.entry?.spawnedBy === "string" ? turn.entry.spawnedBy.trim() : "";
   const self = turn.sessionKey.trim().toLowerCase();
   const seen = new Set<string>();
@@ -57,27 +73,51 @@ export function heldHarnessTurnAudience(turn: HeldHarnessTurn): string[] {
   });
 }
 
+/** What a lead that did not send the message is told besides: the notices it will not get. */
+const LEAD_NOTICE_REST =
+  " Anything else sent to it may fail the same way; while it does, you hear of it again after ten minutes at the earliest.";
+
 export async function tellOfHeldHarnessTurn(
   turn: HeldHarnessTurn,
-  deps: { deliver?: typeof deliverSystemSessionInput } = {},
+  deps: { deliver?: typeof deliverSystemSessionInput; now?: () => number } = {},
 ): Promise<number> {
   const deliver = deps.deliver ?? deliverSystemSessionInput;
-  const name = turn.entry?.label?.trim() || turn.sessionKey;
+  const now = (deps.now ?? Date.now)();
+  const name = cleanTagLabel(turn.entry?.label) || turn.sessionKey;
+  const held = turn.message.startsWith(RESUME_HELD_LEAD);
+  const text = held
+    ? `${name} did not get the message: its harness session is held because it could not be resumed. Nothing was started fresh and its session is kept. Check its chat (${turn.sessionKey}) for the error.`
+    : `${name} did not get the message: Arc's MCP did not attach to its harness session. Check its chat (${turn.sessionKey}) for details.`;
+  const senderSlot = slot(senderOf(turn) ?? "");
   let told = 0;
   for (const target of heldHarnessTurnAudience(turn)) {
+    const notice = { harness: turn.sessionKey, target, reason: held ? "held" : "mcp-missing" };
+    const ownMessage = slot(target) === senderSlot;
+    if (!ownMessage && heldNoticeIsRecent(notice, now)) {
+      log.info(`evt=harness-held-notice-recent session=${turn.sessionKey} runId=${turn.runId} to=${target}`);
+      continue;
+    }
+    const closeWindow = openHeldNoticeWindow(notice, now);
     try {
+      const stamp = harnessNoticeStamp({
+        childSessionKey: turn.sessionKey,
+        targetSessionKey: target,
+        runId: turn.runId,
+      });
       await deliver({
         sessionKey: target,
         idempotencyKey: `harness-held:${turn.runId}:${target}`,
         input: {
           kind: "system",
           type: "acp-progress",
-          text: `${name} did not get the message: ${turn.message}`,
+          ...stamp,
+          text: ownMessage ? text : `${text}${LEAD_NOTICE_REST}`,
           data: { event: "error", childSessionKey: turn.sessionKey },
         },
       });
       told += 1;
     } catch (error) {
+      closeWindow();
       log.warn(
         `evt=harness-held-notice-failed session=${turn.sessionKey} to=${target} error=${error instanceof Error ? error.name : "unknown"}`,
       );
@@ -121,13 +161,15 @@ function slot(key: string): string {
   return key.trim().toLowerCase();
 }
 
-/** A turn of the harness left something to read: it is not stuck, so its streak starts again. */
+/** A turn of the harness left something to read: it is neither stuck nor held, so its counts start again. */
 export function noteHarnessTurnOutput(sessionKey: string): void {
   streaks.delete(slot(sessionKey));
+  forgetHeldNotices(sessionKey);
 }
 
 /** Test seam: forget every window and streak. */
 export function resetEmptyHarnessTurnState(): void {
+  resetHeldNoticeWindows();
   senderWindows.clear();
   streaks.clear();
 }
@@ -146,12 +188,9 @@ export async function tellOfEmptyHarnessTurn(
 ): Promise<string[]> {
   const deliver = deps.deliver ?? deliverSystemSessionInput;
   const now = (deps.now ?? Date.now)();
-  const name = turn.entry?.label?.trim() || turn.sessionKey;
+  const name = cleanTagLabel(turn.entry?.label) || turn.sessionKey;
   const self = slot(turn.sessionKey);
-  const sender = resolveTurnSenderSession({
-    ...(turn.teamChat ? { teamChat: turn.teamChat } : {}),
-    ...(turn.inputProvenance ? { inputProvenance: turn.inputProvenance } : {}),
-  });
+  const sender = senderOf(turn);
   // Both maps are swept on every empty turn: a harness whose last turn was empty and that never runs again (stopped,
   // closed, deleted) leaves its streak behind, so each kind of count is kept only up to a day after its last turn.
   for (const [key, streak] of streaks) {
@@ -214,12 +253,18 @@ export async function tellOfEmptyHarnessTurn(
   const told: string[] = [];
   for (const notice of notices) {
     try {
+      const stamp = harnessNoticeStamp({
+        childSessionKey: turn.sessionKey,
+        targetSessionKey: notice.target,
+        runId: turn.runId,
+      });
       await deliver({
         sessionKey: notice.target,
         idempotencyKey: notice.key,
         input: {
           kind: "system",
           type: "acp-progress",
+          ...stamp,
           text: notice.text,
           data: { event: "error", childSessionKey: turn.sessionKey },
         },

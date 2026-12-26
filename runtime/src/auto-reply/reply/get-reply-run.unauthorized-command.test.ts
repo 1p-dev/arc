@@ -40,7 +40,8 @@ vi.mock("../../config/sessions/store.js", () => ({
   upsertSessionStoreEntry: vi.fn(async () => {}),
 }));
 
-vi.mock("../../globals.js", () => ({
+vi.mock("../../globals.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../globals.js")>()),
   logVerbose: vi.fn(),
 }));
 
@@ -50,7 +51,8 @@ vi.mock("../../process/command-queue.js", () => ({
   isCommandLaneCancelled: vi.fn().mockReturnValue(false),
 }));
 
-vi.mock("../../routing/session-key.js", () => ({
+vi.mock("../../routing/session-key.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../routing/session-key.js")>()),
   normalizeMainKey: vi.fn().mockReturnValue("main"),
   normalizeAgentId: vi.fn((id?: string) => id ?? "default"),
 }));

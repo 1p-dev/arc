@@ -1,5 +1,12 @@
 import { randomUUID } from "node:crypto";
 import type { AppendSystemEntryParams } from "../../../gateway/system-entry.js";
+import type {
+  ExecApprovalLimitReset,
+  ExecApprovalTurnOn,
+  LimitResetCardOutcome,
+  TurnOnCardOutcome,
+  TurnOnCardReason,
+} from "../../../infra/exec-approvals.js";
 import { createSubsystemLogger } from "../../../logging/subsystem.js";
 import { createPluginRuntime } from "../../../plugins/runtime/index.js";
 import { type TurnOrigin, turnProvenanceStamp } from "../../../sessions/message-origin.js";
@@ -33,7 +40,18 @@ const log = createSubsystemLogger("agents/take-on-card");
 export { CARD_QUOTE_MAX_CHARS, CardQuotes, rawOf, visibleOnCard } from "./card-text.js";
 
 /** What the card asks: its sentence, for which turn, by which agent. */
-export type TakeOnCardAsk = { id: string; line: string; turn: OperatorDeviceTurn; agentId?: string };
+export type TakeOnCardAsk = {
+  id: string;
+  line: string;
+  turn: OperatorDeviceTurn;
+  agentId?: string;
+  /** What the card draws beside its sentence when it asks to use a provider's limit reset. */
+  limitReset?: ExecApprovalLimitReset;
+  /** Only the operator may approve directly in Arc, never through an app. */
+  operatorOnly?: boolean;
+  /** What the card draws in place of its sentence when it asks to turn a provider or account back on. */
+  turnOn?: ExecApprovalTurnOn;
+};
 
 export type TakeOnCardDeps = {
   /** The operator's answer on the card: true for yes, false for no, null for no answer in time. The exec card by default. */
@@ -64,6 +82,9 @@ async function askOnExecApprovalCard(ask: TakeOnCardAsk): Promise<boolean | null
     ask: "always",
     alwaysAllowPersists: false,
     openCommand: true,
+    ...(ask.limitReset ? { limitReset: ask.limitReset } : {}),
+    ...(ask.operatorOnly === true ? { operatorOnly: true } : {}),
+    ...(ask.turnOn ? { turnOn: ask.turnOn } : {}),
     timeoutMs: DEFAULT_APPROVAL_TIMEOUT_MS,
     ...(ask.agentId ? { agentId: ask.agentId } : {}),
     ...(ask.turn.sessionKey ? { sessionKey: ask.turn.sessionKey } : {}),
@@ -84,7 +105,7 @@ export type TakeOnCardAnswer = "yes" | "no" | "expired" | "busy";
  * wait, so a caller that does not await still holds it.
  */
 export async function raiseTakeOnApprovalCard(
-  ask: { id?: string; line: string; turn: OperatorDeviceTurn; agentId?: string },
+  ask: { id?: string; line: string; turn: OperatorDeviceTurn; agentId?: string; operatorOnly?: boolean },
   deps: TakeOnCardDeps = {},
 ): Promise<TakeOnCardAnswer> {
   const sessionKey = ask.turn.sessionKey?.trim();
@@ -101,6 +122,7 @@ export async function raiseTakeOnApprovalCard(
       line: ask.line,
       turn: ask.turn,
       ...(ask.agentId ? { agentId: ask.agentId } : {}),
+      ...(ask.operatorOnly === true ? { operatorOnly: true } : {}),
     });
     return yes === null ? "expired" : yes ? "yes" : "no";
   } catch {
@@ -129,7 +151,15 @@ export function clearTakeOnCardsForTest(): void {
  */
 
 /** What the asking chat is told once the work has run on the answer. */
-export type TakeOnCardAnswerNote = { event: "completed" | "denied" | "expired"; text: string };
+export type TakeOnCardAnswerNote = {
+  event: "completed" | "denied" | "expired" | "failed";
+  text: string;
+  /** On a card that asked to use a limit reset: what came of it, which `event` alone can't say. */
+  limitResetOutcome?: LimitResetCardOutcome;
+  /** On a card that asked to turn something back on: what came of it, and why a yes turned nothing on. */
+  turnOnOutcome?: TurnOnCardOutcome;
+  turnOnReason?: TurnOnCardReason;
+};
 
 /** The note as a queued system input: the card's lifecycle entry, stamped with the asking turn's origin and jobs. */
 export function takeOnCardNoteInput(params: {
@@ -137,6 +167,13 @@ export function takeOnCardNoteInput(params: {
   line: string;
   event: TakeOnCardAnswerNote["event"];
   text: string;
+  /** On a card that asked to use a limit reset: its details again, since this entry takes the card's place. */
+  limitReset?: ExecApprovalLimitReset;
+  limitResetOutcome?: LimitResetCardOutcome;
+  /** On a card that asked to turn something back on: the same. */
+  turnOn?: ExecApprovalTurnOn;
+  turnOnOutcome?: TurnOnCardOutcome;
+  turnOnReason?: TurnOnCardReason;
   origin?: TurnOrigin;
 }): SessionSystemInput {
   // As every carrier stamps a turn (`turnProvenanceStamp`): a turn the inside rule refused for its marks passes on no
@@ -155,6 +192,11 @@ export function takeOnCardNoteInput(params: {
       approvalId: params.approvalId,
       command: params.line,
       host: "gateway",
+      ...(params.limitReset ? { limitReset: params.limitReset } : {}),
+      ...(params.limitResetOutcome ? { limitResetOutcome: params.limitResetOutcome } : {}),
+      ...(params.turnOn ? { turnOn: params.turnOn } : {}),
+      ...(params.turnOn && params.turnOnOutcome ? { turnOnOutcome: params.turnOnOutcome } : {}),
+      ...(params.turnOn && params.turnOnReason ? { turnOnReason: params.turnOnReason } : {}),
     },
     ...stamp,
   };
@@ -215,7 +257,10 @@ const defaultWaiting: TakeOnCardWaitingStore = {
  * raised) or "expired", and says what the asking chat is told.
  */
 export async function raiseTakeOnCardPending(
-  ask: { line: string; turn: OperatorDeviceTurn; agentId?: string },
+  ask: Omit<TakeOnCardAsk, "id"> & {
+    /** The card's sentence as the asking agent may read it, when that differs (`WaitingTakeOnCard.agentLine`). */
+    agentLine?: string;
+  },
   onAnswer: (answer: "yes" | "no" | "expired") => Promise<TakeOnCardAnswerNote>,
   deps: TakeOnCardPendingDeps = {},
 ): Promise<TakeOnCardPendingResult> {
@@ -249,7 +294,10 @@ export async function raiseTakeOnCardPending(
       sessionKey,
       cardSessionKey: resolveExecApprovalLeadChat(ask.turn) ?? sessionKey,
       line: ask.line,
+      ...(ask.agentLine !== undefined ? { agentLine: ask.agentLine } : {}),
       expiresAtMs: now() + DEFAULT_APPROVAL_TIMEOUT_MS,
+      ...(ask.limitReset ? { limitReset: ask.limitReset } : {}),
+      ...(ask.turnOn ? { turnOn: ask.turnOn } : {}),
       ...stamp,
     });
   } catch (error) {
@@ -270,6 +318,9 @@ export async function raiseTakeOnCardPending(
       line: ask.line,
       turn: ask.turn,
       ...(ask.agentId ? { agentId: ask.agentId } : {}),
+      ...(ask.limitReset ? { limitReset: ask.limitReset } : {}),
+      ...(ask.operatorOnly === true ? { operatorOnly: true } : {}),
+      ...(ask.turnOn ? { turnOn: ask.turnOn } : {}),
     });
   } catch (error) {
     answered = Promise.reject(error);
@@ -282,7 +333,18 @@ export async function raiseTakeOnCardPending(
     .then((answer) => {
       // Answered: the chat may ask again while the work runs.
       cardsWaiting.delete(sessionKey);
-      return tellTakeOnCardAnswer({ id, sessionKey, line: ask.line, answer, askingOrigin, onAnswer, deps, waiting });
+      return tellTakeOnCardAnswer({
+        id,
+        sessionKey,
+        line: ask.line,
+        ...(ask.limitReset ? { limitReset: ask.limitReset } : {}),
+        ...(ask.turnOn ? { turnOn: ask.turnOn } : {}),
+        answer,
+        askingOrigin,
+        onAnswer,
+        deps,
+        waiting,
+      });
     });
   return { ok: true, approvalId: id };
 }
@@ -291,6 +353,8 @@ async function tellTakeOnCardAnswer(params: {
   id: string;
   sessionKey: string;
   line: string;
+  limitReset?: ExecApprovalLimitReset;
+  turnOn?: ExecApprovalTurnOn;
   answer: "yes" | "no" | "expired";
   askingOrigin: TurnOrigin | undefined;
   onAnswer: (answer: "yes" | "no" | "expired") => Promise<TakeOnCardAnswerNote>;
@@ -314,8 +378,10 @@ async function tellTakeOnCardAnswer(params: {
     }
     if (markFailed) {
       note = {
-        event: "denied",
+        event: "failed",
         text: "The operator said yes on the card, but the card state could not be saved before applying, so nothing was changed. Try again shortly.",
+        // Whether it is on by now isn't known here.
+        turnOnOutcome: "unknown",
       };
     } else {
       try {
@@ -325,11 +391,13 @@ async function tellTakeOnCardAnswer(params: {
           `evt=take-on-card-work-failed session=${sessionKey} error=${error instanceof Error ? error.name : "unknown"}`,
         );
         note = {
-          event: "denied",
+          event: params.answer === "yes" ? "failed" : "denied",
           text:
             params.answer === "yes"
               ? "The operator said yes on the card, but what it asked for failed while being done. Check before you ask again."
               : "The card was answered, and nothing was changed.",
+          // What broke off may have turned it on, or was about to read whether it is.
+          turnOnOutcome: params.answer === "expired" ? "expired" : "unknown",
         };
       }
     }
@@ -339,6 +407,11 @@ async function tellTakeOnCardAnswer(params: {
       line: params.line,
       event: note.event,
       text: note.text,
+      ...(params.limitReset ? { limitReset: params.limitReset } : {}),
+      ...(note.limitResetOutcome ? { limitResetOutcome: note.limitResetOutcome } : {}),
+      ...(params.turnOn ? { turnOn: params.turnOn } : {}),
+      ...(note.turnOnOutcome ? { turnOnOutcome: note.turnOnOutcome } : {}),
+      ...(note.turnOnReason ? { turnOnReason: note.turnOnReason } : {}),
       ...(params.askingOrigin ? { origin: params.askingOrigin } : {}),
     });
     // An input with no stamp continues whatever turn the chat had last (`systemInputProvenance`): record it instead.

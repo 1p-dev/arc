@@ -59,3 +59,31 @@ export function clearExecInlineDirectives(directives: InlineDirectives): InlineD
     ...CLEARED_EXEC_FIELDS,
   };
 }
+
+export function isReadOnlyModelDirective(
+  directives: Pick<InlineDirectives, "hasModelDirective" | "rawModelDirective" | "rawModelProfile">,
+): boolean {
+  if (!directives.hasModelDirective || directives.rawModelProfile) {
+    return false;
+  }
+  const raw = directives.rawModelDirective?.trim().toLowerCase();
+  return !raw || raw === "status" || raw === "list";
+}
+
+export function keepBasicChannelDirectives(
+  directives: InlineDirectives,
+  opts: { allowStatusDirective: boolean },
+): InlineDirectives {
+  const cleared = clearInlineDirectives(directives.cleaned);
+  const keepModel = isReadOnlyModelDirective(directives);
+  return {
+    ...cleared,
+    ...(opts.allowStatusDirective && directives.hasStatusDirective ? { hasStatusDirective: true } : {}),
+    ...(keepModel
+      ? {
+          hasModelDirective: true,
+          rawModelDirective: directives.rawModelDirective,
+        }
+      : {}),
+  };
+}

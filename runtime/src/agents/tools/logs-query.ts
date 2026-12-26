@@ -3,6 +3,7 @@
 // tool only parses records, applies diagnostic filters, and bounds its output.
 
 import { textFromUnknown } from "../../shared/unknown-text.js";
+import { type LogEvent, readLogEvent } from "./logs-query-event.js";
 import { toolErrorResult } from "./registry/tool-result.js";
 import { LogsQueryInput } from "./registry/tool-schemas.js";
 
@@ -26,7 +27,6 @@ const MAX_RESULT_BYTES = 256 * 1024;
 const MAX_MESSAGE_CHARS = 4_096;
 const MAX_RAW_CHARS = 2_048;
 const MAX_FIELD_VALUE_CHARS = 1_024;
-const MAX_CUSTOM_FIELDS = 24;
 
 type LogLevel = "trace" | "debug" | "info" | "warn" | "error" | "fatal" | "unknown";
 
@@ -129,52 +129,6 @@ function parseTimePoint(input: unknown, nowMs: number): number | null {
   return sinceMs;
 }
 
-/** Parse the key=value shape emitted by createTaggedLogger. */
-function parseKv(body: string): { kv: Record<string, string>; trailing: string } {
-  const kv: Record<string, string> = {};
-  let i = 0;
-  while (i < body.length) {
-    while (i < body.length && body[i] === " ") {
-      i += 1;
-    }
-    const keyStart = i;
-    while (i < body.length && body[i] !== "=" && body[i] !== " ") {
-      i += 1;
-    }
-    if (i >= body.length || body[i] !== "=") {
-      return { kv, trailing: body.slice(keyStart).trim() };
-    }
-    const key = body.slice(keyStart, i);
-    i += 1;
-    let value = "";
-    if (body[i] === '"') {
-      i += 1;
-      while (i < body.length && body[i] !== '"') {
-        if (body[i] === "\\" && i + 1 < body.length) {
-          value += body[i + 1];
-          i += 2;
-        } else {
-          value += body[i] ?? "";
-          i += 1;
-        }
-      }
-      if (body[i] === '"') {
-        i += 1;
-      }
-    } else {
-      const valueStart = i;
-      while (i < body.length && body[i] !== " ") {
-        i += 1;
-      }
-      value = body.slice(valueStart, i);
-    }
-    if (key) {
-      kv[key] = value;
-    }
-  }
-  return { kv, trailing: "" };
-}
-
 function parseContext(value: unknown): { subsystem?: string; module?: string } {
   if (typeof value !== "string") {
     return {};
@@ -241,7 +195,7 @@ function parseOuterLine(rawOuter: string, readerTime: string): ParsedLine | null
     .filter((key) => /^\d+$/.test(key))
     .toSorted((a, b) => Number(a) - Number(b));
   const rendered: string[] = [];
-  let taggedRaw: string | undefined;
+  let event: LogEvent | undefined;
   for (const key of numericKeys) {
     const value = outer[key];
     if (key === "0" && (contextFromZero.subsystem || contextFromZero.module)) {
@@ -252,62 +206,27 @@ function parseOuterLine(rawOuter: string, readerTime: string): ParsedLine | null
       continue;
     }
     rendered.push(part);
-    if (!taggedRaw && /^\[[^\]]+\]\s+lvl=/.test(part)) {
-      taggedRaw = part;
-    }
+    event ??= readLogEvent(value);
   }
 
   const generalMessage = rendered.length > 0 ? rendered.join(" ") : undefined;
-  let level = normaliseLevel(meta?.logLevelName ?? meta?.level);
-  let component: string | undefined;
-  let evt: string | undefined;
-  let job: string | undefined;
-  let run: string | undefined;
-  let task: string | undefined;
-  let session: string | undefined;
-  let fields: Record<string, string> = {};
-  let message = generalMessage;
-
-  if (taggedRaw) {
-    const match = taggedRaw.match(/^\[([^\]]+)\]\s+(.*)$/);
-    if (match) {
-      component = match[1];
-      const { kv, trailing } = parseKv(match[2] ?? "");
-      if (kv.evt) {
-        evt = kv.evt;
-        job = kv.job;
-        run = kv.run;
-        task = kv.task;
-        session = kv.session;
-        const taggedLevel = normaliseLevel(kv.lvl);
-        if (taggedLevel !== "unknown") {
-          level = taggedLevel;
-        }
-        const wellKnown = new Set(["lvl", "evt", "job", "run", "task", "session"]);
-        fields = Object.fromEntries(
-          Object.entries(kv)
-            .filter(([key]) => !wellKnown.has(key))
-            .slice(0, MAX_CUSTOM_FIELDS)
-            .map(([key, value]) => [key, truncate(value, MAX_FIELD_VALUE_CHARS)]),
-        );
-        message = trailing || generalMessage;
-      } else {
-        component = undefined;
-      }
-    }
-  }
-
-  const raw = taggedRaw ?? generalMessage ?? rawOuter;
+  const eventLevel = normaliseLevel(event?.level);
+  const level = eventLevel === "unknown" ? normaliseLevel(meta?.logLevelName ?? meta?.level) : eventLevel;
+  const fields = Object.fromEntries(
+    Object.entries(event?.fields ?? {}).map(([key, value]) => [key, truncate(value, MAX_FIELD_VALUE_CHARS)]),
+  );
+  const message = event?.text || generalMessage;
+  const raw = event?.line ?? generalMessage ?? rawOuter;
   return {
     ts: new Date(timestampMs).toISOString(),
     level,
     subsystem,
-    component,
-    evt,
-    job,
-    run,
-    task,
-    session,
+    component: event?.component,
+    evt: event?.evt,
+    job: event?.job,
+    run: event?.run,
+    task: event?.task,
+    session: event?.session,
     fields,
     message: message ? truncate(message, MAX_MESSAGE_CHARS) : undefined,
     raw: truncate(raw, MAX_RAW_CHARS),
@@ -327,8 +246,16 @@ function matchesId(filter: string | undefined, value: string | undefined): boole
   return wanted === actual || (wanted.length >= 8 && actual.length >= 8 && wanted.slice(0, 8) === actual.slice(0, 8));
 }
 
+/** A component is a line's bracketed tag, its subsystem, or a whole part of the subsystem's path (`idle` in `compaction/idle`). */
+function matchesComponent(filter: string | undefined, line: ParsedLine): boolean {
+  if (!filter) {
+    return true;
+  }
+  return line.component === filter || `/${line.subsystem ?? ""}/`.includes(`/${filter}/`);
+}
+
 function applyFilters(line: ParsedLine, filters: Filters): boolean {
-  if (filters.component && line.component !== filters.component && line.subsystem !== filters.component) {
+  if (!matchesComponent(filters.component, line)) {
     return false;
   }
   if (filters.evt && line.evt !== filters.evt) {
@@ -361,7 +288,7 @@ export function createLogsQueryTool(dependencies: LogsQueryDependencies) {
     name: "logs_query",
     label: "Query System Logs",
     description:
-      "Query current or historical ranges from the same bounded Arc runtime and plugin log source shown on the System Logs page. Filter by level or subsystem/component, and narrow tagged plugin records by job, run, task, or event. The scan is bounded: when scan.rangeStartReached is false the read stopped short of since, note says where (scan.reachedBackTo), and setting until there pages further back.",
+      "Query current or historical ranges from the same bounded Arc runtime and plugin log source shown on the System Logs page. Filter by level or subsystem/component, and narrow event records by event, job, run, or task. The scan is bounded: when scan.rangeStartReached is false the read stopped short of since, note says where (scan.reachedBackTo), and setting until there pages further back.",
     parameters: LogsQueryInput,
     async execute(_id: string, params: Record<string, unknown>) {
       const nowMs = resolveNow(dependencies.now);

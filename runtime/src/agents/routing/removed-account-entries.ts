@@ -2,8 +2,8 @@
  * Routing entries that name a removed account by `@profile` (Use in Arc, T-1206, plan section 05, "A rule row whose
  * named account is removed"). When the operator removes an account, every routing rule, named list and the default
  * chain loses its `@profile` entries for that account, right after the credential store's own write and outside its
- * lock. A router sync that stops listing an account edits nothing (a router may drop one for a moment): the boot pass
- * cleans entries whose account is still gone. The model flags those entries alone caused ("not in the catalogue") are
+ * lock. The boot pass cleans entries whose account was removed in Arc and is still gone. An account its router stops
+ * listing edits nothing, then or at start. The model flags those entries alone caused ("not in the catalogue") are
  * cleared too.
  *
  * Only a removed account is cleaned. An entry naming an account switched off in Arc stays as written, and compile skips
@@ -14,6 +14,7 @@
  */
 
 import { splitTrailingThinkingLevel } from "../../canon/chain-entry.js";
+import { isVirtualAccountProfileId } from "../../canon/machine-sign-in.js";
 import { isPlayerOneTrialProvider } from "../../canon/player-one-plans.js";
 import { readConfigFileSnapshot } from "../../config/config.js";
 import type { ModelRoutingConfig, RoutingListRef } from "../../config/types.model-routing.js";
@@ -26,6 +27,7 @@ import { splitTrailingAuthProfile } from "../model-ref-profile.js";
 import { normalizeProviderId } from "../provider-id.js";
 import { parseVirtualAccountProfileId } from "../providers/virtual-account-adapter.js";
 import { pruneMigrationRedirects, type PruneMigrationRedirectsResult } from "./migration-redirects.js";
+import { isRemovedAccount } from "./removed-accounts.js";
 import {
   clearCatalogueMissFlags,
   deleteProviderModelRows,
@@ -77,7 +79,7 @@ export function upstreamProvidersOfVirtualProfiles(profileIds: readonly string[]
 }
 
 /** The `provider/model` key of a chain entry, as the unavailable flags hold it, or undefined when it names none. */
-function chainEntryModelKey(entry: string): string | undefined {
+export function chainEntryModelKey(entry: string): string | undefined {
   const { ref } = splitTrailingThinkingLevel(entry);
   const model = splitTrailingAuthProfile(ref).model;
   const slash = model.indexOf("/");
@@ -96,16 +98,68 @@ export function withoutEntriesNaming(models: readonly string[], removed: Readonl
   return kept.length === models.length ? undefined : kept;
 }
 
-/** The chain without entries belonging to any provider in `removedProviders`, or undefined when none matches. */
+/**
+ * The chain without fallback (non-first) entries naming any of `removed`, or undefined when none does.
+ * The primary entry at index 0 is kept so compile always sees a removed primary and fails closed.
+ */
+export function withoutFallbackEntriesNaming(
+  models: readonly string[],
+  removed: ReadonlySet<string>,
+): string[] | undefined {
+  const kept = models.filter((entry, index) => {
+    if (index === 0) {
+      return true;
+    }
+    const profile = typeof entry === "string" ? chainEntryProfile(entry) : undefined;
+    return profile === undefined || !removed.has(profile);
+  });
+  return kept.length === models.length ? undefined : kept;
+}
+
+/** Whether a chain's first entry stays in it although its provider was removed. */
+type KeepsFirstEntry = (entry: string) => boolean;
+
+/** Whether the entry at `index` of a chain goes with one of `removedProviders`. */
+function goesWithProvider(
+  entry: string,
+  index: number,
+  removedProviders: ReadonlySet<string>,
+  keepsFirst: KeepsFirstEntry,
+): boolean {
+  const provider = typeof entry === "string" ? chainEntryProvider(entry) : undefined;
+  return provider !== undefined && removedProviders.has(provider) && !(index === 0 && keepsFirst(entry));
+}
+
+/** The chain without entries belonging to any provider in `removedProviders`, or undefined when none goes. */
 export function withoutEntriesForProviders(
   models: readonly string[],
   removedProviders: ReadonlySet<string>,
+  keepsFirst: KeepsFirstEntry = () => false,
 ): string[] | undefined {
-  const kept = models.filter((entry) => {
-    const provider = typeof entry === "string" ? chainEntryProvider(entry) : undefined;
-    return provider === undefined || !removedProviders.has(provider);
-  });
+  const kept = models.filter((entry, index) => !goesWithProvider(entry, index, removedProviders, keepsFirst));
   return kept.length === models.length ? undefined : kept;
+}
+
+/**
+ * The rule for a chain's first entry when its provider is removed: one naming an account with a removal record that is
+ * still missing stays, so compile sees the removed account and the chain refuses instead of going on with its next
+ * entry (`chain-accounts.ts` reads the same facts). A router's account is left out: the move to a router's own accounts
+ * writes such entries by itself, so the entry does not say that anyone chose it.
+ */
+function removedFirstEntryRule(): KeepsFirstEntry {
+  if (!isAuthSingleStoreEnabled()) {
+    return () => false;
+  }
+  let stored: ReadonlySet<string>;
+  try {
+    stored = new Set(Object.keys(ensureAuthProfileStore(undefined, { allowKeychainPrompt: false }).profiles ?? {}));
+  } catch {
+    stored = new Set();
+  }
+  return (entry) => {
+    const profile = chainEntryProfile(entry);
+    return profile !== undefined && !isVirtualAccountProfileId(profile) && isRemovedAccount(profile, stored);
+  };
 }
 
 function modelsOf(ref: RoutingListRef | undefined, lists: ModelRoutingConfig["lists"]): readonly string[] {
@@ -198,30 +252,51 @@ const PRODUCTION_DEPS: RemovedAccountsCleanupDeps = {
 export async function cleanRoutingOfRemovedAccounts(
   removedProfileIds: Iterable<string>,
   deps: RemovedAccountsCleanupDeps = PRODUCTION_DEPS,
+  options?: { keepPrimary?: boolean },
 ): Promise<RemovedAccountsCleanup | undefined> {
   const removed = new Set([...removedProfileIds].map((id) => id.trim()).filter(Boolean));
   if (removed.size === 0) {
     return undefined;
   }
+  const keepPrimary = options?.keepPrimary === true;
+  const stripEntries = (models: readonly string[]) =>
+    keepPrimary ? withoutFallbackEntriesNaming(models, removed) : withoutEntriesNaming(models, removed);
   try {
     const before = deps.readTable();
-    const naming = routingNamingAccounts(before, removed);
-    const named = accountsNamedInRouting(before);
-    const accounts = [...removed].filter((id) => named.has(id));
-    if (accounts.length === 0) {
-      return undefined;
-    }
+    const accountsSet = new Set<string>();
     const deadModels = new Set<string>();
     for (const models of chainsOf(before)) {
-      for (const entry of models) {
+      for (const [index, entry] of models.entries()) {
+        if (keepPrimary && index === 0) {
+          continue;
+        }
         const profile = typeof entry === "string" ? chainEntryProfile(entry) : undefined;
-        const key = profile && removed.has(profile) ? chainEntryModelKey(entry) : undefined;
-        if (key) {
-          deadModels.add(key);
+        if (profile && removed.has(profile)) {
+          accountsSet.add(profile);
+          const key = chainEntryModelKey(entry);
+          if (key) {
+            deadModels.add(key);
+          }
         }
       }
     }
-    const chains = await deps.rewriteChains((models) => withoutEntriesNaming(models, removed));
+    const accounts = [...accountsSet];
+    if (accounts.length === 0) {
+      return undefined;
+    }
+    const names = (models: readonly string[]) =>
+      models.some((entry, index) => {
+        if (keepPrimary && index === 0) {
+          return false;
+        }
+        const profile = typeof entry === "string" ? chainEntryProfile(entry) : undefined;
+        return profile !== undefined && removed.has(profile);
+      });
+    const naming = {
+      rules: (before.rules ?? []).filter((rule) => names(modelsOf(rule.use, before.lists))).map((rule) => rule.id),
+      defaultChain: names(modelsOf(before.default, before.lists)),
+    };
+    const chains = await deps.rewriteChains(stripEntries);
     // A flag is cleared only for a model no entry left in the table still names: one a live entry names keeps its flag.
     const stillNamed = new Set<string>();
     for (const models of chainsOf(deps.readTable())) {
@@ -244,15 +319,16 @@ export async function cleanRoutingOfRemovedAccounts(
 }
 
 /**
- * The boot pass: the same cleanup for every account the routing table names that the credential store no longer holds.
- * Cheap: one table read, and a write only when something is dead. Skipped when the store holds no accounts at all
- * (unreadable, or not yet set up), which would read every named account as removed.
+ * The boot pass: cleans non-primary (fallback) routing entries naming accounts that have a `removed_accounts` record
+ * and are still missing from the credential store (single-store mode only). Primary entries are kept intact so
+ * compile still sees them and fails closed; missing accounts without a removal record (such as a router account a
+ * sync dropped for a moment) are never stripped.
  */
 export async function cleanRoutingOfAccountsNotInStore(
   profileIdsInStore: ReadonlySet<string>,
   deps: RemovedAccountsCleanupDeps = PRODUCTION_DEPS,
 ): Promise<RemovedAccountsCleanup | undefined> {
-  if (profileIdsInStore.size === 0) {
+  if (profileIdsInStore.size === 0 || !isAuthSingleStoreEnabled()) {
     return undefined;
   }
   let named: Set<string>;
@@ -262,13 +338,14 @@ export async function cleanRoutingOfAccountsNotInStore(
     log.warn(`evt=${REMOVED_ACCOUNT_ENTRIES_EVENT}-failed error=${formatErrorMessage(err)}`);
     return undefined;
   }
-  const dead = [...named].filter((id) => !profileIdsInStore.has(id));
-  return dead.length > 0 ? cleanRoutingOfRemovedAccounts(dead, deps) : undefined;
+  const dead = [...named].filter((id) => !profileIdsInStore.has(id) && isRemovedAccount(id, profileIdsInStore));
+  return dead.length > 0 ? cleanRoutingOfRemovedAccounts(dead, deps, { keepPrimary: true }) : undefined;
 }
 
 /**
- * After the operator removed these accounts (`profiles.ts`; never a router sync): clean the routing table of
- * them, leaving any the runtime's store still holds (a removal from another agent's own store). Never throws.
+ * After an account removal (`profiles.ts`): prunes migration redirects for accounts no longer in the store,
+ * leaving routing rules, lists, and the default chain intact so compile sees dead entries and fails closed on
+ * dead primaries. Never throws.
  */
 export async function cleanRoutingAfterAccountsRemoved(
   removedProfileIds: readonly string[],
@@ -289,7 +366,6 @@ export async function cleanRoutingAfterAccountsRemoved(
     if (actuallyRemoved.length === 0) {
       return undefined;
     }
-    const cleaned = await cleanRoutingOfRemovedAccounts(actuallyRemoved, deps);
     // Disconnect-time only (never boot): drop migration redirects targeting or scoped to removed accounts.
     try {
       const pruned = pruneMigrationRedirects({
@@ -304,14 +380,7 @@ export async function cleanRoutingAfterAccountsRemoved(
     } catch (err) {
       log.warn(`evt=${REMOVED_ACCOUNT_ENTRIES_EVENT}-redirects-failed error=${formatErrorMessage(err)}`);
     }
-    if (cleaned && routingCleanedListener) {
-      try {
-        await routingCleanedListener(cleaned);
-      } catch (err) {
-        log.warn(`evt=${REMOVED_ACCOUNT_ENTRIES_EVENT}-unannounced error=${formatErrorMessage(err)}`);
-      }
-    }
-    return cleaned;
+    return undefined;
   } catch (err) {
     log.warn(`evt=${REMOVED_ACCOUNT_ENTRIES_EVENT}-failed error=${formatErrorMessage(err)}`);
     return undefined;
@@ -321,12 +390,8 @@ export async function cleanRoutingAfterAccountsRemoved(
 /** Told of each cleanup after a removal, so the operator hears which rules changed (the gateway's bell notice). */
 export type RoutingCleanedListener = (cleaned: RemovedAccountsCleanup) => void | Promise<void>;
 
-let routingCleanedListener: RoutingCleanedListener | undefined;
-
-/** Set (or, with none, clear) who is told of each cleanup after a removal. The gateway sets it at boot. */
-export function setRoutingCleanedListener(listener?: RoutingCleanedListener): void {
-  routingCleanedListener = listener;
-}
+/** Set (or, with none, clear) who is told of each cleanup after a removal. No-op since removal no longer strips rules. */
+export function setRoutingCleanedListener(_listener?: RoutingCleanedListener): void {}
 
 export type RemovedProviderCleanup = {
   /** Normalized provider ids whose rows were cleaned. */
@@ -354,18 +419,17 @@ const PROVIDER_PRODUCTION_DEPS: RemovedProviderCleanupDeps = {
   deleteModelRows: deleteProviderModelRows,
 };
 
+/** The rules, and whether the default chain, that lose an entry with these providers. */
 function routingNamingProviders(
   table: ModelRoutingConfig,
   providerIds: ReadonlySet<string>,
+  keepsFirst: KeepsFirstEntry,
 ): { rules: string[]; defaultChain: boolean } {
   if (providerIds.size === 0) {
     return { rules: [], defaultChain: false };
   }
   const names = (models: readonly string[]) =>
-    models.some((entry) => {
-      const provider = typeof entry === "string" ? chainEntryProvider(entry) : undefined;
-      return provider !== undefined && providerIds.has(provider);
-    });
+    models.some((entry, index) => goesWithProvider(entry, index, providerIds, keepsFirst));
   return {
     rules: (table.rules ?? []).filter((rule) => names(modelsOf(rule.use, table.lists))).map((rule) => rule.id),
     defaultChain: names(modelsOf(table.default, table.lists)),
@@ -375,7 +439,8 @@ function routingNamingProviders(
 /**
  * Remove every routing-table entry (`default`, `rules`, `lists`) belonging to a removed provider, clear its
  * "not in the catalogue" flags, and (unless `preserveModelSwitches` is set) delete its `routing_model_switches` and
- * `routing_kind_order` rows (T-1207-provider-delete-leaves-model-rows, T-1209).
+ * `routing_kind_order` rows (T-1207-provider-delete-leaves-model-rows, T-1209). A chain's first entry that names a
+ * removed account stays, and counts as unchanged ({@link removedFirstEntryRule}).
  *
  * Triggered ONLY by an operator-initiated removal of a provider or its last account (`providers.delete`, last-account
  * `onboard.auth.remove`, or `removePlanAccounts` after Allow). Never called by router sync, cooldowns, or boot.
@@ -400,19 +465,21 @@ export async function cleanRoutingOfRemovedProvider(
   }
   try {
     const before = deps.readTable();
-    const naming = routingNamingProviders(before, removed);
+    const keepsFirst = removedFirstEntryRule();
+    const naming = routingNamingProviders(before, removed, keepsFirst);
     const deadModels = new Set<string>();
     for (const models of chainsOf(before)) {
-      for (const entry of models) {
-        const provider = typeof entry === "string" ? chainEntryProvider(entry) : undefined;
-        const key = provider && removed.has(provider) ? chainEntryModelKey(entry) : undefined;
+      for (const [index, entry] of models.entries()) {
+        const key = goesWithProvider(entry, index, removed, keepsFirst) ? chainEntryModelKey(entry) : undefined;
         if (key) {
           deadModels.add(key);
         }
       }
     }
     const chains =
-      deadModels.size > 0 ? await deps.rewriteChains((models) => withoutEntriesForProviders(models, removed)) : 0;
+      deadModels.size > 0
+        ? await deps.rewriteChains((models) => withoutEntriesForProviders(models, removed, keepsFirst))
+        : 0;
     const stillNamed = new Set<string>();
     if (deadModels.size > 0) {
       for (const models of chainsOf(deps.readTable())) {

@@ -10,6 +10,7 @@ import { VaultAccessDeniedError, VaultItemInUseError } from "../../vault/service
 import type { VaultAction, VaultAuthorizationContext, VaultGrant, VaultStoredItem } from "../../vault/types.js";
 import { toolCallConfirmOf } from "../confirm/call.js";
 import { factsConfirm } from "../confirm/facts-confirm.js";
+import { SHARE_MEMBER_IN_TURN, shareMemberWordsInTurn } from "../share-member-turn.js";
 import { parseRef, vaultRef } from "./oc-vault-tool.params.js";
 import {
   agentDisplayName,
@@ -35,7 +36,8 @@ import {
  * - and either the agent really made the item and still holds `delete` on it (`madeByThisAgent`), or this exact turn is
  *   the operator's own message in their own chat (`currentTurnCarriesOperatorAuthority`, the predicate that settles a
  *   held question) and the item is in this chat's own project. That second path runs with the agent's own context
- *   plus `operator: true`, the Vault policy's operator branch, so the audit row still names the agent.
+ *   plus `operator: true`, the Vault policy's operator branch, so the audit row still names the agent;
+ * - and never in a turn a share member's words have joined (`agents/share-member-turn.ts`), whoever made the item.
  *
  * The first call answers `confirm_required`, naming the item and everything that still uses it or has access to it.
  * The same call again with the token and a reason deletes it, forced past the references it was shown, and the
@@ -50,6 +52,8 @@ const AGENT_IMPORT_SOURCE_TYPE = "agent-import";
 /** The turn's facts a delete is judged by, all server-side (the tool factory's context). */
 export type VaultDeleteTurnFacts = HeldAnswerOwnerContext & {
   runId?: unknown;
+  /** The session the calling turn runs in. */
+  sessionId?: unknown;
   sandboxed?: unknown;
   operatorDeviceTurn?: OperatorDeviceTurn;
 };
@@ -66,6 +70,9 @@ export type VaultDeleteDependencies = {
 const NOTHING_DELETED = "Nothing was deleted.";
 const NOT_YOURS =
   "An agent deletes only a Vault item it made itself, or one the operator names in their own chat, on their own turn. Ask the operator.";
+const SHARE_MEMBER =
+  "What a member of a share sent has joined this turn, so no Vault item is deleted for the rest of it. Tell the " +
+  "operator now: they can ask again in their next message, or delete the item themselves on the Vault page.";
 const MAX_LISTED = 20;
 
 function refusal(reason: string, message: string) {
@@ -131,6 +138,9 @@ export async function deleteVaultItem(
       "owner_only",
       `Only the operator's own chats and the agents working for them delete Vault items, and ${describeOperatorDeviceDenial(denial)}.`,
     );
+  }
+  if (shareMemberWordsInTurn(nonEmpty(context.sessionId))) {
+    return refusal(SHARE_MEMBER_IN_TURN.code, SHARE_MEMBER);
   }
   const ref = parseRef(raw.ref);
   if (!ref) {

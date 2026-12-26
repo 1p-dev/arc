@@ -11,6 +11,8 @@ export type AgentWaitTerminalSnapshot = {
   cooldownResetAt?: number;
   /** The code of the error that ended the run (`AgentRunSnapshot.errorCode`). */
   errorCode?: string;
+  /** True when the failure came from a structured model failure with owner-only detail. */
+  ownerFailure?: boolean;
 };
 
 const AGENT_WAITERS_BY_RUN_ID = new Map<string, Set<() => void>>();
@@ -114,6 +116,7 @@ export function readTerminalSnapshotFromDedupeEntry(entry: DedupeEntry): AgentWa
       ...(failoverReason ? { failoverReason } : {}),
       ...(cooldownResetAt !== undefined && cooldownResetAt > 0 ? { cooldownResetAt } : {}),
       ...(typeof payload?.errorCode === "string" ? { errorCode: payload.errorCode } : {}),
+      ...(entry.ownerFailure === true ? { ownerFailure: true } : {}),
     };
   }
   return null;

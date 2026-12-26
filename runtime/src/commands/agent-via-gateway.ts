@@ -1,5 +1,7 @@
+import { randomUUID } from "node:crypto";
 import { resolveSendableOutboundReplyParts } from "player-one/plugin-sdk/reply-payload";
 import { listAgentIds } from "../agents/agent-scope.js";
+import { markCliOwnerRun } from "../agents/cli-owner-runs.js";
 import { formatCliCommand } from "../cli/command-format.js";
 import type { CliDeps } from "../cli/deps.js";
 import { withProgress } from "../cli/progress.js";
@@ -177,13 +179,31 @@ export async function agentCliCommand(opts: AgentCliOpts, runtime: RuntimeEnv, d
     printReply: true,
   };
   if (opts.local === true) {
-    return await agentCommand(localOpts, runtime, deps);
+    return await agentCommandTypedHere(localOpts, runtime, deps);
   }
 
   try {
     return await agentViaGatewayCommand(opts, runtime);
   } catch (err) {
     runtime.error?.(`Gateway agent failed; falling back to embedded: ${String(err)}`);
-    return await agentCommand(localOpts, runtime, deps);
+    return await agentCommandTypedHere(localOpts, runtime, deps);
+  }
+}
+
+/**
+ * The command typed on this computer, run here: its run is marked as the owner's for a model that runs as a program
+ * here (`agents/cli-owner-runs.ts`), which nothing else reads.
+ */
+async function agentCommandTypedHere(
+  localOpts: Parameters<typeof agentCommand>[0],
+  runtime: RuntimeEnv,
+  deps: CliDeps | undefined,
+) {
+  const runId = localOpts.runId?.trim() || randomUUID();
+  const release = markCliOwnerRun(runId, { kind: "local-command" });
+  try {
+    return await agentCommand({ ...localOpts, runId }, runtime, deps);
+  } finally {
+    release();
   }
 }

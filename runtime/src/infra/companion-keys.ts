@@ -290,3 +290,28 @@ export async function revokeCompanionKeysForDevice(deviceId: string, baseDir?: s
     return removed;
   });
 }
+
+/**
+ * Drop the renewal keys one person signed in for, on every device but `keepDeviceId`, and name the devices that held
+ * them.
+ */
+export async function revokeCompanionKeysForUser(params: {
+  userId: string;
+  keepDeviceId?: string | null;
+  baseDir?: string;
+}): Promise<string[]> {
+  return await withLock(async () => {
+    const state = await loadState(params.baseDir);
+    const deviceIds = new Set<string>();
+    for (const [digest, record] of Object.entries(state)) {
+      if (record.userId === params.userId && record.deviceId !== params.keepDeviceId) {
+        delete state[digest];
+        deviceIds.add(record.deviceId);
+      }
+    }
+    if (deviceIds.size > 0) {
+      await persistState(state, params.baseDir);
+    }
+    return [...deviceIds];
+  });
+}

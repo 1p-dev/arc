@@ -5,6 +5,7 @@ import {
   type AvailabilityEvaluationInput,
   type AvailabilityReasonCode,
   decideAvailabilityVerdict,
+  explanationWithoutAccountName,
   formatAvailabilityExplanation,
   registerAvailabilityFaultHook,
 } from "./availability-verdict.js";
@@ -422,6 +423,26 @@ describe("canon/availability-verdict", () => {
       if (reason !== "billing_hold") {
         expect(text.toLowerCase()).not.toContain("bill");
       }
+    }
+  });
+});
+
+describe("explanationWithoutAccountName", () => {
+  it("gives a use switch's refusal as its reason only, and changes no other explanation", () => {
+    for (const reason of AVAILABILITY_REASON_CODES) {
+      const words = (reader: { accountName?: string; outside?: boolean }) =>
+        formatAvailabilityExplanation({
+          reason,
+          kind: "chat",
+          provider: "anthropic",
+          modelLabel: "Opus",
+          poolName: "Default Pool",
+          ...reader,
+        });
+      const named = words({ accountName: "Claude (Pat Work)" });
+      const given = explanationWithoutAccountName({ reason, explanation: named });
+      expect(given, reason).toBe(words({ outside: true }));
+      expect(given, reason).not.toMatch(/Pat|Turn it on/u);
     }
   });
 });

@@ -56,6 +56,27 @@ describe("migrated session model-pin lazy redirect", () => {
     expect(persisted?.modelOverride).toBe("gemini-4-neon");
   });
 
+  it("tells the chat, on its row too, when its model leaves a router's plain connection for one of its accounts", async () => {
+    writeMigratedModelRefs({
+      "cliproxy/gemini-4-neon": "google-antigravity/gemini-4-neon@google-antigravity:via:cliproxy:a8",
+    });
+    writeMigratedProfiles({ "cliproxy:a8": "google-antigravity:via:cliproxy:a8" });
+    const storePath = join(tempDir, "sessions.json");
+    const sessionKey = "agent:main:aa:chat-plain";
+    const entry = makeEntry({ providerOverride: "cliproxy", modelOverride: "gemini-4-neon" });
+    await saveSessionStore(storePath, { [sessionKey]: entry });
+    expect(redirectMigratedSessionModelPin({ entry, storePath, sessionKey, hasProfile: () => true })).toBe(true);
+    await settleOffPathEntryWrites();
+    const notice = { oldModel: "cliproxy/gemini-4-neon", newModel: "google-antigravity/gemini-4-neon" };
+    expect(entry.repinNotice).toMatchObject(notice);
+    expect(SessionStore.get(storePath, sessionKey)?.repinNotice).toEqual(entry.repinNotice);
+
+    // The same account under its new id is no move: nothing to tell.
+    const sameAccount = makeEntry({ providerOverride: "cliproxy", modelOverride: "gemini-4-neon@cliproxy:a8" });
+    expect(redirectMigratedSessionModelPin({ entry: sameAccount, hasProfile: () => true })).toBe(true);
+    expect(sameAccount.repinNotice).toBeUndefined();
+  });
+
   it("preserves combined provider/model shape when providerOverride is absent", () => {
     writeMigratedModelRefs({
       "cliproxy/gemini-4-neon-xhigh": "google-antigravity/gemini-4-neon",

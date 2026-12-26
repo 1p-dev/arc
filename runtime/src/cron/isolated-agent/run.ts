@@ -1,3 +1,5 @@
+import { isHarnessSessionRow } from "../../acp/runtime/session-meta.js";
+import { type AbortReason, isStopAbortReason } from "../../agents/abort-reason.js";
 import {
   isRegisteredAgentId,
   resolveAgentConfig,
@@ -5,20 +7,36 @@ import {
   resolveAgentWorkspaceDir,
   resolveDefaultAgentId,
 } from "../../agents/agent-scope.js";
-import { resolvePayerAffinityProfiles } from "../../agents/auth-profiles/payer-affinity.js";
+import { agentNamedAccountOfRow } from "../../agents/auth-profiles/agent-named-account.js";
+import { dropAgentNamedAccount } from "../../agents/auth-profiles/drop-agent-named-account.js";
+import {
+  isCredentialExtensionNotConfirmedInstalled,
+  mayCredentialExtensionServe,
+  pinnedAccountMissingExtension,
+} from "../../agents/auth-profiles/extension-ready.js";
+import { parsePinnedModelOverride, resolvePayerAffinityProfiles } from "../../agents/auth-profiles/payer-affinity.js";
+import { pickedAccountOffAlone } from "../../agents/auth-profiles/picked-account-hold.js";
+import { sessionAccountSource } from "../../agents/auth-profiles/place-session-account.js";
 import { resolveProviderScopedAuthProfile } from "../../agents/auth-profiles/provider-scope.js";
 import { resolveSessionAuthProfileOverride } from "../../agents/auth-profiles/session-override.js";
 import { ensureAuthProfileStore } from "../../agents/auth-profiles/store.js";
 import { resolveBootstrapWarningSignaturesSeen } from "../../agents/bootstrap-budget.js";
 import { runCliAgent } from "../../agents/cli-runner.js";
-import { getCliSessionId, setCliSessionId } from "../../agents/cli-session.js";
+import { cliSessionIsMarked, getCliSessionId, setCliSessionId } from "../../agents/cli-session.js";
 import { resolveContextTokensForModel } from "../../agents/context.js";
 import { resolveCronStyleNow } from "../../agents/current-time.js";
 import { DEFAULT_CONTEXT_TOKENS } from "../../agents/defaults.js";
-import { resolveFastModeState } from "../../agents/fast-mode.js";
-import { readOnlyHarnessArcCheckAsync } from "../../agents/harness-permissions/index.js";
+import { isFailoverError } from "../../agents/failover-error.js";
+import { fastModeOfAttempt, resolveFastModeState } from "../../agents/fast-mode.js";
+import {
+  arcRefusalOf,
+  assertAgentMayRunOnArc,
+  readOnlyHarnessArcCheckAsync,
+} from "../../agents/harness-permissions/index.js";
 import { resolveNestedAgentLane } from "../../agents/lanes.js";
+import { pinnedChoiceNeedsSignIn } from "../../agents/model-auth.js";
 import { loadModelCatalog } from "../../agents/model-catalog.js";
+import { cliBackendRefusalNote } from "../../agents/model-fallback-cli-pools.js";
 import {
   createModelFallbackCompactionController,
   withFallbackCompactions,
@@ -26,13 +44,26 @@ import {
   resolveModelFallbackInitialInputTokens,
 } from "../../agents/model-fallback-compaction.js";
 import {
+  formatTerminalModelFailureForUser,
+  isModelFallbackFailureError,
+  resolveCooldownWaitResetAt,
+  serializeTerminalModelFailure,
+} from "../../agents/model-fallback-failure.js";
+import {
   combineModelFallbackAbortSignals,
   resolveSessionActiveModelCandidate,
   runWithModelFallback,
 } from "../../agents/model-fallback.js";
-import { isCliProvider, normalizeModelSelection } from "../../agents/model-selection.js";
+import {
+  buildModelAliasIndex,
+  isCliProvider,
+  normalizeModelSelection,
+  resolveConfiguredModelRef,
+  resolveModelRefFromString,
+} from "../../agents/model-selection.js";
 import { didAgentRunAnswerSuccessfully } from "../../agents/pi-embedded-helpers.js";
 import { compactEmbeddedPiSession } from "../../agents/pi-embedded-runner/compact.js";
+import { isEmbeddedPiRunActive } from "../../agents/pi-embedded-runner/runs.js";
 import { runEmbeddedPiAgent } from "../../agents/pi-embedded.js";
 import { isImportedAgentId } from "../../agents/policy/imported-agents.js";
 import { operatorTimeZoneForTurn } from "../../agents/prompt/operator-section.js";
@@ -42,13 +73,26 @@ import {
   sessionRowPoolInput,
   sessionRowRoutingPoolInput,
 } from "../../agents/routing/active-pool.js";
+import { sessionRowAccountInput } from "../../agents/routing/chat-context.js";
 import { logJobIgnoresSubagentsModel, logModelRouteDecision } from "../../agents/routing/decision-log.js";
-import { resolvePoolAllowedHarnessesPolicy } from "../../agents/routing/pools-store.js";
+import { ROUTING_STORE_UNAVAILABLE_POOL_REFUSAL } from "../../agents/routing/pool-fence-seen.js";
+import { resolvePoolAllowedHarnessesPolicy, UNREADABLE_ACCOUNT_POOL_ID } from "../../agents/routing/pools-store.js";
+import {
+  isNamedAccountPinSource,
+  isProfileIdForProvider,
+  namedUserAccountPinOf,
+  removedDirectAccountRecordIfSingleStore,
+  removedDirectSessionPin,
+} from "../../agents/routing/removed-account-refusal.js";
+import { wasRemovedInArc } from "../../agents/routing/removed-accounts.js";
+import { routeAccounts } from "../../agents/routing/route-accounts.js";
 import { recommendedModelAfterRefusal } from "../../agents/routing/router.js";
 import { holdRunOperatorText, RUN_OPERATOR_WORDS_WHERE } from "../../agents/run-operator-text.js";
+import { sessionSandboxedOrUnknown } from "../../agents/sandbox/runtime-status.js";
 import { countActiveDescendantRunsSince, listDescendantRunsForRequester } from "../../agents/subagent-registry.js";
 import { resolveAttemptThinking } from "../../agents/thinking-resolution.js";
 import { resolveAgentTimeoutMs } from "../../agents/timeout.js";
+import { withSessionPassOnMark } from "../../agents/tools/policy/inside-session.js";
 import { holdRunTurnOrigin } from "../../agents/turn-origin.js";
 import {
   deriveLastCallOutputTokens,
@@ -58,13 +102,18 @@ import {
 } from "../../agents/usage.js";
 import { ensureAgentWorkspace } from "../../agents/workspace.js";
 import { normalizeVerboseLevel } from "../../auto-reply/thinking.js";
+import { CONTACT_FAILURE_TEXT } from "../../canon/contact-failure.js";
+import { POOL_HARNESS_NOT_ALLOWED_FIX, poolHarnessNotAllowed } from "../../canon/harnesses/pool-not-allowed.js";
 import type { CliDeps } from "../../cli/outbound-send-deps.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import {
   resolveSessionTranscriptPath,
   setSessionRuntimeModel,
   upsertSessionStoreEntry,
+  type SessionEntry,
 } from "../../config/sessions.js";
+import { fellOver } from "../../config/sessions/account-move.js";
+import { resolveStorePath } from "../../config/sessions/paths.js";
 import { isEngramAgentId } from "../../engram/runtime-policy.js";
 import { FALLBACK_AGENT_ID } from "../../gateway/http-utils.js";
 import {
@@ -88,13 +137,15 @@ import {
   isExternalHookSession,
   resolveHookExternalContentSource,
 } from "../../security/external-content.js";
+import { readDamagedChat } from "../../sessions/damaged-chat.js";
 import type { InputProvenance } from "../../sessions/input-provenance.js";
 import type { MessageOrigin } from "../../sessions/message-origin.js";
 import { readModelInitiatedBy } from "../../sessions/model-initiated-by.js";
 import { normalizeSessionKey, parseAgentSessionKey } from "../../sessions/session-key-utils.js";
 import { turnUseContext } from "../../sessions/turn-use-context.js";
 import { estimateUsageCost, resolveModelCostConfig } from "../../utils/usage-format.js";
-import { effectiveCronJobOrigin } from "../creator-owner.js";
+import { refusedByArcCheck } from "../arc-refusal.js";
+import { effectiveCronJobOrigin, isCronTargetOwner } from "../creator-owner.js";
 import { resolveCronDeliveryPlan } from "../delivery.js";
 import { scheduledJobsOfRun } from "../scheduled-lineage.js";
 import type { CronJob, CronRunDeliveryOutcome, CronRunOutcome, CronRunTelemetry } from "../types.js";
@@ -128,6 +179,18 @@ import { isLikelyInterimCronMessage } from "./subagent-followup.js";
 
 function resolveNonNegativeNumber(value: number | undefined): number | undefined {
   return typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : undefined;
+}
+
+/**
+ * Was this run stopped on purpose (superseded by an operator message, Stop,
+ * `/stop`, or a manager stop) rather than by a timeout or fault?
+ */
+function isDeliberatelyStoppedRun(result: { meta?: { aborted?: boolean; abortReason?: AbortReason } }): boolean {
+  if (result.meta?.aborted !== true) {
+    return false;
+  }
+  const reason = result.meta.abortReason;
+  return reason === "superseded" || (reason !== undefined && isStopAbortReason(reason));
 }
 
 /**
@@ -274,8 +337,25 @@ export async function runCronIsolatedAgentTurn(params: {
   projectId?: string;
   /** Optional non-user provenance override (defaults to `internal_system` for cron or hook runs). */
   inputProvenance?: InputProvenance;
+  /**
+   * Called once, the first time the run may have changed something: a tool call that does not only read
+   * (`canon/tool-call-only-reads.ts`), or a command-line backend's run, whose tools are not seen here.
+   */
+  onActed?: () => void;
 }): Promise<RunCronAgentTurnResult> {
   const abortSignal = params.abortSignal ?? params.signal;
+  let actedReported = false;
+  const reportActed = () => {
+    if (actedReported) {
+      return;
+    }
+    actedReported = true;
+    try {
+      params.onActed?.();
+    } catch {
+      // The mark is best effort: the run goes on.
+    }
+  };
   const isAborted = () => abortSignal?.aborted === true;
   const abortReason = () => {
     const reason = abortSignal?.reason;
@@ -318,16 +398,7 @@ export async function runCronIsolatedAgentTurn(params: {
   }
   const arcCheck = await readOnlyHarnessArcCheckAsync(agentId);
   if (!arcCheck.allowed) {
-    return {
-      status: "error",
-      error: arcCheck.error,
-      ...(arcCheck.code === "harness_read_only_unsupported"
-        ? {
-            errorKind: "read-only-agent" as const,
-            readOnlyAgent: { agentId: arcCheck.agentId, codingApp: arcCheck.codingApp },
-          }
-        : {}),
-    };
+    return refusedByArcCheck(arcCheck);
   }
   const agentCfg = buildCronAgentDefaultsConfig({
     defaults: params.cfg.agents?.defaults,
@@ -364,11 +435,13 @@ export async function runCronIsolatedAgentTurn(params: {
   const effectiveMessageOrigin = isHookTurn
     ? "hook"
     : (params.messageOrigin ?? effectiveCronJobOrigin(params.job, params.cfg) ?? "cron");
-  // Hook turns (any mapping, preset, or registry webhook) and any cron job whose
+  // Hook turns (any mapping, preset, or registry webhook), any cron job whose
   // effective origin is not positively "operator" (including explicit "cron" or
-  // unstamped jobs with no maker) are outside and must never carry owner
-  // authority (T-1211). Scheduled cron jobs from the operator keep owner rights.
-  const senderIsOwner = !isHookTurn && effectiveMessageOrigin === "operator";
+  // unstamped jobs with no maker), and any job created from a turn with owner
+  // authority withheld (e.g. a waking harness notice) must never carry owner
+  // authority. Scheduled cron jobs from the operator keep owner rights.
+  const payloadOwnerAuthorityWithheld = params.job.payload.ownerAuthorityWithheld === true;
+  const senderIsOwner = !isHookTurn && effectiveMessageOrigin === "operator" && !payloadOwnerAuthorityWithheld;
 
   const workspaceDirRaw = resolveAgentWorkspaceDir(params.cfg, agentId);
   const agentDir = resolveAgentDir(params.cfg, agentId);
@@ -386,6 +459,21 @@ export async function runCronIsolatedAgentTurn(params: {
       ? params.hookSourceId.trim()
       : undefined;
   const now = Date.now();
+  const damagedChat = readDamagedChat(
+    resolveStorePath(params.cfg.session?.store, { agentId }),
+    normalizeSessionKey(agentSessionKey),
+    { mainKey: params.cfg.session?.mainKey },
+  );
+  if (damagedChat) {
+    return {
+      status: "error",
+      error: `The settings of the chat this job runs in are damaged, so it didn't run. ${
+        damagedChat.replaceable
+          ? "Give the job another chat to carry on."
+          : "Open that chat in Arc and reset it to carry on."
+      }`,
+    };
+  }
   const cronSession = resolveCronSession({
     cfg: params.cfg,
     sessionKey: agentSessionKey,
@@ -399,6 +487,11 @@ export async function runCronIsolatedAgentTurn(params: {
   });
   const runSessionId = cronSession.sessionEntry.sessionId;
   const runSessionKey = baseSessionKey.startsWith("cron:") ? `${agentSessionKey}:run:${runSessionId}` : agentSessionKey;
+  // Each row as this run last read or wrote it, so a save writes only what the run changed since.
+  const savedRows = new Map<string, SessionEntry>();
+  if (cronSession.storedEntry) {
+    savedRows.set(agentSessionKey, cronSession.storedEntry);
+  }
   const persistSessionEntry = async () => {
     if (isFastTestEnv) {
       return;
@@ -408,26 +501,20 @@ export async function runCronIsolatedAgentTurn(params: {
     // entries and rewrote the entire map back (a latent data-loss footgun on a
     // store mutated concurrently by other turns). Both keys carry the same entry.
     //
-    // preserveLoadState: a `sessionTarget:"current"` cron job writes the LIVE
-    // agent session's key while that session may be mid-run. This snapshot is the
-    // cron run's state, NOT the agent's tool/skill load state — without preserve
-    // it reverts a tool the agent just loaded out-of-band (the loadedTools
-    // clobber: a near-immediate reminder firing mid-session made `runtime` fail
-    // to attach first time). A brand-new isolated row has no live load state, so
-    // preserve falls back to the incoming value — safe.
-    await upsertSessionStoreEntry({
-      storePath: cronSession.storePath,
-      sessionKey: agentSessionKey,
-      entry: cronSession.sessionEntry,
-      preserveLoadState: true,
-    });
-    if (runSessionKey !== agentSessionKey) {
+    // A job may run inside a live chat, whose row changes while it runs: a person
+    // picks a model or an account, the agent loads a tool. `changesSince` keeps
+    // all of that; `preserveLoadState` covers the first write of a row.
+    for (const sessionKey of new Set([agentSessionKey, runSessionKey])) {
+      const changesSince = savedRows.get(sessionKey);
+      const entry = cronSession.sessionEntry;
       await upsertSessionStoreEntry({
         storePath: cronSession.storePath,
-        sessionKey: runSessionKey,
-        entry: cronSession.sessionEntry,
+        sessionKey,
+        entry,
         preserveLoadState: true,
+        ...(changesSince ? { changesSince } : {}),
       });
+      savedRows.set(sessionKey, { ...entry });
     }
   };
   // A scheduled task or hook run that belongs to a Project does its work there.
@@ -471,6 +558,23 @@ export async function runCronIsolatedAgentTurn(params: {
   }
 
   const sessionProjectId = readSessionProjectId(agentSessionKey);
+  // A job in a chat pays as the chat does: an account no person named there gives way when only a person may pick it.
+  // The chat's pool says whether another can take the place of one a move to the default brought.
+  if (agentNamedAccountOfRow(cronSession.sessionEntry)) {
+    const chatPool = resolveActivePoolForContext({
+      ...sessionRowPoolInput(cronSession.sessionEntry),
+      agentId,
+      ...(sessionProjectId ? { projectId: sessionProjectId } : {}),
+    });
+    dropAgentNamedAccount(cronSession.sessionEntry, ensureAuthProfileStore(agentDir, { allowKeychainPrompt: false }), {
+      cfg: cfgWithAgentDefaults,
+      poolId: chatPool.poolId,
+      turnContext: turnUseContext(
+        withSessionPassOnMark({ origin: effectiveMessageOrigin, passedOn: false }, agentSessionKey),
+        { trigger: "cron" },
+      ),
+    });
+  }
   // What this fire is, for the router: its agent, its session and the cron
   // scope, so its agent's own models and a rule for scheduled jobs decide its
   // first model and its fallbacks alike (Frank, 2026-11-16).
@@ -479,8 +583,13 @@ export async function runCronIsolatedAgentTurn(params: {
     sessionKey: agentSessionKey,
     fromScheduler: params.messageOrigin !== "hook",
     ...sessionRowRoutingPoolInput(cronSession.sessionEntry),
+    // Of the chat's account, only what comes before one the default names for a job: a pick, or where the chat fell over.
+    ...(sessionAccountSource(cronSession.sessionEntry) === "user" || fellOver(cronSession.sessionEntry)
+      ? sessionRowAccountInput(cronSession.sessionEntry)
+      : {}),
     ...(sessionProjectId ? { projectId: sessionProjectId } : {}),
   });
+  const jobRunsInChat = params.job.sessionTarget === "current" || params.job.sessionTarget.startsWith("session:");
   const resolvedModelSelection = await resolveCronModelSelection({
     cfg: params.cfg,
     cfgWithAgentDefaults,
@@ -488,14 +597,16 @@ export async function runCronIsolatedAgentTurn(params: {
     routingContext,
     payload: params.job.payload,
     isGmailHook,
-    runsInChat: params.job.sessionTarget === "current" || params.job.sessionTarget.startsWith("session:"),
+    runsInChat: jobRunsInChat,
   });
   if (!resolvedModelSelection.ok) {
     return { status: "error", error: resolvedModelSelection.error };
   }
   let effectiveTurnPoolId: string | undefined;
+  let poolStoreUnreadable = false;
   if (resolvedModelSelection.route) {
     effectiveTurnPoolId = resolvedModelSelection.route.poolId;
+    poolStoreUnreadable = Boolean(resolvedModelSelection.route.poolStoreUnavailableFenced);
   } else {
     const resolved = resolveActivePoolForContext({
       ...sessionRowPoolInput(cronSession.sessionEntry),
@@ -513,14 +624,40 @@ export async function runCronIsolatedAgentTurn(params: {
       if (policy.mode === "restricted" && !policy.harnesses.includes("arc")) {
         return {
           status: "error",
-          error: `Account pool "${resolved.pool.name}" does not allow Arc (allowed harnesses: ${policy.harnesses.join(", ")}). Update the pool's Allowed harnesses setting or choose another pool.`,
+          error: `${poolHarnessNotAllowed(resolved.pool.name, "arc", policy.harnesses)} ${POOL_HARNESS_NOT_ALLOWED_FIX}`,
         };
       }
     }
     effectiveTurnPoolId = resolved.source === "default" && !resolved.pool ? undefined : resolved.poolId;
+    poolStoreUnreadable = Boolean(resolved.storeUnavailableFenced);
   }
   let provider = resolvedModelSelection.provider;
   let model = resolvedModelSelection.model;
+  if (poolStoreUnreadable) {
+    const storeForPoolCheck = ensureAuthProfileStore(agentDir, { allowKeychainPrompt: false });
+    const chatUserAccountPin =
+      resolvedModelSelection.decidedBy !== "job-pin" &&
+      cronSession.sessionEntry.authProfileOverride?.trim() &&
+      isNamedAccountPinSource(sessionAccountSource(cronSession.sessionEntry))
+        ? cronSession.sessionEntry.authProfileOverride.trim()
+        : undefined;
+    const pickedProfileId =
+      (resolvedModelSelection.decidedBy !== "route"
+        ? resolvedModelSelection.profileId?.trim() || undefined
+        : undefined) ?? chatUserAccountPin;
+    const hasPick = resolvedModelSelection.decidedBy !== "route" || Boolean(chatUserAccountPin);
+    if (
+      hasPick &&
+      pinnedChoiceNeedsSignIn({
+        ...(resolvedModelSelection.decidedBy !== "route" ? { provider } : {}),
+        ...(pickedProfileId ? { profileId: pickedProfileId } : {}),
+        store: storeForPoolCheck,
+        cfg: cfgWithAgentDefaults,
+      })
+    ) {
+      return { status: "error", error: ROUTING_STORE_UNAVAILABLE_POOL_REFUSAL };
+    }
+  }
   // A scheduled run about to pay: an older child chat's proven inherited pool
   // gets its mark, and an unproven one its one notice, before the run starts.
   notePayingTurnPool(cronSession.sessionEntry, { sessionKey: agentSessionKey });
@@ -556,7 +693,7 @@ export async function runCronIsolatedAgentTurn(params: {
   // last and replaces the old xhigh-only downgrade.
   const explicitThink = resolvedModelSelection.effort;
   const thinkingCatalog = explicitThink ? undefined : await loadCatalog();
-  const thinkLevelFor = (attemptProvider: string, attemptModel: string) => {
+  const thinkLevelFor = (attemptProvider: string, attemptModel: string, standIn = false) => {
     const resolved = resolveAttemptThinking({
       cfg: cfgWithAgentDefaults,
       provider: attemptProvider,
@@ -565,6 +702,13 @@ export async function runCronIsolatedAgentTurn(params: {
       route: resolvedModelSelection.route,
       agentId,
       explicit: explicitThink,
+      requestedModel: {
+        provider: resolvedModelSelection.provider,
+        model: resolvedModelSelection.model,
+      },
+      standIn,
+      startsOnStandIn:
+        resolvedModelSelection.decidedBy === "route" && resolvedModelSelection.route?.primaryStandsInFor !== undefined,
     });
     if (resolved.requested !== undefined) {
       logWarn(
@@ -574,6 +718,12 @@ export async function runCronIsolatedAgentTurn(params: {
     return resolved.level;
   };
   const thinkLevel = thinkLevelFor(provider, model);
+  // Whether the job starts on a model the switch of the chat it runs in was not turned on for: one the job names itself,
+  // or one standing in for the route's first. In a chat a coding harness runs, the switch is for none of Arc's models.
+  const offTheChatsModel =
+    isHarnessSessionRow(agentSessionKey, cronSession.sessionEntry) ||
+    (jobRunsInChat && resolvedModelSelection.decidedBy === "job-pin") ||
+    (resolvedModelSelection.decidedBy === "route" && resolvedModelSelection.route?.primaryStandsInFor !== undefined);
 
   const timeoutMs = resolveAgentTimeoutMs({
     cfg: cfgWithAgentDefaults,
@@ -695,7 +845,7 @@ export async function runCronIsolatedAgentTurn(params: {
   // Persist the intended model and systemSent before the run so that
   // sessions_list reflects the cron override even if the run fails or is
   // still in progress (#21057).  Best-effort: a filesystem error here
-  // must not prevent the actual agent run from executing.
+  // must not prevent the actual agent run executing.
   cronSession.sessionEntry.modelProvider = provider;
   cronSession.sessionEntry.model = model;
   cronSession.sessionEntry.systemSent = true;
@@ -720,21 +870,186 @@ export async function runCronIsolatedAgentTurn(params: {
   // Resolve auth profile for the session, mirroring the inbound auto-reply path
   // (get-reply-run.ts). Without this, isolated cron sessions fall back to env-var
   // auth which may not match the configured auth-profiles, causing 401 errors.
-  const authProfileId = await resolveSessionAuthProfileOverride({
-    cfg: cfgWithAgentDefaults,
-    provider,
-    modelId: model,
-    agentDir,
-    sessionEntry: cronSession.sessionEntry,
-    // resolveCronSession no longer carries the whole store; this resolver only
-    // needs the one entry for `sessionKey` (it persists any auth-profile clear
-    // via its own point write to storePath, not by saving this map back).
-    sessionStore: { [agentSessionKey]: cronSession.sessionEntry },
-    sessionKey: agentSessionKey,
-    storePath: cronSession.storePath,
-    ...(effectiveTurnPoolId ? { poolId: effectiveTurnPoolId } : {}),
-  });
-  const authProfileIdSource = cronSession.sessionEntry.authProfileOverrideSource;
+  const cronPinnedProfileId =
+    resolvedModelSelection.decidedBy !== "route" ? resolvedModelSelection.profileId?.trim() || undefined : undefined;
+  const cronAuthStore = ensureAuthProfileStore(agentDir, { allowKeychainPrompt: false });
+  const cronSessionRemovedPin =
+    resolvedModelSelection.decidedBy !== "job-pin"
+      ? removedDirectSessionPin(cronSession.sessionEntry, (id) => Boolean(cronAuthStore.profiles[id]))
+      : undefined;
+  const cronPinnedRemoval = cronPinnedProfileId
+    ? removedDirectAccountRecordIfSingleStore(cronPinnedProfileId, (id) => Boolean(cronAuthStore.profiles[id]))
+    : undefined;
+  // An account the job itself names, deleted in its router, stops nothing: only chats set to one stop.
+  const jobAccountDeletedInRouter =
+    resolvedModelSelection.decidedBy === "job-pin" &&
+    cronPinnedRemoval !== undefined &&
+    !wasRemovedInArc(cronPinnedRemoval);
+  const hasRemovedDirectModelPin = Boolean(
+    cronSessionRemovedPin ||
+    (cronPinnedProfileId &&
+      cronPinnedRemoval &&
+      !jobAccountDeletedInRouter &&
+      isProfileIdForProvider(cronPinnedProfileId, provider)),
+  );
+  const cronSessionMissingExtPin =
+    !hasRemovedDirectModelPin && resolvedModelSelection.decidedBy !== "job-pin"
+      ? pinnedAccountMissingExtension(cronSession.sessionEntry, cronAuthStore)
+      : undefined;
+  const hasMissingExtensionModelPin = Boolean(
+    cronSessionMissingExtPin ||
+    (!hasRemovedDirectModelPin &&
+      cronPinnedProfileId &&
+      cronAuthStore.profiles[cronPinnedProfileId] &&
+      isProfileIdForProvider(cronPinnedProfileId, provider) &&
+      !mayCredentialExtensionServe(cronAuthStore.profiles[cronPinnedProfileId])),
+  );
+  const effectiveCronRemovedPinProfileId = cronSessionRemovedPin?.profileId ?? cronPinnedProfileId;
+  const effectiveCronMissingExtPinProfileId = cronSessionMissingExtPin?.profileId ?? cronPinnedProfileId;
+  const sessionAccount = hasRemovedDirectModelPin
+    ? effectiveCronRemovedPinProfileId
+    : hasMissingExtensionModelPin
+      ? effectiveCronMissingExtPinProfileId
+      : await resolveSessionAuthProfileOverride({
+          cfg: cfgWithAgentDefaults,
+          provider,
+          modelId: model,
+          agentDir,
+          sessionEntry: cronSession.sessionEntry,
+          // The resolver only needs the one entry for `sessionKey`. No `storePath`: it
+          // would write this run's whole copy of the row; the save below writes the
+          // account alone, and not over one picked meanwhile.
+          sessionStore: { [agentSessionKey]: cronSession.sessionEntry },
+          sessionKey: agentSessionKey,
+          ...(effectiveTurnPoolId ? { poolId: effectiveTurnPoolId } : {}),
+          ...(poolStoreUnreadable ? { poolStoreUnavailableFenced: true } : {}),
+          ...(resolvedModelSelection.decidedBy === "route" && resolvedModelSelection.profileId
+            ? { routeProfileId: resolvedModelSelection.profileId }
+            : {}),
+          ...(resolvedModelSelection.decidedBy === "job-pin" && cronPinnedProfileId ? { turnNamesAccount: true } : {}),
+          // Not while a turn of the chat the job runs in is under way.
+          startsTurn: !isEmbeddedPiRunActive(cronSession.sessionEntry.sessionId, {
+            orWaiting: true,
+          }),
+        });
+  try {
+    await persistSessionEntry();
+  } catch (err) {
+    logWarn(`[cron:${params.job.id}] Failed to persist the run's account: ${String(err)}`);
+  }
+  // The account the job names, else the one picked for its chat. A job with only a model of its own is on that pick only
+  // where the pick's account was given to it.
+  const chatPick = namedUserAccountPinOf(cronSession.sessionEntry);
+  const jobPickedProfileId =
+    cronPinnedProfileId ??
+    (resolvedModelSelection.decidedBy !== "job-pin" || sessionAccount === chatPick ? chatPick : undefined);
+  const rawAuthProfileIdSource =
+    sessionAccount && sessionAccount === cronSession.sessionEntry.authProfileOverride
+      ? cronSession.sessionEntry.authProfileOverrideSource
+      : undefined;
+  const hasRemovedDirectUserPin = Boolean(
+    !hasRemovedDirectModelPin &&
+    sessionAccount &&
+    sessionAccount === cronSession.sessionEntry.authProfileOverride &&
+    isNamedAccountPinSource(sessionAccountSource(cronSession.sessionEntry)) &&
+    !cronAuthStore.profiles[sessionAccount] &&
+    isProfileIdForProvider(sessionAccount, provider) &&
+    removedDirectAccountRecordIfSingleStore(sessionAccount, (id) => Boolean(cronAuthStore.profiles[id])),
+  );
+  const hasMissingExtensionUserPin = Boolean(
+    !hasRemovedDirectModelPin &&
+    !hasRemovedDirectUserPin &&
+    !hasMissingExtensionModelPin &&
+    sessionAccount &&
+    sessionAccount === cronSession.sessionEntry.authProfileOverride &&
+    isNamedAccountPinSource(sessionAccountSource(cronSession.sessionEntry)) &&
+    cronAuthStore.profiles[sessionAccount] &&
+    isProfileIdForProvider(sessionAccount, provider) &&
+    isCredentialExtensionNotConfirmedInstalled(cronAuthStore.profiles[sessionAccount]),
+  );
+  const hasOffUserPin = Boolean(
+    sessionAccount &&
+    pickedAccountOffAlone(cronSession.sessionEntry, cronAuthStore, {
+      cfg: cfgWithAgentDefaults,
+      provider,
+      modelId: model,
+      ...(effectiveTurnPoolId ? { poolId: effectiveTurnPoolId } : {}),
+    }) === sessionAccount,
+  );
+  const sessionAccountPinSource =
+    hasRemovedDirectModelPin ||
+    hasRemovedDirectUserPin ||
+    hasMissingExtensionModelPin ||
+    hasMissingExtensionUserPin ||
+    hasOffUserPin
+      ? "user"
+      : rawAuthProfileIdSource;
+  // Per-job payload.fallbacks takes priority over agent-level fallbacks.
+  const listedFallbacks =
+    params.job.payload.kind === "agentTurn" && Array.isArray(params.job.payload.fallbacks)
+      ? params.job.payload.fallbacks
+      : undefined;
+  // While the pools or the project can't be read, a listed model that needs a sign-in is no fallback: an unreadable
+  // project leaves Default's own accounts in reach. An entry that names no known model is dropped with it.
+  const fallbackNeedsSignIn = (raw: string): boolean => {
+    const { model: name, profileId } = parsePinnedModelOverride(raw);
+    // A name without a provider is read as the fallback walk reads it: against the default route, not this run's model.
+    const defaultProvider = resolveConfiguredModelRef({ cfg: cfgWithAgentDefaults })?.provider;
+    const aliasIndex = buildModelAliasIndex({ cfg: cfgWithAgentDefaults, defaultProvider });
+    const named = resolveModelRefFromString({
+      raw: name,
+      defaultProvider,
+      cfg: cfgWithAgentDefaults,
+      aliasIndex,
+    });
+    const store = ensureAuthProfileStore(agentDir, { allowKeychainPrompt: false });
+    return (
+      !named ||
+      pinnedChoiceNeedsSignIn({
+        provider: named.ref.provider,
+        profileId,
+        store,
+        cfg: cfgWithAgentDefaults,
+      })
+    );
+  };
+  const payloadFallbacks = poolStoreUnreadable
+    ? listedFallbacks?.filter((raw) => !fallbackNeedsSignIn(raw))
+    : listedFallbacks;
+  // The default or a rule names the job's account. One someone picked for the chat the job runs in goes before it, and
+  // a pick the job must stop on is never replaced by the route's.
+  const pickedAccount =
+    sessionAccount &&
+    (sessionAccountPinSource === "user" ||
+      (sessionAccount === cronSession.sessionEntry.authProfileOverride &&
+        sessionAccountSource(cronSession.sessionEntry) === "user"))
+      ? sessionAccount
+      : undefined;
+  // So does the one the chat fell over to from the account the default names: the chat stays there.
+  const ownAccount =
+    pickedAccount ??
+    (sessionAccount === cronSession.sessionEntry.authProfileOverride && fellOver(cronSession.sessionEntry)
+      ? sessionAccount
+      : undefined);
+  const stopsOnPick = hasRemovedDirectModelPin || hasRemovedDirectUserPin || hasMissingExtensionModelPin;
+  const namedAccounts =
+    resolvedModelSelection.decidedBy === "route" && !stopsOnPick
+      ? routeAccounts({
+          cfg: params.cfg,
+          store: cronAuthStore,
+          route: resolvedModelSelection.route,
+          ...(effectiveTurnPoolId ? { poolId: effectiveTurnPoolId } : {}),
+          ...(ownAccount ? { own: ownAccount } : {}),
+          ...(payloadFallbacks ? { fallbacks: payloadFallbacks } : {}),
+        })
+      : undefined;
+  // The route asked as this fire gives the chain: a rule for scheduled
+  // jobs or the agent's own models. When the route chose the first model
+  // its fallbacks follow it; when a pin chose it, the route's own first
+  // model leads the fallbacks (the walk drops the one already tried).
+  const jobFallbacks = namedAccounts?.next ?? payloadFallbacks ?? cronFallbacks(resolvedModelSelection);
+  const authProfileId = namedAccounts ? namedAccounts.order[0] : sessionAccount;
+  const authProfileIdSource = namedAccounts && !pickedAccount ? ("auto" as const) : sessionAccountPinSource;
   const resolveCronCandidateAuthProfile = (candidateProvider: string) =>
     resolveProviderScopedAuthProfile({
       provider: candidateProvider,
@@ -745,6 +1060,8 @@ export async function runCronIsolatedAgentTurn(params: {
 
   let runResult: Awaited<ReturnType<typeof runEmbeddedPiAgent>> | undefined;
   let fallbackProvider = provider;
+  /** Why a command-line model in the run's list was passed over, for the run's record. */
+  let modelNotice: string | undefined;
   let fallbackModel = model;
   const runStartedAt = Date.now();
   let runEndedAt = runStartedAt;
@@ -755,17 +1072,29 @@ export async function runCronIsolatedAgentTurn(params: {
   const releaseTerminalFailure = (error: unknown): void => {
     const emittedDeferredError = terminalError.flush();
     if (!emittedDeferredError && !lifecycleEnded) {
+      const modelFailure = isModelFallbackFailureError(error) ? error : undefined;
+      const nowEnded = Date.now();
+      const cooldownResetAt = modelFailure ? resolveCooldownWaitResetAt(modelFailure, nowEnded) : undefined;
       emitAgentEvent({
         runId,
         stream: "lifecycle",
         data: {
           phase: "error",
-          endedAt: Date.now(),
-          error: isCommandLaneCancelled(error)
-            ? CANCELLED_TURN_MESSAGE
-            : error instanceof Error
-              ? error.message
-              : String(error),
+          endedAt: nowEnded,
+          error: modelFailure
+            ? formatTerminalModelFailureForUser(modelFailure)
+            : isCommandLaneCancelled(error)
+              ? CANCELLED_TURN_MESSAGE
+              : error instanceof Error
+                ? error.message
+                : String(error),
+          ...(modelFailure
+            ? {
+                rawError: modelFailure.message,
+                modelFailure: serializeTerminalModelFailure(modelFailure),
+                ...(cooldownResetAt !== undefined ? { cooldownResetAt } : {}),
+              }
+            : {}),
         },
       });
     }
@@ -796,14 +1125,13 @@ export async function runCronIsolatedAgentTurn(params: {
     // A webhook's reader can't be told.
     const undeliveredTarget = params.job.delivery?.mode === "webhook" ? {} : undefined;
     const answerTarget = deliveryRequested
-      ? { channel: resolvedDelivery.channel, to: resolvedDelivery.to, accountId: resolvedDelivery.accountId }
+      ? {
+          channel: resolvedDelivery.channel,
+          to: resolvedDelivery.to,
+          accountId: resolvedDelivery.accountId,
+        }
       : undeliveredTarget;
     const messageChannel = resolvedDelivery.channel;
-    // Per-job payload.fallbacks takes priority over agent-level fallbacks.
-    const payloadFallbacks =
-      params.job.payload.kind === "agentTurn" && Array.isArray(params.job.payload.fallbacks)
-        ? params.job.payload.fallbacks
-        : undefined;
     let bootstrapPromptWarningSignaturesSeen = resolveBootstrapWarningSignaturesSeen(
       cronSession.sessionEntry.systemPromptReport,
     );
@@ -825,18 +1153,24 @@ export async function runCronIsolatedAgentTurn(params: {
           skillsSnapshot,
           provider: candidate.provider,
           model: candidate.model,
-          ...(effectiveTurnPoolId ? { poolId: effectiveTurnPoolId } : {}),
+          ...(poolStoreUnreadable
+            ? { poolId: UNREADABLE_ACCOUNT_POOL_ID }
+            : effectiveTurnPoolId
+              ? { poolId: effectiveTurnPoolId }
+              : {}),
           ...(() => {
             const rawAuth = resolveCronCandidateAuthProfile(candidate.provider).authProfileId;
             const allowed = candidate.allowedProfileIds;
             if (allowed !== undefined) {
               return {
                 allowedProfileIds: allowed,
+                ...(candidate.routeAccount ? { routeAccount: candidate.routeAccount } : {}),
                 ...(rawAuth && allowed.includes(rawAuth) ? { authProfileId: rawAuth } : {}),
               };
             }
             return { authProfileId: rawAuth };
           })(),
+          ...(candidate.pickedAccountId ? { pickedAccountId: candidate.pickedAccountId } : {}),
           thinkLevel,
           tokenBudget: candidate.contextWindowTokens,
           force: true,
@@ -852,8 +1186,8 @@ export async function runCronIsolatedAgentTurn(params: {
       if (!pinnedProfileId) {
         return undefined;
       }
-      if (resolvedModelSelection.decidedBy === "route") {
-        return [pinnedProfileId];
+      if (namedAccounts) {
+        return namedAccounts.order;
       }
       return resolvePayerAffinityProfiles({
         store: ensureAuthProfileStore(agentDir, { allowKeychainPrompt: false }),
@@ -869,40 +1203,54 @@ export async function runCronIsolatedAgentTurn(params: {
       fallbackCompaction.includePendingInputTokens(estimateModelFallbackPendingInputTokens(promptText));
       let fallbackAttemptIndex = 0;
       let turnPersisted = false;
+      // A refused recommendation is answered by its provider's next model, before any fallback the job lists.
       const nextRecommendedModel =
-        resolvedModelSelection.decidedBy === "route" && !payloadFallbacks
+        resolvedModelSelection.decidedBy === "route"
           ? recommendedModelAfterRefusal({
               cfg: cfgWithAgentDefaults,
               context: routingContext,
               ref: { provider, model },
             })
-          : undefined;
+          : resolvedModelSelection.nextAfterRefusal;
       const fallbackResult = await runWithModelFallback({
         cfg: cfgWithAgentDefaults,
+        // A sandboxed session's walk names resting accounts by their stand-ins; a check that cannot tell reads as sandboxed.
+        ...(sessionSandboxedOrUnknown({ cfg: cfgWithAgentDefaults, sessionKey: agentSessionKey })
+          ? { sandboxed: true }
+          : {}),
         provider,
         model,
         ...(primaryAllowedProfileIds ? { primaryAllowedProfileIds } : {}),
+        ...(namedAccounts?.inOrder ? { primaryAllowedInOrder: true } : {}),
+        ...(namedAccounts && resolvedModelSelection.route?.primaryProfileId
+          ? { primaryRouteProfileId: resolvedModelSelection.route.primaryProfileId }
+          : {}),
         ...(effectiveTurnPoolId ? { poolId: effectiveTurnPoolId } : {}),
         runId: cronSession.sessionEntry.sessionId,
+        agentId,
         agentDir,
         // What the fire is for the accounts it may use (T-1206): unattended always, and from outside when its stamp is
         // (a webhook's, a contact's job). The run reads it again from its whole origin, never wider than this.
         turnContext: {
           ...turnUseContext(
-            {
-              origin: effectiveMessageOrigin,
-              passedOn: false,
-            },
+            withSessionPassOnMark(
+              {
+                origin: effectiveMessageOrigin,
+                passedOn: false,
+              },
+              agentSessionKey,
+            ),
             { trigger: "cron" },
           ),
-          poolId: effectiveTurnPoolId ?? "default",
+          poolId: poolStoreUnreadable ? UNREADABLE_ACCOUNT_POOL_ID : (effectiveTurnPoolId ?? "default"),
         },
-        ...(authProfileId && authProfileIdSource === "user" ? { namedProfileId: authProfileId } : {}),
-        // The route asked as this fire gives the chain: a rule for scheduled
-        // jobs or the agent's own models. When the route chose the first model
-        // its fallbacks follow it; when a pin chose it, the route's own first
-        // model leads the fallbacks (the walk drops the one already tried).
-        fallbacksOverride: payloadFallbacks ?? cronFallbacks(resolvedModelSelection),
+        ...(authProfileId && authProfileIdSource === "user"
+          ? { namedProfileId: authProfileId }
+          : cronPinnedProfileId && !jobAccountDeletedInRouter
+            ? { namedProfileId: cronPinnedProfileId }
+            : {}),
+        ...(jobPickedProfileId ? { pickedProfileId: jobPickedProfileId } : {}),
+        fallbacksOverride: jobFallbacks,
         ...(nextRecommendedModel ? { nextRecommendedModel } : {}),
         sessionInputTokens: fallbackCompaction.getProjectedInputTokens(),
         getProjectedInputTokens: fallbackCompaction.getProjectedInputTokens,
@@ -911,8 +1259,25 @@ export async function runCronIsolatedAgentTurn(params: {
         activeCandidate: activeCandidateForFallbackAdmission,
         // oxlint-disable-next-line typescript/unbound-method -- the compaction controller is a closure-backed object literal with no `this`.
         beforeUndersizedCandidate: fallbackCompaction.beforeUndersizedCandidate,
+        // The job is asked again after an answer that was only an acknowledgement, and the first prompt may have done work.
+        turnAlreadyRan: () => runResult !== undefined || turnPersisted,
         includeFallbackTransition: true,
         run: async (providerOverride, modelOverride, runOptions) => {
+          const isolatedInputProvenance: InputProvenance =
+            params.inputProvenance ??
+            (isHookTurn
+              ? {
+                  kind: "internal_system",
+                  sourceChannel: "hook",
+                  sourceTool: "gateway.hooks.agent",
+                  origin: "hook",
+                }
+              : {
+                  kind: "internal_system",
+                  sourceChannel: "cron",
+                  sourceTool: "cron.isolated_agent",
+                  origin: effectiveMessageOrigin,
+                });
           const isFallbackRetry = runOptions?.fallbackTransition !== undefined || fallbackAttemptIndex > 0;
           fallbackAttemptIndex += 1;
           if (abortSignal?.aborted) {
@@ -921,6 +1286,12 @@ export async function runCronIsolatedAgentTurn(params: {
           const bootstrapPromptWarningSignature =
             bootstrapPromptWarningSignaturesSeen[bootstrapPromptWarningSignaturesSeen.length - 1];
           if (isCliProvider(providerOverride, cfgWithAgentDefaults)) {
+            // The backend's own check, asked before the run is counted as acting: a refusal here has started nothing.
+            await assertAgentMayRunOnArc({
+              agentId,
+              sessionKey: agentSessionKey,
+              config: cfgWithAgentDefaults,
+            });
             // Fresh isolated cron sessions must not reuse a stored CLI session ID.
             // Passing an existing ID activates the resume watchdog profile
             // (noOutputTimeoutRatio 0.3, maxMs 180 s) instead of the fresh profile
@@ -942,16 +1313,31 @@ export async function runCronIsolatedAgentTurn(params: {
               {
                 origin: effectiveMessageOrigin,
                 passedOn: false,
+                ...(payloadOwnerAuthorityWithheld ? { ownerAuthorityWithheld: true as const } : {}),
                 ...(normalizedHookSourceId ? { hookSourceId: normalizedHookSourceId } : {}),
                 ...(params.messageOrigin === "hook" ? {} : scheduledJobsOfRun(params.job)),
               },
               agentSessionKey,
             );
             let result: Awaited<ReturnType<typeof runCliAgent>>;
+            // A command-line backend runs its own tools out of sight: count the run itself as acting.
+            reportActed();
             try {
               result = await runCliAgent({
                 sessionId: cronSession.sessionEntry.sessionId,
                 sessionKey: agentSessionKey,
+                // The fields the embedded run below reads its turn from, so the job's makers narrow it alike.
+                turn: {
+                  run: {
+                    trigger: "cron",
+                    messageOrigin: effectiveMessageOrigin,
+                    ...(normalizedHookSourceId ? { hookSourceId: normalizedHookSourceId } : {}),
+                    inputProvenance: isolatedInputProvenance,
+                    ...(params.messageOrigin === "hook" ? {} : scheduledJobsOfRun(params.job)),
+                    senderIsOwner,
+                    messageChannel,
+                  },
+                },
                 agentId,
                 background: true,
                 trigger: "cron",
@@ -966,6 +1352,7 @@ export async function runCronIsolatedAgentTurn(params: {
                 abortSignal: combineModelFallbackAbortSignals(abortSignal, runOptions?.signal),
                 runId,
                 cliSessionId,
+                cliSessionMarked: cliSessionIsMarked(cronSession.sessionEntry, providerOverride, cliSessionId),
                 bootstrapPromptWarningSignaturesSeen,
                 bootstrapPromptWarningSignature,
               });
@@ -977,21 +1364,6 @@ export async function runCronIsolatedAgentTurn(params: {
             );
             return result;
           }
-          const isolatedInputProvenance: InputProvenance =
-            params.inputProvenance ??
-            (isHookTurn
-              ? {
-                  kind: "internal_system",
-                  sourceChannel: "hook",
-                  sourceTool: "gateway.hooks.agent",
-                  origin: "hook",
-                }
-              : {
-                  kind: "internal_system",
-                  sourceChannel: "cron",
-                  sourceTool: "cron.isolated_agent",
-                  origin: effectiveMessageOrigin,
-                });
           const result = await runEmbeddedPiAgent({
             sessionId: cronSession.sessionEntry.sessionId,
             sessionKey: agentSessionKey,
@@ -1002,6 +1374,7 @@ export async function runCronIsolatedAgentTurn(params: {
             // show, the rule the migrations stamp by), and as a scheduled job's
             // own (outside) when that is unknown.
             messageOrigin: effectiveMessageOrigin,
+            ...(payloadOwnerAuthorityWithheld ? { ownerAuthorityWithheld: true } : {}),
             ...(normalizedHookSourceId ? { hookSourceId: normalizedHookSourceId } : {}),
             // Always stamp internal_system provenance so Pi's leading-slash prompt
             // template / skill expansion layer stays off for isolated cron and hook runs.
@@ -1032,7 +1405,8 @@ export async function runCronIsolatedAgentTurn(params: {
             model: modelOverride,
             isFallbackRetry,
             resumeFailedTurn: isFallbackRetry && turnPersisted,
-            callerHasFallbacks: (payloadFallbacks?.length ?? 0) > 0,
+            callerHasFallbacks: (jobFallbacks?.length ?? 0) > 0,
+            ...(runOptions?.hasNextCandidate ? { callerHasNextCandidate: true } : {}),
             // Inside the walk: an agent's own model switch moves this turn.
             acceptsModelSwitch: true,
             onTurnPersisted: () => {
@@ -1042,6 +1416,10 @@ export async function runCronIsolatedAgentTurn(params: {
             onProviderPromptTokens: fallbackCompaction.observeProviderPromptTokens, // secret-scan-ok -- token callback
             fallbackTransition: runOptions?.fallbackTransition,
             ...(effectiveTurnPoolId ? { poolId: effectiveTurnPoolId } : {}),
+            ...(poolStoreUnreadable ? { poolStoreUnavailableFenced: true as const } : {}),
+            ...(runOptions?.allowedInOrder ? { allowedInOrder: true } : {}),
+            ...(runOptions?.routeAccount ? { routeAccount: runOptions.routeAccount } : {}),
+            ...(runOptions?.pickedAccountId ? { pickedAccountId: runOptions.pickedAccountId } : {}),
             ...(() => {
               const rawCronAuth = resolveCronCandidateAuthProfile(providerOverride);
               if (runOptions?.allowedProfileIds === undefined) {
@@ -1061,14 +1439,31 @@ export async function runCronIsolatedAgentTurn(params: {
               };
             })(),
             // An agent's mid-turn switch may have set this candidate's effort.
-            thinkLevel: runOptions?.thinkLevel ?? thinkLevelFor(providerOverride, modelOverride),
-            fastMode: resolveFastModeState({
-              cfg: cfgWithAgentDefaults,
-              provider: providerOverride,
-              model: modelOverride,
-              agentId,
-              sessionEntry: cronSession.sessionEntry,
-            }).enabled,
+            thinkLevel: runOptions?.thinkLevel ?? thinkLevelFor(providerOverride, modelOverride, runOptions?.standIn),
+            ...(() => {
+              const fast = resolveFastModeState({
+                cfg: cfgWithAgentDefaults,
+                provider: providerOverride,
+                model: modelOverride,
+                agentId,
+                sessionEntry: cronSession.sessionEntry,
+              });
+              // The chat's switch, when on, is for the model the job started on and the account it starts on, as in a chat
+              // turn. A follow-up prompt starts on whatever answered the first, so `provider` and `model` won't do here.
+              return fast.source === "session" && fast.enabled
+                ? fastModeOfAttempt({
+                    chat: true,
+                    turn: {
+                      provider: resolvedModelSelection.provider,
+                      model: resolvedModelSelection.model,
+                    },
+                    provider: providerOverride,
+                    model: modelOverride,
+                    fallback:
+                      offTheChatsModel || runOptions?.fallbackTransition !== undefined || runOptions?.standIn === true,
+                  })
+                : { fastMode: fast.enabled };
+            })(),
             verboseLevel: resolvedVerboseLevel,
             timeoutMs,
             bootstrapContextMode: agentPayload?.lightContext ? "lightweight" : undefined,
@@ -1096,6 +1491,10 @@ export async function runCronIsolatedAgentTurn(params: {
             bootstrapPromptWarningSignaturesSeen,
             bootstrapPromptWarningSignature,
             onAgentEvent: (event) => {
+              if (event.stream === "tool" && event.data.phase === "start" && event.data.onlyReads !== true) {
+                reportActed();
+                return;
+              }
               if (event.stream !== "lifecycle") {
                 return;
               }
@@ -1121,6 +1520,7 @@ export async function runCronIsolatedAgentTurn(params: {
         }),
         outputTokens: deriveLastCallOutputTokens(completedLastCallUsage) ?? completedAccumulatedUsage?.output,
       });
+      modelNotice ??= cliBackendRefusalNote(fallbackResult.attempts);
       fallbackProvider = fallbackResult.provider;
       fallbackModel = fallbackResult.model;
       provider = fallbackResult.provider;
@@ -1139,8 +1539,11 @@ export async function runCronIsolatedAgentTurn(params: {
 
     // Guardrail for cron jobs: if the first turn is only an interim ack
     // (e.g. "on it") and no descendants are active, run one focused follow-up
-    // turn so the cron run returns an actual completion.
-    if (!isAborted()) {
+    // turn so the cron run returns an actual completion. Skip the follow-up
+    // when either the job signal or the run itself was aborted (for example, an
+    // operator message superseded a scheduled run in the same chat): a stopped
+    // scheduled task is not started again.
+    if (!isAborted() && runResult.meta?.aborted !== true) {
       const interimRunResult = runResult;
       const interimPayloads = interimRunResult.payloads ?? [];
       const { deliveryPayloadHasStructuredContent: interimPayloadHasStructuredContent, outputText: interimOutputText } =
@@ -1180,9 +1583,29 @@ export async function runCronIsolatedAgentTurn(params: {
       closeLifecycleContext();
       return withRunSession({ status: "error", error: abortReason() });
     }
+    // Refused by the runner's own check before anything of it started: that refusal is the outcome.
+    const refusal = lifecycleStarted || actedReported ? undefined : arcRefusalOf(err);
+    if (refusal) {
+      closeLifecycleContext();
+      return withRunSession(refusedByArcCheck(refusal));
+    }
     releaseTerminalFailure(err);
     closeLifecycleContext();
-    return withRunSession({ status: "error", error: String(err) });
+    if (isModelFallbackFailureError(err)) {
+      // The walk's own text stays the job's error: the retry of a one-time job reads it, and so does the owner's job
+      // page. Both failure alerts sanitise it before it leaves.
+      return withRunSession({
+        status: "error",
+        error: String(err),
+        errorReason: err.presentation.reason,
+        ownerFailure: true,
+      });
+    }
+    return withRunSession({
+      status: "error",
+      error: String(err),
+      ...(isFailoverError(err) ? { ownerFailure: true } : {}),
+    });
   }
 
   if (isAborted()) {
@@ -1259,7 +1682,9 @@ export async function runCronIsolatedAgentTurn(params: {
     if (isCliProvider(providerUsed, cfgWithAgentDefaults)) {
       const cliSessionId = finalRunResult.meta?.agentMeta?.sessionId?.trim();
       if (cliSessionId) {
-        setCliSessionId(cronSession.sessionEntry, providerUsed, cliSessionId);
+        setCliSessionId(cronSession.sessionEntry, providerUsed, cliSessionId, {
+          startedHere: finalRunResult.meta?.agentMeta?.cliSessionStarted === true,
+        });
       }
     }
     const tokenSnapshot = deriveSessionTokenUsageSnapshot({
@@ -1309,11 +1734,25 @@ export async function runCronIsolatedAgentTurn(params: {
         provider: providerUsed,
       };
     }
+    if (modelNotice) {
+      telemetry.modelNotice = modelNotice;
+    }
     await persistSessionEntry();
   }
 
   if (isAborted()) {
     return withRunSession({ status: "error", error: abortReason(), ...telemetry });
+  }
+  // A run stopped on purpose before it answered (superseded by an operator
+  // message, Stop, /stop, or a manager stop) must not deliver partial text,
+  // synthesize a quiet-run notice, post to its chat, or trigger a one-shot
+  // retry. Timeouts and fault aborts stay errors instead of becoming "skipped".
+  if (isDeliberatelyStoppedRun(finalRunResult) && !didAgentRunAnswerSuccessfully(finalRunResult)) {
+    return withRunSession({
+      status: "skipped",
+      ...(deliveryRequested ? { delivered: false, deliveryOutcome: "suppressed-other" as const } : {}),
+      ...telemetry,
+    });
   }
   let {
     summary,
@@ -1371,6 +1810,16 @@ export async function runCronIsolatedAgentTurn(params: {
   if (deliverQuietRun) {
     synthesizedText = buildQuietCronDeliveryText(payloads, buildCronJobLabel(params.job));
     deliveryPayloads = [{ ...deliveryPayload, text: synthesizedText }];
+  }
+  // An error reply is the owner's to read. The run keeps it (`embeddedRunError`), whatever the target is told.
+  if (
+    deliveryPayload?.isError === true &&
+    resolvedDelivery.ok &&
+    !isCronTargetOwner(cfgWithAgentDefaults, resolvedDelivery)
+  ) {
+    logWarn(`[cron:${params.job.id}] run ended in an error reply: ${embeddedRunError ?? "unknown error"}`);
+    synthesizedText = CONTACT_FAILURE_TEXT;
+    deliveryPayloads = [{ text: CONTACT_FAILURE_TEXT }];
   }
   const skipMessagingToolDelivery =
     deliveryContract === "shared" &&

@@ -24,6 +24,7 @@ import {
 } from "../../browser/client-actions-core.js";
 import { browserSnapshot } from "../../browser/client.js";
 import { refSignatures } from "../../browser/goal/view.js";
+import { maskKeyShapes } from "../../browser/key-shapes.js";
 import type { LocateKind } from "../../browser/locate/candidates.js";
 import {
   actedLine,
@@ -244,7 +245,8 @@ export async function takeSnapshot(
   }
   const tab = taken.targetId || targetId;
   const snapshot = secretProbe ? (await maskSecretValues(taken.snapshot, secretProbe, tab)).snapshot : taken.snapshot;
-  return { snapshot, url: taken.url, targetId: tab };
+  const url = secretProbe && taken.url ? maskKeyShapes(taken.url) : taken.url;
+  return { snapshot, url, targetId: tab };
 }
 
 type ExpectReport = { verdict: ExpectOutcome["verdict"]; p?: number; model?: string; looks: number };

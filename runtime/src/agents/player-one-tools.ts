@@ -34,7 +34,7 @@ import { createImageGenerateTool } from "./tools/image-generate-tool.js";
 import { createImageTool } from "./tools/image-tool.js";
 import { createMessageTool } from "./tools/message-tool.js";
 import { nodesCallReachesComputer } from "./tools/nodes-reach.js";
-import { createNodesTool, nodesCallComputerName } from "./tools/nodes-tool.js";
+import { createNodesTool, nodesCallCanonicalPath, nodesCallComputerName } from "./tools/nodes-tool.js";
 import { createPdfTool } from "./tools/pdf-tool.js";
 import { createPermissionRequestTool } from "./tools/permission-request-tool.js";
 import { createPhoneLineTool } from "./tools/phone-line-tool.js";
@@ -326,7 +326,8 @@ function buildPlayerOneTools(options?: Parameters<typeof createPlayerOneTools>[0
   // tool list offers it only in a connection chat
   // (`a2aHostedChatOffersRemoteSend`), and anywhere else it refuses in words.
   // Never built for an ordinary agent, which sends with `teammate`.
-  const remoteSendTool = isAgentJailed(requesterAgentId)
+  const agentJailed = isAgentJailed(requesterAgentId, { sessionKey: options?.agentSessionKey });
+  const remoteSendTool = agentJailed
     ? createRemoteSendTool({ sessionKey: options?.agentSessionKey, teamChatChain: options?.teamChatChain })
     : null;
   const channelPairingAgentIds = resolveSessionAgentIds({
@@ -359,7 +360,7 @@ function buildPlayerOneTools(options?: Parameters<typeof createPlayerOneTools>[0
     agentDir: options?.agentDir,
     modelProvider: options?.modelProvider,
     modelId: options?.modelId,
-    jailed: isAgentJailed(requesterAgentId),
+    jailed: agentJailed,
   };
   const nodesTool = resolveSessionOperatorDeviceDenial(operatorDeviceTurn)
     ? null
@@ -381,16 +382,18 @@ function buildPlayerOneTools(options?: Parameters<typeof createPlayerOneTools>[0
         // Every action but listing the nodes and their status reaches the computer, under the inside rule.
         nodesCallReachesComputer,
         // A turn refused for its outside label alone may take the one call over (`device-take-over.ts`).
-        async ({ refusal, turn, args }) =>
-          await deviceTakeOverRefusal({
+        async ({ refusal, turn, args }) => {
+          const callArgs = args && typeof args === "object" ? (args as Record<string, unknown>) : {};
+          return await deviceTakeOverRefusal({
             refusal,
             turn,
             tool: "nodes",
-            args: args && typeof args === "object" ? (args as Record<string, unknown>) : {},
+            args: callArgs,
             surface: "computer",
-            computerName: async () =>
-              await nodesCallComputerName(args && typeof args === "object" ? (args as Record<string, unknown>) : {}),
-          }),
+            computerName: async () => await nodesCallComputerName(callArgs),
+            resolveCanonicalPath: async () => await nodesCallCanonicalPath(callArgs),
+          });
+        },
       );
   // One set of options for `teammate` and its send-only form, which a coding
   // agent holds in its place (tools/teammate-send-tool.ts).
@@ -434,7 +437,7 @@ function buildPlayerOneTools(options?: Parameters<typeof createPlayerOneTools>[0
     // Agents never change permissions; they ask (private-repo/1p/plans/exec-approvals/
     // agent-permission-modes.md, section 9). A sandboxed agent's owner asks
     // on its behalf, so a jailed agent is not given the tool.
-    ...(isAgentJailed(requesterAgentId)
+    ...(agentJailed
       ? []
       : [
           createPermissionRequestTool({
@@ -488,6 +491,7 @@ function buildPlayerOneTools(options?: Parameters<typeof createPlayerOneTools>[0
     createEmbeddingsTool({ config: options?.config, agentDir: options?.agentDir, workspaceDir: options?.workspaceDir }),
     createGatewayTool({
       agentSessionKey: options?.agentSessionKey,
+      runId: options?.runId,
       config: options?.config,
     }),
     createAgentsListTool({
@@ -498,6 +502,7 @@ function buildPlayerOneTools(options?: Parameters<typeof createPlayerOneTools>[0
       agentSessionKey: options?.agentSessionKey,
       sandboxed: options?.sandboxed,
       runId: options?.runId,
+      senderIsOwner: options?.senderIsOwner,
       config: resolvedConfig,
       callGateway: playerOneToolsDeps.callGateway,
     }),
@@ -505,6 +510,7 @@ function buildPlayerOneTools(options?: Parameters<typeof createPlayerOneTools>[0
       agentSessionKey: options?.agentSessionKey,
       sandboxed: options?.sandboxed,
       runId: options?.runId,
+      senderIsOwner: options?.senderIsOwner,
       config: resolvedConfig,
       callGateway: playerOneToolsDeps.callGateway,
     }),

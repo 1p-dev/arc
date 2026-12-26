@@ -187,7 +187,7 @@ export async function deliverWebReply(params: {
       if (!isFirst) {
         return;
       }
-      const warning = error instanceof Error ? `⚠️ Media failed: ${error.message}` : "⚠️ Media failed.";
+      const warning = "⚠️ Media failed.";
       const fallbackTextParts = [remainingText.shift() ?? caption ?? "", warning].filter(Boolean);
       const fallbackText = fallbackTextParts.join("\n");
       if (!fallbackText) {

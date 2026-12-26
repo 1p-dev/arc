@@ -172,6 +172,35 @@ describe("a harness agent on a computer paired through Sidekick", () => {
     });
   });
 
+  it("omits the computer name from the paired-computer folder refusal when locations are redacted", () => {
+    rows.robin = { ...defaultAgentHarnessRow("robin", "codex"), machine: "runner-host" };
+    const shown = resolveHarnessAgentTarget({
+      agentId: "robin",
+      folder: "repos/site",
+      getHarness: (id) => rows[id],
+      readMachine: (name) => MACHINES[name],
+    });
+    expect(shown).toMatchObject({
+      kind: "refused",
+      error: expect.stringContaining("robin runs on runner-host, a computer paired through Sidekick"),
+    });
+
+    const redacted = resolveHarnessAgentTarget({
+      agentId: "robin",
+      folder: "repos/site",
+      redactLocations: true,
+      getHarness: (id) => rows[id],
+      readMachine: (name) => MACHINES[name],
+    });
+    expect(redacted).toMatchObject({
+      kind: "refused",
+      error: expect.stringContaining("robin runs on a computer paired through Sidekick"),
+    });
+    if (redacted.kind === "refused") {
+      expect(redacted.error).not.toContain("runner-host");
+    }
+  });
+
   it.each([
     ["a machine the list no longer has", "gone-box"],
     ["a server reached over SSH", "web-01"],

@@ -16,10 +16,11 @@ import { getBrowserProfileCapabilities } from "./profile-capabilities.js";
 import type { PwAiModule } from "./pw-ai-module.js";
 import { getPwAiModule } from "./pw-ai-module.js";
 import { findRecoveryClosedTarget } from "./recovery-closed-tabs.js";
-import type { BrowserTargetEntry } from "./server-context.tab-ops.js";
+import { isIdleBlankTabUrl, type BrowserTargetEntry } from "./server-context.tab-ops.js";
 import type { BrowserTab, ProfileRuntimeState } from "./server-context.types.js";
 import {
   findOtherSessionOwningTarget,
+  listTrackedTargetIdsForChat,
   listTrackedTargetIdsForSession,
   trackSessionBrowserTab,
 } from "./session-tab-registry.js";
@@ -94,16 +95,24 @@ export function createProfileSelectionOps({
     const startedAtMs = Date.now();
     await ensureBrowserAvailable();
     const profileState = getProfileState();
-    // A browser replaced during this very call took every tab with it; a
-    // targetId that no longer resolves is then explained, not just refused.
-    const replacedBrowser =
-      profileState.lastReplacedRunning && profileState.lastReplacedRunning.atMs >= startedAtMs
-        ? profileState.lastReplacedRunning
-        : null;
+    const lastReplaced = profileState.lastReplacedRunning ?? null;
+    const replacedDuringCall = lastReplaced !== null && lastReplaced.atMs >= startedAtMs;
+    const markToldOfRestart = (replaced: NonNullable<typeof lastReplaced>, toldSessionKey: string) => {
+      replaced.toldSessionKeys = (replaced.toldSessionKeys ?? new Set<string>()).add(toldSessionKey);
+    };
     // Every chat on the instance shares this profile's browser, so the calling
     // chat is what separates its tabs from everyone else's. Unattributed callers
     // (the UI, a human login handover, internal work) keep the old behaviour.
     const sessionKey = getAgentBrowserSessionKey();
+    // A replaced browser took every tab with it; a targetId that no longer
+    // resolves is then explained, not just refused. Every chat shares the
+    // browser, so this also holds for a restart another chat's call caused,
+    // but only for a tab this chat held: another chat's is not explained to it.
+    const heldAtRestart = lastReplaced
+      ? listTrackedTargetIdsForChat({ sessionKey, profile: profile.name, heldAt: lastReplaced.atMs })
+      : [];
+    const replacementThatTook = (goneTargetId: string) =>
+      lastReplaced && (replacedDuringCall || heldAtRestart.includes(goneTargetId.trim())) ? lastReplaced : null;
     const tabs1 = await listTabs();
     if (tabs1.length === 0) {
       await openTab("about:blank");
@@ -132,6 +141,15 @@ export function createProfileSelectionOps({
           })
         : undefined;
     const ownedByAnotherSession = (candidate: BrowserTab): boolean => Boolean(otherOwnerOf(candidate));
+
+    // The tabs this chat has open, a helper's and its chat's alike.
+    const tabsOfThisChat = (): BrowserTab[] => {
+      const held = listTrackedTargetIdsForChat({ sessionKey, profile: profile.name });
+      return candidates.filter((candidate) => held.includes(candidate.targetId) && !ownedByAnotherSession(candidate));
+    };
+    // A restart notice to a chat lists that chat's tabs only. A caller with no chat behind it sees every tab.
+    const tabsForNotice = (replaced: typeof lastReplaced) =>
+      replaced && sessionKey ? { tabs: tabsOfThisChat(), ownTabsOnly: true } : { tabs: candidates };
 
     const pickDefault = () => {
       // Unattributed callers keep the profile-wide sticky tab.
@@ -166,9 +184,40 @@ export function createProfileSelectionOps({
         }
       }
 
+      const open = candidates.filter((candidate) => !ownedByAnotherSession(candidate));
+      // A helper works in its chat's page after a restart as before it.
+      const ofThisChat = lastReplaced ? tabsOfThisChat() : [];
+
+      // This chat's tab went with a browser restart. Say so once, with the
+      // tabs it has open, rather than carry on in some other page. A call that restarted the
+      // browser for a settings change carries that notice in its own result.
+      // A chat that only opened a tab has no sticky one yet: its newest tab is it.
+      // A helper with no tab of its own is told of its chat's, unless the chat has one open again.
+      const lost =
+        sticky ||
+        listTrackedTargetIdsForSession({ sessionKey, profile: profile.name }).at(0) ||
+        (ofThisChat.length === 0 ? heldAtRestart.at(0) : undefined) ||
+        "";
+      const tookLost = lost && !resolveById(lost) && !closed ? replacementThatTook(lost) : null;
+      if (
+        tookLost &&
+        !tookLost.toldSessionKeys?.has(sessionKey) &&
+        !(replacedDuringCall && tookLost.cause === "settings-changed")
+      ) {
+        profileState.lastTargetIdBySession?.delete(sessionKey);
+        markToldOfRestart(tookLost, sessionKey);
+        throw new BrowserTabNotFoundError(
+          describeTabNotFound({ targetId: lost, ...tabsForNotice(tookLost), replacedBrowser: tookLost }),
+        );
+      }
+
       // Nothing of this chat's own is left, so take a tab nobody has claimed
-      // rather than whichever tab another chat touched last.
-      const unowned = candidates.filter((candidate) => !ownedByAnotherSession(candidate));
+      // rather than whichever tab another chat touched last. Chromium reopens
+      // the old tabs after a restart under new ids, so there an unclaimed page
+      // may be another chat's: only a blank one is taken without being named.
+      const afterRestart =
+        ofThisChat.length > 0 ? ofThisChat : open.filter((candidate) => isIdleBlankTabUrl(candidate.url));
+      const unowned = lastReplaced ? afterRestart : open;
       return unowned.find((t) => (t.type ?? "page") === "page") ?? unowned.at(0) ?? null;
     };
 
@@ -182,10 +231,15 @@ export function createProfileSelectionOps({
         if (closed) {
           throw new BrowserTabNotFoundError(describeRecoveryClosedTab(closed));
         }
+        const replacedBrowser = replacementThatTook(targetId);
+        if (replacedBrowser && sessionKey) {
+          // Told here, so the next call that names no tab is not refused for it again.
+          markToldOfRestart(replacedBrowser, sessionKey);
+        }
         throw new BrowserTabNotFoundError(
           describeTabNotFound({
             targetId,
-            tabs: candidates,
+            ...tabsForNotice(replacedBrowser),
             replacedBrowser,
             frameOf: await findFrameTarget(targetId),
           }),

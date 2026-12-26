@@ -1,6 +1,7 @@
 import { accountUseRefusalOfReason, type ProviderAccessReason } from "../../agents/providers/provider-access.js";
 import { describeKindDrop, type KindOrder, type KindRow } from "../../agents/routing/kind-resolver.js";
 import { splitKindKey } from "../../agents/routing/kind-sources.js";
+import type { TurnContextInput } from "../../agents/turn-use-scope.js";
 import {
   FAST_VOICE_PROVIDER,
   NO_VOICE_BOT_CAPABILITIES,
@@ -127,8 +128,16 @@ function orderWith(
   cfg: PlayerOneConfig | undefined,
   supports: VoiceBotSupports,
   lead: string | undefined,
+  turnContext?: TurnContextInput,
 ): RealtimeOrder {
-  return (connected) => realtimeKindOrder({ cfg, connected, supports, ...(lead ? { ownProvider: lead } : {}) });
+  return (connected) =>
+    realtimeKindOrder({
+      cfg,
+      connected,
+      supports,
+      ...(lead ? { ownProvider: lead } : {}),
+      ...(turnContext ? { turnContext } : {}),
+    });
 }
 
 /** Why a provider the agent's Realtime with names has no row that can serve now, in a few words. */
@@ -163,6 +172,7 @@ function whyCannotServe(
  * The realtime model, provider and voice a call on this agent runs on, or undefined when it runs chained: its call
  * mode is realtime (the agent's, else the installation's) and a row can serve (the order `RealtimeCallChoice` gives,
  * fixed for the call). `supports` is what the connected voice-bot announced: which providers' rows it can run.
+ * `turnContext` is the call's turn, for a caller not in its scope: its account pool judges the rows.
  */
 export function realtimeCallChoice(
   cfg: PlayerOneConfig | undefined,
@@ -170,12 +180,14 @@ export function realtimeCallChoice(
   connectedProviders: readonly string[],
   order?: RealtimeOrder,
   supports: VoiceBotSupports = NO_VOICE_BOT_CAPABILITIES,
+  turnContext?: TurnContextInput,
 ): RealtimeCallChoice | undefined {
   const mode = callModeOf(cfg, agentVoice);
   if (mode.mode !== "realtime") {
     return undefined;
   }
-  const orderFor = (lead: string | undefined) => (order ?? orderWith(cfg, supports, lead))(connectedProviders);
+  const orderFor = (lead: string | undefined) =>
+    (order ?? orderWith(cfg, supports, lead, turnContext))(connectedProviders);
   const choose = (row: KindRow | undefined, decidedBy: RealtimeCallChoice["decidedBy"]) => {
     const split = row ? splitKindKey(row.key) : undefined;
     return split

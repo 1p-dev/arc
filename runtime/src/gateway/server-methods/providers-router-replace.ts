@@ -26,6 +26,8 @@ import {
   normalizeRouterUpstreamRootUrl,
   readRouterPanelMeta,
 } from "../router-panel/config.js";
+import { chatsSetToAccounts } from "./chats-on-accounts.js";
+import { type RouterReplaceChats, routerReplaceChatsLine } from "./router-replace-chats.js";
 
 export type CliProxyClientKeyKind = "minted" | "pasted" | "inline";
 
@@ -44,6 +46,8 @@ export type RouterReplaceConfirmFacts = {
   syncedAccountCount: number;
   poolNames: string[];
   sameRouter?: boolean;
+  /** The chats set to the router's accounts; only on an answer that asks (`withChatsOnRouter`). */
+  chats?: RouterReplaceChats;
   fingerprint: string;
 };
 
@@ -217,6 +221,17 @@ export async function readCliProxyClientKeyKind(
   return facts?.clientKeyKind;
 }
 
+/**
+ * The facts with the chats set to the router's accounts, for an answer that asks. Kept out of
+ * `buildCliProxyReplaceConfirmFacts`, which status reads call too, because it reads every chat; and out of the
+ * fingerprint, so a chat picked meanwhile doesn't turn a given confirm down.
+ */
+export function withChatsOnRouter(facts: RouterReplaceConfirmFacts): RouterReplaceConfirmFacts {
+  const { authStore, ownProfiles } = existingOwnProfiles(facts.provider);
+  const accounts = ownProfiles.flatMap((id) => [id, ...virtualAccountProfilesOf(authStore, id)]);
+  return { ...facts, chats: chatsSetToAccounts(accounts) };
+}
+
 export function formatRouterReplaceConfirmMessage(facts: RouterReplaceConfirmFacts): string {
   const addressPart = facts.existingBaseUrl ? ` at ${facts.existingBaseUrl}` : "";
   const keyPart = facts.keyLastChars ? `${facts.keyLabel} (${facts.keyLastChars})` : facts.keyLabel;
@@ -237,7 +252,13 @@ export function formatRouterReplaceConfirmMessage(facts: RouterReplaceConfirmFac
       parts.push(`It is currently ${poolText}.`);
     }
   }
-  parts.push("Replacing this connection loses its places and billing settings.");
+  parts.push(
+    "Replacing this connection loses its places and billing settings. Chats set to this router's accounts will run on the new router's accounts with the same names, so a different account may pay.",
+  );
+  const chatsLine = routerReplaceChatsLine(facts.chats);
+  if (chatsLine) {
+    parts.push(chatsLine);
+  }
   if (facts.managementKeyLinked && facts.sameRouter === false) {
     parts.push("Moving to another router address also unlinks its management key.");
   }
@@ -326,9 +347,10 @@ export async function checkCliProxyReplace(params: {
     return { status: "allow", mode: "replace", facts };
   }
 
+  const asked = withChatsOnRouter(facts);
   return {
     status: "confirm_required",
-    message: formatRouterReplaceConfirmMessage(facts),
-    facts,
+    message: formatRouterReplaceConfirmMessage(asked),
+    facts: asked,
   };
 }

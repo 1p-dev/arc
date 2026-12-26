@@ -218,6 +218,8 @@ type AccountState = {
   rateLimitFailures: number;
   /** Failed reads before this account ever produced one, capped by the fast-retry budget. */
   firstReadFailures: number;
+  /** Something changed the account's usage at the provider: the next load reads it anew (`requestReread`). */
+  rereadDue?: boolean;
   /** When a manual refresh last cleared this account's floor, for rate-limiting the override itself. */
   lastManualOverrideAt?: number;
   refreshIssue?: ProviderUsageRefreshIssue;
@@ -450,6 +452,20 @@ export class ProviderUsageOrchestrator {
   }
 
   /**
+   * Arc itself just changed these accounts' usage at the provider (a limit reset was used), so what is held, and any
+   * read already on its way, is from before. The next load waits that read out, drops it, and reads once more. Our own
+   * floors don't apply to it; a provider's own retry time still does.
+   */
+  public requestReread(target: ProviderUsageInvalidationTarget): void {
+    this.invalidate(target);
+    for (const state of this.states.values()) {
+      if (targetMatches(state, target)) {
+        state.rereadDue = true;
+      }
+    }
+  }
+
+  /**
    * Every account's latest snapshot as `load` projects it, starting no read and waiting for none: for a reader that
    * must not add a request of its own (the account placer), and takes what the scheduled reads already hold.
    */
@@ -550,11 +566,17 @@ export class ProviderUsageOrchestrator {
         continue;
       }
 
+      const reread = state.rereadDue === true;
+      if (reread) {
+        state.rereadDue = false;
+        state.nextRefreshAt = Math.max(options.now, state.refreshIssue?.retryAt ?? 0);
+      }
       const hadObservation = Boolean(state.lastObserved || state.lastSuccessful);
-      const pending = credentialChanged
+      const readAnew = credentialChanged || reread;
+      const pending = readAnew
         ? this.startRefreshAfterInFlight(state, policy, options.now, options.read, options.onCommit, options.force)
         : this.startRefresh(state, policy, options.now, options.read, options.onCommit, options.force);
-      if (pending && (!hadObservation || options.force || credentialChanged)) {
+      if (pending && (!hadObservation || options.force || readAnew)) {
         firstLoads.push(pending);
       }
     }

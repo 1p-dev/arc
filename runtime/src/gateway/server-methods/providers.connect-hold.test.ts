@@ -79,6 +79,56 @@ describe("providers.connect holds a new key's uses that can bill", () => {
     expect(written.upsert.mock.calls.at(-1)?.[0]).not.toHaveProperty("holdBillingUses");
   });
 
+  it("leaves whether an account is on a plan to the operator where it is unless declined, and holds every use", async () => {
+    const provider = { id: "cloud-ollama", type: "cloud-ollama", enabled: true };
+    expect((await connect(agentTool, { provider }))[0]).toBe(true);
+    const held = written.upsert.mock.calls.at(-1)?.[0] as { credential: { metadata?: Record<string, unknown> } };
+    expect(held).toMatchObject({ holdBillingUses: true, holdEveryUse: true });
+    expect(held.credential.metadata).not.toHaveProperty("accountPlan");
+
+    expect((await connect(operatorUi, { provider, accountPlan: true }))[0]).toBe(true);
+    const own = written.upsert.mock.calls.at(-1)?.[0] as { credential: { metadata?: Record<string, unknown> } };
+    expect(own).not.toHaveProperty("holdEveryUse");
+    expect(own.credential.metadata).toMatchObject({ accountPlan: "on" });
+  });
+
+  it.each([
+    ["synthetic", "is on a plan"],
+    ["cloud-ollama", "has a paid plan"],
+  ])("takes the answer about %s from the operator alone, and connects nothing with anyone else's", async (id, asks) => {
+    const provider = { id, type: id, enabled: true };
+    for (const who of [agentTool, null]) {
+      const refused = await connect(who, { provider, accountPlan: false });
+      expect([refused[0], refused[2]?.message]).toEqual([
+        false,
+        expect.stringContaining(`Only the operator says whether this account ${asks}`),
+      ]);
+    }
+    expect(written.upsert).not.toHaveBeenCalled();
+
+    expect((await connect(operatorUi, { provider, accountPlan: false }))[0]).toBe(true);
+    const call = written.upsert.mock.calls.at(-1)?.[0] as { credential: { metadata?: Record<string, unknown> } };
+    expect(call.credential.metadata?.accountPlan).toBe("off");
+  });
+
+  it("judges chat beside the free trial inside an agent's write, and never the operator's", async () => {
+    expect((await connect(agentTool))[0]).toBe(true);
+    expect(written.upsert.mock.calls.at(-1)?.[0]).toHaveProperty("aroundWrite", expect.any(Function));
+    expect((await connect(operatorUi))[0]).toBe(true);
+    expect(written.upsert.mock.calls.at(-1)?.[0]).not.toHaveProperty("aroundWrite");
+  });
+
+  it("judges the operator's plan answer inside the write when it says the account is on a plan", async () => {
+    const provider = { id: "synthetic", type: "synthetic", enabled: true };
+    for (const [accountPlan, judged] of [
+      [true, true],
+      [false, false],
+    ] as const) {
+      expect((await connect(operatorUi, { provider, accountPlan }))[0]).toBe(true);
+      expect(Object.hasOwn(written.upsert.mock.calls.at(-1)?.[0] as object, "aroundWrite")).toBe(judged);
+    }
+  });
+
   it("refuses a hold that is not a boolean", async () => {
     const [ok] = await connect(operatorUi, { holdBillingUses: "yes" });
     expect(ok).toBe(false);

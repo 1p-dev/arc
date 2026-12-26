@@ -1,6 +1,6 @@
 import type { VoiceCallConfig } from "../config.js";
 import type { VoiceCallProvider } from "../providers/base.js";
-import type { CallId, CallRecord } from "../types.js";
+import type { AccountPoolRefusal, CallId, CallRecord } from "../types.js";
 
 export type TranscriptWaiter = {
   resolve: (text: string) => void;
@@ -35,10 +35,16 @@ export type CallManagerHooks = {
   /** Optional runtime hook invoked after an event transitions a call into answered state. */
   onCallAnswered?: (call: CallRecord) => void;
   /**
-   * Why a call may not start now because no voice account may serve callers (T-1207): the operator's notice, rung by
-   * core; undefined when it may. A caller's turn is outside whatever number calls, so it is asked for every call.
+   * Why a call may not start now because no voice account may serve callers (T-1207): the line, its pool and the reason,
+   * which core has told the operator; undefined when it may. A caller's turn is outside whatever number calls, so no
+   * number is let past it. `from` is the number the call comes from, whose chat's project may decide the pool.
    */
-  voiceRefusal?: () => string | undefined;
+  voiceRefusal?: (from: string | undefined) => AccountPoolRefusal | undefined;
+  /**
+   * Why the line's account pool can't hold a conversation now, asked before an outbound one is dialled; core has told
+   * the operator. The call is then not placed, and the agent that asked for it is told why.
+   */
+  conversationRefusal?: (from: string | undefined) => Promise<AccountPoolRefusal | undefined>;
 };
 
 export type CallManagerContext = CallManagerRuntimeState &

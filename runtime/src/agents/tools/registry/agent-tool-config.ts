@@ -56,6 +56,13 @@ export type AgentToolConfig = {
   group: ToolGroup;
   alsoAllow: string[];
   deny: string[];
+  /**
+   * The names in `deny` that were denied for this agent by choice although its
+   * type denies them too (`agent-profiles/type-lists.ts`). `deny` alone cannot
+   * tell the two apart, and a change of type takes only the type's away.
+   * Absent when there are none.
+   */
+  operatorDeny?: string[];
   /** Unix millis of last operator edit. */
   updatedAt?: number;
 };
@@ -91,10 +98,12 @@ function parseToolConfigMap(raw: unknown): ToolConfigMap {
     if (!group) {
       continue;
     }
+    const operatorDeny = Array.isArray(v.operatorDeny) ? v.operatorDeny.filter((t) => typeof t === "string") : [];
     out[agentId] = {
       group,
       alsoAllow: Array.isArray(v.alsoAllow) ? v.alsoAllow.filter((t) => typeof t === "string") : [],
       deny: Array.isArray(v.deny) ? v.deny.filter((t) => typeof t === "string") : [],
+      ...(operatorDeny.length > 0 && { operatorDeny }),
       ...(typeof v.updatedAt === "number" && { updatedAt: v.updatedAt }),
     };
   }
@@ -363,6 +372,22 @@ function migrateStoredToolConfig(
         entry[list] = unique.every((name) => typeof name === "string") ? unique.toSorted() : unique;
       }
     }
+    // It repeats names of `deny`, so it follows the rewrite above, which has logged them.
+    if (Array.isArray(entry.operatorDeny)) {
+      let rewrote = false;
+      const next = entry.operatorDeny.map((name) => {
+        const liveName = typeof name === "string" ? retired.get(normaliseStaleToolName(name)) : undefined;
+        if (!liveName) {
+          return name;
+        }
+        rewrote = true;
+        return liveName;
+      });
+      if (rewrote) {
+        const unique = [...new Set(next)];
+        entry.operatorDeny = unique.every((name) => typeof name === "string") ? unique.toSorted() : unique;
+      }
+    }
     out[agentId] = entry;
   }
   return { toolConfig: out, retiredNames, renames, carried };
@@ -599,10 +624,14 @@ export function getAllAgentToolConfigs(): ToolConfigMap {
  * the registrar's scan of the definitions it rewrites, and a save that waited
  * on it would be refused for as long as a definition could not be written,
  * which is no fault of the save.
+ *
+ * `operatorDeny` left out keeps the stored one, less the names no longer in
+ * `deny`, so a caller that knows nothing of it cannot lose a denial; an empty
+ * list clears it.
  */
 export async function setAgentToolConfig(
   agentId: string,
-  next: { group: ToolGroup; alsoAllow?: string[]; deny?: string[] },
+  next: { group: ToolGroup; alsoAllow?: string[]; deny?: string[]; operatorDeny?: string[] },
 ): Promise<AgentToolConfig> {
   if (agentId === ENGRAM_AGENT_ID) {
     throw new Error("protected_system_agent");
@@ -610,15 +639,20 @@ export async function setAgentToolConfig(
   if (!isKnownGroup(next.group)) {
     throw new Error(`unknown tool group: ${textFromUnknown(next.group)}`);
   }
-  const entry: AgentToolConfig = {
-    group: next.group,
-    alsoAllow: dedupeSort(next.alsoAllow ?? []),
-    deny: dedupeSort(next.deny ?? []),
-    updatedAt: Date.now(),
-  };
+  const deny = dedupeSort(next.deny ?? []);
   const saved = await updatePluginStateFile((state) => {
     const stored = storedToolConfig(state);
     const current = parseToolConfigMap({ [agentId]: stored[agentId] })[agentId];
+    const operatorDeny = dedupeSort(next.operatorDeny ?? current?.operatorDeny ?? []).filter((name) =>
+      deny.includes(name),
+    );
+    const entry: AgentToolConfig = {
+      group: next.group,
+      alsoAllow: dedupeSort(next.alsoAllow ?? []),
+      deny,
+      ...(operatorDeny.length > 0 && { operatorDeny }),
+      updatedAt: Date.now(),
+    };
     if (current && sameStoredConfig(current, entry)) {
       // Nothing to write; the cache takes the entry the file holds.
       return { map: toolConfigAfterWrite(state, agentId), entry: current, written: false };
@@ -629,7 +663,7 @@ export async function setAgentToolConfig(
   });
   cacheState.cache = saved.map;
   if (saved.written) {
-    log.info(`set ${agentId} (allow ${entry.alsoAllow.length}, deny ${entry.deny.length})`);
+    log.info(`set ${agentId} (allow ${saved.entry.alsoAllow.length}, deny ${saved.entry.deny.length})`);
   }
   return saved.entry;
 }
@@ -645,7 +679,8 @@ function sameStoredConfig(a: AgentToolConfig, b: AgentToolConfig): boolean {
   return (
     a.group === b.group &&
     JSON.stringify(a.alsoAllow) === JSON.stringify(b.alsoAllow) &&
-    JSON.stringify(a.deny) === JSON.stringify(b.deny)
+    JSON.stringify(a.deny) === JSON.stringify(b.deny) &&
+    JSON.stringify(a.operatorDeny ?? []) === JSON.stringify(b.operatorDeny ?? [])
   );
 }
 

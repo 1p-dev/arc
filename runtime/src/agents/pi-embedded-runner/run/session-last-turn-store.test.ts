@@ -110,6 +110,16 @@ describe("the stored record", () => {
     });
   });
 
+  it("keeps the accounts the turn could use together with the order to ask them in", async () => {
+    const target = store(row());
+    const accounts = { allowedProfileIds: ["anthropic:work", "anthropic:home"], allowedInOrder: true };
+
+    await persistSessionLastTurn({ run: run(accounts), sessionIdUsed: "s-1", reply }, target);
+
+    const read = readStoredSessionLastTurn(target.row());
+    expect(read.ok && read.fields).toMatchObject(accounts);
+  });
+
   it("stores no place: no session key, agent, transcript, workspace or agent directory", async () => {
     const target = store(row());
 
@@ -326,6 +336,77 @@ describe("the account a session moved to", () => {
     );
     expect(named.row()?.authProfileOverride).toBe("anthropic:d2");
     expect(named.row()?.authProfileMove).toBeUndefined();
+  });
+
+  it("keeps the chat's fast mode for the account it left", async () => {
+    const placed = { authProfileOverride: "anthropic:d2", authProfileOverrideSource: "auto" as const };
+    const move = {
+      config: undefined,
+      sessionKey: "agent:main:chat:one",
+      from: "anthropic:d2",
+      to: "anthropic:d1",
+      cause: "limit" as const,
+      now: 42,
+    };
+    const on = store(row({ ...placed, fastMode: true, fastModeCostShown: true }));
+    await persistSessionAccountMove(move, on);
+    expect(on.row()?.fastModeFor).toEqual({ accounts: ["anthropic:d2"], at: 42 });
+
+    const off = store(row(placed));
+    await persistSessionAccountMove(move, off);
+    expect(off.row()).not.toHaveProperty("fastModeFor");
+  });
+
+  it("goes on the row of a chat that moved from the account its default names, and on no other empty row", async () => {
+    const move = {
+      config: undefined,
+      sessionKey: "agent:main:chat:one",
+      from: "anthropic:d2",
+      to: "anthropic:d1",
+      cause: "unavailable" as const,
+    };
+    const fromRoute = store(row());
+    await persistSessionAccountMove({ ...move, fromRoute: true }, fromRoute);
+    expect(fromRoute.row()).toMatchObject({
+      authProfileOverride: "anthropic:d1",
+      authProfileOverrideSource: "auto",
+      authProfileMove: { from: "anthropic:d2", to: "anthropic:d1", cause: "unavailable" },
+    });
+
+    const unnamed = store(row());
+    await persistSessionAccountMove(move, unnamed);
+    expect(unnamed.row()?.authProfileOverride).toBeUndefined();
+
+    const pickedMeanwhile = store(row({ modelOverride: "claude-opus-5-5" }));
+    await persistSessionAccountMove({ ...move, fromRoute: true }, pickedMeanwhile);
+    expect(pickedMeanwhile.row()?.authProfileOverride).toBeUndefined();
+  });
+
+  it("goes on the row of a chat that moved from the account in its model, while that is still the one there", async () => {
+    const move = {
+      config: undefined,
+      sessionKey: "agent:main:chat:one",
+      from: "anthropic:d2",
+      to: "anthropic:d1",
+      cause: "limit" as const,
+    };
+    const inModel = store(row({ modelOverride: "claude-opus-5-5@anthropic:d2" }));
+    await persistSessionAccountMove(move, inModel);
+    expect(inModel.row()).toMatchObject({
+      modelOverride: "claude-opus-5-5@anthropic:d2",
+      authProfileOverride: "anthropic:d1",
+      authProfileOverrideSource: "auto",
+      authProfileMove: { from: "anthropic:d2", to: "anthropic:d1", cause: "limit" },
+    });
+
+    const fast = { fastMode: true, fastModeCostShown: true as const };
+    const withFast = store(row({ modelOverride: "claude-opus-5-5@anthropic:d2", ...fast }));
+    await persistSessionAccountMove(move, withFast);
+    expect(withFast.row()?.fastModeFor?.accounts).toEqual(["anthropic:d2"]);
+
+    const another = store(row({ modelOverride: "claude-opus-5-5@anthropic:d3" }));
+    await persistSessionAccountMove(move, another);
+    expect(another.row()?.authProfileOverride).toBeUndefined();
   });
 
   it("never replaces an account the user named, which recovers when its limit clears", async () => {

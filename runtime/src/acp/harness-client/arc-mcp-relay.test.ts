@@ -235,7 +235,7 @@ describe("the gateway's end of Arc's MCP bridge", () => {
     expect(JSON.stringify(conn.answers())).not.toContain("eh_leak");
     expect(conn.answers()[0]?.error).toEqual({
       code: ARC_MCP_RELAY_ERROR.internal,
-      message: "Player One's MCP failed to answer.",
+      message: "Arc's MCP failed to answer.",
     });
   });
 

@@ -16,12 +16,17 @@
  *        enabled default from `resolveRoute`, clears the stale pin, persists via CAS, and emits `repinNotice`.
  */
 
+import { dropAgentNamedAccount } from "../agents/auth-profiles/drop-agent-named-account.js";
+import { isCredentialExtensionNotConfirmedInstalled } from "../agents/auth-profiles/extension-ready.js";
+import { namedAccountOff } from "../agents/auth-profiles/named-account-off.js";
 import {
   parsePinnedModelOverride,
   resolvePayerAffinityProfiles,
   resolveStoredSessionPinProfileId,
 } from "../agents/auth-profiles/payer-affinity.js";
-import { ensureAuthProfileStore } from "../agents/auth-profiles/store.js";
+import { accountLeftOnInArc } from "../agents/auth-profiles/picked-account-hold.js";
+import { sessionAccountSource } from "../agents/auth-profiles/place-session-account.js";
+import { ensureAuthProfileStore, getAuthStoreLoadError } from "../agents/auth-profiles/store.js";
 import type { AuthProfileStore } from "../agents/auth-profiles/types.js";
 import { evaluateAvailability, type EvaluateAvailabilityDeps } from "../agents/availability/evaluate.js";
 import { modelKey } from "../agents/model-key.js";
@@ -36,6 +41,15 @@ import {
   parseVirtualAccountProfileId,
 } from "../agents/providers/virtual-account-adapter.js";
 import { chatRoutingContext } from "../agents/routing/chat-context.js";
+import { plainConnectionOfAccountServes } from "../agents/routing/plain-connection-serves.js";
+import { isRoutingStoreAvailable } from "../agents/routing/pool-fence-seen.js";
+import { isPoolListFenced } from "../agents/routing/pools-store.js";
+import {
+  isNamedAccountPinSource,
+  isProfileIdForProvider,
+  pendingRouterDropSessionPin,
+  removedDirectAccountRecordIfSingleStore,
+} from "../agents/routing/removed-account-refusal.js";
 import type { RepinNotice, TemporaryFallbackNotice } from "../agents/routing/route-decision.js";
 import {
   nearestOfferedModel,
@@ -128,7 +142,9 @@ function readPinRef(
     authProfileOverride: entry.authProfileOverride,
     authProfileOverrideSource: entry.authProfileOverrideSource,
     ...(entry.authProfileOverride
-      ? { store: store !== undefined ? store : ensureAuthProfileStore(undefined, { allowKeychainPrompt: false }) }
+      ? {
+          store: store !== undefined ? store : ensureAuthProfileStore(undefined, { allowKeychainPrompt: false }),
+        }
       : {}),
   });
   const rawProvider = entry.providerOverride?.trim();
@@ -282,17 +298,21 @@ function persistRepinCas(params: {
             return undefined;
           }
           const next: SessionEntry = { ...current };
-          // A repin moves the pin, not who chose it: Auto's and an agent's pins keep their stamp, and a promoted
-          // fallback stays one, so none of them reads as the operator's own pick (which alone may use a router
-          // connection).
+          // A repin moves the pin, not who chose it: Auto's, an agent's and a rule's pins keep their stamp, and a
+          // promoted fallback stays one, so none of them reads as the operator's own pick (which alone may use a
+          // router connection).
           const initiatedBy = readModelInitiatedBy(current.modelInitiatedBy);
           applyModelOverrideToSessionEntry({
             entry: next,
             selection: { provider: params.target.provider, model: params.target.model },
             ...(initiatedBy ? { initiatedBy } : {}),
+            ...(current.modelRule ? { modelRule: current.modelRule } : {}),
           });
           if (current.modelPromotedFrom !== undefined) {
             next.modelPromotedFrom = current.modelPromotedFrom;
+          }
+          if (parsePinnedModelOverride(params.target.model).profileId) {
+            next.modelAccountByArc = true;
           }
           next.repinNotice = params.repinNotice;
           return next;
@@ -341,6 +361,7 @@ function persistTemporaryFallbackClear(params: {
           }
           return {
             temporaryFallback: undefined,
+            poolFenceNoticeSentKey: undefined,
             fallbackNoticeSelectedModel: undefined,
             fallbackNoticeActiveModel: undefined,
             fallbackNoticeReason: undefined,
@@ -391,6 +412,7 @@ function applyPinRedirects(params: {
     sessionKey: params.sessionKey,
     ...(params.deps?.resolveMigratedModelRef ? { resolveMigratedModelRef: params.deps.resolveMigratedModelRef } : {}),
     hasProfile: (profileId) => Boolean(store?.profiles?.[profileId]),
+    plainConnectionOn: (accountProfileId) => store !== null && plainConnectionOfAccountServes(store, accountProfileId),
   });
   const beforeSupersede = supersedablePinRef(entry);
   const superseded = supersedeSessionModelPin({
@@ -424,6 +446,11 @@ export function reconcileSessionModelPinDetailed(params: {
    * pass `false` so merely opening a chat never rewrites its stored pin.
    */
   persistRepin?: boolean;
+  /**
+   * Only for a turn, on a copy of the row: moves off a pick whose account may be deleted in its router. Without it, such
+   * a pick and what the chat was told about it stay as they are, so a page shows them.
+   */
+  passOverWaitingPick?: boolean;
   deps?: ReconcileSessionModelPinDeps;
 }): ReconcileSessionModelPinResult {
   const empty: ReconcileSessionModelPinResult = {
@@ -439,6 +466,10 @@ export function reconcileSessionModelPinDetailed(params: {
   }
   const entry = params.entry;
   const store = pinAuthStore(params.deps);
+  const agentDir = params.deps?.evaluateDeps?.agentDir;
+  const storeUnreadable =
+    params.deps?.evaluateDeps?.store === undefined &&
+    Boolean(getAuthStoreLoadError(agentDir) || getAuthStoreLoadError(undefined));
   const { migrated, superseded, supersededFrom } = applyPinRedirects({
     entry,
     store,
@@ -447,6 +478,10 @@ export function reconcileSessionModelPinDetailed(params: {
     deps: params.deps,
   });
 
+  // As the row is stored: a repin is saved only over this (`persistRepinCas`).
+  const storedModel = entry.modelOverride;
+  const chatPoolId = params.resolvedPool?.poolId ?? params.poolId;
+  dropAgentNamedAccount(entry, store, { cfg: params.cfg, ...(chatPoolId ? { poolId: chatPoolId } : {}) });
   const pin = readPinRef(entry, store);
   if (!pin) {
     return {
@@ -458,8 +493,23 @@ export function reconcileSessionModelPinDetailed(params: {
     };
   }
 
+  if (
+    !params.passOverWaitingPick &&
+    store &&
+    pendingRouterDropSessionPin(entry, (id) => Boolean(store.profiles?.[id]))
+  ) {
+    return {
+      changed: migrated || superseded,
+      migrated,
+      superseded,
+      ...(supersededFrom ? { supersededFrom } : {}),
+      repinned: false,
+    };
+  }
+
   const now = params.deps?.now?.() ?? Date.now();
-  const caller = entry.modelInitiatedBy === "agent" ? "agent" : "operator";
+  // A rule's model is no pick, so like an agent's it may not run on an account that is only when picked.
+  const caller = entry.modelInitiatedBy === "agent" || entry.modelInitiatedBy === "rule" ? "agent" : "operator";
   const evaluate = params.deps?.evaluate ?? evaluateAvailability;
   const pinAllowedProfileIds = (() => {
     if (!pin.profileId) {
@@ -472,6 +522,8 @@ export function reconcileSessionModelPinDetailed(params: {
       modelId: pin.model,
       ...(params.poolId ? { poolId: params.poolId } : {}),
       includeSameConnectionSiblings: true,
+      // One that is only when picked never answers for the picked one, and is still an account left on.
+      onlyWhenPickedToo: true,
     });
   })();
   const verdict = evaluate(
@@ -494,6 +546,8 @@ export function reconcileSessionModelPinDetailed(params: {
     let clearedTempFallback = false;
     if (entry.temporaryFallback?.active) {
       delete entry.temporaryFallback;
+      // The episode ends here: passed over again later, the chat is told again.
+      delete entry.poolFenceNoticeSentKey;
       delete entry.fallbackNoticeSelectedModel;
       delete entry.fallbackNoticeActiveModel;
       delete entry.fallbackNoticeReason;
@@ -563,17 +617,69 @@ export function reconcileSessionModelPinDetailed(params: {
       return false;
     }
   })();
-  // A session already pinned to a removed `:via:` virtual account (e.g. migrated before a
-  // router was removed and re-added client-key-only) has `reason: "not_connected"` because its
-  // allowed profile set holds zero live accounts. Lazily repin it to the active default rather
-  // than stranding the chat on a dead account (D-1201: a pin is never a dead end).
+  // A session pinned to a missing `:via:` virtual account with no removal record has
+  // `reason: "not_connected"` because its allowed profile set holds zero live accounts.
+  // Lazily repin it to the active default.
   const isMissingPinnedViaProfile = Boolean(
-    pin.profileId && isVirtualAccountProfileId(pin.profileId) && store && !store.profiles?.[pin.profileId],
+    !storeUnreadable &&
+    pin.profileId &&
+    isVirtualAccountProfileId(pin.profileId) &&
+    store &&
+    !store.profiles?.[pin.profileId],
+  );
+  // A chat pinned to a removed account (`model@<account>` or user `authProfileOverride`,
+  // direct or `:via:` router account) with a `removed_accounts` record must keep its pin
+  // so the next turn stops and asks instead of lazily moving to default.
+  const pinnedAccountCandidate =
+    pin.profileId?.trim() ||
+    (entry.authProfileOverride && isNamedAccountPinSource(sessionAccountSource(entry))
+      ? entry.authProfileOverride.trim()
+      : undefined);
+  const isRemovedDirectPinnedAccount = Boolean(
+    pinnedAccountCandidate &&
+    store &&
+    !store.profiles?.[pinnedAccountCandidate] &&
+    isProfileIdForProvider(pinnedAccountCandidate, pin.provider) &&
+    removedDirectAccountRecordIfSingleStore(pinnedAccountCandidate, (id) => Boolean(store.profiles?.[id])),
+  );
+  const isMissingExtensionPinnedAccount = Boolean(
+    pinnedAccountCandidate &&
+    store?.profiles?.[pinnedAccountCandidate] &&
+    isProfileIdForProvider(pinnedAccountCandidate, pin.provider) &&
+    isCredentialExtensionNotConfirmedInstalled(store.profiles[pinnedAccountCandidate]),
+  );
+  const effectivePinPoolId = params.resolvedPool?.poolId ?? params.poolId;
+  const poolStoreUnreadable = Boolean(
+    params.resolvedPool?.storeUnavailableFenced || (isPoolListFenced(effectivePinPoolId) && !isRoutingStoreAvailable()),
+  );
+  // A picked account that can't be used keeps its pick while an account is left on in Arc for the model. The turn asks
+  // that one where it is on for Chat and the turn may use it (in a pool, the pool's accounts; with none, those of the
+  // picked account's router), and is refused with the picked account's own reason otherwise.
+  const keepsOffPick = Boolean(
+    (verdict.reason === "not_used_in_arc" || verdict.reason === "disabled_upstream") &&
+    store &&
+    namedAccountOff({
+      store,
+      profileId: pinnedAccountCandidate,
+      provider: pin.provider,
+      ...(effectivePinPoolId ? { poolId: effectivePinPoolId } : {}),
+    }) &&
+    accountLeftOnInArc({
+      store,
+      provider: pin.provider,
+      modelId: pin.model,
+      now,
+      ...(effectivePinPoolId ? { poolId: effectivePinPoolId } : {}),
+    }),
   );
   if (
     !verdict.enabled &&
+    !keepsOffPick &&
     (shouldLazilyRepinReason(verdict.reason) || (verdict.reason === "not_connected" && isMissingPinnedViaProfile)) &&
-    !isOperatorIgnored
+    !isOperatorIgnored &&
+    !isRemovedDirectPinnedAccount &&
+    !isMissingExtensionPinnedAccount &&
+    !poolStoreUnreadable
   ) {
     const sameModelTarget =
       verdict.reason === "not_connected" && isMissingPinnedViaProfile
@@ -598,6 +704,9 @@ export function reconcileSessionModelPinDetailed(params: {
             resolvedPool: params.resolvedPool,
             deps: params.deps,
           });
+          if (defaultRoute.source === "none" && defaultRoute.poolRefused) {
+            return undefined;
+          }
           // A model the connection doesn't offer moves within its own provider while that has one to offer: the default
           // may lead with another provider, which is not what the person picked.
           if (
@@ -634,7 +743,7 @@ export function reconcileSessionModelPinDetailed(params: {
         (targetSelection.profileId ?? undefined) === (pin.profileId ?? undefined);
       if (!sameModelAndProfile) {
         const beforeProvider = entry.providerOverride;
-        const beforeModel = entry.modelOverride;
+        const beforeModel = storedModel;
         // Capture before applyModelOverrideToSessionEntry mutates entry.updatedAt so
         // read-only views (persistRepin: false) emit a stable notice timestamp across polls.
         const stableNoticeAt = entry.updatedAt ?? 0;
@@ -663,9 +772,13 @@ export function reconcileSessionModelPinDetailed(params: {
               model: targetModel,
             },
             ...(initiatedBy ? { initiatedBy } : {}),
+            ...(entry.modelRule ? { modelRule: entry.modelRule } : {}),
           });
           if (promotedFrom !== undefined) {
             entry.modelPromotedFrom = promotedFrom;
+          }
+          if (targetSelection.profileId) {
+            entry.modelAccountByArc = true;
           }
         }
         entry.repinNotice = repinNotice;

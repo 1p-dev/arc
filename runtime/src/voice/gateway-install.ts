@@ -1,3 +1,4 @@
+import { ownRunFailureReason } from "../gateway/run-failure-reason.js";
 import { abortGatewayAgentRun } from "../gateway/server-plugins.js";
 import { getGatewaySubagentRuntime } from "../plugins/runtime/index.js";
 import { configureVoicePrimeRuntime } from "./sessions.js";
@@ -61,7 +62,7 @@ export function installGatewayVoiceRuntime(logger: {
       if (completion.status === "timeout") {
         throw new Error("Voice call preparation timed out. Please try starting the call again.");
       }
-      throw new Error(completion.error || "Voice call preparation failed.");
+      throw new Error(ownRunFailureReason(runId, completion.error) || "Voice call preparation failed.");
     } finally {
       stopListening();
     }

@@ -1,3 +1,4 @@
+import { ACCOUNT_POOLS_REPAIR, ROUTING_STORE_UNAVAILABLE_POOL_REFUSAL } from "../canon/account-pools-unreadable.js";
 import {
   type DisplacementError,
   explainTerminalWalk,
@@ -6,18 +7,40 @@ import {
 } from "../canon/displacement.js";
 import { REASON_POLICY } from "../canon/reason-policy.js";
 import type { ProviderIssue } from "../shared/provider-issue.js";
+import {
+  EXTENSION_NOT_INSTALLED_ERROR_CODE,
+  EXTENSION_STATE_UNREADABLE_ERROR_CODE,
+  keyNeverUsedReason,
+  missingExtensionTitle,
+} from "./auth-profiles/extension-ready.js";
 import { FailoverError, isFailoverError, resolveFailoverStatus } from "./failover-error.js";
 import { hostCloudAccountHint } from "./host-cloud-hint.js";
-import type { KeyThatCouldServe } from "./model-fallback-routable.js";
-import type { FallbackAttempt, ModelCandidate } from "./model-fallback.types.js";
+import {
+  CLI_BACKEND_WITH_POOLS_CODE,
+  type FallbackAttempt,
+  type ModelCandidate,
+  ROUTER_MODEL_NOT_PICKED_CODE,
+} from "./model-fallback.types.js";
+import type { NoAnswer, NoAnswerCard } from "./no-answer/index.js";
 import type { FailoverReason } from "./pi-embedded-helpers.js";
 import { isTransientProviderLimitMessage } from "./pi-embedded-helpers/failover-matches.js";
 import { isPlayerOnePlanUsedUpError, playerOnePlanUsedUpCard } from "./player-one-plan-used-up.js";
 import { presentProviderIssue, providerDisplayName } from "./providers/provider-issue.js";
 import { parseVendorSuspension } from "./providers/virtual-account-adapter.js";
+import {
+  isRemovedAccountErrorCode,
+  REMOVED_ACCOUNT_ERROR_CODE,
+  REMOVED_ROUTE_ACCOUNT_ERROR_CODE,
+} from "./routing/removed-account-refusal.js";
+import { settingsBusyWords, TURN_STOPPED_PARTWAY } from "./settings-busy-error.js";
 
 const AUTH_REASONS = new Set<FailoverReason>(["auth", "auth_permanent", "session_expired"]);
 const LIMIT_REASONS = new Set<FailoverReason>(["billing", "rate_limit", "overloaded"]);
+
+/** Refused because the chat's account pools can't be read. */
+function isPoolsUnreadableAttempt(attempt: FallbackAttempt): boolean {
+  return attempt.error.includes(ROUTING_STORE_UNAVAILABLE_POOL_REFUSAL);
+}
 
 export type AvailableFallbackProvider = {
   provider: string;
@@ -45,6 +68,12 @@ export type TerminalModelFailurePresentation = {
    * card has them today ("Buy a plan", `player-one-plan-used-up.ts`); the UI draws them with the action.
    */
   links?: Array<{ label: string; href: string }>;
+  /**
+   * Where a sandboxed session's failure shows accounts by an id in place of their names: in `message`, or only in the
+   * attempts' errors (the card's Details). The card explains the ids there. Absent when no such id is shown. Mirrored in
+   * ui/src/lib/llm-error-classifier.ts.
+   */
+  accountIdsShown?: "message" | "details";
   attempts: FallbackAttempt[];
   availableProviders: AvailableFallbackProvider[];
   /**
@@ -60,6 +89,10 @@ export type TerminalModelFailurePresentation = {
   errors: DisplacementError[];
   /** What you can do, derived from the real failures (own field, no prose split). */
   remedy: string;
+  /** Which account couldn't answer, why, until when, and the next step: what the web app draws the card from. */
+  noAnswer?: NoAnswerCard;
+  /** No provider had a part in it: the chat shows the title and message alone (`gateway/system-entry-classify.ts`). */
+  sentenceOnly?: true;
 };
 
 /**
@@ -82,7 +115,10 @@ export function toFallbackTraceSteps(
       (attempt): TraceStep => ({
         ref: `${attempt.provider}/${attempt.model}`,
         outcome: attempt.dispatched ? "failed" : "skipped",
-        reason: attempt.reason ?? "unknown",
+        // The pools' fault, not a sign-in's, whose words ask to reconnect the account.
+        ...(isPoolsUnreadableAttempt(attempt)
+          ? { reason: "unknown" as const, note: "its account pools can't be read" }
+          : { reason: attempt.reason ?? "unknown" }),
         ...(attempt.until !== undefined ? { until: attempt.until } : {}),
       }),
     ),
@@ -136,6 +172,32 @@ export class ModelFallbackFailureError extends FailoverError {
       errors: params.presentation.errors.map((error) => ({ ...error })),
     };
   }
+}
+
+/** The failure as the owner alone may read it, in a chat somebody outside writes in. Kept off the error itself. */
+const ownersPresentations = new WeakMap<ModelFallbackFailureError, TerminalModelFailurePresentation>();
+
+/** For an entry only the owner sees (`cardOnly`). Every other reader gets the error's own presentation. */
+export function serializeOwnersModelFailure(error: ModelFallbackFailureError): TerminalModelFailurePresentation {
+  return ownersPresentations.get(error) ?? serializeTerminalModelFailure(error);
+}
+
+/** A presentation that says which account couldn't answer, in the card's words when it has some. */
+export function withNoAnswer(
+  presentation: TerminalModelFailurePresentation,
+  noAnswer: NoAnswer | undefined,
+): TerminalModelFailurePresentation {
+  if (!noAnswer || isEndedByArc(presentation)) {
+    return presentation;
+  }
+  const resetAt = noAnswer.card.accounts.find((account) => account.resetAt !== undefined)?.resetAt;
+  return {
+    ...presentation,
+    ...noAnswer.words,
+    ...(resetAt !== undefined ? { resetAt } : {}),
+    ...(noAnswer.idsShown ? { accountIdsShown: "message" as const } : {}),
+    noAnswer: noAnswer.card,
+  };
 }
 
 export function isModelFallbackFailureError(error: unknown): error is ModelFallbackFailureError {
@@ -218,7 +280,7 @@ export function resolveCooldownWaitResetAt(
  * specifics either and must keep reading as the genuine ceiling that put the
  * account in cooldown.
  */
-function attemptReason(attempt: FallbackAttempt): FailoverReason {
+export function attemptReason(attempt: FallbackAttempt): FailoverReason {
   const reason = attempt.reason ?? "unknown";
   // A candidate whose attempt already carries a recorded usage-cooldown reason
   // from the auth store (e.g. "rate-limit-burst", "5h-limit") is a genuine
@@ -235,7 +297,20 @@ function attemptReason(attempt: FallbackAttempt): FailoverReason {
   return reason;
 }
 
+/**
+ * The attempt a draining gateway refused, when that ended the walk. It is always the last one: no model can serve after
+ * it, so the walk tries none.
+ */
+export function drainRefusalOf(attempts: readonly FallbackAttempt[]): FallbackAttempt | undefined {
+  const last = attempts.at(-1);
+  return last?.reason === "gateway_restarting" ? last : undefined;
+}
+
 export function resolveTerminalModelFailureReason(attempts: readonly FallbackAttempt[]): FailoverReason {
+  // Says what ended the turn, not that nothing of it ran: an earlier model may have (`FallbackAttempt.nothingRan`).
+  if (drainRefusalOf(attempts)) {
+    return "gateway_restarting";
+  }
   const reasons = attempts.map(attemptReason);
   if (reasons.length === 0) {
     return "unknown";
@@ -326,39 +401,9 @@ function providerIssueForSingleProvider(params: {
 }
 
 export type TerminalFailurePoolHint = {
-  /** True when the turn is fenced to a pool's account list (named pool or pooled Default Pool). */
-  fenced: boolean;
-  /** The pool's display name (never a raw pool id). Absent when the pool row could not be read. */
-  name?: string;
   /** True for an outsider's turn: omit pool names and operator hints. */
   outside?: boolean;
 };
-
-function availabilityHint(
-  providers: readonly AvailableFallbackProvider[],
-  pool?: TerminalFailurePoolHint,
-): string | undefined {
-  if (pool?.outside === true) {
-    return undefined;
-  }
-  const first = providers[0];
-  if (!first) {
-    if (!pool?.fenced) {
-      return undefined;
-    }
-    const poolLabel = pool.name?.trim() || "this chat's account pool";
-    return `No other account in ${poolLabel} can serve this; add one to the pool.`;
-  }
-  const inPool = pool?.fenced ? ` in ${pool.name?.trim() || "this chat's account pool"}` : "";
-  const extraCount = providers.length - 1;
-  const additional =
-    extraCount > 0
-      ? pool?.fenced
-        ? ` ${extraCount} other connected ${extraCount === 1 ? "provider" : "providers"}${inPool} ${extraCount === 1 ? "is" : "are"} also available.`
-        : ` ${extraCount} other connected ${extraCount === 1 ? "provider is" : "providers are"} also available.`
-      : "";
-  return `${first.label} is connected${inPool} but is not in this agent's model chain. Switch to it or add it under Admin → Routing & Models.${additional}`;
-}
 
 /**
  * When the soonest rate limit behind a walk lifts, if an attempt recorded it,
@@ -391,10 +436,6 @@ function formatResetClockUtc(soonest: number, now: number): string {
   const iso = new Date(soonest).toISOString();
   const clock = `at ${iso.slice(11, 16)} UTC`;
   return iso.slice(0, 10) === new Date(now).toISOString().slice(0, 10) ? clock : `on ${iso.slice(0, 10)} ${clock}`;
-}
-
-function appendHint(message: string, hint: string | undefined): string {
-  return hint ? `${message} ${hint}` : message;
 }
 
 /**
@@ -449,57 +490,103 @@ export function modelUsageLimitTurnText(params: {
   return `⚠️ ${words.title}. ${words.message}`;
 }
 
-const LIMIT_CARD_REASONS = new Set<FailoverReason>(["billing", "rate_limit", "overloaded", "no_usable_account"]);
-
 /** Refusals by the operator's own settings: their attempt's words are the card's (T-1207). */
 const REFUSED_BY_CHOICE: ReadonlySet<string> = new Set([
   "only_when_picked",
   "not_used_in_arc",
   "not_for_unattended",
   "not_for_others",
+  "disabled_upstream",
+  CLI_BACKEND_WITH_POOLS_CODE,
+  ROUTER_MODEL_NOT_PICKED_CODE,
 ]);
 
-/**
- * The sentence a limit card adds when a key could have answered: it names the
- * key, says why it was not used, and gives both ways on, in the pages' words
- * (routing experience, section 05). A choice on purpose lasts for that chat;
- * the account's Chat switch in its Used for panel lasts for every chat.
- */
-export function formatKeyThatCouldServeSentence(keys: readonly KeyThatCouldServe[]): string | undefined {
-  const first = keys[0];
-  if (!first) {
-    return undefined;
-  }
-  const names = keys.map((key) => key.subject);
-  const subject = names.length === 1 ? names[0] : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
-  const verb = keys.length === 1 ? "is" : "are";
-  const one = keys.length === 1;
-  const ref = first.ref.trim();
-  const profileId = first.profileId.trim();
-  const pickTarget = ref && profileId ? `${ref}@${profileId}` : ref;
-  const pickSentence = pickTarget
-    ? `To use ${one ? "it" : "one"} for this chat, pick it with /model ${pickTarget}. `
-    : "";
-  return (
-    `${subject} ${verb} connected and could answer now, but ${one ? "it bills" : "they bill"} per use ` +
-    `and ${one ? "is" : "are"} used for chat only when you pick ${one ? "it" : "them"}. ` +
-    pickSentence +
-    `To let Arc use ${one ? "it" : "them"} automatically when a subscription is at its limit, ` +
-    `switch Chat on in ${one ? "its" : "their"} Used for ${one ? "panel" : "panels"} under Admin → Accounts.`
-  );
+/** Arc itself ended the turn: no line about a router, a picked account, a key or a routing rule belongs on its card. */
+function isEndedByArc(presentation: TerminalModelFailurePresentation): boolean {
+  return presentation.sentenceOnly === true || presentation.reason === "gateway_restarting";
 }
 
 export function presentTerminalModelFailure(
   params: Parameters<typeof presentTerminalModelFailureBase>[0],
 ): TerminalModelFailurePresentation {
-  const presented = withRouterKeyRejection(presentTerminalModelFailureBase(params), params.attempts);
-  if (!LIMIT_CARD_REASONS.has(presented.reason)) {
-    return presented;
+  const base = presentTerminalModelFailureBase(params);
+  if (isEndedByArc(base)) {
+    return base;
   }
-  const sentence = formatKeyThatCouldServeSentence(params.keysThatCouldServe ?? []);
-  return sentence
-    ? { ...presented, message: `${presented.message} ${sentence}`, why: `${presented.why} ${sentence}` }
-    : presented;
+  const presented = withRouterKeyRejection(base, params.attempts);
+  return presentPickedAccountOut(presented, howToDropThePick(params)) ?? presented;
+}
+
+/** How to go on without the picked account. A scheduled job or its route names the account, so no picker drops it. */
+const DROP_THE_PICK = "pick another model for this chat, or choose Your routing in the model picker";
+/** Only the account is picked: the chat follows routing already, so the picker can't move it there. A model pick drops it. */
+const DROP_THE_ACCOUNT_PICK = "pick another model for this chat";
+const DROP_THE_PICK_UNATTENDED = "change the model or account set for this chat or job";
+
+function howToDropThePick(params: { unattended?: boolean; modelPicked?: boolean }): string {
+  if (params.unattended) {
+    return DROP_THE_PICK_UNATTENDED;
+  }
+  return params.modelPicked ? DROP_THE_PICK : DROP_THE_ACCOUNT_PICK;
+}
+
+/**
+ * The turn's first model failed because the account picked for it is suspended, or refused for good. The card says that
+ * first, then what the other models answered, and how to go on without the pick. It doesn't send the reader to the model
+ * chain, or to another provider, for a fault of the account. The reason is unchanged, so nothing that routes on it moves.
+ * A turn that stopped on a removed account keeps that account's card: it is what ended the turn, and what to change.
+ */
+function presentPickedAccountOut(
+  presented: TerminalModelFailurePresentation,
+  goOn: string,
+): TerminalModelFailurePresentation | undefined {
+  const [picked, ...rest] = presented.attempts;
+  const account = picked?.namedAccount;
+  const ownReason = picked?.namedAccountReason ?? picked?.reason;
+  const suspended = ownReason === "suspended";
+  if (
+    !picked ||
+    !account ||
+    picked.keyRejectedBy?.length ||
+    picked.code === EXTENSION_NOT_INSTALLED_ERROR_CODE ||
+    presented.attempts.some((attempt) => isRemovedAccountErrorCode(attempt.code)) ||
+    (!suspended && ownReason !== "auth_permanent")
+  ) {
+    return undefined;
+  }
+  const routerKey = routerKeyRejectedSentence(rest);
+  const vendor = providerDisplayName(picked.provider);
+  const appealUrl = parseVendorSuspension(picked.error)?.appealUrl;
+  const state = suspended
+    ? `${vendor} suspended the picked account, ${account}, so reconnecting will not help. The account owner can appeal ` +
+      `${appealUrl ? `at ${appealUrl}` : `with ${vendor}`}.`
+    : `The picked account's sign-in or key no longer works. Reconnect ${account} under Admin → Accounts & Pools.`;
+  const ofPicked = new Set(
+    presented.attempts
+      .filter((attempt) => attempt.namedAccount === account)
+      .map((attempt) => `${attempt.provider}/${attempt.model}`),
+  );
+  const others = presented.errors.filter((error) => error.cause && !ofPicked.has(error.ref)).map((error) => error.text);
+  const message = [
+    state,
+    ...(others.length > 0 ? [`No other model answered: ${others.join("; ")}.`] : []),
+    ...(routerKey ? [routerKey] : []),
+    `To go on without this account, ${goOn}.`,
+  ].join(" ");
+  const signInOnly = !suspended && presented.attempts.every((attempt) => AUTH_REASONS.has(attempt.reason ?? "unknown"));
+  return {
+    ...presented,
+    title: suspended
+      ? "The picked account is suspended"
+      : signInOnly
+        ? presented.title
+        : "The picked account needs reconnecting",
+    message,
+    action: { label: suspended ? "Review accounts" : "Reconnect provider", path: "/admin/accounts" },
+    availableProviders: [],
+    why: message,
+    remedy: `What you can do: ${goOn}.`,
+  };
 }
 
 /**
@@ -513,14 +600,10 @@ function withRouterKeyRejection(
   presented: TerminalModelFailurePresentation,
   attempts: readonly FallbackAttempt[],
 ): TerminalModelFailurePresentation {
-  const routers = Array.from(new Set(attempts.flatMap((attempt) => attempt.keyRejectedBy ?? [])));
-  if (routers.length === 0 || AUTH_REASONS.has(presented.reason)) {
+  const sentence = routerKeyRejectedSentence(attempts);
+  if (!sentence || AUTH_REASONS.has(presented.reason)) {
     return presented;
   }
-  const names = routers.length === 1 ? routers[0] : `${routers.slice(0, -1).join(", ")} and ${routers.at(-1)}`;
-  const sentence =
-    `${names} rejected Arc's key, so the accounts behind ${routers.length === 1 ? "it" : "them"} fail auth until ` +
-    `the key is fixed under Admin → Accounts.`;
   return {
     ...presented,
     title: "Provider connections need attention",
@@ -528,6 +611,19 @@ function withRouterKeyRejection(
     why: `${sentence} ${presented.why}`,
     action: { label: "Review accounts", path: "/admin/accounts" },
   };
+}
+
+/** Which routers refused Arc's own key on these attempts, and what to do; undefined when none did. */
+function routerKeyRejectedSentence(attempts: readonly FallbackAttempt[]): string | undefined {
+  const routers = Array.from(new Set(attempts.flatMap((attempt) => attempt.keyRejectedBy ?? [])));
+  if (routers.length === 0) {
+    return undefined;
+  }
+  const names = routers.length === 1 ? routers[0] : `${routers.slice(0, -1).join(", ")} and ${routers.at(-1)}`;
+  return (
+    `${names} rejected Arc's key, so the accounts behind ${routers.length === 1 ? "it" : "them"} fail auth until ` +
+    `the key is fixed under Admin → Accounts & Pools.`
+  );
 }
 
 function presentTerminalModelFailureBase(params: {
@@ -544,14 +640,12 @@ function presentTerminalModelFailureBase(params: {
    * refused before any model was tried. Ignored when there are attempts.
    */
   reason?: FailoverReason;
-  /**
-   * Keys that could answer now but are kept out of automatic use. A limit that
-   * ends the turn names them, with the two ways on: use one for this chat, or
-   * switch Chat on for it in its Used for panel (routable model lists plan, phase 1).
-   */
-  keysThatCouldServe?: readonly KeyThatCouldServe[];
-  /** Pool boundary context for scoping availability hints (never exposes raw pool ids). */
+  /** Who reads the failure. */
   poolHint?: TerminalFailurePoolHint;
+  /** The turn ran with nobody there (a scheduled job, a heartbeat): the card doesn't point at the chat's picker. */
+  unattended?: boolean;
+  /** The chat's model is picked, not only its account: choosing Your routing in the picker then drops the pick. */
+  modelPicked?: boolean;
   now?: number;
 }): TerminalModelFailurePresentation {
   // Present every attempt under the reason the card will explain, so the
@@ -580,17 +674,150 @@ function presentTerminalModelFailureBase(params: {
     provider: candidate,
     label: providerDisplayName(candidate),
   }));
-  const hint = availabilityHint(availableProviders, params.poolHint);
+
+  if (reason === "gateway_restarting") {
+    // Before every other arm: whatever the models before it answered, this is
+    // what ended the turn, and nothing on an admin page changes it.
+    // The cause names the title only. What to do next hangs on what became of
+    // the message, for a restart and a stop alike: with work begun, or held by
+    // Arc, sending it again could do it twice; one nobody holds is never
+    // answered. The facts travel on the refused attempt, so this stays a pure
+    // function of its input.
+    const { drainCause, messageHeld, nothingRan } = drainRefusalOf(attempts) ?? {};
+    const title =
+      drainCause === "stop"
+        ? "Arc is stopping"
+        : drainCause === "restart"
+          ? "Arc is restarting"
+          : "Arc can't take new messages right now";
+    const closing =
+      nothingRan === false
+        ? TURN_STOPPED_PARTWAY
+        : messageHeld === undefined
+          ? "If no answer comes once Arc is running again, send it again."
+          : messageHeld
+            ? "Your message is kept. Arc will answer it when it is running again."
+            : "Send it again when Arc is running.";
+    return {
+      reason,
+      // No provider named and no availableProviders hint: nothing about this
+      // failure is about a provider, and naming one misdirects the
+      // operator (#542).
+      title,
+      message: [
+        // Without a cause, the title says it already.
+        ...(drainCause ? ["It can't take new messages right now."] : []),
+        // Not known once a model was skipped or failed before the refusal: its account may need attention.
+        ...(attempts.length > 1 ? [] : ["Nothing is wrong with the model or the account."]),
+        closing,
+      ].join(" "),
+      action: { label: "Back to the chat", path: "/" },
+      attempts,
+      availableProviders,
+      trace,
+      why,
+      errors,
+      remedy,
+    };
+  }
+
+  const missingExtension =
+    attempts.length > 0 && attempts.every((attempt) => attempt.code === EXTENSION_NOT_INSTALLED_ERROR_CODE)
+      ? attempts[0]
+      : undefined;
+  if (missingExtension) {
+    return {
+      reason,
+      provider,
+      title: missingExtensionTitle(missingExtension.provider),
+      message: missingExtension.error,
+      action: { label: "Review accounts", path: "/admin/accounts" },
+      attempts,
+      availableProviders,
+      trace,
+      why: missingExtension.error,
+      errors,
+      remedy: keyNeverUsedReason(missingExtension.provider)
+        ? "Pick another model or account for this chat."
+        : "Pick another model or account for this chat, or install the extension.",
+    };
+  }
+
+  // Whatever the chat's own account answered before it: this is what ended the turn, and what to change.
+  const removedRouteAccount = attempts.find((attempt) => attempt.code === REMOVED_ROUTE_ACCOUNT_ERROR_CODE);
+  if (removedRouteAccount) {
+    return {
+      reason: "no_usable_account",
+      provider,
+      title: "The account in your routing was removed",
+      message: removedRouteAccount.error,
+      action: { label: "Review accounts", path: "/admin/accounts" },
+      attempts,
+      availableProviders,
+      trace,
+      why: removedRouteAccount.error,
+      errors,
+      remedy: "Check in Routing that nothing still starts with the removed account, then try again.",
+    };
+  }
+
+  const unreadableExtensions = attempts.find((attempt) => attempt.code === EXTENSION_STATE_UNREADABLE_ERROR_CODE);
+  if (unreadableExtensions) {
+    return {
+      reason,
+      provider,
+      title: "Extensions can't be read",
+      message: unreadableExtensions.error,
+      action: { label: "Review accounts", path: "/admin/accounts" },
+      attempts,
+      availableProviders,
+      trace,
+      why: unreadableExtensions.error,
+      errors,
+      remedy: "Try again in a moment, or pick another model or account for this chat.",
+    };
+  }
+
+  // Refused because the account pools can't be read: no sign-in is at fault, so nothing asks to reconnect one.
+  if (attempts.some(isPoolsUnreadableAttempt)) {
+    const outside = params.poolHint?.outside === true;
+    const message = outside ? "Try again later." : ROUTING_STORE_UNAVAILABLE_POOL_REFUSAL;
+    return {
+      reason,
+      provider,
+      title: "The account pools can't be read",
+      message,
+      action: { label: "Review accounts", path: "/admin/accounts" },
+      attempts,
+      availableProviders,
+      trace,
+      why: message,
+      errors,
+      remedy: `What you can do: ${outside ? "try again later." : ACCOUNT_POOLS_REPAIR}`,
+    };
+  }
 
   if (AUTH_REASONS.has(reason)) {
+    // An account the turn named is named here too: a provider can have several, and one of them needs the reconnect.
+    // A suspended one doesn't: reconnecting won't help it.
+    const namedAccounts = new Set(
+      attempts.flatMap((attempt) =>
+        attempt.namedAccount && attempt.namedAccountReason !== "suspended" ? [attempt.namedAccount] : [],
+      ),
+    );
+    const [namedAccount] = namedAccounts.size === 1 ? namedAccounts : [];
+    const reconnectNamed =
+      provider && namedAccount && providerIssue?.action === "reconnect"
+        ? `Reconnect ${namedAccount} under Admin → Accounts & Pools.`
+        : undefined;
     return {
       reason,
       provider,
       title: providerIssue?.title ?? "Provider connections need attention",
-      message: appendHint(
-        providerIssue?.message ?? `Reconnect ${formatProviderList(providers)} under Admin → Accounts.`,
-        hint,
-      ),
+      message:
+        reconnectNamed ??
+        providerIssue?.message ??
+        `Reconnect ${formatProviderList(providers)} under Admin → Accounts & Pools.`,
       action: { label: "Reconnect provider", path: "/admin/accounts" },
       attempts,
       availableProviders,
@@ -610,12 +837,9 @@ function presentTerminalModelFailureBase(params: {
       reason,
       provider,
       title: providerIssue?.title ?? `${label} suspended this account`,
-      message: appendHint(
-        `${label} suspended this account, so reconnecting will not help. The account owner can appeal ${
-          appealUrl ? `at ${appealUrl}` : `with ${label}`
-        }; until then Arc uses your other accounts.`,
-        hint,
-      ),
+      message: `${label} suspended this account, so reconnecting will not help. The account owner can appeal ${
+        appealUrl ? `at ${appealUrl}` : `with ${label}`
+      }; until then Arc uses your other accounts.`,
       action: { label: "Review accounts", path: "/admin/accounts" },
       attempts,
       availableProviders,
@@ -631,11 +855,9 @@ function presentTerminalModelFailureBase(params: {
       reason,
       provider,
       title: providerIssue?.title ?? "Provider credits are exhausted",
-      message: appendHint(
+      message:
         providerIssue?.message ??
-          `Add credits for ${formatProviderList(providers)}, or switch to another connected provider.`,
-        hint,
-      ),
+        `Add credits for ${formatProviderList(providers)}, or switch to another connected provider.`,
       action: { label: "Review provider", path: "/admin/accounts" },
       attempts,
       availableProviders,
@@ -665,7 +887,7 @@ function presentTerminalModelFailureBase(params: {
           reason,
           provider,
           title: words.title,
-          message: appendHint(words.message, hint),
+          message: words.message,
           ...(resetAtMs !== undefined ? { resetAt: resetAtMs } : {}),
           action: { label: "Review model routing", path: "/admin/models" },
           attempts,
@@ -681,11 +903,9 @@ function presentTerminalModelFailureBase(params: {
         reason,
         provider,
         title: "Configured models hit their usage limits",
-        message: appendHint(
+        message:
           `${list} hit their usage limits${resetAt ? ` (the first resets ${resetAt})` : ""}. ` +
-            `Other models on the same connection may still serve — pick another model, or wait for a reset.`,
-          hint,
-        ),
+          `Other models on the same connection may still serve — pick another model, or wait for a reset.`,
         ...(resetAtMs !== undefined ? { resetAt: resetAtMs } : {}),
         action: { label: "Review model routing", path: "/admin/models" },
         attempts,
@@ -700,13 +920,10 @@ function presentTerminalModelFailureBase(params: {
       reason,
       provider,
       title: providerIssue?.title ?? "Every configured provider is rate-limited",
-      message: appendHint(
-        `Wait for ${formatProviderList(providers)} to reset${
-          // With several providers the time is the first one's, not all of theirs.
-          resetAt ? (providers.length > 1 ? ` (the first ${resetAt})` : ` ${resetAt}`) : ""
-        }, or switch to another connected provider.`,
-        hint,
-      ),
+      message: `Wait for ${formatProviderList(providers)} to reset${
+        // With several providers the time is the first one's, not all of theirs.
+        resetAt ? (providers.length > 1 ? ` (the first ${resetAt})` : ` ${resetAt}`) : ""
+      }, or switch to another connected provider.`,
       ...(resetAtMs !== undefined ? { resetAt: resetAtMs } : {}),
       action: { label: "Review providers", path: "/admin/accounts" },
       attempts,
@@ -723,7 +940,7 @@ function presentTerminalModelFailureBase(params: {
       reason,
       provider,
       title: providerIssue?.title ?? "Every configured provider is busy",
-      message: appendHint("The providers are temporarily unavailable. Try again shortly or switch models.", hint),
+      message: "The providers are temporarily unavailable. Try again shortly or switch models.",
       action: { label: "Review model routing", path: "/admin/models" },
       attempts,
       availableProviders,
@@ -771,9 +988,31 @@ function presentTerminalModelFailureBase(params: {
   }
 
   if (reason === "no_usable_account") {
+    const removedAccount = attempts.find((attempt) => attempt.code === REMOVED_ACCOUNT_ERROR_CODE);
+    if (removedAccount) {
+      return {
+        reason,
+        provider,
+        title: "Pinned account was removed",
+        message: removedAccount.error,
+        action: { label: "Review accounts", path: "/admin/accounts" },
+        attempts,
+        availableProviders,
+        trace,
+        why: removedAccount.error,
+        errors,
+        remedy: "Pick another account or model for this chat, or reconnect the account under Admin → Accounts & Pools.",
+      };
+    }
     // Refused by the operator's own settings (Use in Arc, its turn switches, "only when you pick it"): the refusal's own
     // plain words, never a credentials fault or "reconnect" (T-1207; Dev check step 08, 7 Dec).
-    const byChoice = attempts.find((attempt) => attempt.code !== undefined && REFUSED_BY_CHOICE.has(attempt.code));
+    // A command-line model refused as a fallback doesn't speak for the model that was asked for.
+    const byChoice = attempts.find(
+      (attempt, index) =>
+        attempt.code !== undefined &&
+        REFUSED_BY_CHOICE.has(attempt.code) &&
+        (attempt.code !== CLI_BACKEND_WITH_POOLS_CODE || index === 0),
+    );
     if (byChoice) {
       return {
         reason,
@@ -789,48 +1028,46 @@ function presentTerminalModelFailureBase(params: {
         remedy,
       };
     }
+    const unlisted = attempts.find((attempt) => attempt.code === "not_listed_by_router");
+    if (unlisted) {
+      return {
+        reason,
+        provider,
+        title: "The picked account isn't available right now",
+        message: unlisted.error,
+        action: { label: "Review accounts", path: "/admin/accounts" },
+        attempts,
+        availableProviders,
+        trace,
+        why,
+        errors,
+        remedy: "Send the message again later, or pick another account or model for this chat. The pick is kept.",
+      };
+    }
+    // The picked account's sign-in no longer works: the card names that account, not every account of the provider.
+    const signedOut = attempts.find((attempt) => attempt.code === "auth_expired");
+    if (signedOut) {
+      return {
+        reason,
+        provider,
+        title: "The picked account needs reconnecting",
+        message: signedOut.error,
+        action: { label: "Review accounts", path: "/admin/accounts" },
+        attempts,
+        availableProviders,
+        trace,
+        why,
+        errors,
+        remedy,
+      };
+    }
     return {
       reason,
       provider,
       title: providerIssue?.title ?? "No account can serve this model",
-      message: appendHint(
-        "Every account for this provider is switched off, cooling down, or needs reconnecting. Re-enable or reconnect one under Admin → Accounts.",
-        hint,
-      ),
+      message:
+        "Every account for this provider is switched off, cooling down, or needs reconnecting. Re-enable or reconnect one under Admin → Accounts & Pools.",
       action: { label: "Review accounts", path: "/admin/accounts" },
-      attempts,
-      availableProviders,
-      trace,
-      why,
-      errors,
-      remedy,
-    };
-  }
-
-  if (reason === "gateway_restarting") {
-    // A restart is coming back; a stop may not, so the card must not promise a
-    // return it cannot make (#546, and {f1d}'s SIGTERM work in #509 is what
-    // made a stop able to reach this card at all). The cause travels on the
-    // attempt from the queue, so this stays a pure function of its input.
-    const drainCause = attempts.find((attempt) => attempt.drainCause)?.drainCause;
-    const title =
-      drainCause === "stop"
-        ? "The gateway is shutting down"
-        : drainCause === "restart"
-          ? "The gateway is restarting"
-          : "The gateway is not accepting new work";
-    const closing =
-      drainCause === "restart"
-        ? "Send the message again in a moment."
-        : "It will answer when the instance is running again.";
-    return {
-      reason,
-      // No provider named and no availableProviders hint: nothing about this
-      // failure is about a provider, and naming one misdirects the
-      // operator (#542).
-      title,
-      message: `This instance is not accepting new work. Nothing is wrong with the model or the account. ${closing}`,
-      action: { label: "Back to the chat", path: "/" },
       attempts,
       availableProviders,
       trace,
@@ -872,7 +1109,7 @@ function presentTerminalModelFailureBase(params: {
       reason,
       provider,
       title: "The provider did not respond in time",
-      message: appendHint("Every attempt timed out. This usually clears on its own; retry in a moment.", hint),
+      message: "Every attempt timed out. This usually clears on its own; retry in a moment.",
       action: { label: "Review model routing", path: "/admin/models" },
       attempts,
       availableProviders,
@@ -894,10 +1131,8 @@ function presentTerminalModelFailureBase(params: {
       reason,
       provider,
       title: "No connected account includes this model",
-      message: appendHint(
+      message:
         "Every connected account was tried and none of their plans include this model. Choose another model, or connect an account on a plan that includes it.",
-        hint,
-      ),
       action: { label: "Review model routing", path: "/admin/models" },
       attempts,
       availableProviders,
@@ -916,10 +1151,8 @@ function presentTerminalModelFailureBase(params: {
       // The chain IS the thing to fix here, and an unused connected provider is
       // genuinely useful to mention -- unlike on the reasons above, where the
       // same hint would misdirect.
-      message: appendHint(
+      message:
         "The provider does not offer this model on the connected account. Choose another model or update this agent's fallback chain under Admin → Routing & Models.",
-        hint,
-      ),
       action: { label: "Review model routing", path: "/admin/models" },
       attempts,
       availableProviders,
@@ -927,6 +1160,23 @@ function presentTerminalModelFailureBase(params: {
       why,
       errors,
       remedy,
+    };
+  }
+
+  // A busy database has no reason of its own, so a walk it ended always arrives here as `unknown`.
+  const settingsBusy = settingsBusyWords(attempts);
+  if (settingsBusy) {
+    return {
+      reason,
+      ...settingsBusy,
+      action: { label: "Back to the chat", path: "/" },
+      attempts,
+      availableProviders: [],
+      trace,
+      why: `${settingsBusy.title}.`,
+      errors: [],
+      remedy: settingsBusy.message,
+      sentenceOnly: true,
     };
   }
 
@@ -951,10 +1201,7 @@ function presentTerminalModelFailureBase(params: {
         reason: leading,
         provider,
         title: TERMINAL_WALK_HEADLINE,
-        message: appendHint(
-          `${causes.map((cause) => cause.text).join("; ")}.${resetSentence} Review this agent's model chain under Admin → Routing & Models.`,
-          hint,
-        ),
+        message: `${causes.map((cause) => cause.text).join("; ")}.${resetSentence} Review this agent's model chain under Admin → Routing & Models.`,
         ...(resetAtMs !== undefined ? { resetAt: resetAtMs } : {}),
         action: { label: "Review model routing", path: "/admin/models" },
         attempts,
@@ -985,10 +1232,8 @@ function presentTerminalModelFailureBase(params: {
     // drops the one fact this arm exists to carry -- that the failure could not
     // be classified, so the customer is not being asked to fix a config fault.
     title: provider ? unclassifiedFailureHeadlineFor(providerDisplayName(provider)) : UNCLASSIFIED_FAILURE_HEADLINE,
-    message: appendHint(
+    message:
       "The account is paused briefly as a precaution. Try again in a moment, or switch to another connected provider under Admin → Routing & Models.",
-      hint,
-    ),
     action: { label: "Review model routing", path: "/admin/models" },
     attempts,
     availableProviders,
@@ -997,6 +1242,18 @@ function presentTerminalModelFailureBase(params: {
     errors,
     remedy,
   };
+}
+
+/** Where a failure's words show one of `accountIds`: its message first, else its attempts' errors. */
+function accountIdsShownIn(
+  presentation: Pick<TerminalModelFailurePresentation, "message" | "attempts">,
+  accountIds: readonly string[],
+): TerminalModelFailurePresentation["accountIdsShown"] {
+  const showsOne = (text: string) => accountIds.some((id) => text.includes(id));
+  if (showsOne(presentation.message)) {
+    return "message";
+  }
+  return presentation.attempts.some((attempt) => showsOne(attempt.error)) ? "details" : undefined;
 }
 
 export function createModelFallbackFailureError(params: {
@@ -1011,38 +1268,70 @@ export function createModelFallbackFailureError(params: {
   requestedRef?: string;
   /** The reason to present for a run refused before any attempt (see presentTerminalModelFailure). */
   reason?: FailoverReason;
-  /** Keys that could answer now but are kept out of automatic use (see presentTerminalModelFailure). */
-  keysThatCouldServe?: readonly KeyThatCouldServe[];
-  /** Pool boundary context for scoping availability hints (see presentTerminalModelFailure). */
+  /** Who reads the failure (see presentTerminalModelFailure). */
   poolHint?: TerminalFailurePoolHint;
+  /** The turn ran with nobody there (see presentTerminalModelFailure). */
+  unattended?: boolean;
+  /** The chat's model is picked, not only its account (see presentTerminalModelFailure). */
+  modelPicked?: boolean;
+  /** The routing rule that chose the run's model. */
+  ruleId?: string;
   /**
    * Milliseconds until the soonest account cooldown behind this failure expires.
    * Callers pass it when they hold the auth store; it becomes the transport's
    * `Retry-After`.
    */
   retryAfterMs?: number;
+  /** A sandboxed session's walk: the ids its words show accounts by, so the card can explain the ones it shows. */
+  shownAccountIds?: readonly string[];
+  /** Which account couldn't answer and why, as whoever reads this failure may know it. */
+  noAnswer?: NoAnswer;
+  /** The same for the owner alone, on a turn from outside. */
+  ownersNoAnswer?: NoAnswer;
   lastError?: unknown;
 }): ModelFallbackFailureError {
-  const presentation = presentTerminalModelFailure({
+  const base = presentTerminalModelFailure({
     attempts: params.attempts,
     availableProviderIds: params.availableProviderIds,
     fallbackConfigured: params.fallbackConfigured,
     priorTrace: params.priorTrace,
     requestedRef: params.requestedRef,
     reason: params.reason,
-    keysThatCouldServe: params.keysThatCouldServe,
     poolHint: params.poolHint,
+    unattended: params.unattended,
+    modelPicked: params.modelPicked,
   });
+  const alone = params.fallbackConfigured === false ? ", which lists only this model" : "";
+  const withRule = (shown: TerminalModelFailurePresentation): TerminalModelFailurePresentation =>
+    params.ruleId && !isEndedByArc(shown)
+      ? { ...shown, message: `${shown.message} This chat follows your routing rule "${params.ruleId}"${alone}.` }
+      : shown;
+  const presentation = withRule(withNoAnswer(base, params.noAnswer));
   const profileId = isFailoverError(params.lastError) ? params.lastError.profileId : undefined;
-  // A Player One AI plan whose allowance is used up ended the walk: its own card, with its two ways on (A3).
-  const usedUp = isPlayerOnePlanUsedUpError(params.lastError) ? params.lastError : undefined;
-  return new ModelFallbackFailureError(params.message, {
+  // A Player One AI plan whose allowance is used up ended the walk: its own card, with its two ways on (A3). Not when
+  // Arc itself stopped the turn and the resting plan was only passed over after it: that sentence stands alone.
+  const usedUp =
+    !presentation.sentenceOnly && isPlayerOnePlanUsedUpError(params.lastError) ? params.lastError : undefined;
+  const card = usedUp
+    ? { ...presentation, ...playerOnePlanUsedUpCard(usedUp.buyUrl, usedUp.tier), noAnswer: undefined }
+    : presentation;
+  const accountIdsShown = accountIdsShownIn(card, params.shownAccountIds ?? []);
+  const failure = new ModelFallbackFailureError(params.message, {
     attempts: params.attempts,
-    presentation: usedUp ? { ...presentation, ...playerOnePlanUsedUpCard(usedUp.buyUrl, usedUp.tier) } : presentation,
+    presentation: accountIdsShown ? { ...card, accountIdsShown } : card,
     profileId,
     retryAfterMs: params.retryAfterMs,
     cause: params.lastError,
   });
+  if (params.ownersNoAnswer && !usedUp) {
+    ownersPresentations.set(failure, withRule(withNoAnswer(base, params.ownersNoAnswer)));
+  }
+  return failure;
+}
+
+/** The card of a turn refused before any model was asked. It offers no step that sends the message. */
+export function nothingToAskCard(cause: NonNullable<NoAnswerCard["cause"]>): NoAnswerCard {
+  return { accounts: [], cause, mayHaveActed: false, ownMessage: false };
 }
 
 /**
@@ -1071,6 +1360,7 @@ export function noConnectedProviderFailure(env: NodeJS.ProcessEnv = process.env)
     attempts: [],
     presentation: {
       ...failure.presentation,
+      noAnswer: nothingToAskCard({ reason: "nothing_connected" }),
       title: "No model provider is connected",
       message: fix,
       action: { label: "Open Accounts", path: "/admin/accounts" },
@@ -1085,7 +1375,7 @@ export function noConnectedProviderFailure(env: NodeJS.ProcessEnv = process.env)
 /** What the card says when every connected account is kept out of automatic use, in the pages' words. */
 export const NO_ROUTABLE_MODEL_TITLE = "No model is selected";
 const NO_ROUTABLE_MODEL_FIX =
-  "a model for this chat, or switch Chat on for an account in its Used for panel under Admin → Accounts, or for one model under Also used automatically on Admin → Agent Models.";
+  "a model for this chat, or switch Chat on for an account in its Used for panel under Admin → Accounts & Pools, or for one model under Also used automatically on Admin → Routing & Models → Chat & Rules.";
 export const NO_ROUTABLE_MODEL_MESSAGE = `Nothing connected is used automatically for chat: every account, or every model it serves, is used only when you pick it. Select ${NO_ROUTABLE_MODEL_FIX}`;
 
 /**
@@ -1101,6 +1391,7 @@ export function noRoutableModelFailure(): ModelFallbackFailureError {
     attempts: [],
     presentation: {
       ...base,
+      noAnswer: nothingToAskCard({ reason: "all_only_when_picked" }),
       title: NO_ROUTABLE_MODEL_TITLE,
       message: NO_ROUTABLE_MODEL_MESSAGE,
       action: { label: "Review accounts", path: "/admin/accounts" },

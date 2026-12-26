@@ -296,3 +296,138 @@ describe("a queued prompt cuts only a turn older than its message", () => {
     expect(turns).toEqual(["long task", "sent now"]);
   });
 });
+
+describe("a message sent while the turn ahead of it is being set up", () => {
+  beforeEach(async () => {
+    vi.resetModules();
+    ({ AcpSessionManager } = await import("./manager.js"));
+    hoisted.readAcpSessionEntryMock.mockReset().mockReturnValue({
+      sessionKey: KEY,
+      storeSessionKey: KEY,
+      acp: readySessionMeta(),
+    });
+    hoisted.upsertAcpSessionMetaMock.mockReset().mockResolvedValue(null);
+    hoisted.requireAcpRuntimeBackendMock.mockReset();
+  });
+
+  /** A turn whose session is still opening, until `open` is called. */
+  async function startSettingUp(steer: (text: string) => Promise<AcpSteerOutcome>) {
+    const created = createRuntime(async ({ text }) => await steer(text));
+    let open = () => {};
+    const opened = new Promise<void>((resolve) => {
+      open = resolve;
+    });
+    const ensureSession = created.runtime.ensureSession.bind(created.runtime);
+    const ensuring = vi.fn();
+    created.runtime.ensureSession = async (input) => {
+      ensuring();
+      await opened;
+      return await ensureSession(input);
+    };
+    hoisted.requireAcpRuntimeBackendMock.mockReturnValue({ id: "acpx", runtime: created.runtime });
+    const manager = new AcpSessionManager();
+    const first = manager.runTurn({ cfg, sessionKey: KEY, text: "long task", mode: "prompt", requestId: "r-1" });
+    await vi.waitFor(() => expect(ensuring).toHaveBeenCalled());
+    const onJoined = vi.fn();
+    const sendWhileSettingUp = (text: string) =>
+      manager.runTurn({
+        cfg,
+        sessionKey: KEY,
+        text,
+        mode: "prompt",
+        requestId: `r-${text}`,
+        joinRunningTurn: {
+          join: async () =>
+            (await manager.steerTurn({ cfg, sessionKey: KEY, text, row: { role: "user" }, waitedForTurn: true })) ===
+            "injected",
+          onJoined,
+        },
+      });
+    return { ...created, manager, first, open, onJoined, sendWhileSettingUp };
+  }
+
+  it("joins that turn first, and a message steered in meanwhile follows it", async () => {
+    const steered: string[] = [];
+    let answerFirst = () => {};
+    const firstAnswer = new Promise<void>((resolve) => {
+      answerFirst = resolve;
+    });
+    const setUp = await startSettingUp(async (text) => {
+      steered.push(text);
+      if (text === "typed while it started") {
+        await firstAnswer;
+      }
+      return "injected";
+    });
+    const { manager, first, state, turns, onJoined } = setUp;
+    expect(manager.isSettingUpTurn(KEY)).toBe(true);
+    const waiting = setUp.sendWhileSettingUp("typed while it started");
+    // Its place is taken before the turn ahead goes on.
+    await sleep(20);
+    setUp.open();
+    await vi.waitFor(() => expect(steered).toEqual(["typed while it started"]));
+
+    const later = manager.steerTurn({ cfg, sessionKey: KEY, text: "sent later", row: { role: "user" } });
+    await sleep(20);
+    expect(steered).toEqual(["typed while it started"]);
+    answerFirst();
+
+    // Both are in while the turn runs on: it is closed to neither, and cut by neither.
+    await waiting;
+    expect(await later).toBe("injected");
+    expect(steered).toEqual(["typed while it started", "sent later"]);
+    expect(onJoined).toHaveBeenCalledTimes(1);
+    expect(state.signal?.aborted).toBe(false);
+
+    state.release();
+    await first;
+    expect(turns).toEqual(["long task"]);
+  });
+
+  it("runs next, and leaves the turn uncut, when that turn does not take it", async () => {
+    const setUp = await startSettingUp(async () => "failed");
+    const waiting = setUp.sendWhileSettingUp("typed while it started");
+    // Its place is taken before the turn ahead goes on.
+    await sleep(20);
+    setUp.open();
+    await vi.waitFor(() => expect(setUp.state.entered).toBe(true));
+    await sleep(20);
+    expect(setUp.state.signal?.aborted).toBe(false);
+
+    setUp.state.release();
+    await Promise.all([setUp.first, waiting]);
+    expect(setUp.onJoined).not.toHaveBeenCalled();
+    expect(setUp.turns).toEqual(["long task", "typed while it started"]);
+  });
+
+  it("does not go into a turn once it was taken back while it waited its place", async () => {
+    let answerFirst = () => {};
+    const firstAnswer = new Promise<void>((resolve) => {
+      answerFirst = resolve;
+    });
+    const steered: string[] = [];
+    const setUp = await startSettingUp(async (text) => {
+      steered.push(text);
+      await firstAnswer;
+      return "injected";
+    });
+    const waiting = setUp.sendWhileSettingUp("typed while it started");
+    // Its place is taken before the turn ahead goes on.
+    await sleep(20);
+    setUp.open();
+    await vi.waitFor(() => expect(steered).toHaveLength(1));
+    const later = setUp.manager.steerTurn({
+      cfg,
+      sessionKey: KEY,
+      text: "taken back",
+      row: { role: "user" },
+      withdrawn: () => true,
+    });
+    answerFirst();
+    expect(await later).toBe("no-turn");
+    await waiting;
+    expect(steered).toEqual(["typed while it started"]);
+    setUp.state.release();
+    await setUp.first;
+  });
+});

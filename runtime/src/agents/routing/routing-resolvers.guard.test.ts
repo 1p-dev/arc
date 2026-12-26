@@ -168,6 +168,10 @@ const JUDGING: Allowed = new Map([
     "src/agents/routing/table-commit.ts",
     "not a choice: the routing table's write gate, moved from routing.set, takes the blocked set",
   ],
+  [
+    "src/gateway/harness-pool/pool.ts",
+    "not a choice: a pool-bound key's Chat-off notice, from resolveAuthProfileOrderForUse, whose order says who serves",
+  ],
 ]);
 
 /** Every source file the guard reads, the canon's own excepted: the canon is where the rule lives. */

@@ -84,9 +84,27 @@ describe("EffortSpec catalogue invariants", () => {
   // A new model arriving is held to it automatically: no value is named here,
   // so raising or lowering a family later is a catalogue edit, but shipping a
   // row that starts BELOW the floor is a test failure.
+  // Rows the operator set below the floor by name (provider and id), each with the exact default the decision chose;
+  // every other row, and any new one, is still held to the floor. The floor: operator, 2026-08-21, "generally all the
+  // models should have a slighly higher than average starting point (we're agentic - it means customer jobs get done
+  // better)". The exception: operator, 2026-12-21 23:49, "we should pick 5.6 medium i guess right? as the catalogue
+  // default".
+  const operatorBelowFloor: ReadonlyMap<string, string> = new Map([
+    ["anthropic/claude-opus-5-6", "medium"],
+    ["anthropic/claude-sonnet-5-6", "medium"],
+  ]);
+
+  it("starts the operator's named rows at exactly the default the operator chose", () => {
+    for (const [ref, expected] of operatorBelowFloor) {
+      const row = chatRows.find((candidate) => `${candidate.provider}/${candidate.id}` === ref);
+      expect(row, `${ref} is a shipped chat row`).toBeDefined();
+      expect(row?.effort?.default, `${ref} starts at the operator's chosen default`).toBe(expected);
+    }
+  });
+
   it("starts every curated row at the platform effort floor or above", () => {
     for (const row of chatRows) {
-      if (!row.effort) {
+      if (!row.effort || operatorBelowFloor.has(`${row.provider}/${row.id}`)) {
         continue;
       }
       expect(

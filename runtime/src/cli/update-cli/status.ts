@@ -92,7 +92,7 @@ export async function updateStatusCommand(opts: UpdateStatusOptions): Promise<vo
     },
   ];
 
-  defaultRuntime.log(theme.heading("Player One update status"));
+  defaultRuntime.log(theme.heading("Arc update status"));
   defaultRuntime.log("");
   defaultRuntime.log(
     renderTable({

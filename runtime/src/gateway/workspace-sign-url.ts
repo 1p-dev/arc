@@ -21,7 +21,7 @@
  */
 
 import { getAppCredentialStore, type AppCredentialStore } from "../apps/app-credential.js";
-import { appConnectionOf } from "../apps/permissions/index.js";
+import { appConnectionOf, appIsThisInstallations } from "../apps/permissions/index.js";
 import { getOperatorRequest, type OperatorRequest } from "../channels/operator/registry.js";
 import { getPairedDevice } from "../infra/device-pairing.js";
 import { projectIdForOperatorRequest } from "../projects/notification-projects.js";
@@ -169,6 +169,22 @@ export function resolveReaderDeviceIdForClient(
   }
   const app = appConnectionOf(client);
   if (!app) {
+    return undefined;
+  }
+  const store = (appCredentials ?? getAppCredentialStore)();
+  return store.get(app.credential)?.mintedByDeviceId?.trim() || undefined;
+}
+
+/**
+ * Resolve the minting device id for an app belonging to this installation
+ * (Arc's own or a project's), or undefined for any other connection.
+ */
+export function resolveOwnAppMintingDeviceId(
+  client: GatewayClient | null | undefined,
+  appCredentials?: () => AppCredentialStore,
+): string | undefined {
+  const app = appConnectionOf(client);
+  if (!app || !appIsThisInstallations(app)) {
     return undefined;
   }
   const store = (appCredentials ?? getAppCredentialStore)();

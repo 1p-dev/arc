@@ -32,6 +32,14 @@ export type HarnessEndpointModel = {
    * on): a harness that is told which efforts its models take (Codex's model catalogue).
    */
   effort?: { levels: string[]; default?: string };
+  /**
+   * A row that took its provider's default in this build and that not every account of the session's list is known to
+   * offer yet (`served-models.ts`): its harness names are held by the rows that held them, so a pick of it is sent by
+   * its id.
+   */
+  waiting?: true;
+  /** The wire the endpoint serves it on (`anthropic-messages`, ...), when its row states one. */
+  api?: string;
 };
 
 /** The models a harness behind the endpoint may name (`gateway/harness-pool/served-models.ts`). */
@@ -57,6 +65,26 @@ export type HarnessEndpointModels = {
   profile?: string;
   /** Optional payer-affinity allowlist per normalized provider from `@<viaProfileId>` candidates. */
   profilePins?: Readonly<Record<string, readonly string[]>>;
+  /** The accounts of `profilePins` a person named: only these may be ones used only when picked. */
+  personNamedAccounts?: readonly string[];
+  /**
+   * The entries of the session's profile, in order, each with the account it names; none for a session on a model of its
+   * own. The entry a request is on says which account goes first (`gateway/harness-pool/entry-account.ts`).
+   */
+  entryAccounts?: readonly {
+    model: string;
+    profileId?: string;
+    /** A later entry whose account was removed: a start leaves it out, a chat that had it keeps it. */
+    removed?: true;
+  }[];
+  /** The first entry the start left because the account it names was at its limit, when `main` is a later one's. */
+  leftAtLimit?: { model: string; profileId: string };
+  /** With no `main`: every entry of the session's profile is written for another harness. */
+  onlyForOtherHarnesses?: true;
+  /** With no `main`: the entry the start stopped at, whose named account can't be used for it. */
+  stoppedAtEntry?: string;
+  /** Why, in words that fit after "it". */
+  stoppedBecause?: string;
   /**
    * The endpoint surface the session is pointed at, when it is not its harness's own: the translating surface of the
    * same wire for a model outside the own surface's family (Claude Code on a GPT model: `anthropic-any`).
@@ -69,6 +97,11 @@ export type HarnessEndpointModels = {
    * (`gateway/harness-pool/translated.ts`).
    */
   chain?: string[];
+  /**
+   * The profile's models, qualified, that the start passed over for `main` because each waits for the operator's yes
+   * (`gateway/harness-pool/model-yes.ts`): asked about once the session's first request is answered.
+   */
+  waitForYes?: string[];
 };
 
 /** What a harness session's processes are handed: the key, and the base URL of each endpoint surface on this machine. */

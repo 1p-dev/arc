@@ -6,19 +6,28 @@ import {
   providerEndpoint,
   resolveProviderAccess,
 } from "player-one/plugin-sdk/provider-auth";
-import { CALLER_TURN_CONTEXT } from "player-one/plugin-sdk/speech-runtime";
+import {
+  callerTurnContext,
+  PHONE_LINE_FAILURE_TEXT,
+  PHONE_LINE_LISTENING_USE,
+  phoneLinePoolNow,
+  resolvePhoneLinePool,
+  runInPhoneLineTurn,
+} from "player-one/plugin-sdk/speech-runtime";
 import { createWebhookInFlightLimiter, WEBHOOK_BODY_READ_DEFAULTS } from "player-one/plugin-sdk/webhook-ingress";
 import { isRequestBodyLimitError, readRequestBodyWithLimit, requestBodyErrorToText } from "../api.js";
-import { normalizeVoiceCallConfig, type VoiceCallConfig } from "./config.js";
+import { type CallPoolAnswer, CallPools } from "./call-pool.js";
+import { normalizeVoiceCallConfig, phoneLineOf, type VoiceCallConfig } from "./config.js";
 import type { CoreAgentDeps, CoreConfig } from "./core-bridge.js";
 import { getHeader } from "./http-headers.js";
 import type { CallManager } from "./manager.js";
+import { isRefusedByPool } from "./manager/state.js";
 import type { MediaStreamConfig } from "./media-stream.js";
 import { MediaStreamHandler } from "./media-stream.js";
 import type { VoiceCallProvider } from "./providers/base.js";
 import { OpenAIRealtimeSTTProvider } from "./providers/stt-openai-realtime.js";
 import type { TwilioProvider } from "./providers/twilio.js";
-import type { CallRecord, NormalizedEvent, WebhookContext } from "./types.js";
+import type { AccountPoolRefusal, CallRecord, NormalizedEvent, WebhookContext } from "./types.js";
 import { startStaleCallReaper } from "./webhook/stale-call-reaper.js";
 
 /** Where the Realtime transcription socket goes (providers/stt-openai-realtime.ts). */
@@ -87,6 +96,7 @@ export class VoiceCallWebhookServer {
   private agentRuntime: CoreAgentDeps | null;
   private stopStaleCallReaper: (() => void) | null = null;
   private readonly webhookInFlightLimiter = createWebhookInFlightLimiter();
+  private readonly callPools: CallPools;
 
   /** Media stream handler for bidirectional audio (when streaming enabled) */
   private mediaStreamHandler: MediaStreamHandler | null = null;
@@ -101,6 +111,7 @@ export class VoiceCallWebhookServer {
     agentRuntime?: CoreAgentDeps,
   ) {
     this.config = normalizeVoiceCallConfig(config);
+    this.callPools = new CallPools(this.config);
     this.manager = manager;
     this.provider = provider;
     this.coreConfig = coreConfig ?? null;
@@ -126,6 +137,86 @@ export class VoiceCallWebhookServer {
     }
     clearTimeout(existing);
     this.pendingDisconnectHangups.delete(providerCallId);
+  }
+
+  /** Whether the line answers what is said on this call: every inbound call, and an outbound conversation. */
+  private autoResponds(call: CallRecord): boolean {
+    return call.direction === "inbound" || call.metadata?.mode === "conversation";
+  }
+
+  /**
+   * Speak the initial message, or tell the caller that the line can't answer. The pool is asked before anything is said
+   * or heard. Answers whether the call may be listened to, without waiting for the message to be spoken.
+   */
+  private async openConversation(providerCallId: string): Promise<boolean> {
+    const call = this.manager.getCallByProviderCallId(providerCallId);
+    if (call && this.autoResponds(call) && (await this.endIfPoolCannotAnswer(call))) {
+      return false;
+    }
+    this.manager.speakInitialMessage(providerCallId).catch((err) => {
+      console.warn(`[voice-call] Failed to speak initial message:`, err);
+    });
+    return true;
+  }
+
+  /**
+   * Why an outbound conversation could not be held now, asked before it is dialled. What it pays from is settled when it
+   * connects.
+   */
+  async refusalBeforeDialling(from: string | undefined): Promise<AccountPoolRefusal | undefined> {
+    return await this.poolRefusal(() => this.callPools.before(from));
+  }
+
+  /** The account pool a live call was settled on; none is the Default Pool. Throws when none could be settled. */
+  async poolOfCall(providerCallId: string): Promise<string | undefined> {
+    const call = this.manager.getCallByProviderCallId(providerCallId);
+    if (!call) {
+      throw new Error("The call has ended");
+    }
+    const settled = await this.callPools.of(call);
+    if (settled.kind === "refused") {
+      throw new Error(settled.reason);
+    }
+    return settled.pool.poolId;
+  }
+
+  /** Why the account pool `settle` answers can't listen, answer or speak now, or undefined when it can. */
+  private async poolRefusal(settle: () => Promise<CallPoolAnswer>): Promise<AccountPoolRefusal | undefined> {
+    const { line, poolId } = phoneLineOf(this.config);
+    let settled: CallPoolAnswer | undefined;
+    try {
+      settled = await settle();
+      if (settled.kind === "refused") {
+        return settled;
+      }
+      const ownEndpoint = !isOpenAIPublicEndpoint(providerEndpoint("openai"));
+      const pool = await resolvePhoneLinePool({
+        line,
+        ...settled.pool,
+        voice: {
+          cfg: this.coreConfig ?? {},
+          listeningProvider: "openai",
+          ...(ownEndpoint ? { cannotListen: OWN_ENDPOINT_REFUSAL } : {}),
+          speaking: true,
+        },
+      });
+      return pool.kind === "refused" ? pool : undefined;
+    } catch (err) {
+      // A check that fails must not leave the caller in silence.
+      console.error(`[voice-call] The line's account pool could not be checked:`, err);
+      const pool = settled?.kind === "settled" ? (settled.pool.poolId ?? "default") : poolId;
+      return { line, ...(pool ? { pool } : {}), reason: "The pool couldn't be checked." };
+    }
+  }
+
+  /** When the line's account pool can't be used, the caller is told and the call ends. Answers whether it does. */
+  private async endIfPoolCannotAnswer(call: CallRecord): Promise<boolean> {
+    const refusal = await this.poolRefusal(() => this.callPools.of(call));
+    if (!refusal) {
+      return false;
+    }
+    await this.manager.endRefusedByPool(call, refusal, PHONE_LINE_FAILURE_TEXT);
+    return true;
   }
 
   private shouldSuppressBargeInForInitialMessage(call: CallRecord | undefined): boolean {
@@ -155,13 +246,18 @@ export class VoiceCallWebhookServer {
    * Never a key of the plugin's own or one in the environment
    * (one-provider-connection, phase 6).
    */
-  private async resolveRealtimeKey(): Promise<string> {
+  private async resolveRealtimeKey(providerCallId: string): Promise<string> {
+    // The call's own pool, also when the socket reconnects during the call.
+    const poolId = await this.poolOfCall(providerCallId);
     // A caller's turn (T-1207): an OpenAI account off for other people never listens on a call.
-    const access = await resolveProviderAccess({
-      provider: "openai",
-      cfg: this.coreConfig ?? undefined,
-      turnContext: CALLER_TURN_CONTEXT,
-    });
+    const access = await runInPhoneLineTurn(poolId, () =>
+      resolveProviderAccess({
+        provider: "openai",
+        cfg: this.coreConfig ?? undefined,
+        turnContext: callerTurnContext(poolId),
+        ...PHONE_LINE_LISTENING_USE,
+      }),
+    );
     if (!access.ok) {
       throw new Error(describeConnectionUnavailable(access.provider, access.reason));
     }
@@ -171,36 +267,43 @@ export class VoiceCallWebhookServer {
     return access.apiKey;
   }
 
+  /** Why a new caller couldn't be listened to now, for the log at the start; undefined when nothing is known against it. */
+  private newCallerListeningRefusal(): string | undefined {
+    const pool = phoneLinePoolNow(phoneLineOf(this.config));
+    if (!pool) {
+      return "The account pools of new callers' project can't be read.";
+    }
+    // The stream only ever listens to callers, so whether it can is read for a caller's turn (T-1207).
+    const access = runInPhoneLineTurn(pool.poolId, () =>
+      providerAccessStatus({
+        provider: "openai",
+        cfg: this.coreConfig ?? undefined,
+        turnContext: callerTurnContext(pool.poolId),
+        ...PHONE_LINE_LISTENING_USE,
+      }),
+    );
+    if (!access.ok) {
+      return describeConnectionUnavailable(access.provider, access.reason);
+    }
+    return isOpenAIPublicEndpoint(providerEndpoint("openai")) ? undefined : OWN_ENDPOINT_REFUSAL;
+  }
+
   /**
-   * Initialize media streaming with OpenAI Realtime STT. Without a connection
-   * that can serve it when the plugin starts there is no stream handler, so
-   * calls stay on the non-streaming path rather than opening a stream nothing
-   * listens to (the same as when this plugin had no key of its own); once
-   * OpenAI is connected, a restart of the plugin turns streaming on.
+   * Initialize media streaming with OpenAI Realtime STT. The stream is set up even when nothing can listen now: an
+   * inbound caller reaches the line through it, and is told there when the line can't answer (`openConversation`, which
+   * asks for each call).
    */
   private initializeMediaStreaming(): void {
     const streaming = this.config.streaming;
-    // The stream only ever listens to callers, so whether it can is read for a caller's turn (T-1207). A line whose
-    // listening account is off for other people refuses its calls at their start (manager `voiceRefusal`).
-    const access = providerAccessStatus({
-      provider: "openai",
-      cfg: this.coreConfig ?? undefined,
-      turnContext: CALLER_TURN_CONTEXT,
-    });
-    const refusal = !access.ok
-      ? describeConnectionUnavailable(access.provider, access.reason)
-      : isOpenAIPublicEndpoint(providerEndpoint("openai"))
-        ? undefined
-        : OWN_ENDPOINT_REFUSAL;
+    const refusal = this.newCallerListeningRefusal();
     if (refusal) {
       console.warn(
-        `[voice-call] Streaming is off: Realtime transcription cannot run. ${refusal} Restart the gateway once it is fixed to turn streaming on.`,
+        `[voice-call] Realtime transcription cannot run now, so new callers are told the line can't answer. ${refusal}`,
       );
-      return;
     }
 
     const sttProvider = new OpenAIRealtimeSTTProvider({
-      apiKey: () => this.resolveRealtimeKey(),
+      apiKey: async (call) => await this.resolveRealtimeKey(call),
       model: streaming.sttModel,
       silenceDurationMs: streaming.silenceDurationMs,
       vadThreshold: streaming.vadThreshold,
@@ -234,6 +337,9 @@ export class VoiceCallWebhookServer {
           console.warn(`[voice-call] No active call found for provider ID: ${providerCallId}`);
           return;
         }
+        if (isRefusedByPool(call)) {
+          return;
+        }
         const suppressBargeIn = this.shouldSuppressBargeInForInitialMessage(call);
         if (suppressBargeIn) {
           console.log(
@@ -259,10 +365,7 @@ export class VoiceCallWebhookServer {
         };
         this.manager.processEvent(event);
 
-        // Auto-respond in conversation mode (inbound always, outbound if mode is conversation)
-        const callMode = call.metadata?.mode as string | undefined;
-        const shouldRespond = call.direction === "inbound" || callMode === "conversation";
-        if (shouldRespond) {
+        if (this.autoResponds(call)) {
           this.handleInboundResponse(call.callId, transcript).catch((err) => {
             console.warn(`[voice-call] Failed to auto-respond:`, err);
           });
@@ -290,10 +393,7 @@ export class VoiceCallWebhookServer {
           (this.provider as TwilioProvider).registerCallStream(callId, streamSid);
         }
 
-        // Speak initial message immediately (no delay) to avoid stream timeout
-        this.manager.speakInitialMessage(callId).catch((err) => {
-          console.warn(`[voice-call] Failed to speak initial message:`, err);
-        });
+        return this.openConversation(callId);
       },
       onDisconnect: (callId, streamSid) => {
         console.log(`[voice-call] Media stream disconnected: ${callId} (${streamSid})`);
@@ -302,6 +402,10 @@ export class VoiceCallWebhookServer {
         }
 
         this.clearPendingDisconnectHangup(callId);
+        if (isRefusedByPool(this.manager.getCallByProviderCallId(callId))) {
+          // The closing sentence took the stream's place, and ends the call itself.
+          return;
+        }
         const timer = setTimeout(() => {
           this.pendingDisconnectHangups.delete(callId);
           const disconnectedCall = this.manager.getCallByProviderCallId(callId);
@@ -605,6 +709,14 @@ export class VoiceCallWebhookServer {
     return readRequestBodyWithLimit(req, { maxBytes, timeoutMs });
   }
 
+  /** Speak on the call; when that fails because the line's pool can't speak, the carrier's voice says so. */
+  private async speakOrEnd(call: CallRecord, text: string): Promise<void> {
+    const spoken = await this.manager.speak(call.callId, text);
+    if (!spoken.success && !isRefusedByPool(call)) {
+      await this.endIfPoolCannotAnswer(call);
+    }
+  }
+
   /**
    * Handle auto-response for inbound calls using the agent system.
    * Supports tool calling for richer voice interactions.
@@ -631,24 +743,39 @@ export class VoiceCallWebhookServer {
     try {
       const { generateVoiceResponse } = await import("./response-generator.js");
 
-      const result = await generateVoiceResponse({
-        voiceConfig: this.config,
-        coreConfig: this.coreConfig,
-        agentRuntime: this.agentRuntime,
-        callId,
-        from: call.from,
-        transcript: call.transcript,
-        userMessage,
-      });
+      const { coreConfig, agentRuntime } = this;
+      const settled = await this.callPools.of(call);
+      if (settled.kind === "refused") {
+        await this.manager.endRefusedByPool(call, settled, PHONE_LINE_FAILURE_TEXT);
+        return;
+      }
+      const { pool } = settled;
+      const result = await runInPhoneLineTurn(pool.poolId, () =>
+        generateVoiceResponse({
+          voiceConfig: this.config,
+          pool,
+          coreConfig,
+          agentRuntime,
+          callId,
+          from: call.from,
+          transcript: call.transcript,
+          userMessage,
+        }),
+      );
 
       if (result.error) {
         console.error(`[voice-call] Response generation error: ${result.error}`);
+        if (result.poolRefusal) {
+          await this.manager.endRefusedByPool(call, result.poolRefusal, PHONE_LINE_FAILURE_TEXT);
+        } else {
+          await this.speakOrEnd(call, PHONE_LINE_FAILURE_TEXT);
+        }
         return;
       }
 
       if (result.text) {
         console.log(`[voice-call] AI response for ${callId} (chars=${result.text.length})`);
-        await this.manager.speak(callId, result.text);
+        await this.speakOrEnd(call, result.text);
       }
     } catch (err) {
       console.error(`[voice-call] Auto-response error:`, err);

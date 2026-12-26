@@ -29,11 +29,25 @@ export interface ApplyContext {
   projectIdMap?: Record<string, string>;
   /** Target id for the entity currently being applied. */
   targetId?: string;
+  /** The Workspace being applied comes without its agent (`PlannedEntity.ownerless`). */
+  ownerless?: boolean;
+  /** Which of its files an agent's pack writes here (`PlannedEntity.workspaceFiles`); absent, all of them. */
+  workspaceFiles?: "definition" | "missing";
+  /** A file that is already where one of the item's goes stays (`PlannedEntity.onlyMissing`). */
+  onlyMissing?: boolean;
+  /** The item's folder here, from the plan (`PlannedEntity.folder`). Absent in a full restore and without a plan. */
+  folder?: string;
+  /** Folders inside it that the item's files leave alone (`PlannedEntity.leaves`). */
+  leaves?: readonly string[];
+  /** Agents that stay as they are in the Workspace being applied (`PlannedEntity.agentsStay`). */
+  agentsStay?: readonly string[];
+  /** The agent is one of this instance's (`PlannedEntity.agentHere`). */
+  agentHere?: boolean;
   /**
    * The keys (`<type>:<id>`, as in the archive) of every entity this apply
    * writes, so an applier can leave to another what that one restores whole:
-   * an agent's card is the Main contact list's when the list is restored too
-   * (`agent-card-pack.ts`). Absent when the caller does not say.
+   * in a full restore, an agent's card is the Main contact list's when the list
+   * is restored too (`agent-card-pack.ts`). Absent when the caller does not say.
    */
   applying?: ReadonlySet<string>;
   /**

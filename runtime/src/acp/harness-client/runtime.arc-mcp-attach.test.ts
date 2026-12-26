@@ -267,7 +267,7 @@ describe("Antigravity CLI Player One MCP attach verification (T-137011162840)", 
     activeRuntime = makeRuntime(computer, 30);
 
     await expect(runPrompt(activeRuntime, sessionKey, "do work")).rejects.toThrow(
-      /Player One's MCP did not attach to Antigravity CLI on workstation1-wsl after retrying once.*journal, context_search, manager_respond, teammate.*Send the message again/u,
+      /Arc's MCP did not attach to Antigravity CLI on workstation1-wsl after retrying once.*journal, context_search, manager_respond, teammate.*Send the message again/u,
     );
 
     expect(computer.agyLaunches).toBe(2);

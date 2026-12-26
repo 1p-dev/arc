@@ -119,6 +119,21 @@ describe("telling the manager", () => {
 
     expect(mocks.deliver).toHaveBeenCalledTimes(1);
   });
+
+  // The lead sent the message whose run failed, and `session-input/sender-notice.ts` told it first, under the same key.
+  it("wakes sessions waiting on a death whose line the lead's queue already holds", async () => {
+    mocks.deliver.mockResolvedValueOnce({ deliveryId: "d1", status: "duplicate" });
+
+    await noticeGatewaySessionEnd(
+      { sessionKey: WORKER, outcome: "died", died: "run-failed", at: 205, runId: nextRun(), row: ROW },
+      deps(),
+    );
+
+    expect(mocks.deliver).toHaveBeenCalledTimes(1);
+    expect(mocks.append).not.toHaveBeenCalled();
+    expect(mocks.wakeSessionEnd).toHaveBeenCalledTimes(1);
+    expect(managerToldSince(WORKER, 0)).toBe(true);
+  });
 });
 
 describe("chats moved to the Trash", () => {

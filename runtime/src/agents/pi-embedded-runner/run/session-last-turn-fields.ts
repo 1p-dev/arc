@@ -60,6 +60,8 @@ export const STORED_LAST_TURN_FIELDS = [
   // The scheduled jobs whose run it was, with their maker stamps: a repeat of the turn carries them as the turn did.
   "scheduledJobs",
   "scheduledJobMakers",
+  // A repeat of a turn without owner authority has none either.
+  "ownerAuthorityWithheld",
   "teamChat",
   "ownerNumbers",
   "attended",
@@ -70,9 +72,13 @@ export const STORED_LAST_TURN_FIELDS = [
   "authProfileId",
   "authProfileIdSource",
   "allowedProfileIds",
+  "allowedInOrder",
+  // Only ever stops a repeat of the turn: it lets in no account.
+  "pickedAccountId",
   "poolId",
   "thinkLevel",
   "fastMode",
+  "chatFastMode",
   "verboseLevel",
   "reasoningLevel",
   "toolResultFormat",

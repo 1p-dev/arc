@@ -509,8 +509,13 @@ export async function collectChannelSecurityFindings(params: {
               return Array.isArray(c.users) && c.users.length > 0;
             });
           });
-          const dmAllowFromRaw = (discordCfg.dm as { allowFrom?: unknown } | undefined)?.allowFrom;
-          const dmAllowFrom = Array.isArray(dmAllowFromRaw) ? dmAllowFromRaw : [];
+          const allowFromRaw = discordCfg.allowFrom;
+          const legacyAllowFromRaw = (discordCfg.dm as { allowFrom?: unknown } | undefined)?.allowFrom;
+          const dmAllowFrom = Array.isArray(allowFromRaw)
+            ? allowFromRaw
+            : Array.isArray(legacyAllowFromRaw)
+              ? legacyAllowFromRaw
+              : [];
           const ownerAllowFromConfigured = normalizeAllowFromList([...dmAllowFrom, ...storeAllowFrom]).length > 0;
 
           const useAccessGroups = params.cfg.commands?.useAccessGroups !== false;

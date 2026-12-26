@@ -2,6 +2,7 @@ import { runBtwSideQuestion } from "../../agents/btw.js";
 import { extractBtwQuestion } from "./btw-command.js";
 import { handCommandToHarness, rejectUnauthorizedCommand } from "./command-gates.js";
 import type { CommandHandler } from "./commands-types.js";
+import { commandFailureText } from "./failure-reply.js";
 
 const BTW_USAGE = "Usage: /btw <side question>";
 
@@ -50,6 +51,10 @@ export const handleBtwCommand: CommandHandler = async (params, allowTextCommands
     const reply = await runBtwSideQuestion({
       cfg: params.cfg,
       agentDir: params.agentDir,
+      ...(params.route ? { route: params.route } : {}),
+      ...(params.modelChoice ? { modelChoice: params.modelChoice } : {}),
+      ...(params.waitingPickAlone ? { waitingPickAlone: params.waitingPickAlone } : {}),
+      ...(params.missingExtensionPin ? { missingExtensionPin: params.missingExtensionPin } : {}),
       provider: params.provider,
       model: params.model,
       question,
@@ -72,10 +77,11 @@ export const handleBtwCommand: CommandHandler = async (params, allowTextCommands
     };
   } catch (error) {
     const message = error instanceof Error ? error.message.trim() : "";
+    const shown = `⚠️ /btw failed${message ? `: ${message}` : "."}`;
     return {
       shouldContinue: false,
       reply: {
-        text: `⚠️ /btw failed${message ? `: ${message}` : "."}`,
+        text: commandFailureText(params, { shown, reason: message || shown, error, runId: params.opts?.runId }),
         btw: { question },
         isError: true,
       },

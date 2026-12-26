@@ -53,7 +53,7 @@ import {
 import { getVoiceSession } from "../../voice/sessions.js";
 import { isUnconfirmedPinHoldingMetadata, readTelephonyCallMetadata } from "../../voice/telephony/entries.js";
 import { isAgentJailed } from "../policy/local-resource-principal.js";
-import { isContactsChat, isSharedChatKey } from "../tools/policy/inside-session.js";
+import { isContactsChat, isSharedChatKey, isVoiceCallExtensionSessionKey } from "../tools/policy/inside-session.js";
 import { renderPromptFileBlock } from "./file-blocks.js";
 
 export type WithholdsOperatorFactsParams = {
@@ -136,7 +136,7 @@ export function isUnconfirmedPinHoldingSession(sessionKey: string | undefined): 
 export function withholdsOperatorFacts(params: WithholdsOperatorFactsParams): boolean {
   const sessionKey = params.sessionKey?.trim() || undefined;
   const agentId = params.agentId?.trim() || (sessionKey ? resolveAgentIdFromSessionKey(sessionKey) : undefined);
-  if (agentId && isAgentJailed(agentId)) {
+  if (agentId && isAgentJailed(agentId, { sessionKey })) {
     return true;
   }
   if (params.telephonyTurn === true && params.senderIsOwner !== true) {
@@ -149,6 +149,9 @@ export function withholdsOperatorFacts(params: WithholdsOperatorFactsParams): bo
     return true;
   }
   if (isUnconfirmedPinHoldingSession(sessionKey)) {
+    return true;
+  }
+  if (isVoiceCallExtensionSessionKey(sessionKey)) {
     return true;
   }
   if (isSharedChatForOperatorFacts(sessionKey)) {
@@ -282,7 +285,7 @@ function belongsToSomebodyElse(
 export function withholdsMemoryNotes(params: WithholdsOperatorFactsParams): boolean {
   const sessionKey = params.sessionKey?.trim() || undefined;
   const agentId = params.agentId?.trim() || (sessionKey ? resolveAgentIdFromSessionKey(sessionKey) : undefined);
-  if (agentId && isAgentJailed(agentId)) {
+  if (agentId && isAgentJailed(agentId, { sessionKey })) {
     return isUnconfirmedPinHoldingSession(sessionKey);
   }
   return (
@@ -293,6 +296,21 @@ export function withholdsMemoryNotes(params: WithholdsOperatorFactsParams): bool
         senderIsOwner: params.senderIsOwner,
       }))
   );
+}
+
+const MEMORY_NOTES_WITHHELD_LINE =
+  "Your memory notes (MEMORY.md and your primary Memory Space's READ.md) are not loaded in this chat.";
+
+/**
+ * The line that stands in for the memory notes in a group or contact chat that is given none (`withholdsMemoryNotes`),
+ * so the agent there doesn't take them for lost. Empty in every other chat. It follows the chat and never the turn, so
+ * it is cached context.
+ */
+export function memoryNotesWithheldLine(sessionKey: string | undefined): string {
+  const key = sessionKey?.trim();
+  return key && (isSharedChatForOperatorFacts(key) || isContactOrNonOperatorChannelChat(key))
+    ? MEMORY_NOTES_WITHHELD_LINE
+    : "";
 }
 
 /**

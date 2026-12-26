@@ -29,6 +29,14 @@ export type ShareFetchAskedAnswer =
 /** An RPC-shaped answer whose success body files-and-wake owns. */
 export type ShareFilesRpcAnswer = ({ ok: true } & Record<string, unknown>) | ShareRefusal;
 
+/** What the operator's typed message takes in for a chat on a coding harness (`files/harness-take-in.ts`). */
+export type ShareHarnessTakeIn = {
+  /** Put after the message, when files wait. */
+  note?: string;
+  /** Call as the prompt goes to the harness: the card clears. */
+  sent: () => Promise<void>;
+};
+
 export type ShareFilesHooks = {
   /** `shares.send` and the tool's `send` (D19, A13). */
   sendShare(params: {
@@ -96,10 +104,12 @@ export type ShareFilesHooks = {
     kind: "message" | "send";
     bytes: number;
   }): { ok: true } | { ok: false; reason: "busy" };
-  /** Reserve one remote injection into a running turn (finding 9); false appends instead. */
-  reserveShareInjection(params: { sessionKey: string; senderKey: string; runId?: string }): Promise<boolean>;
+  /** Count one more input from this member into the running turn; false when it does not join it. */
+  reserveShareInjection(params: { sessionKey: string; senderKey: string }): Promise<boolean>;
   /** The chat's wake state for `shares.list { sessionKey }` (U4); null when nothing is known. */
   readShareChatWakeState(sessionKey: string): unknown;
+  /** What waits for the next typed message of a chat on a coding harness; null when nothing does. */
+  readHarnessTakeIn(sessionKey: string): ShareHarnessTakeIn | null;
   /** Per-document send lines for the `[Shared]` block, each already quoted. */
   describeShareSendsForContext(shareLocalId: string, filename: string): string[];
   /** The owner approved a member and the member acked its first roster: offer it the current documents. */
@@ -131,6 +141,7 @@ const STUB_HOOKS: ShareFilesHooks = {
   admitShareArrival: () => ({ ok: true }),
   reserveShareInjection: async () => false,
   readShareChatWakeState: () => null,
+  readHarnessTakeIn: () => null,
   describeShareSendsForContext: () => [],
   onShareMemberApproved: async () => {},
   onShareJoined: async () => {},

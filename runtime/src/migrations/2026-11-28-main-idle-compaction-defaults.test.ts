@@ -311,7 +311,7 @@ describe("the one-time main idle compaction defaults migration", () => {
     expect(maiAfter?.compaction).toBeUndefined();
     expect(resolveCompactionSettings({ config: undefined, sessionKey: arcOperatorKey, entry: maiAfter })).toMatchObject(
       {
-        idle: { enabled: true, percent: 60 },
+        idle: { enabled: true, percent: 30 },
         source: { idleEnabled: "default", idlePercent: "default" },
       },
     );

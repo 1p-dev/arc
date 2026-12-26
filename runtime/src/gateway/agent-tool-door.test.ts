@@ -13,6 +13,7 @@ import type { PlayerOneConfig } from "../config/config.js";
 const built = vi.hoisted(() => ({
   contexts: [] as Array<Record<string, unknown>>,
   harness: "agent:claude:acp:11111111-1111-4111-8111-111111111111",
+  entries: new Map<string, Record<string, unknown>>(),
 }));
 
 // The harness session's own row: an ACP session of the `claude` harness.
@@ -23,7 +24,9 @@ vi.mock("./session-utils.js", async (importOriginal) => ({
     storePath: "",
     store: {},
     canonicalKey: sessionKey,
-    entry: sessionKey === built.harness ? { sessionId: "s-harness", acp: { agent: "claude" } } : undefined,
+    entry:
+      built.entries.get(sessionKey) ??
+      (sessionKey === built.harness ? { sessionId: "s-harness", acp: { agent: "claude" } } : undefined),
   }),
 }));
 
@@ -84,6 +87,7 @@ function names(door: ReturnType<typeof openAgentToolDoor>): string[] {
 
 beforeEach(() => {
   built.contexts = [];
+  built.entries.clear();
 });
 
 describe("the agent tool door, as a harness's session MCP opens it", () => {
@@ -214,6 +218,34 @@ describe("the agent tool door, as a harness's session MCP opens it", () => {
     const cfg = { agents: { list: [{ id: "main", tools: { allow: ["*"] } }] } } as unknown as PlayerOneConfig;
 
     expect(names(openAgentToolDoor({ cfg, sessionKey: "agent:sbx" }))).toEqual(["refused:sandbox_boundary"]);
+  });
+
+  it("checks the stored session entry on ordinary-form keys for recorded session target authority", () => {
+    const cfg = { agents: { list: [{ id: "main", tools: { allow: ["*"] } }] } } as unknown as PlayerOneConfig;
+    const nativeChat = "agent:main:chat:native-1";
+    const corruptTargetChat = "agent:main:chat:corrupt-target";
+    const unconsentedSidekickChat = "agent:main:chat:sidekick-1";
+    built.entries.set(corruptTargetChat, {
+      sessionId: "s-corrupt",
+      sessionTarget: { version: 99, kind: "harness" },
+    });
+    built.entries.set(unconsentedSidekickChat, {
+      sessionId: "s-sidekick",
+      acp: { agent: "antigravity" },
+      sessionTarget: {
+        version: 1,
+        sessionKey: unconsentedSidekickChat,
+        agentId: "main",
+        kind: "harness",
+        harness: "antigravity",
+        place: { kind: "sidekick", name: "dev-box", nodeId: "node-no-consent" },
+        recordedAt: 1,
+      },
+    });
+
+    expect(names(openAgentToolDoor({ cfg, sessionKey: nativeChat }))).toContain("agents_list");
+    expect(names(openAgentToolDoor({ cfg, sessionKey: corruptTargetChat }))).toEqual(["refused:agent_boundary"]);
+    expect(names(openAgentToolDoor({ cfg, sessionKey: unconsentedSidekickChat }))).toEqual(["refused:agent_boundary"]);
   });
 });
 

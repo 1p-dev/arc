@@ -30,6 +30,15 @@ describe("mergeSessionEntryPreservingLoadState", () => {
     ).not.toHaveProperty("harnessAccounts");
   });
 
+  it("never puts back a rule's model the chat's first reply already took, and a reset clears it", () => {
+    const ignoredRuleModel = { harness: "claude" as const, model: "test/ruled" };
+    const live = { sessionId: "s1", updatedAt: 2 } as SessionEntry;
+    const snapshot = { sessionId: "s1", updatedAt: 1, ignoredRuleModel } as SessionEntry;
+    expect(mergeSessionEntryPreservingLoadState(live, snapshot)).not.toHaveProperty("ignoredRuleModel");
+    expect(mergeSessionEntryPreservingLoadState(snapshot, live).ignoredRuleModel).toEqual(ignoredRuleModel);
+    expect(resetSessionConversationAccounting(snapshot).ignoredRuleModel).toBeUndefined();
+  });
+
   it("keeps the live harness account pin when a compaction rotation changes sessionId and a stale snapshot lands", () => {
     const keys = [{ itemId: "item-1", env: "P1_KEY_FILE_DEPLOY_TOKEN", label: "Deploy token" }];
     const pin = { anthropic: { profileId: "anthropic:d4", at: 2 } };
@@ -132,6 +141,16 @@ describe("mergeSessionEntryPreservingLoadState", () => {
     const existing = { sessionId: "s1", updatedAt: 2, todos } as SessionEntry;
     const snapshot = { sessionId: "s1", updatedAt: 1 } as SessionEntry;
     expect(mergeSessionEntryPreservingLoadState(existing, snapshot).todos).toEqual(todos);
+  });
+
+  it("keeps the live named TODO lists, and does not bring back cleared ones", () => {
+    const todoLists: SessionEntry["todoLists"] = [
+      { name: "Own", hidden: true, revision: 2, updatedAt: 10, items: [{ id: "a", text: "Keep", status: "pending" }] },
+    ];
+    const bare = { sessionId: "s1", updatedAt: 1 } as SessionEntry;
+    const withLists = { ...bare, todoLists };
+    expect(mergeSessionEntryPreservingLoadState(withLists, bare).todoLists).toEqual(todoLists);
+    expect(mergeSessionEntryPreservingLoadState(bare, withLists)).not.toHaveProperty("todoLists");
   });
 
   it("lets the snapshot's NON-load fields win (updatedAt, sessionFile, ...)", () => {
@@ -311,6 +330,29 @@ describe("lost-update regression: a lifecycle write must not revert a mid-run to
 
     expect(SessionStore.get(storePath, KEY)?.todos).toEqual(todos);
     expect(SessionStore.get(storePath, KEY)?.updatedAt).toBe(3);
+  });
+
+  it("a raw stale snapshot puts back neither older named TODO lists nor cleared ones", async () => {
+    const list = (revision: number, hidden: boolean): SessionEntry["todoLists"] => [
+      { name: "Own", hidden, revision, updatedAt: revision, items: [] },
+    ];
+    const writeBack = (stale: SessionEntry, updatedAt: number) =>
+      SessionStore.mutate(storePath, KEY, (existing) => ({ ...existing, ...stale, updatedAt }) as SessionEntry);
+    await SessionStore.upsert(storePath, KEY, {
+      sessionId: "onboarding",
+      updatedAt: 1,
+      todoLists: list(1, false),
+    } as SessionEntry);
+    const stale = SessionStore.get(storePath, KEY)!;
+
+    await SessionStore.update(storePath, KEY, async () => ({ todoLists: list(2, true) }));
+    await writeBack(stale, 3);
+    expect(SessionStore.get(storePath, KEY)?.todoLists).toEqual(list(2, true));
+
+    await SessionStore.update(storePath, KEY, async () => ({ todoLists: undefined }));
+    await writeBack(stale, 4);
+    expect(SessionStore.get(storePath, KEY)?.todoLists).toBeUndefined();
+    expect(SessionStore.get(storePath, KEY)?.updatedAt).toBe(4);
   });
 
   it("keeps the team a manager founds during its own turn, against its run-end snapshot either way", async () => {
@@ -869,7 +911,8 @@ describe("lost-update regression: a lifecycle write must not revert a mid-run to
       recordedAt: 100,
     };
 
-    await SessionStore.update(storePath, KEY, async () => ({ sessionTarget, updatedAt: 2 }));
+    const harnessChosenBy = { by: "rule" as const, ruleId: "r-1" };
+    await SessionStore.update(storePath, KEY, async () => ({ sessionTarget, harnessChosenBy, updatedAt: 2 }));
 
     // Stale lifecycle snapshot must not drop sessionTarget.
     await upsertSessionStoreEntry({
@@ -879,6 +922,7 @@ describe("lost-update regression: a lifecycle write must not revert a mid-run to
       preserveLoadState: true,
     });
     expect(SessionStore.get(storePath, KEY)?.sessionTarget).toEqual(sessionTarget);
+    expect(SessionStore.get(storePath, KEY)?.harnessChosenBy).toEqual(harnessChosenBy);
 
     // Explicit reset clearing sessionTarget must not be resurrected by an older snapshot carrying it.
     const snapshotWithTarget = SessionStore.get(storePath, KEY)!;

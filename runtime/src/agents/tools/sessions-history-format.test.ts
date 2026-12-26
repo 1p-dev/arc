@@ -121,6 +121,12 @@ describe("isChatHistoryMessage and the record of a refused run", () => {
     },
   );
 
+  it("leaves out a refusal whose card is for the owner alone", () => {
+    const failure = entry("rate-limit");
+    const ownerOnly = { ...failure, playerOneSystem: { ...failure.playerOneSystem, data: { cardOnly: true } } };
+    expect(isChatHistoryMessage(ownerOnly, keepRefusals)).toBe(false);
+  });
+
   it.each(["mode-change", "compaction", "model-fallback", "agent-turn-context", "abort", "gateway-restart"])(
     "still leaves a %s entry out: it says nothing about why nothing answered",
     (type) => {

@@ -202,6 +202,23 @@ describe("the config RPCs", () => {
     });
   });
 
+  it("keep an agent from naming an account in a helper's default model, by either door, and not the operator", async () => {
+    const named = { agents: { defaults: { subagents: { model: "anthropic/claude-opus-5-5@anthropic:work" } } } };
+    await withConfig(INITIAL, async () => {
+      const byAgent = await patch(named, AGENT_TOOL);
+      expect(byAgent.ok).toBe(false);
+      expect(byAgent.error?.message).toContain("agents.defaults.subagents.model");
+      await createSiteAdminTool("agent:main:aa:1", "run-1").execute("a", {
+        action: "update_config",
+        section: "agents",
+        updates: named.agents,
+      });
+      expect(await saved()).toEqual(INITIAL);
+      expect((await patch(named, OPERATOR_PAGE)).ok).toBe(true);
+      expect((await saved()).agents.defaults.subagents.model).toBe(named.agents.defaults.subagents.model);
+    });
+  });
+
   it("let the operator's own page set the stop", async () => {
     await withConfig(INITIAL, async () => {
       const result = await patch({ auth: { placement: { stopPercentLeft: 0 } } }, OPERATOR_PAGE);

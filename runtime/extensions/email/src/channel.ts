@@ -286,7 +286,7 @@ export const emailChannelPlugin = {
     docsPath: "/channels/email",
     docsLabel: "email",
     blurb:
-      "Receive and send email as a first-class Player One channel. IMAP IDLE inbound, SMTP outbound, non-LLM filter pipeline, bounces surfaced to operator inbox.",
+      "Receive and send email as a first-class Arc channel. IMAP IDLE inbound, SMTP outbound, non-LLM filter pipeline, bounces surfaced to operator inbox.",
     order: 95,
     forceAccountBinding: true,
   },

@@ -57,6 +57,10 @@ export const DEFAULT_PLAYER_ONE_AUTH_WARMUP_READ_TIMEOUT_MS = 750;
 export const USERS_NOT_SAVED_ERROR =
   "User change made but not saved yet; it is lost if the gateway restarts before the user list can be written";
 
+/** A password change or a removal that is saved, while some of what the person was signed in with could not be ended. */
+export const DEVICES_NOT_SIGNED_OUT_ERROR =
+  "User change saved, but not every device of this user could be signed out; remove them on the Devices page";
+
 /**
  * The gateway build a client is talking to. `/health` is what clients poll
  * before and during warm-up, so it reports this alongside readiness: a stored
@@ -903,7 +907,7 @@ async function handleAuthRoute(params: {
     );
     sendJson(res, 200, {
       token: session.token, // secret-scan-ok: generated runtime session token
-      bootstrapToken: await service.issueBootstrapToken(bootstrapRole),
+      bootstrapToken: await service.issueBootstrapToken(bootstrapRole, undefined, { userId: session.user.id }),
       // Echo the profile the token was minted for. A client that asks for
       // `node` can then tell a runtime that honored the request from an older
       // one that ignored it and returned an operator bootstrap.
@@ -951,7 +955,7 @@ async function handleAuthRoute(params: {
       // role: it binds the user record and the optional deviceId, and nothing
       // about the bootstrap profile a previous call asked for. Either role is
       // therefore issuable on refresh, exactly as it is on login.
-      bootstrapToken: await service.issueBootstrapToken(bootstrapRole),
+      bootstrapToken: await service.issueBootstrapToken(bootstrapRole, undefined, { userId: session.user.id }),
       bootstrapRole,
       gatewayUrl: service.gatewayUrl,
       expiresInMs: service.sessionLifetimeMs,
@@ -1119,8 +1123,12 @@ async function handleAuthRoute(params: {
     // the code with, so everything the exchange mints pairs that device alone:
     // Revoke and Forget on it then reach all of it.
     const claimedDevice = redeemed.record.claim?.deviceId ?? undefined;
-    const bootstrapToken = await service.issueBootstrapToken("node", claimedDevice);
-    const operatorBootstrapToken = mintsOperator ? await service.issueBootstrapToken("operator", claimedDevice) : null; // secret-scan-ok: minted at runtime
+    // What the person's sign-ins ended since the code was made, the code no longer buys.
+    const person = { userId: user.id, grantedAtMs: redeemed.record.ts };
+    const bootstrapToken = await service.issueBootstrapToken("node", claimedDevice, person);
+    const operatorBootstrapToken = mintsOperator // secret-scan-ok: minted at runtime
+      ? await service.issueBootstrapToken("operator", claimedDevice, person)
+      : null;
     if (!bootstrapToken || (mintsOperator && !operatorBootstrapToken)) {
       // The code is already spent, so the companion signs in again rather than
       // retrying: handing back a half-usable pairing would be worse.
@@ -1136,6 +1144,7 @@ async function handleAuthRoute(params: {
       ? await service.issueCompanionKey({
           userId: user.id,
           deviceId: renewalDeviceId,
+          grantedAtMs: person.grantedAtMs,
           ...(claimedDevice ? { deviceBound: true } : {}),
         })
       : null;
@@ -1191,7 +1200,10 @@ async function handleAuthRoute(params: {
     // A key bound to its device (a phone signed in from a QR code) mints
     // tokens that pair that device alone, so it cannot seed a pairing that
     // Revoke on its own device would miss.
-    const bootstrapToken = await service.issueBootstrapToken(bootstrapRole, holder.boundDeviceId);
+    const bootstrapToken = await service.issueBootstrapToken(bootstrapRole, holder.boundDeviceId, {
+      userId: user.id,
+      grantedAtMs: holder.presentedAtMs,
+    });
     if (!bootstrapToken) {
       logWarn(`player-one-auth: companion bootstrap could not be minted for user ${user.id}`);
       sendJson(res, 503, { error: "Bootstrap unavailable" });
@@ -1248,7 +1260,7 @@ async function handleAuthRoute(params: {
       // Read before the revocation takes the record away: sign-out needs the
       // ID token for the auth server and the refresh token to revoke there.
       const platform = oidc ? service.getPlatformSession(token) : null;
-      service.revokeToken(token);
+      await service.signOut(token);
       // Durable before the answer. A restart between the two would bring back
       // the session the person just ended, and they would have no way to know.
       await service.whenSessionsPersisted();
@@ -1578,7 +1590,7 @@ async function handleOidcRoute(params: {
   const token = service.generateToken(user, deviceId, { platform: completion.platform }); // secret-scan-ok: generated session token
   sendJson(res, 200, {
     token, // secret-scan-ok: generated runtime session token
-    bootstrapToken: await service.issueBootstrapToken(bootstrapRole),
+    bootstrapToken: await service.issueBootstrapToken(bootstrapRole, undefined, { userId: user.id }),
     bootstrapRole,
     gatewayUrl: service.gatewayUrl,
     expiresInMs: service.sessionLifetimeMs,
@@ -1665,10 +1677,14 @@ async function handleUsersRoute(params: {
       sendEmpty(res, 404);
       return;
     }
-    const user = await service.updateUser(route.id, {
-      password: password, // secret-scan-ok: authenticated request input
-      role: role,
-    });
+    const user = await service.updateUser(
+      route.id,
+      {
+        password: password, // secret-scan-ok: authenticated request input
+        role: role,
+      },
+      { keepSession: getBearerToken(req) ?? undefined },
+    );
     if (!user) {
       // The user exists, so the service refused the change itself: a role
       // other than admin for the seed user, or a password for a user the
@@ -1678,6 +1694,10 @@ async function handleUsersRoute(params: {
     }
     if (!(await service.whenUsersPersisted())) {
       sendJson(res, 503, { error: USERS_NOT_SAVED_ERROR });
+      return;
+    }
+    if (typeof password === "string" && password.length > 0 && !(await service.whenAccessEnded(route.id))) {
+      sendJson(res, 503, { error: DEVICES_NOT_SIGNED_OUT_ERROR });
       return;
     }
     sendJson(res, 200, basicUser(user));
@@ -1692,6 +1712,10 @@ async function handleUsersRoute(params: {
   // and when the write failed the admin is told the removal is not saved yet.
   if (!(await service.whenUsersPersisted())) {
     sendJson(res, 503, { error: USERS_NOT_SAVED_ERROR });
+    return;
+  }
+  if (!(await service.whenAccessEnded(route.id))) {
+    sendJson(res, 503, { error: DEVICES_NOT_SIGNED_OUT_ERROR });
     return;
   }
   sendEmpty(res, 204);

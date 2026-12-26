@@ -36,7 +36,7 @@ export type ReadinessListed = {
   label?: string;
   bills: string;
   canBill: boolean;
-  state: "ready" | "cooling" | "parked" | "signed-out" | "needs-ok";
+  state: "ready" | "cooling" | "parked" | "signed-out" | "needs-ok" | "only-when-picked";
 };
 
 /** A connected account not in the list, which could go in. */

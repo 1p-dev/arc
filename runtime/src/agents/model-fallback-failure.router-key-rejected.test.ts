@@ -19,7 +19,7 @@ const outageAttempts: FallbackAttempt[] = [
     provider: "anthropic",
     model: "claude-opus-5-5",
     error:
-      "Provider anthropic is in cooldown: CLIProxyAPI rejected Arc's key (401), so 2 Claude accounts (Studio · via CLIProxyAPI, Home · via CLIProxyAPI) fail auth through it until the key is fixed under Admin → Accounts; waiting will not help. Your Claude account (D1 · via CLIProxyAPI) hit its weekly usage limit; it is usable again in about 2 hours (00:13 UTC).",
+      "Provider anthropic is in cooldown: CLIProxyAPI rejected Arc's key (401), so 2 Claude accounts (Studio · via CLIProxyAPI, Home · via CLIProxyAPI) fail auth through it until the key is fixed under Admin → Accounts & Pools; waiting will not help. Your Claude account (D1 · via CLIProxyAPI) hit its weekly usage limit; it is usable again in about 2 hours (00:13 UTC).",
     reason: "rate_limit",
     until: NOW + 2 * HOUR,
     keyRejectedBy: ["CLIProxyAPI"],
@@ -40,7 +40,7 @@ describe("presentTerminalModelFailure: a router that refused Arc's key", () => {
     expect(result.reason).toBe("rate_limit");
     expect(result.title).toBe("Provider connections need attention");
     expect(result.message).toMatch(
-      /^CLIProxyAPI rejected Arc's key, so the accounts behind it fail auth until the key is fixed under Admin → Accounts\. Wait for /,
+      /^CLIProxyAPI rejected Arc's key, so the accounts behind it fail auth until the key is fixed under Admin → Accounts & Pools\. Wait for /,
     );
     expect(result.action).toEqual({ label: "Review accounts", path: "/admin/accounts" });
     expect(result.why.startsWith("CLIProxyAPI rejected Arc's key")).toBe(true);

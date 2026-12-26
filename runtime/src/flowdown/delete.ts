@@ -256,6 +256,12 @@ export async function deleteFlow(params: { workspaceId: string; flowName: string
   } catch (error) {
     warnings.push(`project_links: ${error instanceof Error ? error.message : String(error)}`);
   }
+  try {
+    const { forgetFlowVaultPrincipals } = await import("../vault/runtime.js");
+    await forgetFlowVaultPrincipals({ workspaceId, flowName });
+  } catch (error) {
+    warnings.push(`vault: ${error instanceof Error ? error.message : String(error)}`);
+  }
 
   return {
     workspaceId,

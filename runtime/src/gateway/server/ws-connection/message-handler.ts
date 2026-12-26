@@ -17,16 +17,16 @@ import {
   getPairedDevice,
   isDeviceRevoked,
   markDevicePairingConnected,
+  markDevicePairingDisconnected,
   findPlatformDeviceRecord,
   platformDeviceRevocationId,
-  removePairedDevice,
   requestDevicePairing,
   type PlatformSignInBinding,
   updatePairedDeviceMetadata,
   verifyDeviceToken,
 } from "../../../infra/device-pairing.js";
 import { updatePairedNodeMetadata } from "../../../infra/node-pairing.js";
-import { bindPairedDeviceToPlatform, undoPlatformDeviceBinding } from "../../../infra/platform-device-binding.js";
+import type { PlatformDeviceBindingResult } from "../../../infra/platform-device-binding.js";
 import { readSidekickModeFromCaps } from "../../../infra/sidekick-mode.js";
 import { sidekickComputerName } from "../../../infra/sidekick-node-prompt.js";
 import { recordRemoteNodeInfo, refreshRemoteNodeBins } from "../../../infra/skills-remote.js";
@@ -47,7 +47,8 @@ import {
   CANVAS_CAPABILITY_TTL_MS,
   mintCanvasCapabilityToken,
 } from "../../canvas-capability.js";
-import { signInPlatformTokenUser } from "../../connection-user.js";
+import { deviceSessionUserId, signInPlatformTokenUser } from "../../connection-user.js";
+import { SIGN_IN_ENDED_CLOSE_REASON, deviceAccessEndedSince, deviceAccessMark } from "../../device-access-endings.js";
 import { normalizeDeviceMetadataForAuth } from "../../device-auth.js";
 import { revokeAuthSessionForRemovedDevice, revokeCompanionKeysForRemovedDevice } from "../../device-companion-keys.js";
 import { normalizeDeviceHardware, normalizeDeviceMachineId } from "../../device-metadata-normalization.js";
@@ -128,6 +129,7 @@ import {
   isPhoneNodeRoleUpgrade,
   isTrustedProxyControlUiOperatorAuth,
   resolveControlUiAuthPolicy,
+  shouldClearUnboundDeviceScopes,
   shouldSkipControlUiPairing,
 } from "./connect-policy.js";
 import {
@@ -138,6 +140,7 @@ import {
   shouldSkipBackendSelfPairing,
 } from "./handshake-auth-helpers.js";
 import { resolveHelloOnboardingSnapshot, scheduleHelloAccountProfileBackfill } from "./hello-onboarding.js";
+import { joinPlatformSignIns } from "./platform-sign-in-writes.js";
 import {
   buildSoftwareConnectParams,
   platformCallerAuthState,
@@ -233,6 +236,7 @@ export function attachGatewayWsMessageHandler(params: {
   send: (obj: unknown, method?: string) => void;
   close: (code?: number, reason?: string) => void;
   isClosed: () => boolean;
+  hasLivePresenceKey?: (key: string) => boolean;
   clearHandshakeTimer: () => void;
   getClient: () => GatewayWsClient | null;
   setClient: (next: GatewayWsClient) => void;
@@ -266,6 +270,7 @@ export function attachGatewayWsMessageHandler(params: {
     send,
     close,
     isClosed,
+    hasLivePresenceKey,
     clearHandshakeTimer,
     getClient,
     setClient,
@@ -362,6 +367,13 @@ export function attachGatewayWsMessageHandler(params: {
     }
 
     const text = rawDataToString(data);
+    let platformWrites: Awaited<ReturnType<typeof joinPlatformSignIns>> | undefined;
+    /** Takes back what a platform sign-in on this frame wrote for its device, unless it is registered. */
+    const takeBackPlatformWrites = async () => {
+      await platformWrites?.leave().catch((err) => {
+        logGateway.warn(`undoing a platform connect failed conn=${connId}: ${formatForLog(err)}`);
+      });
+    };
     try {
       const parsed = JSON.parse(text);
       const frameType =
@@ -821,15 +833,18 @@ export function attachGatewayWsMessageHandler(params: {
             hasSharedAuth,
             isLocalClient: isDirectLoopback,
           });
-          // Shared token/password auth can bypass pairing for trusted operators.
-          // Device-less clients only keep self-declared scopes on the explicit
-          // allow path, including trusted token-authenticated backend operators.
+          // Shared token/password/trusted-proxy auth can bypass pairing for trusted operators.
+          // Device-less clients only keep self-declared scopes on the explicit allowBypass or
+          // insecure-local Control UI paths; non-Control-UI device-less clients never retain
+          // self-declared scopes.
           if (
-            !device &&
-            (decision.kind !== "allow" ||
-              (!controlUiAuthPolicy.allowBypass &&
-                !preserveInsecureLocalControlUiScopes &&
-                (authMethod === "token" || authMethod === "password" || trustedProxyAuthOk)))
+            shouldClearUnboundDeviceScopes({
+              hasDeviceIdentity: Boolean(device),
+              decisionKind: decision.kind,
+              allowControlUiBypass: controlUiAuthPolicy.allowBypass,
+              preserveInsecureLocalControlUiScopes,
+              authMethod,
+            })
           ) {
             clearUnboundScopes();
           }
@@ -938,6 +953,9 @@ export function attachGatewayWsMessageHandler(params: {
           }
         }
 
+        // The person this connect signs the device in as, from the platform's word or the bootstrap token it spends.
+        let signedInUserId = platformSignIn?.subject;
+        const accessMark = deviceAccessMark();
         if (!appSession && !platformSignIn && !softwareConnect) {
           ({ authResult, authOk, authMethod } = await resolveConnectAuthDecision({
             state: {
@@ -957,14 +975,17 @@ export function attachGatewayWsMessageHandler(params: {
             scopes,
             rateLimiter: authRateLimiter,
             clientIp: browserRateLimitClientIp,
-            verifyBootstrapToken: async ({ deviceId, publicKey, token, role, scopes }) =>
-              await verifyDeviceBootstrapToken({
+            verifyBootstrapToken: async ({ deviceId, publicKey, token, role, scopes }) => {
+              const verdict = await verifyDeviceBootstrapToken({
                 deviceId,
                 publicKey,
                 token,
                 role,
                 scopes,
-              }),
+              });
+              signedInUserId = verdict.ok ? verdict.userId : undefined;
+              return verdict;
+            },
             verifyDeviceToken,
           }));
         }
@@ -1014,13 +1035,45 @@ export function attachGatewayWsMessageHandler(params: {
             sharedAuthOk,
             authMethod,
           }) || shouldSkipControlUiPairing(controlUiAuthPolicy, role, trustedProxyAuthOk, resolvedAuth.mode);
-        // Whether this connect paired its device for the first time, so a platform binding it then loses can take the
-        // record away again rather than leave an approved row bound to nothing (below, before hello-ok).
-        let pairedByThisConnect = false;
-        // A platform connect whose socket closed while its token was checked pairs nothing: no record is approved for a
-        // connect that cannot go through.
-        if ((platformSignIn || softwareConnect) && isClosed()) {
+        if (platformSignIn && device) {
+          platformWrites = await joinPlatformSignIns(device.id);
+        }
+        // A connect whose socket closed while auth ran pairs nothing and writes no
+        // pairing metadata: no record is approved for a connect that cannot go through.
+        if (isClosed()) {
           return;
+        }
+        const rejectRevokedDevice = (revokedDeviceId: string) => {
+          setHandshakeState("failed");
+          setCloseCause("pairing-required", {
+            deviceId: revokedDeviceId,
+            reason: "device-revoked",
+          });
+          send({
+            type: "res",
+            id: frame.id,
+            ok: false,
+            error: errorShape(ErrorCodes.NOT_PAIRED, "device revoked", {
+              details: {
+                code: ConnectErrorDetailCodes.DEVICE_REVOKED,
+                reason: "device-revoked",
+              },
+            }),
+          });
+          close(1008, "device revoked");
+        };
+        if (device && !softwareConnect) {
+          const existingPaired = await readPairedRecord(device.id);
+          const revokedPlatformId = existingPaired?.platformSignIn?.deviceId
+            ? platformDeviceRevocationId(existingPaired.platformSignIn.deviceId)
+            : undefined;
+          if (
+            (await isDeviceRevoked(device.id)) ||
+            (revokedPlatformId !== undefined && (await isDeviceRevoked(revokedPlatformId)))
+          ) {
+            rejectRevokedDevice(device.id);
+            return;
+          }
         }
         if (device && devicePublicKey && !skipPairing && !softwareConnect) {
           const isInternalNetworkDevice = isCanonicalGatewayDeviceId(device.id);
@@ -1094,33 +1147,8 @@ export function attachGatewayWsMessageHandler(params: {
             reason: "not-paired" | "role-upgrade" | "scope-upgrade" | "metadata-upgrade",
             opts?: { phoneNode?: boolean },
           ) => {
-            // [patch:g1] A device an operator has revoked must NOT silently
-            // re-pair. Without this, the bootstrap auto-approve below would let a
-            // still-open browser (which keeps minting fresh bootstrap tokens from
-            // its live sidecar session) walk straight back in moments after revoke.
-            // Refuse with a DISTINCT DEVICE_REVOKED signal so the client forces a
-            // fresh login with a NEW device identity instead of silently re-pairing.
-            // The revoked deviceId stays denylisted forever; a re-login generates a
-            // new keypair/deviceId that is not on the list. See
-            // private-repo/1p/plans/auth-and-connections/sections/01-per-device-gateway-tokens.md.
             if (await isDeviceRevoked(device.id)) {
-              setHandshakeState("failed");
-              setCloseCause("pairing-required", {
-                deviceId: device.id,
-                reason: "device-revoked",
-              });
-              send({
-                type: "res",
-                id: frame.id,
-                ok: false,
-                error: errorShape(ErrorCodes.NOT_PAIRED, "device revoked", {
-                  details: {
-                    code: ConnectErrorDetailCodes.DEVICE_REVOKED,
-                    reason: "device-revoked",
-                  },
-                }),
-              });
-              close(1008, "device revoked");
+              rejectRevokedDevice(device.id);
               return false;
             }
             // [patch:g1] Auto-approve pairing for a connection that authenticated
@@ -1180,6 +1208,7 @@ export function attachGatewayWsMessageHandler(params: {
               const approved = await approveDevicePairing(pairing.request.requestId, {
                 connectedDeviceIds: context.listConnectedDeviceIds(),
                 forgetReplaced: true,
+                onWrite: platformWrites?.onWrite,
               });
               if (approved?.status === "approved") {
                 logGateway.info(
@@ -1243,7 +1272,6 @@ export function attachGatewayWsMessageHandler(params: {
             if (!ok) {
               return;
             }
-            pairedByThisConnect = !paired;
           } else {
             const claimedPlatform = connectParams.client.platform;
             const pairedPlatform = isInternalNetworkDevice ? undefined : paired.platform;
@@ -1348,38 +1376,49 @@ export function attachGatewayWsMessageHandler(params: {
         // it in the moment since the handshake checked (two connects at once), this one is refused like a token refused
         // at the start, with no token of any record touched.
         let platformBound: { previous: PlatformSignInBinding | null } | undefined;
-        const undoPlatformConnect = async (bound?: { previous: PlatformSignInBinding | null }) => {
-          if (!platformSignIn || !device) {
-            return;
-          }
-          try {
-            if (pairedByThisConnect) {
-              await removePairedDevice(device.id, undefined, { revoke: false });
-            } else if (bound) {
-              await undoPlatformDeviceBinding({
-                deviceId: device.id,
-                binding: { deviceId: platformSignIn.deviceId, subject: platformSignIn.subject },
-                previous: bound.previous,
-              });
+        let connectedDeviceStamped = false;
+        let presenceConnected = false;
+        let presenceKey: string | undefined;
+        // Takes back the connected stamp and the presence of a connect that is not registered.
+        const abortClosedHandshake = async () => {
+          clearHandshakeTimer();
+          if (connectedDeviceStamped && device) {
+            connectedDeviceStamped = false;
+            const stillConnected = buildRequestContext().listConnectedDeviceIds().has(device.id);
+            if (!stillConnected) {
+              try {
+                await markDevicePairingDisconnected(device.id);
+              } catch (err) {
+                logWsControl.warn(`failed to record last disconnect for ${device.id}: ${formatError(err)}`);
+              }
             }
-          } catch (err) {
-            logGateway.warn(`undoing ${device.id}'s platform connect failed: ${formatForLog(err)}`);
+          }
+          if (presenceConnected && presenceKey) {
+            presenceConnected = false;
+            const stillPresent =
+              hasLivePresenceKey?.(presenceKey) ??
+              Boolean(
+                device && presenceKey === device.id && buildRequestContext().listConnectedDeviceIds().has(device.id),
+              );
+            if (!stillPresent) {
+              upsertPresence(presenceKey, { reason: "disconnect" });
+              incrementPresenceVersion();
+            }
           }
         };
-        if (platformSignIn && device) {
+        if (platformSignIn && device && platformWrites) {
           if (isClosed()) {
-            await undoPlatformConnect();
             return;
           }
-          let binding: Awaited<ReturnType<typeof bindPairedDeviceToPlatform>>;
+          let binding: PlatformDeviceBindingResult;
           try {
-            binding = await bindPairedDeviceToPlatform({
-              deviceId: device.id,
-              binding: { deviceId: platformSignIn.deviceId, subject: platformSignIn.subject },
+            binding = await platformWrites.bind({
+              deviceId: platformSignIn.deviceId,
+              subject: platformSignIn.subject,
             });
           } catch (err) {
             logGateway.warn(`binding ${device.id} to its platform device failed: ${formatForLog(err)}`);
-            await undoPlatformConnect();
+            await takeBackPlatformWrites();
             refusePlatformToken("unavailable");
             return;
           }
@@ -1395,20 +1434,28 @@ export function attachGatewayWsMessageHandler(params: {
             } else {
               logGateway.warn(`binding ${device.id} to its platform device failed: its record is gone`);
             }
-            await undoPlatformConnect();
+            await takeBackPlatformWrites();
             refusePlatformToken(binding.reason === "bound-elsewhere" ? "device-bound-elsewhere" : "unavailable");
             return;
           }
           platformBound = { previous: binding.previous };
           if (isClosed()) {
-            await undoPlatformConnect(platformBound);
             return;
           }
+        }
+        if (isClosed()) {
+          return;
         }
         // A device on an instance token is handed one too, for the HTTP routes it uses (uploads, signed file links): it
         // opens no connection on a hosted gateway, and it dies with the device's last connection in its role (contract
         // v1.1, `ws-connection.ts` and `platform-device-binding.ts`).
-        const deviceToken = device ? await ensureDeviceToken({ deviceId: device.id, role, scopes }) : null;
+        const deviceToken = device
+          ? await ensureDeviceToken({ deviceId: device.id, role, scopes, onWrite: platformWrites?.onWrite })
+          : null;
+        if (isClosed()) {
+          await abortClosedHandshake();
+          return;
+        }
         // The handshake has been decided by here, so this stamps only devices
         // that actually got in. It answers the question a Devices row cannot
         // otherwise answer about an OFFLINE computer -- when was it last here --
@@ -1419,8 +1466,15 @@ export function attachGatewayWsMessageHandler(params: {
         const connectedDeviceRecord = device
           ? await markDevicePairingConnected(device.id, undefined, undefined, {
               connectedDeviceIds: buildRequestContext().listConnectedDeviceIds(),
+              signedInUserId,
+              sessionUserId: deviceSessionUserId(device.id),
             })
           : null;
+        connectedDeviceStamped = Boolean(connectedDeviceRecord);
+        if (isClosed()) {
+          await abortClosedHandshake();
+          return;
+        }
 
         if (role === "node") {
           const cfg = loadConfig();
@@ -1436,7 +1490,7 @@ export function attachGatewayWsMessageHandler(params: {
         const shouldTrackPresence = !localRuntimeCapability && !isGatewayCliClient(connectParams.client);
         const clientId = connectParams.client.id;
         const instanceId = connectParams.client.instanceId;
-        const presenceKey = shouldTrackPresence ? (device?.id ?? instanceId ?? connId) : undefined;
+        presenceKey = shouldTrackPresence ? (device?.id ?? instanceId ?? connId) : undefined;
 
         logWs("in", "connect", {
           connId,
@@ -1465,6 +1519,7 @@ export function attachGatewayWsMessageHandler(params: {
             reason: "connect",
           });
           incrementPresenceVersion();
+          presenceConnected = true;
         }
 
         const snapshot = localRuntimeCapability ? buildLocalRuntimeSnapshot() : buildGatewaySnapshot();
@@ -1527,6 +1582,14 @@ export function attachGatewayWsMessageHandler(params: {
           },
         };
 
+        // A connect whose socket closed while the handshake ran (for example,
+        // when the handshake timer fired under event-loop load) is never
+        // registered on `clients`: undo any device connected stamp or presence
+        // entry already written for it.
+        if (isClosed()) {
+          await abortClosedHandshake();
+          return;
+        }
         // A credential that ended while the handshake ran is refused here: the close listener only reaches
         // connections already registered, and this one is about to be.
         if (appSession && !getAppCredentialStore().isLive(appSession.credential)) {
@@ -1535,18 +1598,28 @@ export function attachGatewayWsMessageHandler(params: {
             details: { code: ConnectErrorDetailCodes.APP_CREDENTIAL_INVALID, reason: "unknown-credential" },
           });
           close(1008, "app credential refused");
+          await abortClosedHandshake();
           return;
         }
-        clearHandshakeTimer();
-        // A connect bound to its platform device above that closed while the rest of its handshake ran is not registered:
-        // its binding, or the record it paired, is undone like one that closed while the binding was written.
-        if (platformBound && isClosed()) {
-          await undoPlatformConnect(platformBound);
+        // The same for a device whose person's sign-in ended meanwhile. A platform device's own token decides for it, and
+        // for any other connect nothing is awaited from here until it is registered.
+        if (
+          device &&
+          !platformSignIn &&
+          deviceAccessEndedSince(accessMark, {
+            deviceId: device.id,
+            userId: signedInUserId ?? connectedDeviceRecord?.signedInUserId,
+          })
+        ) {
+          markHandshakeFailure("unauthorized", { reason: "sign-in-ended" });
+          sendHandshakeErrorResponse(ErrorCodes.INVALID_REQUEST, SIGN_IN_ENDED_CLOSE_REASON);
+          close(1008, SIGN_IN_ENDED_CLOSE_REASON);
           if (presenceKey) {
             upsertPresence(presenceKey, { reason: "disconnect" });
           }
           return;
         }
+        clearHandshakeTimer();
         // The first time a record is bound, the renewal key a device-code sign-in left goes: it could only mint a
         // bootstrap this device may no longer use. Last, once the connect is going through, so a connect undone above
         // leaves it; and the connect goes on if this fails, since a renewal key a bound record keeps opens nothing on a
@@ -1557,6 +1630,10 @@ export function attachGatewayWsMessageHandler(params: {
           } catch (err) {
             logGateway.warn(`revoking ${device.id}'s renewal key failed: ${formatForLog(err)}`);
           }
+        }
+        if (isClosed()) {
+          await abortClosedHandshake();
+          return;
         }
         // These mutations belong to the runtime's own lifecycle, not to every
         // client that happens to arrive over loopback. Bind them to the verified
@@ -1662,9 +1739,29 @@ export function attachGatewayWsMessageHandler(params: {
                 }
               : undefined,
         };
+        if (isClosed()) {
+          platformToken?.end();
+          platformCaller?.end();
+          await abortClosedHandshake();
+          return;
+        }
         setSocketMaxPayload(socket, MAX_PAYLOAD_BYTES);
         setClient(nextClient);
+        platformWrites?.registered();
         setHandshakeState("connected");
+
+        logWs("out", "hello-ok", {
+          connId,
+          methods: gatewayMethods.length,
+          events: events.length,
+          presence: snapshot.presence.length,
+          stateVersion: snapshot.stateVersion.presence,
+        });
+
+        send({ type: "res", id: frame.id, ok: true, payload: helloOk });
+
+        // Registered after hello-ok is on the socket: registering starts calls to the computer at once (its quota read),
+        // and a computer answers calls only once it has hello-ok.
         if (role === "node") {
           const context = buildRequestContext();
           const nodeSession = context.nodeRegistry.register(nextClient, {
@@ -1722,15 +1819,6 @@ export function attachGatewayWsMessageHandler(params: {
             );
         }
 
-        logWs("out", "hello-ok", {
-          connId,
-          methods: gatewayMethods.length,
-          events: events.length,
-          presence: snapshot.presence.length,
-          stateVersion: snapshot.stateVersion.presence,
-        });
-
-        send({ type: "res", id: frame.id, ok: true, payload: helloOk });
         if (helloOnboarding) {
           scheduleHelloAccountProfileBackfill(logGateway);
         }
@@ -1827,6 +1915,8 @@ export function attachGatewayWsMessageHandler(params: {
       if (!getClient()) {
         close();
       }
+    } finally {
+      await takeBackPlatformWrites();
     }
   });
 }

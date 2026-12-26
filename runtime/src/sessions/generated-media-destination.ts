@@ -100,7 +100,7 @@ export function resolveGeneratedMediaDestination(params: GeneratedMediaParams): 
  */
 export function resolveInboundMediaDestination(params: GeneratedMediaParams): GeneratedMediaDestination | null {
   const agentId = sessionAgentId(params);
-  if (!isAgentJailed(agentId)) {
+  if (!isAgentJailed(agentId, { sessionKey: params.sessionKey })) {
     return resolveSessionMediaDestination(params, INBOUND_MEDIA_RELATIVE_DIR);
   }
   const relativeDir = params.sessionKey?.trim() ? chatUploadRelativeDir(params.sessionKey) : undefined;
@@ -117,7 +117,9 @@ function sessionAgentId(params: GeneratedMediaParams): string {
 
 /** The session's project workspace, never for a jailed agent: its jail cannot see one. */
 function sessionProjectWorkspace(params: GeneratedMediaParams) {
-  return isAgentJailed(sessionAgentId(params)) ? null : resolveSessionProjectWorkspace(params.sessionKey);
+  return isAgentJailed(sessionAgentId(params), { sessionKey: params.sessionKey })
+    ? null
+    : resolveSessionProjectWorkspace(params.sessionKey);
 }
 
 function resolveSessionMediaDestination(

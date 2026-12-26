@@ -16,7 +16,11 @@ import { canonicalAgentTargets, isWritableAgentId } from "./agent-target-id.js";
 import { getApplier, hasApplier, rewriteSessionKeyAgent } from "./apply.js";
 import { bootDefaultKey } from "./census.js";
 import { INSTANCE_ENTITY_ID, INSTANCE_ENTITY_TYPE } from "./full-contracts.js";
+import { importAccountPools } from "./import-account-pools.js";
 import { safeStagingPath } from "./import-archive.js";
+import { itemsHere, NOTHING_HERE } from "./import-items-here.js";
+import { otherIdWarnings } from "./import-other-ids.js";
+import { placementWarnings, withPlacements } from "./import-placements.js";
 import { importExtractDir, importStagingDir, readMasterManifest } from "./import-staging.js";
 import type { EntityDiff, ImportResolution } from "./import-types.js";
 import { discoverTargetFoldSources } from "./import-validate.js";
@@ -26,6 +30,7 @@ import { isSoftOrphanAgentDep } from "./orphan-agent.js";
 import { splitFlowId } from "./pack.js";
 import { buildImportPlan, proposeProjectMappings, type ImportPlan } from "./planner.js";
 import { getImport } from "./registry.js";
+import { assertWholeBackupChoices } from "./whole-backup-import.js";
 export type { ImportPlan } from "./planner.js";
 
 export function planImport(importId: string, resolution: ImportResolution): ImportPlan | null {
@@ -40,11 +45,13 @@ export function planImport(importId: string, resolution: ImportResolution): Impo
   if (!master) {
     throw new Error("master manifest missing");
   }
+  const diff = rec.diffJson ? (JSON.parse(rec.diffJson) as EntityDiff[]) : [];
   if (!isMasterManifestV2(master)) {
+    assertWholeBackupChoices(resolution, diff, master.entities);
     return null;
   }
-  const diff = rec.diffJson ? (JSON.parse(rec.diffJson) as EntityDiff[]) : [];
-  return buildPlanForApply(master, diff, resolution, bootDefaultWorkspaceTargets(master, importExtractDir(importId)));
+  const extractDir = importExtractDir(importId);
+  return buildPlanForApply(master, diff, resolution, bootDefaultWorkspaceTargets(master, extractDir), extractDir);
 }
 
 function textOrNull(value: unknown): string | null {
@@ -119,6 +126,34 @@ export function bootDefaultWorkspaceTargets(
   return targets;
 }
 
+/**
+ * This installation's own Default Project Home for the backup's, keyed
+ * `workspace:<source id>`, when it has one an import may fill.
+ */
+export function defaultProjectHomeTargets(
+  projects: MasterManifestV2["projects"],
+  projectIdMap: Readonly<Record<string, string>>,
+): Record<string, string> {
+  const targets: Record<string, string> = {};
+  for (const sourceProject of projects) {
+    if (!sourceProject.isDefault || !sourceProject.defaultWorkspaceSourceId) {
+      continue;
+    }
+    const targetProjectId = projectIdMap[sourceProject.sourceId];
+    const targetWorkspaceId = targetProjectId ? getProject(targetProjectId)?.defaultWorkspaceId : null;
+    const targetLink = targetWorkspaceId ? getProjectLink(targetProjectId, "workspace", targetWorkspaceId) : null;
+    if (
+      targetWorkspaceId &&
+      getApplier("workspace").exists(targetWorkspaceId) &&
+      isStandaloneProjectWorkspaceId(targetWorkspaceId) &&
+      targetLink?.access === "manage"
+    ) {
+      targets[`workspace:${sourceProject.defaultWorkspaceSourceId}`] = targetWorkspaceId;
+    }
+  }
+  return targets;
+}
+
 /** The key of the `instance` singleton in a selection or a plan. */
 const INSTANCE_KEY = `${INSTANCE_ENTITY_TYPE}:${INSTANCE_ENTITY_ID}`;
 
@@ -132,6 +167,20 @@ function restoresWholeInstance(master: MasterManifestV2, resolution: ImportResol
   return (
     master.entities.some((entity) => `${entity.type}:${entity.id}` === INSTANCE_KEY) &&
     (resolution.selectedEntityKeys === undefined || resolution.selectedEntityKeys.includes(INSTANCE_KEY))
+  );
+}
+
+/**
+ * True when an apply would stage the `instance` part: the plan applies it. A
+ * manifest too old for a plan applies every entity it holds, so there the
+ * archive holding the part is enough. Never read from the selection alone.
+ */
+export function planAppliesInstance(plan: ImportPlan | null, diff: readonly EntityDiff[]): boolean {
+  if (!plan) {
+    return diff.some((entity) => `${entity.type}:${entity.id}` === INSTANCE_KEY);
+  }
+  return plan.entities.some(
+    (entity) => entity.sourceKey === INSTANCE_KEY && entity.operation !== "skip" && entity.operation !== "keep",
   );
 }
 
@@ -174,6 +223,8 @@ export function buildPlanForApply(
   diff: EntityDiff[],
   resolution: ImportResolution,
   bootDefaultTargets: Record<string, string> = {},
+  /** The import's extraction folder, for what the items' own files say about where they belong here. */
+  extractDir?: string,
 ): ImportPlan {
   const master = restorableManifest(archived, diff);
   const liveProjects = listProjects();
@@ -245,23 +296,7 @@ export function buildPlanForApply(
 
   const existingEntityIdByKey: Record<string, string> = {};
   const requestedTargetIdByKey: Record<string, string> = {};
-  const automaticDefaultWorkspaceMap: Record<string, string> = {};
-  for (const sourceProject of master.projects) {
-    if (!sourceProject.isDefault || !sourceProject.defaultWorkspaceSourceId) {
-      continue;
-    }
-    const targetProjectId = projectIdMap[sourceProject.sourceId];
-    const targetWorkspaceId = targetProjectId ? getProject(targetProjectId)?.defaultWorkspaceId : null;
-    const targetLink = targetWorkspaceId ? getProjectLink(targetProjectId, "workspace", targetWorkspaceId) : null;
-    if (
-      targetWorkspaceId &&
-      getApplier("workspace").exists(targetWorkspaceId) &&
-      isStandaloneProjectWorkspaceId(targetWorkspaceId) &&
-      targetLink?.access === "manage"
-    ) {
-      automaticDefaultWorkspaceMap[`workspace:${sourceProject.defaultWorkspaceSourceId}`] = targetWorkspaceId;
-    }
-  }
+  const automaticDefaultWorkspaceMap = defaultProjectHomeTargets(master.projects, projectIdMap);
   const preservedDefaultWorkspaceKeys = new Set(Object.keys(automaticDefaultWorkspaceMap));
   const wholeInstance = restoresWholeInstance(master, resolution);
   /**
@@ -274,7 +309,7 @@ export function buildPlanForApply(
     type === "workspace"
       ? bootDefaultTargets[key] === targetId || preservedDefaultWorkspaceKeys.has(key)
       : bootDefaultKey(type, targetId) !== null;
-  const requestedMap = {
+  const decidedMap: Record<string, string> = {
     ...canonicalAgentTargets(master.entities),
     // A boot default is the target's own unless the operator maps it elsewhere.
     ...bootDefaultTargets,
@@ -283,6 +318,9 @@ export function buildPlanForApply(
     // mappings must never redirect or overwrite that Workspace.
     ...automaticDefaultWorkspaceMap,
   };
+  // Only a fresh instance takes a full restore, and there the backup's items win.
+  const found = extractDir && !wholeInstance ? itemsHere(master.entities, extractDir, decidedMap) : NOTHING_HERE;
+  const requestedMap: Record<string, string> = { ...found.targets, ...decidedMap };
   for (const entity of master.entities) {
     const key = `${entity.type}:${entity.id}`;
     let targetId = requestedMap[key]?.trim() || entity.id;
@@ -314,6 +352,8 @@ export function buildPlanForApply(
     }
     if (
       targetId !== entity.id &&
+      // A list goes only to the one of its name here, never to one a request names.
+      !(entity.type === "contactList" && targetId === found.targets[key]) &&
       !["agent", "workspace", "job", "flow", "flowProvider", "scheduledTask", "projectSkill", "chat"].includes(
         entity.type,
       )
@@ -325,7 +365,7 @@ export function buildPlanForApply(
   for (const entity of master.entities) {
     const key = `${entity.type}:${entity.id}`;
     const targetId = requestedTargetIdByKey[key];
-    if (hasApplier(entity.type) && getApplier(entity.type).exists(targetId)) {
+    if (hasApplier(entity.type) && (getApplier(entity.type).exists(targetId) || found.here.has(key))) {
       existingEntityIdByKey[key] = targetId;
     } else if (resolution.entityIdMap?.[key]?.trim() && targetId !== entity.id) {
       throw new Error(`mapped target entity does not exist: ${key} -> ${targetId}`);
@@ -371,7 +411,7 @@ export function buildPlanForApply(
       if (existingEntityIdByKey[key] && isEngramTarget(entity.type, targetId)) {
         return [key, { operation: "keep" as const, targetId, linkToProjects: false }];
       }
-      if (existingEntityIdByKey[key]) {
+      if (existingEntityIdByKey[key] && !found.emptied.has(key)) {
         // A whole-instance restore brings the backup's version of every
         // built-in item the target booted with, whatever the collision rule
         // says (ruled 2026-10-01): the review lists them first
@@ -390,7 +430,7 @@ export function buildPlanForApply(
       return [key, { operation: "create" as const, targetId }];
     }),
   );
-  const plan = buildImportPlan({
+  const built = buildImportPlan({
     manifest: master,
     selectedEntityKeys: resolution.selectedEntityKeys,
     ...(resolution.exceptEntityKeys ? { exceptEntityKeys: resolution.exceptEntityKeys } : {}),
@@ -407,6 +447,16 @@ export function buildPlanForApply(
     ...(unrestorableKeys.size > 0 ? { unrestorableKeys } : {}),
     ...(knownTargetAgentIds.size > 0 ? { knownTargetAgentIds } : {}),
   });
+  const placed = found === NOTHING_HERE ? built.entities : withPlacements(built.entities, found, existingEntityIdByKey);
+  const plan: ImportPlan = {
+    ...built,
+    entities: placed,
+    warnings: [
+      ...built.warnings,
+      ...otherIdWarnings({ plan: placed, diff, hereByKey: existingEntityIdByKey }),
+      ...placementWarnings(placed, found, diff),
+    ],
+  };
   // Derive merge switch-off counts and scheduled-task delivery channels from
   // the previewed diff for every entity this plan brings, so
   // `planDigestOf(plan, resolution)` covers them.
@@ -436,8 +486,18 @@ export function buildPlanForApply(
     deliveryChannelCounts.size > 0
       ? Object.fromEntries([...deliveryChannelCounts.entries()].toSorted(([a], [b]) => a.localeCompare(b)))
       : undefined;
+  const accountPools = wholeInstance
+    ? undefined
+    : importAccountPools({
+        plan,
+        projects: master.projects,
+        createNames: explicitCreateNames,
+        liveProjectIds: new Set(liveProjectById.keys()),
+        diff,
+      });
   return {
     ...plan,
+    ...(accountPools ? { accountPools } : {}),
     ...(flowScheduleCount > 0 ? { flowScheduleCount } : {}),
     ...(activeJobCount > 0 ? { activeJobCount } : {}),
     ...(scheduledTaskDeliveryChannels ? { scheduledTaskDeliveryChannels } : {}),
@@ -457,6 +517,7 @@ export function wholeRestoreOverwrites(master: MasterManifestV2, diff: EntityDif
     diff,
     { perEntity: {}, missingDeps: "skip" },
     bootDefaultWorkspaceTargets(master, extractDir),
+    extractDir,
   );
   return new Set(
     plan.entities

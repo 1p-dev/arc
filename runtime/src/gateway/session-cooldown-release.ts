@@ -2,13 +2,14 @@ import { resolveSessionAgentId } from "../agents/agent-scope.js";
 import { ensureAuthProfileStore } from "../agents/auth-profiles/store.js";
 import { evaluateAvailability } from "../agents/availability/evaluate.js";
 import { resolveActivePoolForContext } from "../agents/routing/active-pool.js";
+import { payingPoolIdOf } from "../agents/routing/session-pool-rule.js";
 import { readSessionCooldownWait } from "../agents/session-input/store.js";
 import { accountDisplayName, authProfileDisplayName } from "../canon/account-name.js";
 import { providerConsumerLabel } from "../canon/provider-account-subject.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import type { SessionEntry } from "../config/sessions/types.js";
 import { getPlayerOneDb } from "../player-one-db/database.js";
-import { getProject, getSessionProjectId } from "../projects/store.js";
+import { readSessionProjectId } from "../projects/pool-read.js";
 import { resolveSessionAccount } from "../sessions/session-account.js";
 import { releaseCooldownWaitForSession } from "./composer-queue-runtime.js";
 import { clearSessionCooldownWait } from "./session-cooldown-wake.js";
@@ -98,12 +99,8 @@ export async function releaseSessionCooldownWaitIfModelRoutable(params: {
       return params.entry.poolId.trim().toLowerCase();
     }
     try {
-      const projectId = getSessionProjectId(params.sessionKey)?.trim() || undefined;
-      const project = projectId ? getProject(projectId) : null;
-      return resolveActivePoolForContext(
-        { agentId, projectId },
-        { readProjectDefaultPool: () => project?.defaultPoolId?.trim() || undefined },
-      ).poolId;
+      const projectId = readSessionProjectId(params.sessionKey);
+      return payingPoolIdOf(resolveActivePoolForContext({ agentId, ...(projectId ? { projectId } : {}) }));
     } catch {
       return undefined;
     }

@@ -243,6 +243,14 @@ describe("agent exec vault-use bridge", () => {
     expect(findVaultCommandRefs("printf '%s' 'vault:{item-1}'")).toEqual([]);
   });
 
+  it("reads the documented placeholders as text, beside a real reference too", () => {
+    const guide = "cat > guide.md <<'EOF'\nRun: player-one-vault tool vault:{id} or vault:{item-id}\nEOF";
+    expect(findVaultCommandRefs(guide)).toEqual([]);
+    expect(findVaultReferenceOccurrences("vault:{id} vault:{ item-id } vault:{item-1}")).toEqual(["item-1"]);
+    // Only the exact names: an id that contains one is still a reference.
+    expect(findVaultReferenceOccurrences("vault:{id-1} vault:{my-item-id}")).toEqual(["id-1", "my-item-id"]);
+  });
+
   it("preserves duplicate reference occurrences for command-shape validation", () => {
     expect(findVaultReferenceOccurrences("player-one-vault tool vault:{item-1}; printf '%s' vault:{item-1}")).toEqual([
       "item-1",

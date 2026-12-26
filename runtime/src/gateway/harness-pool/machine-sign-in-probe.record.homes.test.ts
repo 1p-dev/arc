@@ -176,7 +176,7 @@ describe("a sign-in home's probe records its missing account", () => {
     expect(store.agentUse?.[HOME_ID]).toMatchObject({ allowed: false });
   });
 
-  it("a good probe on an existing home whose switch is off keeps only the email it saw on its account", async () => {
+  it("a good probe on an existing home whose switch is off leaves the switch and status, and anchors the email it saw", async () => {
     ownAccount(true);
     store.profiles[HOME_ID] = {
       type: "machine",
@@ -190,9 +190,14 @@ describe("a sign-in home's probe records its missing account", () => {
     store.agentUse = { ...store.agentUse, [HOME_ID]: { allowed: false, by: "operator", at: AT } };
     const before = structuredClone(store);
     await refreshHarnessMachineSignIns({ harness: "antigravity" }, deps(SIGNED_IN));
-    // The switch, the status, the told email and the time stay; only the email the computer showed is kept beside them.
+    // The switch, the status and the time stay. An account stored before the identity check takes the email the
+    // computer showed as its anchor, marked "check this account" since it differs, and is not refused for it.
     expect(store.agentUse).toEqual(before.agentUse);
-    expect(store.profiles[HOME_ID]).toEqual({ ...before.profiles[HOME_ID], metadata: { seenEmail: EMAIL } });
+    expect(store.profiles[HOME_ID]).toEqual({
+      ...before.profiles[HOME_ID],
+      email: EMAIL,
+      metadata: { seenEmail: EMAIL, identityAnchored: "1", identityCheck: "1" },
+    });
   });
 
   it.each([

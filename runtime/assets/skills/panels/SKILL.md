@@ -21,7 +21,7 @@ Show what you make. When you make or change something the person would look at (
 - **`folder`** (`workspaceId`, optional `path`): the workspace's file browser, for the person to look around in.
 - A **`file`** tab can point at lines: pass `line` (and `lineEnd`) to open a text file with those lines highlighted and scrolled to, when you want the person to look at a particular place. Audio and video files play in a file tab.
 - A YouTube or Vimeo address opened as a **`url`** tab plays in its player inside the tab; give the page's normal address, the tab turns it into the player.
-- **`url`** (`url`, optional `workspaceId`): a hosted site, a running dev server or app, or any web page. `url` is an http(s) address or a path on this site, such as a hosting mount's `/__files__/<id>/`. For a hosting mount pass its `workspaceId`, and the tab reloads whenever a file in that workspace changes.
+- **`url`** (`url`, optional `workspaceId`): a hosted site, a running dev server or app, or any web page. `url` is an http(s) address or a path on this site, such as a hosting mount's `/__files__/<id>/`. For a hosting mount pass its `workspaceId`, and the tab reloads when you edit the page, or a stylesheet, script or picture it links.
 - **`browser`** (`url`): the managed browser's live view, opened with the `url` that `oc_browser` `start_login` or `observe` returns, titled "Browser". When a `browser-control-request` upgrades a View only tab that is already open, call only `start_login`; the open tab upgrades itself. The handoff is in `browser-login`.
 - **`flow`** (`workspaceId`, `path` to `flows/<name>/FLOW.md`): the flow visualiser. `panel_command`'s `flowdown.*` commands then steer it.
 - **`forge`** (optional `templateId`): the agent template catalogue, one per chat. `panel_command`'s `forge.*` commands steer it (`forge` skill).
@@ -38,7 +38,7 @@ Every tab needs a title of at most 24 characters naming the thing shown, not the
 
 - Opening the same thing again (same kind, same file, folder or address) focuses its existing tab, takes the new title, and the result says `alreadyOpen: true`.
 - To show the next version in the same place (the real site after its picker, a remounted address, the final draft after a sketch), `update` the tab with the new source rather than opening another beside it. A tab keeps its kind; something of another kind gets its own tab.
-- `update` with `reload: true` reloads a tab whose content changed where the tab cannot see it, such as a site without a `workspaceId`.
+- `update` with `reload: true` reloads a tab whose content changed where the tab cannot see it, such as a site without a `workspaceId`, data a page fetches, or a module it imports.
 - `focus: false` opens a tab without moving the person off the one they are reading.
 - Close a tab when the person no longer needs it: the picker once it is answered, the browser after hand-back, an old draft once the new one is open. A tab the person opened is theirs to close. A chat holds at most 12 tabs.
 

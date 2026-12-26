@@ -7,11 +7,15 @@ import { isVirtualAccountCredential } from "../../agents/auth-profiles/virtual-a
 import { emitCooldownEvent } from "../../agents/cooldown/events.js";
 import { normalizeProviderId } from "../../agents/model-selection.js";
 import { getVirtualAccountAdapter } from "../../agents/providers/virtual-account-adapter.js";
-import { resolveVirtualAccountUsageAuthForProfile } from "../../infra/provider-usage.auth.js";
 import { invalidateProviderUsageSummaryCache, loadProviderUsageSummary } from "../../infra/provider-usage.load.js";
 import { ErrorCodes, errorShape } from "../protocol/index.js";
-import { routerAccountManagementConnection } from "../router-panel/account-pause.js";
+import {
+  clearRouterAccountCooldown,
+  routerHoldsNoCooldown,
+  type RouterAccountHold,
+} from "../router-panel/account-cooldown-clear.js";
 import { isAuthoritativeRouterOperator } from "../router-panel/rpc.js";
+import { isInternalLoopbackToolCaller, isOwnerOperatorCaller } from "./agent-config-writer.js";
 import { consumeSharedRouterClearApproval } from "./shared-router-clear-approval.js";
 import type { GatewayRequestHandlers } from "./types.js";
 
@@ -46,14 +50,7 @@ export type ActiveAccountCooldown = {
   models?: string[];
 };
 
-export type CooldownClearRouterHold = {
-  profileId: string;
-  routerStillHolding: boolean;
-  retryAt?: number;
-  note?: string;
-  requiresConfirm?: boolean;
-  upstreamNotChecked?: boolean;
-};
+export type CooldownClearRouterHold = RouterAccountHold;
 
 const EXPLICIT_CLEAR_USAGE_REFRESH_TIMEOUT_MS = 3500;
 
@@ -87,6 +84,14 @@ export const cooldownsHandlers: GatewayRequestHandlers = {
   },
 
   "cooldowns.clear": async ({ params, client, respond }) => {
+    if (client && !isOwnerOperatorCaller(client) && !isInternalLoopbackToolCaller(client)) {
+      respond(
+        false,
+        undefined,
+        errorShape(ErrorCodes.INVALID_REQUEST, "Only an owner connection may clear provider cooldowns."),
+      );
+      return;
+    }
     const profileId = typeof params.profileId === "string" ? params.profileId.trim() : "";
     const provider = typeof params.provider === "string" ? params.provider.trim() : "";
     const trustedOperator = isAuthoritativeRouterOperator(client);
@@ -141,21 +146,15 @@ export const cooldownsHandlers: GatewayRequestHandlers = {
         if (!isVirtualAccountCredential(cred)) {
           continue;
         }
-        const adapter = getVirtualAccountAdapter(cred.via.adapter);
-        if (!adapter?.clearCooldown) {
-          routerHolds.push({
-            profileId: id,
-            routerStillHolding: false,
-            upstreamNotChecked: true,
-            note: `Arc cleared its own cooldowns, but ${cred.via.label || cred.via.adapter} has no router cooldown-clear hook, so upstream router state was not checked.`,
-          });
-          continue;
-        }
         const tokenApproved = Boolean(approvedSharedRouterProfiles?.has(id));
         // Upstream router cooldown resets mutate router state (disable/re-enable) on BOTH local
         // (127.0.0.1) and remote/shared routers: require either a trusted operator caller or a
         // redeemed one-shot operator approval token BEFORE invoking `adapter.clearCooldown`.
-        if (!trustedOperator && !tokenApproved) {
+        const clearsInRouter = getVirtualAccountAdapter(cred.via.adapter)?.clearCooldown !== undefined;
+        if (clearsInRouter && !trustedOperator && !tokenApproved) {
+          if (await routerHoldsNoCooldown({ store, profileId: id })) {
+            continue;
+          }
           routerHolds.push({
             profileId: id,
             routerStillHolding: true,
@@ -164,47 +163,22 @@ export const cooldownsHandlers: GatewayRequestHandlers = {
           });
           continue;
         }
-        try {
-          const auth = await resolveVirtualAccountUsageAuthForProfile({ store, profileId: id });
-          const conn = routerAccountManagementConnection(auth);
-          if (!conn) {
-            routerHolds.push({
-              profileId: id,
-              routerStillHolding: true,
-              note:
-                auth?.resolutionIssue?.message ??
-                "Router management key is not linked; Arc cleared its own cooldowns, but the router's state could not be checked.",
-            });
-            continue;
-          }
-          const allowSharedRouterClear = operatorConfirmedSharedRouter || tokenApproved;
-          const clearedRouter = await adapter.clearCooldown(
-            conn,
-            cred.via,
-            allowSharedRouterClear ? { confirmSharedRouter: true } : undefined,
-          );
-          if (clearedRouter.routerStillHolding) {
-            routerHolds.push({
-              profileId: id,
-              routerStillHolding: true,
-              ...(clearedRouter.retryAt !== undefined ? { retryAt: clearedRouter.retryAt } : {}),
-              ...(clearedRouter.note ? { note: clearedRouter.note } : {}),
-              ...(clearedRouter.requiresConfirm ? { requiresConfirm: true } : {}),
-            });
-          }
-        } catch (routerErr) {
-          routerHolds.push({
-            profileId: id,
-            routerStillHolding: true,
-            note: routerErr instanceof Error ? routerErr.message : String(routerErr),
-          });
+        const hold = await clearRouterAccountCooldown({
+          store,
+          profileId: id,
+          confirmSharedRouter: operatorConfirmedSharedRouter || tokenApproved,
+        });
+        if (hold) {
+          routerHolds.push(hold);
         }
       }
       if (refreshProviders.size > 0) {
         // Explicit clear forces a fresh usage read so callers and header meters see live post-clear
-        // state rather than a stale invalidated snapshot until the next background poll.
+        // state rather than a stale invalidated snapshot until the next background poll. Clearing one
+        // account reads that account alone.
         await loadProviderUsageSummary({
           providers: [...refreshProviders],
+          ...(profileId ? { profileId } : {}),
           force: true,
           timeoutMs: EXPLICIT_CLEAR_USAGE_REFRESH_TIMEOUT_MS,
         }).catch(() => {});

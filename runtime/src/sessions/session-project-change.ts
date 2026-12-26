@@ -3,11 +3,17 @@ import {
   sessionIndexSetProjectIdsAsync,
   type SessionProjectAssignment,
 } from "../chat-catalog/session-index.js";
+import { bindChatSessionIdentity } from "../chat-catalog/store.js";
 import { appendSystemEntryWarm, type AppendSystemEntryResult } from "../gateway/system-entry.js";
 import { emitSessionIndexUpdated } from "../infra/domain-events/publishers.js";
+import { createSubsystemLogger } from "../logging/subsystem.js";
+import { runPlayerOneDbWrite } from "../player-one-db/database.js";
 import { isSqliteBusyError } from "../player-one-db/write-slot.js";
 import { getProject, getSessionProjectId } from "../projects/store.js";
+import { loadSessionMetaPoint } from "./session-files.js";
 import { clearSessionSkillStateForProjectChange, type ClearedSessionSkillState } from "./session-skill-state.js";
+
+const log = createSubsystemLogger("sessions/project");
 
 export type SessionProjectChange = SessionProjectAssignment & {
   previousProjectName: string | null;
@@ -28,6 +34,29 @@ export function isSessionStarted(sessionKey: string): boolean {
       existing.firstTextAt !== null ||
       existing.lastTextAt !== null)
   );
+}
+
+/**
+ * Name the chat's session id in the catalogue row the stamp may have just
+ * made. A chat created with its project has a stored session before it has a
+ * row, so the row began with no id, and Trash refused the chat until its first
+ * turn. Only a blank id is filled; a chat with no stored session keeps the
+ * blank, and its first turn names it. Best effort: the chat is filed either way.
+ */
+async function nameSessionInCatalogue(sessionKey: string): Promise<void> {
+  try {
+    const sessionId = loadSessionMetaPoint(sessionKey)?.sessionId?.trim();
+    const agentId = sessionIndexGet(sessionKey)?.agentId;
+    if (sessionId && agentId) {
+      await runPlayerOneDbWrite(() => bindChatSessionIdentity({ sessionKey, sessionId, agentId }));
+    }
+  } catch (error) {
+    log.warn("a new chat's session id was not recorded in the catalogue", {
+      evt: "new-chat-session-id-not-recorded",
+      session: sessionKey,
+      error: error instanceof Error ? error.message : String(error),
+    });
+  }
 }
 
 /**
@@ -61,6 +90,7 @@ export async function assignInitialSessionProject(
     throw new Error("session_already_started_use_set_project");
   }
   const assignment = (await sessionIndexSetProjectIdsAsync([key], targetProjectId))[0];
+  await nameSessionInCatalogue(key);
   emitSessionIndexUpdated(key, {
     action: "project",
     projectId: assignment.projectId,

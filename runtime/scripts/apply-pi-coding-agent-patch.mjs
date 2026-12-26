@@ -43,7 +43,7 @@ export const PI_CODING_AGENT_PATCH_PATH = "patches/@earendil-works__pi-coding-ag
 // three must be re-stamped in ONE commit. `pnpm check:pi-patch-pins` verifies
 // them statically; without it npm fails closed at postinstall while pnpm fails
 // OPEN, silently installing the previous patch.
-export const PI_CODING_AGENT_PATCH_SHA256 = "b5e1f354ff3f7bd37fb5cbc7178dd977e2d6876f522863899be29bca13b3be33";
+export const PI_CODING_AGENT_PATCH_SHA256 = "a196410731541b2d351fb4fe9012d4dc469b1afb2bd0af372e0131b6e951f5da";
 // The contract is documented in docs/technical/subsystems/coding-harness.md#pi-patch-contract;
 // the patch payload's own marker comment keeps the old planning/ path until the
 // next Pi upgrade re-stamps the patch.
@@ -227,6 +227,11 @@ export const PI_CODING_AGENT_PATCH_TARGETS = [
     relativePath: "dist/core/tools/headless.d.ts",
     pristineSha256: null,
     patchedSha256: "bc968fa0b192d2f55ac00116f320ad5c5a02a0abb1bfa7b49de81f8cd8e43650",
+  },
+  {
+    relativePath: "dist/core/session-manager.js",
+    pristineSha256: "12206d93e2a8637af5f20883e3f59a70b86c0718fac6224e3411cbbb0e27f718",
+    patchedSha256: "f7b3b3ca9f86308c2c47610ca041acbe6e3e76b0cadd9750b0d56216b7aa3b5d",
   },
 ];
 

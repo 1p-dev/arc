@@ -54,6 +54,23 @@ vi.mock("../../gateway/loopback/client.js", () => ({
               rows: [{ kind: "chat", place: "routable", routable: true, phrase: "in_your_plan", canBill: false }],
             };
           }
+          if (params.profileId === "google:default") {
+            return {
+              ok: true,
+              profileId: params.profileId,
+              stepOpen: false,
+              rows: [
+                {
+                  kind: "embedding",
+                  place: "routable",
+                  routable: true,
+                  phrase: "pay_per_use",
+                  canBill: true,
+                  modelsOff: true,
+                },
+              ],
+            };
+          }
           if (params.profileId === "broken:default") {
             throw new Error("the auth store could not be read");
           }
@@ -91,6 +108,13 @@ describe("providers tool: what an account is used for", () => {
     expect(requests.filter((request) => request.method === "providers.usedFor")).toEqual([
       { method: "providers.usedFor", params: { profileId: "openai:default" } },
     ]);
+  });
+
+  it("explains a use that is on while its models are switched off, and only then", async () => {
+    const off = await run({ action: "used_for", profileId: "google:default" });
+    expect(off.accounts).toMatchObject([{ rows: [{ kind: "embedding", routable: true, modelsOff: true }] }]);
+    expect(String(off.modelsOffNote)).toContain("the account is not used for it by itself");
+    expect(await run({ action: "used_for", profileId: "openai-codex:frank" })).not.toHaveProperty("modelsOffNote");
   });
 
   it("answers used_for for one account, and says when there is no such account", async () => {

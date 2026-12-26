@@ -231,13 +231,21 @@ describe("approval", () => {
 
   it("says at approval whether the member was reached, and writes the joined line only at its first ack (O1)", async () => {
     const notices: Array<{ event: unknown; reason?: unknown }> = [];
+    const note = (input: { type: string; data?: Record<string, unknown> }) => {
+      if (input.type === "share-notice") {
+        notices.push({ event: input.data?.event, reason: input.data?.reason });
+      }
+    };
+    // A line joins the running turn, or is written into the chat when the turn has no room for it: both are read.
     setShareNoticeDepsForTests({
       resolveSessionId: (sessionKey) => ({ sessionId: "owner-session", canonicalKey: sessionKey }),
       steer: (_sessionId, input) => {
-        if (input.type === "share-notice") {
-          notices.push({ event: input.data?.event, reason: input.data?.reason });
-        }
+        note(input);
         return true;
+      },
+      append: async (input) => {
+        note(input);
+        return { ok: true };
       },
     });
     const { token } = await ownedShare();

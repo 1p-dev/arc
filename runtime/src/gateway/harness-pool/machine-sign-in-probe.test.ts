@@ -2,17 +2,22 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AcpChannel, AcpLaunch } from "../../acp/harness-client/transport.js";
 import type { AgentHarnessRow } from "../../agents/agent-harness/store.js";
 import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
+import { applyMachineSignIn } from "../../agents/harnesses/machine-sign-in-account.js";
+import { ANTIGRAVITY_HARNESS } from "../../canon/harnesses/antigravity.js";
 import { GOOGLE_ANTIGRAVITY_PROVIDER, MACHINE_SIGN_IN_METADATA } from "../../canon/machine-sign-in.js";
 import type { MachineRecord } from "../../machines/types.js";
 import type { NodeListNode } from "../../shared/node-list-types.js";
 import { projectScopeOf } from "../method-project-scope.js";
-import { authorizeOperatorScopesForMethod, isAdminOnlyMethod, isReadMethod } from "../method-scopes.js";
+import { authorizeOperatorScopesForMethod, isAdminOnlyMethod, isReadMethod, isWriteMethod } from "../method-scopes.js";
+import { resolvePlatformCallerTier } from "../platform-caller.js";
 import { harnessesHandlers } from "../server-methods/harnesses.js";
 import type { GatewayClient } from "../server-methods/types.js";
 import { getMachineLimitHits, recordMachineQuotaExhausted, resetMachineFreshnessForTests } from "./machine-sessions.js";
 import {
   clearSignInProbeCache,
   listHarnessMachineSignIns,
+  type MachineSignInProbeDeps,
+  ownSignInStoreEnv,
   parseAgyLoginStatus,
   refreshHarnessMachineSignIns,
 } from "./machine-sign-in-probe.js";
@@ -399,6 +404,29 @@ describe("harnesses.signIns.* & Antigravity multi-store probe/reauth (T-1214)", 
     expect(open).not.toHaveBeenCalled();
   });
 
+  it("lets only the operator confirm which account a sign-in is (harnesses.signIns.confirmIdentity)", async () => {
+    // Manage scope: neither the software READ nor the WRITE tier, so a platform (software) caller is refused
+    // `manage-is-a-persons` before any check, and it needs no row in the platform-caller tables.
+    expect(isAdminOnlyMethod("harnesses.signIns.confirmIdentity")).toBe(true);
+    expect(isReadMethod("harnesses.signIns.confirmIdentity")).toBe(false);
+    expect(isWriteMethod("harnesses.signIns.confirmIdentity")).toBe(false);
+    expect(resolvePlatformCallerTier("operator.admin")).toBeNull();
+    expect(authorizeOperatorScopesForMethod("harnesses.signIns.confirmIdentity", ["operator.write"])).toMatchObject({
+      allowed: false,
+    });
+    expect(projectScopeOf("harnesses.signIns.confirmIdentity")).toEqual({ scope: "instance" });
+    let response: { ok: boolean; payload?: unknown } | undefined;
+    await harnessesHandlers["harnesses.signIns.confirmIdentity"]({
+      params: { harness: "antigravity", machine: "dev-win", storeId: "file" },
+      respond: (ok: boolean, payload?: unknown) => {
+        response = { ok, payload };
+      },
+      client: AGENT_CLIENT,
+      context: {},
+    } as unknown as Parameters<(typeof harnessesHandlers)["harnesses.signIns.confirmIdentity"]>[0]);
+    expect(response).toMatchObject({ ok: false, payload: { code: "needs_operator_confirmation" } });
+  });
+
   it("refuses non-operator callers and missing storeId on harnesses.signIns.reauth RPC", async () => {
     let response: { ok: boolean; payload?: unknown; error?: unknown } | undefined;
     await harnessesHandlers["harnesses.signIns.reauth"]({
@@ -638,5 +666,129 @@ describe("harnesses.signIns.* & Antigravity multi-store probe/reauth (T-1214)", 
       profileId: `${GOOGLE_ANTIGRAVITY_PROVIDER}:node-win`,
     });
     expect(byId["dev-win:file"]).not.toHaveProperty("customName");
+  });
+});
+
+describe("the sign-in store a session starts on", () => {
+  type Answer = { code: number; answer: string } | Error;
+
+  function asked(answers: Answer[], platform = "windows", seenEmail?: string) {
+    const envs: Array<Readonly<Record<string, string>> | undefined> = [];
+    let now = NOW;
+    const accounts: AuthProfileStore = {
+      version: 1,
+      profiles: {
+        "google-antigravity:node-win": {
+          type: "machine",
+          provider: "google-antigravity",
+          nodeId: "node-win",
+          status: "signed-in",
+          statusAt: NOW,
+          ...(seenEmail ? { metadata: { [MACHINE_SIGN_IN_METADATA.seenEmail]: seenEmail } } : {}),
+        },
+      },
+    };
+    const deps: MachineSignInProbeDeps = {
+      now: () => now,
+      store: () => accounts,
+      // The account writer's own rule, on the store above.
+      recordProbedHome: async (params) => {
+        applyMachineSignIn(accounts, params);
+        return undefined;
+      },
+      placeFor: () => ({
+        facts: {
+          os: platform === "windows" ? ("windows" as const) : ("linux" as const),
+          wsl: false,
+          shell: "none",
+          connected: true,
+          relay: "pipe" as const,
+        },
+        findCli: async () => "C:\\agy\\agy.exe",
+        run: async (_command: unknown, opts: { env?: Readonly<Record<string, string>> }) => {
+          envs.push(opts.env);
+          const answer = answers.shift();
+          if (!answer || answer instanceof Error) {
+            throw answer ?? new Error("asked too often");
+          }
+          return answer;
+        },
+      }),
+    };
+    const ask = () =>
+      ownSignInStoreEnv(
+        { definition: ANTIGRAVITY_HARNESS, machineName: "dev-win", nodeId: "node-win", platform },
+        deps,
+      );
+    return { ask, envs, later: (ms: number) => (now += ms) };
+  }
+
+  const SIGNED_IN = { code: 0, answer: "Signed in as win-coder@example.test\n" }; // pii-ok
+  const FILE_STORE = { AGY_CLI_FORCE_FILE_TOKEN_STORAGE: "1" };
+
+  it("is the coders' own on Windows when it holds a sign-in, and no other store is asked", async () => {
+    const { ask, envs } = asked([SIGNED_IN]);
+    expect(await ask()).toEqual(FILE_STORE);
+    // The answer is the Machines tab's own, kept a few minutes: a second session asks nothing.
+    expect(await ask()).toEqual(FILE_STORE);
+    expect(envs).toEqual([{ ...ANTIGRAVITY_HARNESS.spawnEnv, ...FILE_STORE }]);
+  });
+
+  it.each<[string, Answer]>([
+    ["is signed out", { code: 1, answer: "Not signed in" }],
+    ["answers without naming an account", { code: 0, answer: "ok" }],
+    ["cannot be read", new Error("the probe failed")],
+  ])("is left to the CLI when the coders' own %s", async (_why, answer) => {
+    const { ask } = asked([answer]);
+    expect(await ask()).toBeUndefined();
+  });
+
+  it("stays the coders' own through a failed check when Arc has seen a sign-in there", async () => {
+    const { ask } = asked([new Error("the probe failed")], "windows", "win-coder@example.test"); // pii-ok
+    expect(await ask()).toEqual(FILE_STORE);
+  });
+
+  it("is left to the CLI once the coders' own says it is signed out, whatever Arc saw there before", async () => {
+    const { ask } = asked([{ code: 1, answer: "Not signed in" }], "windows", "win-coder@example.test"); // pii-ok
+    expect(await ask()).toBeUndefined();
+  });
+
+  it.each<[string, Answer]>([
+    ["was signed out", { code: 1, answer: "Not signed in" }],
+    ["named no account", { code: 0, answer: "ok" }],
+  ])("is left to the CLI through a failed check when its last answer %s, a restart included", async (_why, last) => {
+    const { ask, later } = asked([SIGNED_IN, last, new Error("the probe failed")]);
+    expect(await ask()).toEqual(FILE_STORE);
+    later(6 * 60_000);
+    expect(await ask()).toBeUndefined();
+    // The gateway starts again with nothing in memory.
+    clearSignInProbeCache();
+    expect(await ask()).toBeUndefined();
+  });
+
+  it("is the coders' own again through a failed check once the coder signed back in", async () => {
+    const { ask, later } = asked([
+      SIGNED_IN,
+      { code: 1, answer: "Not signed in" },
+      SIGNED_IN,
+      new Error("the probe failed"),
+    ]);
+    for (const expected of [FILE_STORE, undefined, FILE_STORE, FILE_STORE]) {
+      expect(await ask()).toEqual(expected);
+      later(6 * 60_000);
+    }
+  });
+
+  it("is found at a later ask once the coder signs in there", async () => {
+    const { ask, later } = asked([{ code: 1, answer: "Not signed in" }, SIGNED_IN]);
+    expect(await ask()).toBeUndefined();
+    later(6 * 60_000);
+    expect(await ask()).toEqual(FILE_STORE);
+  });
+
+  it("asks nothing on Linux, where one store serves the session already", async () => {
+    const { ask, envs } = asked([], "linux");
+    expect(await ask()).toBeUndefined();
+    expect(envs).toEqual([]);
   });
 });

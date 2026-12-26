@@ -40,7 +40,7 @@ vi.mock("./subagent-announce-queue.js", async (importOriginal) => ({
 
 const { __testing: announce } = await import("./subagent-announce.js");
 const { __testing: runs, setActiveEmbeddedRun } = await import("./pi-embedded-runner/runs.js");
-const { __testingPendingSteers } = await import("./steering-pending.js");
+const { __testingPendingSteers, flushPendingMidTurnSteersForSession } = await import("./steering-pending.js");
 const { holdRunTurnOrigin, resetRunTurnOriginsForTest } = await import("./turn-origin.js");
 
 const REQUESTER = "agent:builder:main";
@@ -139,6 +139,36 @@ describe("a subagent announce into an inside running turn", () => {
       sourceSessionKey: HELPER,
       origin: "operator",
     });
+    expect(state.queued).toEqual([]);
+    release();
+  });
+
+  for (const reason of ["ended", "timed_out", "aborted"] as const) {
+    it(`queues a joined report as its own turn when the run is over before it read it (${reason})`, async () => {
+      const handle = Object.assign(runHandle(true), { runId: "run-teammate", ownerBySessionStamp: true });
+      setActiveEmbeddedRun(SID, handle, REQUESTER, "builder");
+      const release = holdRunTurnOrigin("run-teammate", { origin: "operator", passedOn: true }, REQUESTER);
+
+      expect(await announceFrom("operator")).toBe("steered");
+      expect(state.queued).toEqual([]);
+      flushPendingMidTurnSteersForSession(SID, () => false, reason);
+      expect(state.queued).toHaveLength(1);
+      expect(state.queued[0]).toMatchObject({
+        prompt: "[subagent result] the work is done",
+        sourceSessionKey: HELPER,
+        sourceOrigin: "operator",
+      });
+      release();
+    });
+  }
+
+  it("does not queue a joined report the run has read", async () => {
+    const handle = Object.assign(runHandle(true), { runId: "run-teammate", ownerBySessionStamp: true });
+    setActiveEmbeddedRun(SID, handle, REQUESTER, "builder");
+    const release = holdRunTurnOrigin("run-teammate", { origin: "operator", passedOn: true }, REQUESTER);
+
+    expect(await announceFrom("operator")).toBe("steered");
+    flushPendingMidTurnSteersForSession(SID, () => true, "ended");
     expect(state.queued).toEqual([]);
     release();
   });

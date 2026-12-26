@@ -345,8 +345,14 @@ describe("manualOnly rows: manual selection and unchanged automatic routing", ()
       expect(withManualOnly.mediaImage).not.toContain(ref);
       expect(withManualOnly.mediaDoc).not.toContain(ref);
     }
-    for (const { row } of manualRows) {
-      expect(withManualOnly.autoChoices.map((c) => c.key)).not.toContain(row.family);
+    // A choice is keyed by family, and a family may also have rows Auto may use:
+    // then its key stays, and only the manualOnly row must be missing from it.
+    const autoFamilies = new Set(providers.flatMap((p) => curatedAutoModelRows(p).map((r) => r.family)));
+    for (const { ref, row } of manualRows) {
+      expect(withManualOnly.autoChoices.flatMap((c) => c.rows)).not.toContain(ref);
+      if (!autoFamilies.has(row.family)) {
+        expect(withManualOnly.autoChoices.map((c) => c.key)).not.toContain(row.family);
+      }
     }
 
     replaceCatalogue(snapshotWithoutManualOnly(currentCatalogue()));

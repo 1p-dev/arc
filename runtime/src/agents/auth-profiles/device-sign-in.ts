@@ -41,10 +41,24 @@ export type DeviceSignInView = {
   /** The external login the account was signed in as, once done. */
   login?: string;
   error?: string;
+  /** True when the provider stayed off after a non-operator sign-in. */
+  providerStayedOff?: boolean;
+  /** True when a standing disable on this account stayed in place after a non-operator sign-in. */
+  accountStayedOff?: boolean;
+  /** Non-blocking approval card id raised to ask the operator to turn it back on. */
+  turnOnApprovalId?: string;
+  /** Reason no approval card could be raised when something stayed off. */
+  turnOnCardError?: string;
 };
 
 /** How a finished sign-in's store answered: the connect's outcome and optional external login. */
-export type DeviceSignInOutcome = OAuthConnectResult & { login?: string };
+export type DeviceSignInOutcome = OAuthConnectResult & {
+  login?: string;
+  providerStayedOff?: boolean;
+  accountStayedOff?: boolean;
+  turnOnApprovalId?: string;
+  turnOnCardError?: string;
+};
 
 type Session = DeviceSignInView & {
   provider: string;
@@ -102,6 +116,10 @@ function view(session: Session): DeviceSignInView {
     ...(session.profileId ? { profileId: session.profileId } : {}),
     ...(session.login ? { login: session.login } : {}),
     ...(session.error ? { error: session.error } : {}),
+    ...(session.providerStayedOff ? { providerStayedOff: true } : {}),
+    ...(session.accountStayedOff ? { accountStayedOff: true } : {}),
+    ...(session.turnOnApprovalId ? { turnOnApprovalId: session.turnOnApprovalId } : {}),
+    ...(session.turnOnCardError ? { turnOnCardError: session.turnOnCardError } : {}),
   };
 }
 
@@ -117,7 +135,15 @@ function finish(
   session: Session,
   status: Exclude<DeviceSignInStatus, "pending">,
   deps: Pick<DeviceSignInDeps, "now" | "onEnd">,
-  extra: { profileId?: string; login?: string; error?: string },
+  extra: {
+    profileId?: string;
+    login?: string;
+    error?: string;
+    providerStayedOff?: boolean;
+    accountStayedOff?: boolean;
+    turnOnApprovalId?: string;
+    turnOnCardError?: string;
+  },
 ) {
   session.status = status;
   session.finishedAt = deps.now();
@@ -131,6 +157,18 @@ function finish(
   }
   if (extra.error) {
     session.error = extra.error;
+  }
+  if (extra.providerStayedOff) {
+    session.providerStayedOff = true;
+  }
+  if (extra.accountStayedOff) {
+    session.accountStayedOff = true;
+  }
+  if (extra.turnOnApprovalId) {
+    session.turnOnApprovalId = extra.turnOnApprovalId;
+  }
+  if (extra.turnOnCardError) {
+    session.turnOnCardError = extra.turnOnCardError;
   }
   try {
     deps.onEnd?.(view(session), session.starter);
@@ -187,7 +225,14 @@ async function step(sessionId: string, deps: DeviceSignInDeps, log?: Logger): Pr
       ...(log ? { log } : {}),
     });
     if (result.ok) {
-      finish(session, "done", deps, { profileId: result.profileId, ...(result.login ? { login: result.login } : {}) });
+      finish(session, "done", deps, {
+        profileId: result.profileId,
+        ...(result.login ? { login: result.login } : {}),
+        ...(result.providerStayedOff ? { providerStayedOff: true } : {}),
+        ...(result.accountStayedOff ? { accountStayedOff: true } : {}),
+        ...(result.turnOnApprovalId ? { turnOnApprovalId: result.turnOnApprovalId } : {}),
+        ...(result.turnOnCardError ? { turnOnCardError: result.turnOnCardError } : {}),
+      });
     } else {
       finish(session, "failed", deps, {
         error: result.error,

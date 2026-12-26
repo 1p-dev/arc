@@ -159,7 +159,7 @@ describe("the hydration record in the session store", () => {
       await forgetHydratedRecord(KEY, { storePath });
 
       const row = SessionStore.get(storePath, KEY);
-      expect(row?.hydrated).toBeUndefined();
+      expect(row?.hydrated).toEqual({ compactionCount: 1, skills: {}, notes: {} });
       // The count has not moved: the run has not ended.
       expect(row?.compactionCount).toBe(0);
       expect(row?.loadedTools).toEqual(["web_search"]);
@@ -180,11 +180,32 @@ describe("the hydration record in the session store", () => {
       const snapshot = SessionStore.get(storePath, KEY)!;
       await forgetHydratedRecord(KEY, { storePath });
       await SessionStore.mutate(storePath, KEY, () => ({ ...snapshot, updatedAt: 9 }));
-      expect(SessionStore.get(storePath, KEY)?.hydrated).toBeUndefined();
+      expect(SessionStore.get(storePath, KEY)?.hydrated?.skills).toEqual({});
     });
 
-    it("writes nothing for a session with no record, no stored entry or no key", async () => {
+    it.each([
+      { label: "a session that had a record", loadedBefore: true },
+      { label: "a session that had none", loadedBefore: false },
+    ])("keeps what is loaded after it, in $label, once the run has ended", async ({ loadedBefore }) => {
       await seed({ compactionCount: 0 });
+      if (loadedBefore) {
+        await recordHydrated(ctx, { skills: { old: "d0" } }, { storePath });
+      }
+      await forgetHydratedRecord(KEY, { storePath });
+      await recordHydrated(ctx, { skills: { "skill-a": "d1" } }, { storePath });
+      expect((await readAlreadyHave(ctx, { storePath })).skills).toEqual(new Set(["skill-a"]));
+
+      const endRun = async (compactionCount: number) =>
+        await SessionStore.mutate(storePath, KEY, (existing) => ({ ...existing, compactionCount }) as SessionEntry);
+      await endRun(1);
+      expect((await readAlreadyHave(ctx, { storePath })).skills).toEqual(new Set(["skill-a"]));
+      // The next compaction ends it, by its edge or by the count alone.
+      await endRun(2);
+      expect((await readAlreadyHave(ctx, { storePath })).skills.size).toBe(0);
+    });
+
+    it("writes nothing for a record already emptied, a session with no stored entry or no key", async () => {
+      await seed({ compactionCount: 0, hydrated: { compactionCount: 1, skills: {}, notes: {} } });
       const update = vi.spyOn(SessionStore, "update");
       await forgetHydratedRecord(KEY, { storePath });
       await forgetHydratedRecord("agent:main:aa:absent", { storePath });
@@ -206,7 +227,7 @@ describe("the hydration record in the session store", () => {
       expect(update.mock.calls[0]?.[1]).toBe(KEY);
       const clear = update.mock.calls[0]?.[2];
       const live = { sessionId: "s1", updatedAt: 1, hydrated: { compactionCount: 0, skills: { a: "d" }, notes: {} } };
-      expect(await clear?.(live as SessionEntry)).toEqual({ hydrated: undefined });
+      expect(await clear?.(live as SessionEntry)).toEqual({ hydrated: { compactionCount: 1, skills: {}, notes: {} } });
     });
 
     it("is cleared when Pi's own auto-compaction completes, and not when it was aborted", async () => {

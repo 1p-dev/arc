@@ -1,6 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { PermissionRequestHost } from "../permission-requests/registry.js";
-import type { HarnessBindingRequestChange, HarnessPoolRequestChange } from "./permission-requests-harness-pool.js";
+import {
+  type HarnessBindingRequestChange,
+  type HarnessPoolRequestChange,
+  UNRESOLVED_ACCOUNT_PROJECT,
+} from "./permission-requests-harness-pool.js";
 import {
   PERMISSION_REQUEST_KINDS,
   describePermissionRequest,
@@ -55,6 +59,7 @@ describe("the harness-pool card", () => {
     ["a harness that is not a routing name", { harness: "Claude Code" }],
     ["a label over two lines", { label: "OpenAI\nNow" }],
     ["a place that is not one", { position: -1 }],
+    ["an account form it does not know", { accountForm: "wallet" }],
     ["an unknown cross-project code", { code: "something_else" }],
     [
       "another project's account without naming both projects",
@@ -73,7 +78,7 @@ describe("the harness-pool card", () => {
     expect(normalizePermissionRequestChange({ ...ADD, ...override })).toMatchObject({ ok: false });
   });
 
-  it("accepts another project's plan account card and names both projects in its description", () => {
+  it("accepts another project's plan account card and says whose it is and when it is used", () => {
     const parsed = normalizePermissionRequestChange({
       kind: "harness-pool",
       harness: "claude",
@@ -121,9 +126,9 @@ describe("the harness-pool card", () => {
       harnessProject: "Alpha",
     });
     const asked = describePermissionRequest({ requester: "Nova", target: "Nova", self: true }, parsed.change);
-    expect(asked).toContain("Orion");
-    expect(asked).toContain("Alpha");
-    expect(asked).toContain("Claude Code");
+    expect(asked).toBe(
+      "Nova asks to add the account External Sign-In, which belongs to Orion, to Claude Code's accounts. Claude Code uses it only in chats paid by a pool that has it",
+    );
     // Settlement outcomes sent back to the asking agent stay neutral and never leak the other project's name.
     const approvedOutcome = describePermissionRequestOutcome(
       { requester: "Nova", target: "Nova", self: true },
@@ -132,17 +137,17 @@ describe("the harness-pool card", () => {
     );
     expect(approvedOutcome).toContain("another project");
     expect(approvedOutcome).not.toContain("Orion");
-    // Stored, never promised as used: the harness uses only its own pool's accounts.
-    expect(approvedOutcome).toContain("may never be used");
+    // Not promised for every chat: only one paid by a pool that has the account uses it.
+    expect(approvedOutcome).toContain("can use it only in chats paid by a pool that has it");
     expect(approvedOutcome).not.toContain("uses it in the list's order");
-    expect(asked).toContain("may never be used");
-    expect(asked).not.toContain("uses it by itself");
     const billingAsked = describePermissionRequest(
       { requester: "Nova", target: "Nova", self: true },
       { ...(parsed.change as HarnessPoolRequestChange), phrase: "pay_per_use" },
     );
-    expect(billingAsked).toContain("bills per use");
-    expect(billingAsked).toContain("may never be used");
+    // The yes given here can count in a pool that has the key, so the card says it can be used there.
+    expect(billingAsked).toBe(
+      "Nova asks to add the account External Sign-In, which bills per use and belongs to Orion, to Claude Code's accounts, so that Claude Code can use it by itself in chats paid by a pool that has it",
+    );
     // Same-project cards keep their words.
     const sameProject = normalizePermissionRequestChange(ADD);
     if (!sameProject.ok) {
@@ -161,6 +166,64 @@ describe("the harness-pool card", () => {
       "denied",
     );
     expect(deniedOutcome).not.toContain("Orion");
+  });
+
+  describe("for an account in no pool", () => {
+    const parties = { requester: "Nova", target: "Nova", self: true };
+    const read = (raw: Record<string, unknown>) => {
+      const parsed = normalizePermissionRequestChange({
+        ...ADD,
+        code: "harness_pool_account_in_other_project",
+        otherProject: UNRESOLVED_ACCOUNT_PROJECT,
+        harnessProject: "Default Project",
+        otherPoolIds: [],
+        harnessPoolId: "default",
+        ...raw,
+      });
+      if (!parsed.ok) {
+        throw new Error(parsed.reason);
+      }
+      const words = {
+        asked: describePermissionRequest(parties, parsed.change),
+        approved: describePermissionRequestOutcome(parties, parsed.change, "approved"),
+      };
+      expect(`${words.asked} ${words.approved}`).not.toMatch(/unresolved|another project|never be used/);
+      return words;
+    };
+    const SIGN_IN = {
+      profileId: "google-antigravity:studio-pc",
+      provider: "google-antigravity",
+      label: "Studio PC",
+      phrase: "in_your_plan",
+      accountForm: "computer-sign-in",
+    };
+
+    it("says Arc can't tell its project, and that a pool offers only its own accounts", () => {
+      const router = { profileId: "cliproxy:default", provider: "cliproxy", label: "Shop router" };
+      const words = read({ ...router, accountForm: "router-connection" });
+      expect(words.asked).toBe(
+        "Nova asks to add the account Shop router, which bills per use, to Claude Code's accounts. Arc can't tell which project it belongs to, and a chat paid by a pool uses only the accounts in that pool",
+      );
+      expect(words.approved).toContain("a chat paid by a pool uses only the accounts in that pool; it bills per use");
+      // A card with no form says the same: nothing is guessed from the ids.
+      expect(read(router)).toEqual(words);
+    });
+
+    it("says a sign-in on a computer can be started on where the pool allows it, for its own harness", () => {
+      const words = read({ ...SIGN_IN, harness: "antigravity", harnessLabel: "Antigravity CLI" });
+      expect(words.asked).toBe(
+        "Nova asks to add the sign-in Studio PC to Antigravity CLI's accounts. Chats can start on it where their account pool allows it",
+      );
+      expect(words.approved).toContain("chats can start on it where their account pool allows it");
+    });
+
+    it("says another harness can't use it", () => {
+      const words = read(SIGN_IN);
+      expect(words.asked).toBe(
+        "Nova asks to add the sign-in Studio PC to Claude Code's accounts. Only Antigravity CLI runs on it, so Claude Code can't use it",
+      );
+      expect(words.approved).toContain("but not used. Only Antigravity CLI runs on it, so Claude Code can't use it");
+    });
   });
 });
 

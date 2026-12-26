@@ -1,4 +1,5 @@
 import { request } from "node:http";
+import { PHONE_LINE_FAILURE_TEXT } from "player-one/plugin-sdk/speech-runtime";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { VoiceCallConfigSchema, type VoiceCallConfig } from "./config.js";
 import type { CallManager } from "./manager.js";
@@ -12,6 +13,13 @@ const { generateVoiceResponseMock, openaiAccess, openaiEndpoint } = vi.hoisted((
   openaiEndpoint: vi.fn((): string | undefined => "https://api.openai.com/v1"),
 }));
 vi.mock("./response-generator.js", () => ({ generateVoiceResponse: generateVoiceResponseMock }));
+const settlePool = vi.hoisted(() => vi.fn(async (_line: unknown): Promise<unknown> => ({ kind: "settled" })));
+const linePool = vi.hoisted(() => vi.fn(async (_line: unknown): Promise<unknown> => ({ kind: "pays" })));
+vi.mock("player-one/plugin-sdk/speech-runtime", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("player-one/plugin-sdk/speech-runtime")>()),
+  resolvePhoneLinePool: linePool,
+  settlePhoneLinePool: settlePool,
+}));
 // OpenAI's connection, as the provider access seam answers it: streaming's
 // Realtime transcription runs on it (one-provider-connection, phase 6).
 vi.mock("player-one/plugin-sdk/provider-auth", async (importOriginal) => ({
@@ -765,7 +773,7 @@ describe("VoiceCallWebhookServer barge-in suppression during initial message", (
     call.direction = "inbound";
     call.state = "listening";
     generateVoiceResponseMock.mockResolvedValueOnce({ text: `${SENTINEL} answer` });
-    const speak = vi.fn(async () => {});
+    const speak = vi.fn(async () => ({ success: true }));
     const manager = {
       getActiveCalls: () => [call],
       getCallByProviderCallId: (providerCallId: string) => (providerCallId === call.providerCallId ? call : undefined),
@@ -816,6 +824,181 @@ describe("VoiceCallWebhookServer barge-in suppression during initial message", (
     }
   });
 
+  describe("when the line can't answer", () => {
+    const refusal = { kind: "refused", line: "voice-call", pool: "reception", reason: "Not found." };
+
+    function inboundLine() {
+      const call = createCall(Date.now() - 1_000);
+      call.direction = "inbound";
+      call.state = "listening";
+      const spies = {
+        speak: vi.fn(async () => ({ success: true })),
+        speakInitialMessage: vi.fn(async () => {}),
+        endRefusedByPool: vi.fn(async () => {}),
+      };
+      const manager = {
+        getActiveCalls: () => [call],
+        getCallByProviderCallId: () => call,
+        getCall: () => call,
+        processEvent: vi.fn(),
+        ...spies,
+      } as unknown as CallManager;
+      const server = new VoiceCallWebhookServer(
+        createConfig({ provider: "twilio", streaming: { ...createConfig().streaming, enabled: true } }),
+        manager,
+        createTwilioProvider(vi.fn()) as unknown as VoiceCallProvider,
+        {} as never,
+        {} as never,
+      );
+      const media = server.getMediaStreamHandler() as unknown as {
+        config: {
+          onConnect: (providerCallId: string, streamSid: string) => Promise<boolean>;
+          onTranscript: (providerCallId: string, transcript: string) => void;
+        };
+      };
+      return { call, server, media: media.config, ...spies };
+    }
+
+    it("tells the caller as the call connects, in place of the greeting", async () => {
+      const line = inboundLine();
+      linePool.mockResolvedValueOnce(refusal);
+      try {
+        // False: the stream is never listened to.
+        expect(await line.media.onConnect("provider-call-1", "MZ-1")).toBe(false);
+        expect(line.endRefusedByPool).toHaveBeenCalledWith(line.call, refusal, PHONE_LINE_FAILURE_TEXT);
+        expect(line.speakInitialMessage).not.toHaveBeenCalled();
+        expect(linePool).toHaveBeenLastCalledWith(
+          expect.objectContaining({
+            voice: expect.objectContaining({ listeningProvider: "openai", speaking: true }),
+          }),
+        );
+      } finally {
+        await line.server.stop();
+      }
+    });
+
+    it("tells the caller when the call's project can't be read, and asks no pool", async () => {
+      const line = inboundLine();
+      const unread = { kind: "refused", line: "voice-call", project: "Website", reason: "Not read." };
+      settlePool.mockResolvedValueOnce(unread);
+      linePool.mockClear();
+      try {
+        expect(await line.media.onConnect("provider-call-1", "MZ-1")).toBe(false);
+        expect(line.endRefusedByPool).toHaveBeenCalledWith(line.call, unread, PHONE_LINE_FAILURE_TEXT);
+        expect(line.speakInitialMessage).not.toHaveBeenCalled();
+        expect(linePool).not.toHaveBeenCalled();
+      } finally {
+        await line.server.stop();
+      }
+    });
+
+    it("holds one pool for the check, listening, speech and replies, though the project's changes", async () => {
+      const line = inboundLine();
+      const pool = { poolId: "studio", project: { id: "p-1", name: "Website" } };
+      settlePool.mockClear();
+      settlePool.mockResolvedValueOnce({ kind: "settled", ...pool });
+      generateVoiceResponseMock.mockClear();
+      generateVoiceResponseMock.mockResolvedValueOnce({ text: "Hello." });
+      try {
+        expect(await line.media.onConnect("provider-call-1", "MZ-1")).toBe(true);
+        expect(linePool).toHaveBeenLastCalledWith(expect.objectContaining(pool));
+        settlePool.mockResolvedValueOnce({ kind: "settled", poolId: "other" });
+        // Speech and each connect of the listening socket ask for the call's pool here.
+        expect(await line.server.poolOfCall("provider-call-1")).toBe("studio");
+        line.media.onTranscript("provider-call-1", "hello");
+        await vi.waitFor(() => expect(line.speak).toHaveBeenCalledWith("call-1", "Hello."));
+        expect(generateVoiceResponseMock).toHaveBeenCalledWith(expect.objectContaining({ pool }));
+        expect(settlePool).toHaveBeenCalledTimes(1);
+      } finally {
+        settlePool.mockReset().mockResolvedValue({ kind: "settled" });
+        await line.server.stop();
+      }
+    });
+
+    it("tells the caller when the check itself fails", async () => {
+      const line = inboundLine();
+      linePool.mockRejectedValueOnce(new Error("unreadable"));
+      const error = vi.spyOn(console, "error").mockImplementation(() => {});
+      try {
+        expect(await line.media.onConnect("provider-call-1", "MZ-1")).toBe(false);
+        expect(line.endRefusedByPool).toHaveBeenCalledWith(
+          line.call,
+          { line: "voice-call", pool: "default", reason: "The pool couldn't be checked." },
+          PHONE_LINE_FAILURE_TEXT,
+        );
+      } finally {
+        error.mockRestore();
+        await line.server.stop();
+      }
+    });
+
+    it("greets the caller and listens when the line's pool can answer", async () => {
+      const line = inboundLine();
+      try {
+        expect(await line.media.onConnect("provider-call-1", "MZ-1")).toBe(true);
+        expect(line.speakInitialMessage).toHaveBeenCalledWith("provider-call-1");
+      } finally {
+        await line.server.stop();
+      }
+    });
+
+    it("says so when OpenAI's connection has an endpoint of its own, which can't listen", async () => {
+      const line = inboundLine();
+      openaiEndpoint.mockReturnValueOnce("https://gateway.example/openai/v1");
+      try {
+        await line.media.onConnect("provider-call-1", "MZ-1");
+        expect(linePool).toHaveBeenLastCalledWith(
+          expect.objectContaining({
+            voice: expect.objectContaining({ cannotListen: expect.stringContaining("names an endpoint of its own") }),
+          }),
+        );
+      } finally {
+        await line.server.stop();
+      }
+    });
+
+    it("tells the caller during the call when a reply is refused by the line's pool", async () => {
+      const line = inboundLine();
+      generateVoiceResponseMock.mockResolvedValueOnce({ text: null, error: "Not found.", poolRefusal: refusal });
+      try {
+        line.media.onTranscript("provider-call-1", "hello");
+        await vi.waitFor(() =>
+          expect(line.endRefusedByPool).toHaveBeenCalledWith(line.call, refusal, PHONE_LINE_FAILURE_TEXT),
+        );
+        expect(line.speak).not.toHaveBeenCalled();
+      } finally {
+        await line.server.stop();
+      }
+    });
+
+    it("tells the caller in the carrier's voice when a reply can't be spoken from the line's pool", async () => {
+      const line = inboundLine();
+      generateVoiceResponseMock.mockResolvedValueOnce({ text: "Hello." });
+      line.speak.mockResolvedValueOnce({ success: false });
+      linePool.mockResolvedValueOnce(refusal);
+      try {
+        line.media.onTranscript("provider-call-1", "hello");
+        await vi.waitFor(() =>
+          expect(line.endRefusedByPool).toHaveBeenCalledWith(line.call, refusal, PHONE_LINE_FAILURE_TEXT),
+        );
+      } finally {
+        await line.server.stop();
+      }
+    });
+
+    it("speaks the same sentence and goes on when a reply fails for another reason", async () => {
+      const line = inboundLine();
+      generateVoiceResponseMock.mockResolvedValueOnce({ text: null, error: "timed out" });
+      try {
+        line.media.onTranscript("provider-call-1", "hello");
+        await vi.waitFor(() => expect(line.speak).toHaveBeenCalledWith("call-1", PHONE_LINE_FAILURE_TEXT));
+        expect(line.endRefusedByPool).not.toHaveBeenCalled();
+      } finally {
+        await line.server.stop();
+      }
+    });
+  });
+
   it("keeps barge-in clear enabled for inbound calls", async () => {
     const call = createCall(Date.now() - 1_000);
     call.callId = "call-inbound";
@@ -860,7 +1043,7 @@ describe("VoiceCallWebhookServer barge-in suppression during initial message", (
 });
 
 describe("VoiceCallWebhookServer streaming on OpenAI's connection", () => {
-  it("sets up no stream handler while OpenAI's connection cannot serve, and says why", () => {
+  it("keeps the stream while OpenAI's connection cannot serve, so callers can be told, and logs why", () => {
     openaiAccess.mockReturnValueOnce({ ok: false, provider: "openai", reason: "not-connected" } as never);
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     try {
@@ -869,15 +1052,27 @@ describe("VoiceCallWebhookServer streaming on OpenAI's connection", () => {
         streaming: { ...createConfig().streaming, enabled: true },
       });
       const server = new VoiceCallWebhookServer(config, {} as CallManager, provider);
-      // No handler: calls stay on the non-streaming path instead of a stream nothing hears.
-      expect(server.getMediaStreamHandler()).toBeNull();
+      expect(server.getMediaStreamHandler()).not.toBeNull();
       expect(warn).toHaveBeenCalledWith(expect.stringContaining("Connect OpenAI on the Accounts page"));
     } finally {
       warn.mockRestore();
     }
   });
 
-  it("sets up no stream handler on a connection with an endpoint of its own, whose key the socket would carry elsewhere", () => {
+  it("keeps the stream when the line's own pool can't listen now, and reads that pool", async () => {
+    openaiAccess.mockReturnValueOnce({ ok: false, provider: "openai", reason: "not-in-pool" } as never);
+    const server = new VoiceCallWebhookServer(
+      createConfig({ responsePoolId: "reception", streaming: { ...createConfig().streaming, enabled: true } }),
+      createManager([]).manager,
+      provider,
+    );
+    expect(server.getMediaStreamHandler()).not.toBeNull();
+    expect(openaiAccess).toHaveBeenLastCalledWith(
+      expect.objectContaining({ turnContext: { outside: true, unattended: false, poolId: "reception" } }),
+    );
+  });
+
+  it("keeps the stream on a connection with an endpoint of its own, and logs why it can't listen", () => {
     openaiEndpoint.mockReturnValueOnce("https://gateway.example/openai/v1");
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     try {
@@ -886,7 +1081,7 @@ describe("VoiceCallWebhookServer streaming on OpenAI's connection", () => {
         streaming: { ...createConfig().streaming, enabled: true },
       });
       const server = new VoiceCallWebhookServer(config, {} as CallManager, provider);
-      expect(server.getMediaStreamHandler()).toBeNull();
+      expect(server.getMediaStreamHandler()).not.toBeNull();
       expect(warn).toHaveBeenCalledWith(expect.stringContaining("names an endpoint of its own"));
     } finally {
       warn.mockRestore();

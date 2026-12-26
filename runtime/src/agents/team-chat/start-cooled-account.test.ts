@@ -151,6 +151,7 @@ function makeStartHarness() {
       loadSessionEntry: (key) => ({
         canonicalKey: key,
         legacyKey: undefined,
+        requestedKey: key,
         entry: sessions[key],
         storePath: path.join(tempDir, "sessions.json"),
         store: sessions,
@@ -233,7 +234,7 @@ describe("start-time refusal when the model pick is certain and its account is c
     expect(deletedKeys).toHaveLength(1);
   });
 
-  it("refuses teammate start when an explicit @account pin is cooling even though another sibling is healthy", async () => {
+  it("refuses teammate start when an explicit @account pin is cooling and no account pool offers another", async () => {
     authStoreMock.store = {
       version: 1,
       profiles: {
@@ -259,6 +260,64 @@ describe("start-time refusal when the model pick is certain and its account is c
     expect(errorText).toContain(XAI_MODEL);
     expect(errorText).toContain(RESET_ISO);
     expect(deliverSessionInput).not.toHaveBeenCalled();
+  });
+
+  describe("with the named account cooling and another one in the chat's pool", () => {
+    const startNamed = async (over: Partial<AuthProfileStore> = {}, accountOrder = ["xai:a1", "xai:a2"]) => {
+      writeAccountPool({
+        id: "default",
+        name: "Default Pool",
+        isDefault: true,
+        accountOrder,
+        strategy: { kind: "inherit" },
+      });
+      authStoreMock.store = {
+        version: 1,
+        profiles: {
+          "xai:a1": { type: "api_key", provider: "xai", key: "xai-key-1" },
+          "xai:a2": { type: "api_key", provider: "xai", key: "xai-key-2" },
+        },
+        ...over,
+        usageStats: {
+          "xai:a1": { usageCooldownUntil: RESET_AT, usageCooldownReason: "rate_limit" },
+          ...over.usageStats,
+        },
+      };
+      const harness = makeStartHarness();
+      const result = await harness.execute({
+        action: "start",
+        agentId: "coder-arc",
+        title: "Named account review",
+        message: "Review this PR",
+        model: `${XAI_MODEL}@xai:a1`,
+      });
+      return { ...harness, details: result.details as { status?: string; error?: string; sessionKey?: string } };
+    };
+
+    it("starts, and keeps the named account as the chat's own", async () => {
+      const { details, deliverSessionInput, sessions } = await startNamed();
+      expect(details).toMatchObject({ status: "accepted" });
+      expect(deliverSessionInput).toHaveBeenCalledTimes(1);
+      const started = Object.entries(sessions).find(([key]) => key !== "agent:arc-lead:main")?.[1];
+      expect(started).toMatchObject({
+        modelOverride: "grok-4.7",
+        authProfileOverride: "xai:a1",
+        authProfileOverrideSource: "user",
+      });
+    });
+
+    it.each<[string, Partial<AuthProfileStore>, string[]?]>([
+      ["is outside the chat's pool", {}, ["xai:a1"]],
+      ["is used only when picked", { accountPlace: { "xai:a2": "not_routable" } }],
+      ["is switched off", { operatorDisabled: { "xai:a2": { setAt: BASE_NOW - 1 } } }],
+      ["is cooling too", { usageStats: { "xai:a2": { usageCooldownUntil: RESET_AT + 60_000 } } }],
+    ])("is refused with the reset time when the other one %s", async (_why, over, accountOrder) => {
+      const { details, deliverSessionInput } = await startNamed(over, accountOrder);
+      expect(details).toMatchObject({ status: "error" });
+      expect(details.error).toContain(XAI_MODEL);
+      expect(details.error).toContain(RESET_ISO);
+      expect(deliverSessionInput).not.toHaveBeenCalled();
+    });
   });
 
   it("checks the session's assigned pool rather than Default Pool when deciding cooldown refusal", async () => {
@@ -604,6 +663,43 @@ describe("failure notice to the starter when an accepted run fails on a cooling 
     expect(woken[0]?.text).toContain(XAI_MODEL);
     expect(woken[0]?.text.toLowerCase()).toContain("cooling");
     expect(woken[0]?.text).toContain(RESET_ISO);
+  });
+
+  it("names the restart, and no reset to wait for, when a stopping gateway refused the next model after a cooled one", () => {
+    const terminalFailure = createModelFallbackFailureError({
+      message: "All models failed (2)",
+      requestedRef: XAI_MODEL,
+      fallbackConfigured: true,
+      attempts: [
+        {
+          provider: "xai",
+          model: "grok-4.7",
+          reason: "rate_limit",
+          until: RESET_AT,
+          error: "Provider xai is in cooldown",
+        },
+        {
+          provider: "anthropic",
+          model: "claude-opus-4-6",
+          reason: "gateway_restarting",
+          drainCause: "restart",
+          nothingRan: true,
+          error: "Gateway is draining for restart; new tasks are not accepted",
+        },
+      ],
+    });
+
+    const ended = lifecycleEndOf({
+      runId: "run-cooled-then-refused",
+      data: {
+        phase: "error",
+        endedAt: BASE_NOW,
+        error: terminalFailure.message,
+        modelFailure: serializeTerminalModelFailure(terminalFailure),
+      },
+    });
+
+    expect(ended).toEqual({ outcome: "died", died: "run-failed", detail: "Arc is restarting" });
   });
 
   it("wakes the starter with cooldown reason even when no reset timestamp is known", async () => {

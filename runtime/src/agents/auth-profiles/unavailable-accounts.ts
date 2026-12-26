@@ -66,6 +66,7 @@ function routerHoldOf(
   store: AuthProfileStore,
   profileId: string,
   now: number,
+  plainRouter: boolean,
 ): Omit<RouterHeldAccount, "accountLabel"> | undefined {
   const cred = store.profiles?.[profileId];
   if (!cred || !isVirtualAccountCredential(cred)) {
@@ -76,7 +77,8 @@ function routerHoldOf(
     return undefined;
   }
   return {
-    routerLabel: cred.via.label.trim() || cred.via.adapter,
+    // A reader shown stand-ins gets the router's kind, never the name the operator gave it.
+    routerLabel: plainRouter ? cred.via.adapter : cred.via.label.trim() || cred.via.adapter,
     until: health.until,
     ...(health.clientKeyRejected ? { keyRejected: health.clientKeyRejected } : {}),
   };
@@ -102,7 +104,7 @@ function keyRejectedSentence(providerLabel: string, router: string, rows: Router
   const verb = rows.length === 1 ? "fails" : "fail";
   return (
     `${router} rejected Arc's key${status !== undefined ? ` (${status})` : ""}, so ` +
-    `${accountsPhrase(providerLabel, rows)} ${verb} auth through it until the key is fixed under Admin → Accounts; ` +
+    `${accountsPhrase(providerLabel, rows)} ${verb} auth through it until the key is fixed under Admin → Accounts & Pools; ` +
     `waiting will not help.`
   );
 }
@@ -165,6 +167,11 @@ export function describeUnavailableAccounts(params: {
    * caller keeps its generic copy.
    */
   turn?: TurnContextInput;
+  /**
+   * The account as a sandboxed reader may see it (`tools/sandboxed-profile-ids.ts` `sandboxedAccountRef`): every
+   * account is named by it, and a router by its kind, never by an owner's name, email or the router's own label.
+   */
+  standIn?: (profileId: string) => string;
 }): UnavailableAccounts {
   // Every production caller names its turn (the fallback walk, the run); a bare call with no run around it (a test, a
   // status read) keeps the operator's words rather than being judged an unknown turn.
@@ -174,8 +181,15 @@ export function describeUnavailableAccounts(params: {
   }
   const { store, profileIds, providerLabel } = params;
   const now = params.now ?? Date.now();
-  const cooldowns = listActiveUsageCooldowns(store, profileIds, now);
-  const reconnectNeeded = listReconnectNeededAccounts(store, profileIds);
+  const standIn = params.standIn;
+  const labelOf = (profileId: string, accounts: ReturnType<typeof readStoredAccounts>) =>
+    standIn ? standIn(profileId) : usageAccountLabel(store, profileId, accounts);
+  const cooldowns = listActiveUsageCooldowns(store, profileIds, now).map((row) =>
+    standIn ? { ...row, accountLabel: standIn(row.profileId) } : row,
+  );
+  const reconnectNeeded = listReconnectNeededAccounts(store, profileIds).map((row) =>
+    standIn ? { ...row, accountLabel: standIn(row.profileId) } : row,
+  );
   const named = new Set([...cooldowns, ...reconnectNeeded].map((row) => row.profileId));
   const accounts = readStoredAccounts(store);
   const keyRejected: RouterHeldAccount[] = [];
@@ -187,9 +201,9 @@ export function describeUnavailableAccounts(params: {
       continue;
     }
     named.add(profileId);
-    const hold = routerHoldOf(store, profileId, now);
+    const hold = routerHoldOf(store, profileId, now, standIn !== undefined);
     if (hold) {
-      const row = { ...hold, accountLabel: usageAccountLabel(store, profileId, accounts) };
+      const row = { ...hold, accountLabel: labelOf(profileId, accounts) };
       (hold.keyRejected ? keyRejected : unreachable).push(row);
       continue;
     }
@@ -199,10 +213,10 @@ export function describeUnavailableAccounts(params: {
     const modelUntil = isActive(modelCooldown?.until, now) ? modelCooldown.until : undefined;
     if (accountCooldownUntil !== undefined) {
       const until = modelUntil !== undefined ? Math.max(accountCooldownUntil, modelUntil) : accountCooldownUntil;
-      cooling.push({ accountLabel: usageAccountLabel(store, profileId, accounts), until });
+      cooling.push({ accountLabel: labelOf(profileId, accounts), until });
     } else if (modelUntil !== undefined) {
       modelCooling.push({
-        accountLabel: usageAccountLabel(store, profileId, accounts),
+        accountLabel: labelOf(profileId, accounts),
         until: modelUntil,
         reason: modelCooldown?.reason,
       });

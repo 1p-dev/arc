@@ -122,6 +122,23 @@ describe("handleToolExecutionStart read path checks", () => {
   });
 });
 
+describe("handleToolExecutionStart tells the run whether a call only reads", () => {
+  it.each([
+    ["read", { path: "notes.md" }, true],
+    ["write", { path: "notes.md", content: "x" }, false],
+    ["web_fetch", { url: "https://example.com" }, false],
+  ] as const)("%s", async (toolName, args, onlyReads) => {
+    const { ctx } = createTestContext();
+    const onAgentEvent = vi.fn();
+    ctx.params.onAgentEvent = onAgentEvent;
+    await handleToolExecutionStart(ctx, { type: "tool_execution_start", toolName, toolCallId: "tool-1", args });
+    expect(onAgentEvent).toHaveBeenCalledWith({
+      stream: "tool",
+      data: { phase: "start", name: toolName, toolCallId: "tool-1", onlyReads },
+    });
+  });
+});
+
 describe("handleToolExecutionEnd cron.add commitment tracking", () => {
   it("increments successfulCronAdds when cron add succeeds", async () => {
     const { ctx } = createTestContext();

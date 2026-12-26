@@ -87,6 +87,8 @@ export function playerOnePlanUsedUpWhileResting(params: {
   now: number;
   buyUrl?: (profileId: string) => string | undefined;
   tier?: (profileId: string) => PlayerOnePlanTier | undefined;
+  /** What the model before it ended on, kept as the refusal's cause. */
+  cause?: unknown;
 }): PlayerOnePlanUsedUpError | undefined {
   const ids = params.profileIds.filter((id): id is string => typeof id === "string" && id.length > 0);
   const resting = (id: string) =>
@@ -109,5 +111,6 @@ export function playerOnePlanUsedUpWhileResting(params: {
     now: params.now,
     buyUrl: (params.buyUrl ?? playerOnePlanBuyUrl)(first),
     tier: (params.tier ?? playerOnePlanTier)(first),
+    cause: params.cause,
   });
 }

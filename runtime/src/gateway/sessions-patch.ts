@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { resolveDefaultAgentId } from "../agents/agent-scope.js";
 import { ensureAuthProfileStore } from "../agents/auth-profiles.js";
+import { anotherAccountServesNow } from "../agents/auth-profiles/another-account.js";
 import { virtualAccountServesModel } from "../agents/auth-profiles/virtual-account-fields.js";
 import { autoModelUnavailable } from "../agents/auto-model/available.js";
 import { evaluateAvailability } from "../agents/availability/evaluate.js";
@@ -35,9 +36,15 @@ import {
   readAccountPool,
 } from "../agents/routing/pools-store.js";
 import { isKnownRole } from "../agents/routing/roles.js";
-import { rowPoolInheritedFromOperator, rowPoolMarkStored } from "../agents/routing/session-pool-rule.js";
+import {
+  payingPoolIdOf,
+  rowPoolInheritedFromOperator,
+  rowPoolMarkStored,
+} from "../agents/routing/session-pool-rule.js";
+import { starterPoolRow } from "../agents/routing/starter-pool-row.js";
 import { readPoolSpawnGrant, redeemPoolSpawnGrant } from "../agents/routing/store.js";
 import { noteVoiceRoutingModelSelection } from "../agents/routing/voice-session.js";
+import { sessionSandboxedOrUnknown } from "../agents/sandbox/runtime-status.js";
 import {
   type AgentModelCooldownRefusal,
   type AgentModelNotInCatalogueRefusal,
@@ -56,7 +63,7 @@ import {
   reconcileThinkLevel,
   type ThinkLevel,
 } from "../auto-reply/thinking.js";
-import type { AvailabilityReasonCode } from "../canon/availability-verdict.js";
+import { type AvailabilityReasonCode, explanationWithoutAccountName } from "../canon/availability-verdict.js";
 import { applyCompactionSettingsPatch } from "../config/compaction-settings.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import {
@@ -66,6 +73,7 @@ import {
   resolveAllAgentSessionStoreTargetsSync,
   type SessionEntry,
 } from "../config/sessions.js";
+import { setChatFastMode } from "../config/sessions/fast-mode-account.js";
 import { isTeamChatDisplayMode, TEAM_CHAT_DISPLAY_MODES } from "../infra/team-chat-display.js";
 import { DEFAULT_PROJECT_ID, getProject, getSessionProjectId } from "../projects/store.js";
 import {
@@ -82,17 +90,25 @@ import { applyVerboseOverride, parseVerboseOverride } from "../sessions/level-ov
 import { isMessageOrigin } from "../sessions/message-origin.js";
 import { assertSessionFitsCandidateModel, type ModelFitRefusal } from "../sessions/model-fit-check.js";
 import { applyModelOverrideToSessionEntry } from "../sessions/model-overrides.js";
+import {
+  type ModelPoolRefusal,
+  resolveModelPoolRefusal,
+  resolvePoolOfSessionRow,
+} from "../sessions/model-pool-refusal.js";
+import { pickedAccountEnd } from "../sessions/picked-account-end.js";
 import { normalizeSendPolicy } from "../sessions/send-policy.js";
 import { parseSessionLabel } from "../sessions/session-label.js";
 import { stampEntryLineage } from "../sessions/session-lineage-stamp.js";
 import { isInitialSpawnAttachLineage, leadKeyOf, type SessionLineage } from "../sessions/session-lineage.js";
+import { originOfSessionRow } from "../sessions/session-origin.js";
 import { diffSessionSettings, type SessionSettingsDelta } from "../sessions/settings-change.js";
 import { spawnChatDescription } from "../sessions/spawn-chat-identity.js";
 import { normalizeScheduledJobs, normalizeScheduledJobsCarrier } from "../sessions/turn-scheduled-jobs.js";
+import { turnUseContext } from "../sessions/turn-use-context.js";
 import { trashedLabelHolderNote } from "../trash/chat-trash-label.js";
 import { ErrorCodes, type ErrorShape, errorShape, type SessionsPatchParams } from "./protocol/index.js";
 import { sessionExistsRefusal } from "./session-create-only.js";
-import { isStorePathTemplate } from "./session-utils.lookup.js";
+import { isStorePathTemplate, resolveSessionStoreKey } from "./session-utils.lookup.js";
 import { applyHarnessChatModelPatch } from "./sessions-patch-harness-model.js";
 
 function invalid(message: string): { ok: false; error: ErrorShape } {
@@ -167,12 +183,16 @@ export type AvailabilityPatchRefusal = {
   reason?: AvailabilityReasonCode;
   canBill?: boolean;
   retryAt?: number;
+  /** What the chat's agent may read: in a sandboxed session it names no account. */
   message: string;
+  /** The operator's sentence, with the account's own name, when `message` leaves it out. */
+  operatorMessage?: string;
 };
 
 export type SessionPatchModelRefusal = (
   | ModelFitRefusal
   | ModelPinRefusal
+  | ModelPoolRefusal
   | AgentModelNotInCatalogueRefusal
   | AgentModelCooldownRefusal
   | AvailabilityPatchRefusal
@@ -205,12 +225,26 @@ export async function applySessionsPatchToStore(params: {
    * the fact, which is what left a team chat with no depth and no root.
    */
   parentSessionKey?: string;
+  /**
+   * The project a chat being created is filed in right after this write (`sessions.create`). Its row doesn't say so
+   * yet, and the project decides which account pool the chat's model is checked against. Not a patch field either.
+   */
+  projectId?: string;
+  /** The caller made this chat's row in the same write, so `store` already holds it. Not a patch field either. */
+  newChat?: boolean;
+  /**
+   * When the person made the change (epoch ms), for one that waited since; now when left out. Fast mode was turned on at
+   * the cost of the account the chat had then (`setChatFastMode`). Not a patch field either.
+   */
+  pickedAt?: number;
   loadGatewayModelCatalog?: () => Promise<ModelCatalogEntry[]>;
 }): Promise<
   | {
       ok: true;
       entry: SessionEntry;
       changes?: SessionSettingsDelta;
+      /** Said in the chat once the row is stored (`writePickEndNotice`): the change ended its named account. */
+      pickEnd?: string;
       modelRefused?: SessionPatchModelRefusal;
       /**
        * The helper lineage this write left on the row, when it left one.
@@ -530,7 +564,7 @@ export async function applySessionsPatchToStore(params: {
         // Prevent cross-store label collisions from jailed agents: a jailed agent
         // cannot claim a label already held in any other agent store. Unjailed
         // agents keep per-store label uniqueness.
-        if (isAgentJailed(sessionAgentId)) {
+        if (isAgentJailed(sessionAgentId, { sessionKey: storeKey })) {
           const storeConfig = cfg.session?.store;
           const otherStoreTargets =
             storeConfig && !isStorePathTemplate(storeConfig)
@@ -598,13 +632,20 @@ export async function applySessionsPatchToStore(params: {
   if ("fastMode" in patch) {
     const raw = patch.fastMode;
     if (raw === null) {
-      delete next.fastMode;
+      setChatFastMode(next, undefined);
     } else if (raw !== undefined) {
       const normalized = normalizeFastMode(raw);
       if (normalized === undefined) {
         return invalid("invalid fastMode (use true or false)");
       }
-      next.fastMode = normalized;
+      if (!normalized || patch.fastModeCostShown === true) {
+        setChatFastMode(next, normalized, params.pickedAt);
+      } else if (next.fastMode === undefined) {
+        // "On" from a sender that never showed the cost (a page left open from before it did): saved without the mark,
+        // so it doesn't count and that page is told the switch is off. A switch already saved stays as it is.
+        next.fastMode = true;
+        delete next.fastModeCostShown;
+      }
     }
   }
 
@@ -716,16 +757,22 @@ export async function applySessionsPatchToStore(params: {
   }
 
   const projectPolicyDeps = (
-    proj: { defaultPoolId?: string; allowedPools?: readonly string[] } | null | undefined,
+    proj:
+      | { defaultPoolId?: string; allowedPools?: readonly string[]; allowedPoolsUnreadable?: true }
+      | null
+      | undefined,
+    unreadable = false,
   ) => ({
     readProjectPoolPolicyStrict: () =>
-      proj
-        ? {
-            status: "present" as const,
-            ...(proj.defaultPoolId?.trim() ? { defaultPoolId: proj.defaultPoolId.trim() } : {}),
-            ...(proj.allowedPools ? { allowedPools: [...proj.allowedPools] } : {}),
-          }
-        : { status: "absent" as const },
+      unreadable || proj?.allowedPoolsUnreadable
+        ? { status: "unavailable" as const, error: "the chat's project or its account pools could not be read" }
+        : proj
+          ? {
+              status: "present" as const,
+              ...(proj.defaultPoolId?.trim() ? { defaultPoolId: proj.defaultPoolId.trim() } : {}),
+              ...(proj.allowedPools ? { allowedPools: [...proj.allowedPools] } : {}),
+            }
+          : { status: "absent" as const },
   });
   const readSessionProject = (key: string) => {
     try {
@@ -805,10 +852,16 @@ export async function applySessionsPatchToStore(params: {
       if ("error" in resolved) {
         return invalid(resolved.error);
       }
-      // An account named with the model (`model@account`) is the session's
-      // account, chosen on purpose: written as the user's, so the placer never
-      // replaces it. One that is not an account of the model's provider is refused.
-      const namedAccount = splitTrailingAuthProfile(trimmed).profile;
+      const resolvedModelSplit = splitTrailingAuthProfile(resolved.ref.model);
+      if (resolvedModelSplit.profile) {
+        resolved.ref = { ...resolved.ref, model: resolvedModelSplit.model };
+        resolved.key = `${resolved.ref.provider}/${resolvedModelSplit.model}`;
+      }
+      // An account named with the model (`model@account`, directly or through an
+      // alias) is the session's account, chosen on purpose: written as the user's,
+      // so the placer never replaces it. One that is not an account of the
+      // model's provider is refused.
+      const namedAccount = splitTrailingAuthProfile(trimmed).profile ?? resolvedModelSplit.profile;
       if (namedAccount) {
         const namedCred = ensureAuthProfileStore().profiles[namedAccount];
         const namedProvider = namedCred?.provider;
@@ -857,9 +910,13 @@ export async function applySessionsPatchToStore(params: {
         }
         if ("poolId" in patch && patch.poolId === null) {
           try {
-            const { projectId, project } = readSessionProject(storeKey);
-            return resolveActivePoolForContext({ agentId: sessionAgentId, projectId }, projectPolicyDeps(project))
-              .poolId;
+            const { projectId, project, unreadable } = readSessionProject(storeKey);
+            return payingPoolIdOf(
+              resolveActivePoolForContext(
+                { agentId: sessionAgentId, projectId },
+                projectPolicyDeps(project, unreadable),
+              ),
+            );
           } catch {
             return undefined;
           }
@@ -868,8 +925,10 @@ export async function applySessionsPatchToStore(params: {
           return next.poolId.trim().toLowerCase();
         }
         try {
-          const { projectId, project } = readSessionProject(storeKey);
-          return resolveActivePoolForContext({ agentId: sessionAgentId, projectId }, projectPolicyDeps(project)).poolId;
+          const { projectId, project, unreadable } = readSessionProject(storeKey);
+          return payingPoolIdOf(
+            resolveActivePoolForContext({ agentId: sessionAgentId, projectId }, projectPolicyDeps(project, unreadable)),
+          );
         } catch {
           return undefined;
         }
@@ -907,6 +966,11 @@ export async function applySessionsPatchToStore(params: {
             // Off in Arc (T-1206): refused for every caller, the operator's own pick included.
             availabilityVerdict.reason === "not_used_in_arc")
         ) {
+          // The refusal is written into the chat, where its agent reads it.
+          const explanation = availabilityVerdict.explanation;
+          const message = sessionSandboxedOrUnknown({ cfg, sessionKey: storeKey })
+            ? explanationWithoutAccountName(availabilityVerdict)
+            : explanation;
           modelRefused = {
             kind:
               availabilityVerdict.reason === "disabled_provider"
@@ -919,7 +983,8 @@ export async function applySessionsPatchToStore(params: {
             candidate: resolved.key,
             reason: availabilityVerdict.reason,
             canBill: availabilityVerdict.canBill,
-            message: availabilityVerdict.explanation,
+            message,
+            ...(message !== explanation ? { operatorMessage: explanation } : {}),
           };
         }
       }
@@ -938,6 +1003,42 @@ export async function applySessionsPatchToStore(params: {
             provider: resolved.ref.provider,
             model: resolved.ref.model,
           }) ?? undefined;
+      }
+      // A model this chat's account pool can't run, whoever picks it: the next turn would answer on another model.
+      // Before the agent arms below: "not connected" reads the Default Pool only, and asking the operator for a model
+      // that can't run in this pool leads nowhere.
+      if (!modelRefused) {
+        const namedPoolId = availabilityPoolId && typeof patch.poolId === "string" ? availabilityPoolId : undefined;
+        // A helper's configured default is written on a row its spawn has just made, which nothing has pinned or run yet.
+        const helperDefault =
+          subagentModelHint !== undefined &&
+          trimmed === subagentModelHint &&
+          Boolean(existing?.spawnedBy) &&
+          !existing?.modelOverride &&
+          !existing?.model;
+        modelRefused = resolveModelPoolRefusal({
+          cfg,
+          entry: next,
+          sessionKey: storeKey,
+          store: authStoreForModelCheck,
+          // A pool named in this same patch is judged as the chat's own; whether it may be set is decided below.
+          pool: namedPoolId
+            ? resolveActivePoolForContext({ resolvedPool: { poolId: namedPoolId, source: "session_explicit" } })
+            : resolvePoolOfSessionRow({
+                entry: patch.poolId === null ? { ...next, poolId: undefined } : next,
+                sessionKey: storeKey,
+                agentId: sessionAgentId,
+                ...(params.projectId ? { projectId: params.projectId } : {}),
+              }),
+          pick: {
+            provider: resolved.ref.provider,
+            model: resolved.ref.model,
+            ...(namedAccount ? { profileId: namedAccount } : {}),
+            ...(patch.initiatedBy === "agent" ? { initiatedBy: "agent" as const } : {}),
+          },
+          // A model an agent named is its pick, at a start too.
+          startsChat: patch.initiatedBy !== "agent" && (!existing || params.newChat === true || helperDefault),
+        });
       }
       // A catalogue row of a provider nobody has connected: the pin would be
       // written and every run after it would answer on the chain instead.
@@ -961,6 +1062,7 @@ export async function applySessionsPatchToStore(params: {
         const agentRefusal = resolveAgentNotRoutablePinRefusal({
           provider: resolved.ref.provider,
           model: resolved.ref.model,
+          ...(namedAccount ? { profileId: namedAccount } : {}),
         });
         if (agentRefusal) {
           modelRefused = {
@@ -1001,14 +1103,36 @@ export async function applySessionsPatchToStore(params: {
       // is cooling: refuse an agent's pin up front with the reset time instead of
       // accepting a start that fails on its first model call. Placed
       // before spending a one-shot not-routable pin grant so refusing a cooling
-      // model never burns the operator's approval.
+      // model never burns the operator's approval. A named account that is
+      // cooling refuses nothing while another account may take its turns: the
+      // pin stays on the named one, and the chat says who serves meanwhile.
       if (!modelRefused && patch.initiatedBy === "agent") {
-        modelRefused =
+        const cooling =
           resolveAgentModelCooldownRefusal({
             candidate: resolved.key,
             verdict: availabilityVerdict,
             now,
           }) ?? undefined;
+        const origin = originOfSessionRow(storeKey, next);
+        const servedByAnother =
+          cooling !== undefined &&
+          namedAccount !== undefined &&
+          authStoreForModelCheck !== undefined &&
+          anotherAccountServesNow({
+            cfg,
+            store: authStoreForModelCheck,
+            namedAccount,
+            provider: resolved.ref.provider,
+            modelId: resolved.ref.model,
+            poolId: availabilityPoolId,
+            context: turnUseContext({
+              ...(origin ? { origin } : {}),
+              passedOn: true,
+              ...(next.scheduledJobs ? { scheduledJobs: next.scheduledJobs } : {}),
+            }),
+            now,
+          });
+        modelRefused = servedByAnother ? undefined : cooling;
       }
       // The operator's yes is spent only now that the pin is going to be written,
       // so a refusal above (the fit guard) costs the agent nothing. A grant spent
@@ -1067,6 +1191,12 @@ export async function applySessionsPatchToStore(params: {
     }
   }
 
+  if (acceptedModelSelection) {
+    // A model chosen since, routing's own included, ends a start on Auto that no turn has used yet.
+    delete next.autoModelPending;
+    delete next.autoModelStartedByAgent;
+  }
+
   // `poolInheritedFromOperator` is internal runtime provenance stamped only server-side from
   // a live operator-approved covering parent row; no caller may set or clear it directly.
   if (
@@ -1096,6 +1226,11 @@ export async function applySessionsPatchToStore(params: {
           { agentId: sessionAgentId, projectId },
           projectPolicyDeps(project),
         );
+        if (fallback.storeUnavailableFenced) {
+          return invalid(
+            "cross_payer_confirmation_required: could not read the account pools to verify clearing this session's account pool; refusing cross-payer change. Open the project, choose its pools again under Account pools and save",
+          );
+        }
         const fallbackPool =
           fallback.pool ??
           (fallback.poolId === DEFAULT_ACCOUNT_POOL_ID
@@ -1148,16 +1283,22 @@ export async function applySessionsPatchToStore(params: {
         !existing.totalTokens &&
         !existing.inputTokens &&
         !existing.outputTokens &&
-        isInitialSpawnAttachLineage({
-          existing,
-          patchedSpawnedBy,
-          allowSubagentDepthWithoutParent: isSubagentSessionKey(storeKey),
-        });
+        // `sessions.create` stores the parent's canonical key; a phone call's chat starts helpers under its bare one.
+        [patchedSpawnedBy, resolveSessionStoreKey({ cfg, sessionKey: patchedSpawnedBy })].some((parent) =>
+          isInitialSpawnAttachLineage({
+            existing,
+            patchedSpawnedBy: parent,
+            allowSubagentDepthWithoutParent: isSubagentSessionKey(storeKey),
+          }),
+        );
       const isNewChildWithParentage = (!existing || isInitialSpawnedByAttach) && Boolean(parentKey);
       let verifiedInherited = false;
       let verifiedInheritedFromOperator = false;
       if (requestedAssignedBy === "inherited" && isNewChildWithParentage && parentKey) {
-        const parentEntry = readAncestorEntryForArcCompaction({ cfg, store, sessionKey: parentKey });
+        const parentEntry = starterPoolRow({
+          sessionKey: parentKey,
+          row: readAncestorEntryForArcCompaction({ cfg, store, sessionKey: parentKey }),
+        });
         // A coding-harness child reads its parent's stored mark only, as before the parent-chain proof.
         const parentFromOperator = isAcpSessionKey(storeKey)
           ? rowPoolMarkStored(parentEntry)
@@ -1302,19 +1443,27 @@ export async function applySessionsPatchToStore(params: {
       const pinned = `${next.providerOverride ? `${next.providerOverride}/` : ""}${next.modelOverride}`;
       return invalid(`this chat is pinned to ${pinned}; Auto chooses only for a chat with no pinned model.`);
     }
-    const { projectId: autoProjectId, project: autoProject } = readSessionProject(storeKey);
+    const {
+      projectId: autoProjectId,
+      project: autoProject,
+      unreadable: autoProjectUnreadable,
+    } = readSessionProject(storeKey);
     const resolvedAutoPool = resolveActivePoolForContext(
       {
         ...sessionRowPoolInput(next),
         agentId: sessionAgentId,
         ...(autoProjectId ? { projectId: autoProjectId } : {}),
       },
-      projectPolicyDeps(autoProject),
+      projectPolicyDeps(autoProject, autoProjectUnreadable),
     );
     const unavailable = autoModelUnavailable({
       cfg,
       agentId: sessionAgentId,
-      resolvedPool: { poolId: resolvedAutoPool.poolId, source: resolvedAutoPool.source },
+      resolvedPool: {
+        poolId: resolvedAutoPool.poolId,
+        source: resolvedAutoPool.source,
+        ...(resolvedAutoPool.storeUnavailableFenced ? { storeUnavailableFenced: true } : {}),
+      },
       ...(autoProjectId ? { projectId: autoProjectId } : {}),
     });
     if (unavailable) {
@@ -1441,6 +1590,13 @@ export async function applySessionsPatchToStore(params: {
     next.poolCoversChildren = redeemed.coversChildren;
   }
 
+  // Fast mode turned on together with a model that was refused was meant for that model. The chat keeps its own.
+  if (modelRefused && patch.fastMode === true) {
+    next.fastMode = existing?.fastMode;
+    next.fastModeCostShown = existing?.fastModeCostShown;
+    next.fastModeFor = existing?.fastModeFor;
+  }
+
   // Settings delta for observers (agent-facing system events, divider records,
   // sessions.changed payloads). Only computed against a PRE-EXISTING entry:
   // a brand-new session's initial settings are its starting state, not a
@@ -1486,11 +1642,13 @@ export async function applySessionsPatchToStore(params: {
     next.compaction = arcDefaultCompaction;
   }
 
+  const pickEnd = pickedAccountEnd(existing, next);
   store[storeKey] = next;
   return {
     ok: true,
     entry: next,
     changes,
+    ...(pickEnd ? { pickEnd } : {}),
     ...(modelRefused ? { modelRefused } : {}),
     ...(lineage ? { lineage } : {}),
   };

@@ -3,7 +3,7 @@ import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
 import { credentialIdentity } from "./credential-identity.js";
 import { editHarnessPool, type HarnessPoolEdit, type HarnessPoolEditDeps, type HarnessPoolYesSource } from "./edits.js";
 import type { HarnessPoolRecord } from "./list.js";
-import { applyHarnessPoolRequest } from "./request.js";
+import { applyHarnessOrderRequest, applyHarnessPoolRequest } from "./request.js";
 
 // Editing a harness's list: add, take out, set the order, each storing the list's own entries in the order it then reads
 // (never an account that joined by itself and was only carried along). An account that can bill goes in only with the
@@ -226,10 +226,30 @@ describe("editing a harness's list", () => {
     expect(unset.records.get("claude")).not.toHaveProperty("quotaHoldPercent");
   });
 
+  it("keeps a computer's sign-in taken out when Arc has no account for it, through an edit of another", () => {
+    const machine = (nodeId: string) => ({
+      type: "machine",
+      provider: "google-antigravity",
+      nodeId,
+      status: "signed-in",
+    });
+    const w = world({ "google-antigravity:node-1": machine("node-1") });
+    w.records.set("antigravity", { accounts: [], out: ["google-antigravity:gone"] });
+    editHarnessPool({
+      harness: "antigravity",
+      edit: { action: "remove", profileId: "google-antigravity:node-1" },
+      deps: { ...w.deps, familyHarnessesOf: () => ["antigravity"] },
+    });
+    expect(w.records.get("antigravity")?.out).toEqual(["google-antigravity:gone", "google-antigravity:node-1"]);
+  });
+
   it("throws and writes nothing when readStrict reports unavailable or malformed (Fable P1)", () => {
     const w = world();
     const writeSpy = vi.fn();
-    for (const status of ["unavailable", "malformed"] as const) {
+    for (const [status, fix] of [
+      ["unavailable", "Try again in a moment"],
+      ["malformed", "The operator can reset these settings on Admin, Harnesses"],
+    ] as const) {
       expect(() =>
         editHarnessPool({
           harness: "claude",
@@ -240,9 +260,64 @@ describe("editing a harness's list", () => {
             write: writeSpy,
           },
         }),
-      ).toThrow(new RegExp(status));
+      ).toThrow(new RegExp(`${status}.*${fix}`));
     }
     expect(writeSpy).not.toHaveBeenCalled();
+  });
+});
+
+describe("the operator's Allow on a harness order's card", () => {
+  /** The list with a key of the family's provider last, and the card for putting it first. */
+  function asked() {
+    const w = world({ "anthropic:key": key("anthropic") });
+    expect(w.edit({ action: "add", profileId: "anthropic:key" }, { via: "page" }).ok).toBe(true);
+    const refused = editHarnessPool({
+      harness: "claude",
+      edit: { action: "order", order: ["anthropic:key"] },
+      asksToPutAhead: true,
+      deps: w.deps,
+    });
+    if (refused.ok) {
+      throw new Error("expected the order to be the operator's");
+    }
+    const card = {
+      kind: "model-default" as const,
+      setting: "harness-order" as const,
+      provider: "anthropic",
+      model: "anthropic",
+      label: "Key",
+      harness: "claude",
+      harnessLabel: "Claude Code",
+      accounts: refused.accounts ?? [],
+      before: refused.before ?? [],
+    };
+    return { w, card, stored: structuredClone(w.records.get("claude")) };
+  }
+
+  it("writes exactly the order the card carries", () => {
+    const { w, card } = asked();
+    expect(card.before).toEqual(["anthropic:work", "anthropic:home", "anthropic:key"]);
+
+    applyHarnessOrderRequest(card, w.deps);
+    expect(w.records.get("claude")?.accounts.map((entry) => entry.profileId)).toEqual([
+      "anthropic:key",
+      "anthropic:work",
+      "anthropic:home",
+    ]);
+  });
+
+  it("writes nothing when an account came, or bills another way, since the card was raised", () => {
+    const { w, card, stored } = asked();
+    const otherBilling = card.accounts.map((account) => ({ ...account, phrase: "in_your_plan" as const }));
+    expect(() => applyHarnessOrderRequest({ ...card, accounts: otherBilling }, w.deps)).toThrow(/Ask again/);
+
+    w.records.set("claude", { accounts: [], ...stored, poolId: "studio" });
+    expect(() => applyHarnessOrderRequest(card, w.deps)).toThrow(/account pool now/);
+    w.records.set("claude", { accounts: [], ...stored });
+
+    Object.assign(w.store.profiles, { "anthropic:new": signIn("new") });
+    expect(() => applyHarnessOrderRequest(card, w.deps)).toThrow(/Ask again/);
+    expect(w.records.get("claude")).toEqual(stored);
   });
 });
 
@@ -475,7 +550,7 @@ describe("adding another project's account to a harness's list", () => {
     });
   });
 
-  it("asks again when another project's account became the harness's own before Allow, so a card that said it may never be used never lets it bill", () => {
+  it("asks again when another project's account became the harness's own before Allow, so a card that said only some chats use it never lets it bill in the others", () => {
     const w = world({ "openai:beta-key": key("openai"), "anthropic:beta": signIn("beta") });
     let elsewhere = true;
     w.deps.resolveOtherProject = (_poolId, profileId) =>

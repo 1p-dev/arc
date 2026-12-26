@@ -3,6 +3,8 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { readAgentCardName } from "../flowdown/runtime/agent-card-names.js";
+import { ensureAgentCard } from "../flowdown/runtime/agent-card.js";
 import { getMemorySystem, registerMemorySystem } from "../knowledge/memory-systems.js";
 import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../player-one-db/database.js";
 import {
@@ -355,6 +357,16 @@ async function apply(importId: string, resolution: ImportResolutionV7): Promise<
   expect(rec?.status, rec?.error ?? "").not.toBe("failed");
 }
 
+/** An agent of the target's own, with a contact card, that the backup knows nothing of. */
+function addAgentSinceBackup(): void {
+  const file = process.env.PLAYER_ONE_CONFIG_PATH!;
+  const config = JSON.parse(readFileSync(file, "utf-8")) as { agents: { list: Array<Record<string, unknown>> } };
+  mkdirSync(workspacePath("tgt-scout"), { recursive: true });
+  config.agents.list.push({ id: "scout", workspace: workspacePath("tgt-scout") });
+  writeFileSync(file, JSON.stringify(config));
+  ensureAgentCard({ agentId: "scout", name: "Skye" });
+}
+
 function agentEntry(id: string): Record<string, unknown> | undefined {
   return readPlayerOneAgents().find((agent) => agent.id === id);
 }
@@ -452,6 +464,15 @@ describe("a full restore into a fresh instance", () => {
     expect(read("tgt-engram", "NOTES.md")).toBe("the target's engram");
   });
 
+  it("replaces the Main list whole, the card of an agent the backup lacks with it", async () => {
+    const id = await previewedFullBackup();
+    addAgentSinceBackup();
+    await apply(id, { missingDeps: "skip", defaultCollision: "overwrite", selection: { mode: "all", except: [] } });
+
+    expect(mainListContacts()).toEqual(["Source Person"]);
+    expect(readAgentCardName("scout")).toBeUndefined();
+  });
+
   it("plans the built-in items as overwrites and Engram's as kept", async () => {
     const id = await previewedFullBackup();
     const plan = planImportV7(id, {
@@ -481,6 +502,21 @@ describe("Import chosen items from a full backup", () => {
     expect(mainListContacts()).toEqual(["Target Person"]);
     expect(read("tgt-home", "plan.md")).toBe("the target's home");
     expect(read("tgt-engram", "NOTES.md")).toBe("the target's engram");
+  });
+
+  it("with overwrite, replaces the Main list's people and keeps the card of an agent the backup lacks", async () => {
+    const id = await previewedFullBackup();
+    addAgentSinceBackup();
+    await apply(id, {
+      missingDeps: "skip",
+      defaultCollision: "overwrite",
+      selection: { mode: "all", except: [INSTANCE_ENTITY_KEY] },
+    });
+
+    expect(readAgentCardName("scout")?.name).toBe("Skye");
+    // The backup's list has no card for Main, so Main's pack names it.
+    expect(readAgentCardName("main")?.name).toBe("Jarvis");
+    expect(mainListContacts().toSorted()).toEqual(["Jarvis", "Skye", "Source Person"]);
   });
 });
 

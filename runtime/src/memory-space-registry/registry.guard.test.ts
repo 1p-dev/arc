@@ -33,6 +33,7 @@ const SRC_DIR = path.dirname(REGISTRY_DIR);
 const INSTANCE_FILES_READERS: Readonly<Record<string, string>> = {
   "agents/registry/delete.ts": "an agent's own Spaces, whose files and index go with the agent",
   "agents/tools/agent-delete-tool.ts": "names the Space files an agent delete leaves behind",
+  "backup/folders-in-use.ts": "where each Space's folder is, so an import leaves the files in it alone",
   "backup/pack-knowledge.ts": "packs each Space's files",
   "backup/restore-builtins.ts": "the built-in Spaces whose files a full restore replaces",
   "context-sources/service.ts": "where each Space's indexed files are on disk, and the one-time legacy import",
@@ -46,6 +47,8 @@ const INSTANCE_FILES_READERS: Readonly<Record<string, string>> = {
   "knowledge/memory-systems.ts": "the instance's Memory Space registry itself",
   "memory-spaces/baseline.ts": "a Space's files' baseline and legacy inbox",
   "migrations/2026-09-30-memory-legacy-inbox-admission.ts": "a one-time move of Space files",
+  "projects/agent-chat-projects.ts":
+    "each Space's owner and projects, to know which projects Engram's sleeps are paid as",
   "search/context-search-ranker.runtime.ts": "the Spaces' roots on disk, for the ranker's reads",
   "workspaces/access.ts": "which Space a file path is inside",
   "workspaces/manager.ts": "the Spaces a Workspace delete would strand",

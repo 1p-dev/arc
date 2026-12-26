@@ -1,7 +1,7 @@
 ---
 name: shakedown-flows
 parent: shakedown
-description: Deep-dive shakedown probes for flows -- authoring, lint, the managed compile, running, triggers, approvals, healing, history -- and the one end-to-end flow that is started before any lane and read last. Load when the shakedown's Automation lane came back red or unclear, when recent change landed in the flow runtime or compiler, or to run the end-to-end flow by hand.
+description: Deep-dive shakedown probes for flows -- authoring, lint, the managed compile, running, triggers, approvals, healing -- and the one end-to-end flow that is started before any lane and read last. Load when the shakedown's Automation lane came back red or unclear, when recent change landed in the flow runtime or compiler, or to run the end-to-end flow by hand.
 metadata:
   player-one:
     emoji: "🧵"
@@ -73,7 +73,7 @@ The pong is injected into the watching chat as a *user* message. The agent in th
 
 ### Cleanup
 
-`flow_runs_clear({ workspaceId, flowName: "shakedown-e2e-<tag>" })`, both scopes every time. `workspaceId` alone is a valid call that deletes every terminal run of every flow in that workspace, and an instance-wide clear is how #548 lost an instance's entire run history. Delete the compile job, then remove `flows/shakedown-e2e-<tag>/` and its `REVIEW.md` from the workspace. **The accepted build stays**, and there is no way to remove it: `flow.builds.cleanup` takes age and keep-latest bounds, never a build id. That is the reason the run tag exists — the next run's flow has a different name, so the build this one leaves behind cannot collide with it.
+The run history stays: no agent tool clears it. Delete the compile job, then remove `flows/shakedown-e2e-<tag>/` and its `REVIEW.md` from the workspace. **The accepted build stays**, and there is no way to remove it: `flow.builds.cleanup` takes age and keep-latest bounds, never a build id. That is the reason the run tag exists — the next run's flow has a different name, so the build this one leaves behind cannot collide with it.
 
 ### What it does not prove
 
@@ -131,22 +131,7 @@ A flow source whose trigger is a schedule sentence registers a plain-text cron r
 |---|---|---|
 | F.13 | A step gated on operator approval (a `confirm` card) | the run holds `suspended` until the operator answers, and then proceeds -- it does not time out into completion |
 | F.14 | Break the small flow's artifact on purpose (a step whose script exits non-zero) and run it | the trail carries `healing_requested` followed by **exactly one** of `healing_completed` / `healing_failed` / `healing_timed_out`, with the decision drawn from that vocabulary. A trail that stops at `healing_requested` is the silence #479 removed |
-| F.15 | `flow_patch` the broken step, then run again | the patched build runs clean and the previous build is still listed |
-
-### History
-
-| # | Probe | Observe |
-|---|---|---|
-| F.16 | `flow_runs_clear({ flowName: "<the run tag's small flow>" })`, without `workspaceId` | refused: `workspaceId` is required; nothing deleted. The flow name is there so that a broken guard can delete only the run tag's own runs |
-| F.17 | `flow_runs_clear({ workspaceId, flowName: "<the run tag's small flow>" })` | only those runs go; a running one is skipped and reported as skipped |
-
-Never probe the refusal with `workspaceId` and no `flowName`: that call is accepted, and it clears the whole workspace's run history. The instance-wide `all: true` refusal (#548) belongs to the `flow.runs.clear` RPC; the tool cannot reach past one workspace.
-
-### The llm-stepped shape
-
-| # | Probe | Observe |
-|---|---|---|
-| F.18 | `flow_step({action:"start"})` on an llm-stepped flow, complete one step, read the run | the run advances inline; `flow_runs_start` on it is refused with the pointer to `flow_step` |
+| F.15 | Correct the broken step through `flowdown-revise`, then run again | the revised build runs clean and the previous build is still listed |
 
 ## Reading a red result
 

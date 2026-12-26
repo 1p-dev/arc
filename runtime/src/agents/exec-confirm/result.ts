@@ -56,6 +56,19 @@ export type ConfirmRequiredPayload = {
   confirm: { token: string; expiresAtMs: number; expiresInSeconds: number; how: string };
 };
 
+/** A plain direct write to a permission file that did not run until confirmed once (`agents/confirm/`). */
+export type PermissionFileWritePayload = {
+  status: "confirm-required";
+  class: "permission-file-write";
+  classLabel: string;
+  command: string;
+  cwd: string;
+  label: string;
+  target: string;
+  tokenNotAccepted?: string;
+  confirm: { token: string; expiresAtMs: number; expiresInSeconds: number; how: string };
+};
+
 function describeTarget(target: TargetFacts): ConfirmRequiredTarget {
   return {
     operand: target.operand,
@@ -74,6 +87,7 @@ function describeTarget(target: TargetFacts): ConfirmRequiredTarget {
 
 export function buildConfirmRequiredPayload(params: {
   cls: ExecConfirmClass;
+  label: string;
   command: string;
   cwd: string;
   facts: ConfirmFacts;
@@ -88,7 +102,7 @@ export function buildConfirmRequiredPayload(params: {
   return {
     status: "confirm-required",
     class: params.cls.id,
-    classLabel: params.cls.label,
+    classLabel: params.label,
     command: params.command,
     cwd: params.cwd,
     targets: listed.map(describeTarget),
@@ -123,13 +137,28 @@ function noTargetsListed(payload: ConfirmRequiredPayload): string {
     : " No target is listed: the delete names no path the guard could read, so check the command itself.";
 }
 
-export function buildConfirmRequiredResult(payload: ConfirmRequiredPayload): AgentToolResult<ExecToolDetails> {
+/**
+ * The one form of a held command's answer: a lead line, then the facts as JSON to the end. The chat reads it to show
+ * the command as held (`extractStoppedCommand` in `ui/src/lib/tool-refusal-reason.ts`).
+ */
+function heldCommandResult(
+  payload: ConfirmRequiredPayload | PermissionFileWritePayload,
+  leadEnd = "",
+): AgentToolResult<ExecToolDetails> {
   const lead =
     `This is a ${payload.classLabel}, so it did not run and nobody was asked. ` +
     "Check the facts below, then confirm it yourself or change the command." +
-    noTargetsListed(payload);
+    leadEnd;
   return {
     content: [{ type: "text", text: `${lead}\n${JSON.stringify(payload, null, 2)}` }],
     details: payload,
   };
+}
+
+export function buildConfirmRequiredResult(payload: ConfirmRequiredPayload): AgentToolResult<ExecToolDetails> {
+  return heldCommandResult(payload, noTargetsListed(payload));
+}
+
+export function buildPermissionFileWriteResult(payload: PermissionFileWritePayload): AgentToolResult<ExecToolDetails> {
+  return heldCommandResult(payload);
 }

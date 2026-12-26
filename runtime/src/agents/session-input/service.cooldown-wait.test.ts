@@ -272,8 +272,8 @@ describe("session input cooldown wait", () => {
     expect(ownerAttempts).toEqual([T0 + 60_000]);
     expect(harness.deps.appendFailureNotice).toHaveBeenCalledTimes(1);
     const snap = harness.service.getComposerQueueSnapshot(SESSION);
-    expect(snap.paused).toBe(true);
-    expect(snap.pauseReason).toBe("error");
+    expect(snap.paused).toBe(false);
+    expect(snap.items[0]?.state).toBe("failed");
     expect(snap.items[0]?.deliveryIssue).toContain("usage limits");
 
     // Advancing time does not enter a retry loop for the failed owner message.

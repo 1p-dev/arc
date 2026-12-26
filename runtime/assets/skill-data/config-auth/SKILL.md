@@ -1,6 +1,6 @@
 ---
 name: config-auth
-description: "Provider/model auth -- named auth profiles, per-provider failover ordering, billing-failure cooldown tuning. NOTE: profiles + account order have MOVED to the auth-profiles store (auth-profiles.json), managed by the `providers` tool (connect / set_order) + Admin → Accounts, not `site_admin`; this section is now mainly the cooldown-tuning reference. NOT `gateway.auth.*` (runtime HTTP/WebSocket access -- that's config-gateway)."
+description: "Provider/model auth -- named auth profiles, per-provider failover ordering, billing-failure cooldown tuning. NOTE: profiles have MOVED to the auth-profiles store (auth-profiles.json), managed by the `providers` tool (connect), and account order to the account pools (`routing` update_pool), both also on Admin → Accounts & Pools, not `site_admin`; this section is now mainly the cooldown-tuning reference. NOT `gateway.auth.*` (runtime HTTP/WebSocket access -- that's config-gateway)."
 parent: config-safety
 metadata:
   player-one:
@@ -15,14 +15,16 @@ disable-model-invocation: true
 ## READ FIRST -- profiles + order moved to the auth-profiles store
 
 Auth profiles and their failover order are no longer hand-written `1p.json`
-keys. Credentials and account ordering live in the per-agent **auth-profiles
-store** (`auth-profiles.json`); the way to manage them is the `providers` tool +
-Admin → Accounts, not `site_admin`:
+keys. Credentials live in the per-agent **auth-profiles store**
+(`auth-profiles.json`) and account order in the **account pools**; the way to
+manage them is the `providers` and `routing` tools + Admin → Accounts & Pools,
+not `site_admin`:
 
 - Connect an account / set its key -> `providers connect` (a `label` adds a
   second account under the same provider, e.g. `anthropic:work`).
-- Account failover order -> `providers set_order` -- this writes the SAME
-  auth-profiles `store.order[provider]` the fallback engine reads.
+- Account failover order -> the account pool's own order, set with the `routing`
+  tool's `update_pool` (the operator approves a card). `providers set_order`
+  shows it and hands you the `update_pool` call; it writes nothing.
 - Which PROVIDER (brand) is the implicit default -> the `routing` tool's
   `set_provider_order`, a different store. See `config-routing`.
 - Per-account cooldown / usage state -> auth-profiles `usageStats[profileId]`,
@@ -78,17 +80,20 @@ When a profile fails with a billing-related error:
 
 ## Common writes
 
-### Add a fallback account / set failover order -- the `providers` tool
+### Add a fallback account / set failover order -- the `providers` and `routing` tools
 
 ```
 // first collect the key with a form card's secret field (persist); the answer carries this native ref
 providers({ action: "connect", provider: "openai", label: "fallback", credentialRef: <persisted.api_key.secretRef> })
 
-// then set which account the fallback engine tries first
+// then ask for the call that sets which account is tried first; this one writes nothing
 providers({ action: "set_order", provider: "openai", order: ["openai:primary", "openai:fallback"] })
+
+// and make the call it returns in `calls`, as it is: `accountOrder` is the pool's WHOLE list. The operator approves a card
+routing({ action: "update_pool", poolId: "default", accountOrder: [<every account of the pool, in order>] })
 ```
 
-This writes the auth-profiles store, not `1p.json`. Do NOT `site_admin`
+These write the auth-profiles store and the account pool, not `1p.json`. Do NOT `site_admin`
 `auth.profiles` / `auth.order` -- those keys are superseded by the store. OAuth
 accounts (`mode: "oauth"`) are added by the operator in the browser, not here.
 

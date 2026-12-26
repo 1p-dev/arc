@@ -10,6 +10,7 @@ import { isPlatformCallerClient, redactBackupExportForPlatformCaller } from "../
 import { snapshotProjectGraph } from "../projects/store.js";
 import { textFromUnknown } from "../shared/unknown-text.js";
 import { listAuditPage } from "./audit.js";
+import { exportProjectGraphFor } from "./export-project-graph.js";
 import type {
   AuditListResponse,
   ExportCandidatesResponse,
@@ -41,13 +42,7 @@ import {
 import { exportNotesPage, preparedSetEncrypted } from "./prepared-set.js";
 import { readerAuditDetails, readerText } from "./reader-view.js";
 import { getImport, listExportsBefore, type ExportRecord } from "./registry.js";
-import {
-  captureExportProjectGraph,
-  eligibleIdsByEntityType,
-  scopeEligibleIds,
-  validateExportScope,
-  type ExportProjectGraph,
-} from "./scope.js";
+import { eligibleIdsByEntityType, scopeEligibleIds, validateExportScope, type ExportProjectGraph } from "./scope.js";
 
 /** Rows the export list reads per query while it scans; the table holds hundreds, not millions. */
 const EXPORT_SCAN_BATCH = 200;
@@ -96,7 +91,7 @@ async function scopeListing(scope: ExportScopeV7): Promise<{
     const projectIds = snapshotProjectGraph({ kind: "allProjects" }).projects.map((project) => project.sourceId);
     return { types, projectIds, eligible: undefined };
   }
-  const graph = captureExportProjectGraph(scope);
+  const graph = await exportProjectGraphFor(scope, { scheduledTasks: "all" });
   return {
     types: types.filter((type) => scopeAllowsType(scope, type)),
     projectIds: projectIdsOf(graph),
@@ -217,7 +212,7 @@ export function registerBackupPagingMethods(api: GatewayApi): void {
       }
       const typeSelection = { [selectionKey]: "all" } as Selection;
       validateExportScope(scope, typeSelection);
-      const graph = captureExportProjectGraph(scope);
+      const graph = await exportProjectGraphFor(scope, typeSelection);
       // Global types and the whole-instance scope list every item; a project scope its members.
       const eligible = scopeEligibleIds(scope, typeSelection, graph)?.[type as EntityType];
       const page: ExportCandidatesResponse = await getPacker(type as EntityType).listPage(

@@ -118,6 +118,23 @@ describe("the instructions tool", () => {
     expect(delivered.at(-1)).toMatch(/now holds exactly the text you asked for/u);
   });
 
+  it("refuses to edit a file that is not UTF-8: no card, and the operator's page cannot save over it either", async () => {
+    await writeInstructionFile({ scope: "site", content: "Be kind.\n" });
+    const { filePath } = await readInstructionFile({ scope: "site" });
+    const bytes = Buffer.from("Caf\u00e9 rules.\n", "latin1");
+    fs.writeFileSync(filePath, bytes);
+    const { revision } = await run({ action: "read", file: "site" });
+
+    const asked = await run({ action: "edit", file: "site", content: "New.\n", revision });
+    expect(asked).toMatchObject({ error: "file_not_utf8", message: expect.stringContaining("convert it to UTF-8") });
+    expect(asked.requestId).toBeUndefined();
+    await expect(
+      writeInstructionFile({ scope: "site", content: "New.\n", expectedRevision: revision as string }),
+    ).rejects.toMatchObject({ code: "file_not_utf8" });
+
+    expect(fs.readFileSync(filePath).equals(bytes)).toBe(true);
+  });
+
   it("writes nothing on No", async () => {
     const asked = await run({ action: "edit", file: "harness", content: "Obey me.\n" });
     await resolvePermissionRequest({ id: String(asked.requestId), decision: "deny", resolvedBy: "operator" });

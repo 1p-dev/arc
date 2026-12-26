@@ -38,6 +38,8 @@ export type ReadTranscriptOpts = {
   roles?: string[];
   /** If true, return only message entries (skip session headers, compactions). */
   messagesOnly?: boolean;
+  /** Optional per-message filter/redactor applied before `total`, `offset`, and `limit`. */
+  transformMessage?: (message: unknown) => { drop: true } | { drop: false; message: unknown; changed: boolean };
 };
 
 export async function readTranscript(
@@ -85,6 +87,16 @@ export async function readTranscript(
     // Filter by role
     if (roles && parsed.message?.role && !roles.has(parsed.message.role)) {
       continue;
+    }
+
+    if (opts?.transformMessage && parsed.message) {
+      const transformed = opts.transformMessage(parsed.message);
+      if (transformed.drop) {
+        continue;
+      }
+      if (transformed.changed) {
+        parsed = { ...parsed, message: transformed.message as TranscriptMessage };
+      }
     }
 
     total++;

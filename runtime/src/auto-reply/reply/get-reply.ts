@@ -5,7 +5,9 @@ import {
   resolveSessionAgentId,
   resolveAgentSkillsFilter,
 } from "../../agents/agent-scope.js";
-import { resolveModelRefFromString } from "../../agents/model-selection.js";
+import type { ModelRef } from "../../agents/model-selection.js";
+import { sessionRowAccountInput } from "../../agents/routing/chat-context.js";
+import { resolveNamedModel, routeAsksMoreThanAccountOffers } from "../../agents/routing/router.js";
 import { sessionRowRoutingPoolInput } from "../../agents/routing/session-pool-rule.js";
 import { resolveAgentTimeoutMs } from "../../agents/timeout.js";
 import { runInTurnUseScope } from "../../agents/turn-use-scope.js";
@@ -13,9 +15,11 @@ import { DEFAULT_AGENT_WORKSPACE_DIR, ensureAgentWorkspace } from "../../agents/
 import { appMessageIsOutside } from "../../apps/permissions/index.js";
 import { resolveChannelModelOverride } from "../../channels/model-overrides.js";
 import { type PlayerOneConfig, loadConfig } from "../../config/config.js";
+import { resolveStorePath } from "../../config/sessions/paths.js";
 import { announceInboundAccepted, settleInboundAccepted } from "../../gateway/accept-pending.js";
 import { logVerbose } from "../../globals.js";
 import { defaultRuntime } from "../../runtime.js";
+import { readDamagedChat } from "../../sessions/damaged-chat.js";
 import { normalizeStringEntries } from "../../shared/string-normalization.js";
 import {
   recordOperatorParticipation,
@@ -27,10 +31,13 @@ import type { MsgContext } from "../templating.js";
 import { SILENT_REPLY_TOKEN } from "../tokens.js";
 import type { GetReplyOptions, ReplyPayload } from "../types.js";
 import { askAutoForChannelTurn } from "./channel-auto.js";
+import { resolveConfiguredModelName } from "./configured-model-ref.js";
+import { damagedChatReply } from "./damaged-chat-reply.js";
 import { resolveDefaultModel } from "./directive-handling.defaults.js";
 import { resolveReplyDirectives } from "./get-reply-directives.js";
 import { handleInlineActions } from "./get-reply-inline-actions.js";
 import { runPreparedReply } from "./get-reply-run.js";
+import { harnessCommandAnswer } from "./harness-command-answer.js";
 import { finalizeInboundContext } from "./inbound-context.js";
 import { importInboundMedia } from "./inbound-media-attachments.js";
 import { inboundTurnUseContext, withInboundTurnUseScope } from "./inbound-turn-use.js";
@@ -153,6 +160,20 @@ async function replyToAcceptedMessage(
     sessionKey: agentSessionKey,
     config: cfg,
   });
+  // Before anything paid or written for the message: its files, its voice notes, its media.
+  const stateKey = resolveSessionStateKey({ ctx: finalizeInboundContext(ctx), cfg });
+  const damagedChat = readDamagedChat(resolveStorePath(cfg.session?.store, { agentId }), stateKey, {
+    mainKey: cfg.session?.mainKey,
+  });
+  if (damagedChat) {
+    const reply = damagedChatReply({
+      chat: damagedChat,
+      ctx,
+      sessionKey: stateKey,
+      heartbeat: opts?.isSentry === true,
+    });
+    return opts?.isSentry ? undefined : reply;
+  }
   const mergedSkillFilter = mergeSkillFilters(opts?.skillFilter, resolveAgentSkillsFilter(cfg, agentId));
   const resolvedOpts = mergedSkillFilter !== undefined ? { ...opts, skillFilter: mergedSkillFilter } : opts;
   const agentCfg = cfg.agents?.defaults;
@@ -170,21 +191,20 @@ async function replyToAcceptedMessage(
   // in resolveReplyDirectives when none does.
   let model: string | undefined = defaultModel;
   let hasResolvedSentryModelOverride = false;
+  /** The model set for heartbeats or for this channel, as it was written. */
+  let configuredRaw = "";
   if (opts?.isSentry) {
     // Prefer the resolved per-agent sentry model passed from the sentry runner,
     // fall back to the global defaults sentry model for backward compatibility.
     const heartbeatRaw = opts.sentryModelOverride?.trim() ?? agentCfg?.sentry?.model?.trim() ?? "";
     const heartbeatRef = heartbeatRaw
-      ? resolveModelRefFromString({
-          raw: heartbeatRaw,
-          defaultProvider,
-          aliasIndex,
-        })
-      : null;
+      ? resolveConfiguredModelName({ cfg, raw: heartbeatRaw, defaultProvider, aliasIndex })
+      : undefined;
     if (heartbeatRef) {
-      provider = heartbeatRef.ref.provider;
-      model = heartbeatRef.ref.model;
+      provider = heartbeatRef.provider;
+      model = heartbeatRef.model;
       hasResolvedSentryModelOverride = true;
+      configuredRaw = heartbeatRaw;
     }
   }
 
@@ -214,8 +234,11 @@ async function replyToAcceptedMessage(
   const finalized = finalizeInboundContext(ctx);
   // Set when only the chat's coding harness may answer this message: no model of Arc's own runs for it, here or below.
   const handToHarness = opts?.onHandToHarness;
+  // The same for a command the operator's side sent there: it is answered, or its skill goes to the harness.
+  const answersForHarness = opts?.onHandSkillToHarness !== undefined;
+  const inHarnessChat = handToHarness !== undefined || answersForHarness;
 
-  if (!isFastTestEnv && !handToHarness) {
+  if (!isFastTestEnv && !inHarnessChat) {
     // Before the run, so outside its turn scope: the message's own turn judges the accounts that read its media (T-1207).
     await withInboundTurnUseScope({ ctx: finalized, cfg, trigger: opts?.isSentry ? "heartbeat" : "user" }, () =>
       applyMediaUnderstandingIfNeeded({
@@ -245,7 +268,7 @@ async function replyToAcceptedMessage(
     sessionKey: inboundSessionKey,
     workspaceDir,
   });
-  const inboundAttachments = handToHarness
+  const inboundAttachments = inHarnessChat
     ? importedMedia.files
     : await withInboundTurnUseScope(
         { ctx: finalized, cfg, sessionKey: inboundSessionKey, trigger: opts?.isSentry ? "heartbeat" : "user" },
@@ -275,6 +298,10 @@ async function replyToAcceptedMessage(
     cfg,
     commandAuthorized,
   });
+  const addedToRow = await opts?.onSessionRowSaved?.();
+  if (addedToRow) {
+    Object.assign(sessionState.sessionEntry, addedToRow);
+  }
   let {
     sessionCtx,
     sessionEntry,
@@ -293,9 +320,11 @@ async function replyToAcceptedMessage(
   } = sessionState;
 
   const sessionPoolId = sessionEntry.poolId?.trim();
-  if (sessionPoolId && sessionPoolId.toLowerCase() !== route.poolId?.toLowerCase()) {
+  const rowAccount = sessionRowAccountInput(sessionEntry);
+  /** The route so far was read before the chat's row: read again in its pool, and with the account it is on. */
+  const readRouteAgain = (account: { chatAccount?: string }) => {
     const turnSessionKey = sessionKey || agentSessionKey;
-    const poolResolved = resolveDefaultModel({
+    return resolveDefaultModel({
       cfg,
       agentId,
       sessionKey: turnSessionKey,
@@ -303,17 +332,22 @@ async function replyToAcceptedMessage(
       surface: "messaging",
       // A web chat or channel turn about to pay from this row.
       ...sessionRowRoutingPoolInput(sessionEntry, turnSessionKey ? { sessionKey: turnSessionKey } : undefined),
+      ...account,
     });
-    defaultProvider = poolResolved.defaultProvider;
-    defaultModel = poolResolved.defaultModel;
-    aliasIndex = poolResolved.aliasIndex;
-    route = poolResolved.route;
-    routingContext = poolResolved.routingContext;
-    if (!hasResolvedSentryModelOverride) {
-      provider = defaultProvider;
-      model = defaultModel;
-    }
+  };
+  if (sessionPoolId && sessionPoolId.toLowerCase() !== route.poolId?.toLowerCase()) {
+    ({ defaultProvider, defaultModel, aliasIndex, route, routingContext } = readRouteAgain({}));
   }
+  // A pick leaves the account the chat is on, so what counts as going back to the default is the default without it.
+  const defaultAfterPick = { provider: defaultProvider, model: defaultModel };
+  if (routeAsksMoreThanAccountOffers(route, rowAccount.chatAccount)) {
+    ({ defaultProvider, defaultModel, aliasIndex, route, routingContext } = readRouteAgain(rowAccount));
+  }
+  if (!hasResolvedSentryModelOverride) {
+    provider = defaultProvider;
+    model = defaultModel;
+  }
+  routingContext = { ...routingContext, ...rowAccount };
 
   const channelModelOverride = resolveChannelModelOverride({
     cfg,
@@ -331,15 +365,28 @@ async function replyToAcceptedMessage(
   const hasSessionModelOverride = Boolean(sessionEntry.modelOverride?.trim() || sessionEntry.providerOverride?.trim());
   let channelModelApplied = false;
   if (!hasResolvedSentryModelOverride && !hasSessionModelOverride && channelModelOverride) {
-    const resolved = resolveModelRefFromString({
-      raw: channelModelOverride.model,
-      defaultProvider,
-      aliasIndex,
-    });
+    const resolved = resolveConfiguredModelName({ cfg, raw: channelModelOverride.model, defaultProvider, aliasIndex });
     if (resolved) {
-      provider = resolved.ref.provider;
-      model = resolved.ref.model;
+      provider = resolved.provider;
+      model = resolved.model;
       channelModelApplied = true;
+      configuredRaw = channelModelOverride.model;
+    }
+  }
+  // One written as a name such as `opus` starts on its provider's next model when the connection doesn't offer it.
+  let configuredName: { means: ModelRef; startsOn: ModelRef } | undefined;
+  if (configuredRaw && model) {
+    const means = { provider, model };
+    const startsOn = resolveNamedModel({
+      cfg,
+      poolId: route.poolId,
+      name: configuredRaw,
+      ref: means,
+      ...rowAccount,
+    })?.ref;
+    if (startsOn) {
+      configuredName = { means, startsOn };
+      ({ provider, model } = startsOn);
     }
   }
 
@@ -357,7 +404,7 @@ async function replyToAcceptedMessage(
   // The same turn for a reply that has no run (a command's, an inline action's): what the dispatch speaks it by. A run
   // that starts later reports its own read over this one.
   opts?.onTurnUseContext?.(preRunTurn);
-  if (!handToHarness) {
+  if (!inHarnessChat) {
     await runInTurnUseScope(preRunTurn, () =>
       askAutoForChannelTurn({
         cfg,
@@ -399,11 +446,13 @@ async function replyToAcceptedMessage(
       commandAuthorized,
       defaultProvider,
       defaultModel,
+      defaultAfterPick,
       aliasIndex,
       route,
       provider,
       model,
       hasResolvedSentryModelOverride,
+      channelModelApplied,
       typing,
       opts: resolvedOpts,
       skillFilter: mergedSkillFilter,
@@ -468,13 +517,40 @@ async function replyToAcceptedMessage(
   provider = resolvedProvider;
   model = resolvedModel;
 
+  const configuredModel =
+    hasResolvedSentryModelOverride || channelModelApplied
+      ? // The message may have named another model since.
+        configuredName?.startsOn.provider === provider && configuredName.startsOn.model === model
+        ? { named: configuredName.means }
+        : {}
+      : undefined;
+  const routedAs = {
+    messageChannel: routingContext.messageChannel,
+    surface: routingContext.surface,
+    projectId: routingContext.projectId,
+    chatAccount: routingContext.chatAccount,
+  };
+  const onPin = modelState.pinned === true && provider === modelState.provider && model === modelState.model;
+
   const inlineActionResult = await runInTurnUseScope(preRunTurn, () =>
     handleInlineActions({
+      modelChoice: {
+        ...(onPin ? { pickedModel: true, pickedByAuto: modelState.pinnedByAuto } : {}),
+        ...(configuredModel ? { configuredModel } : {}),
+        routedAs,
+      },
+      ...(modelState.waitingPickAlone && provider === modelState.provider && model === modelState.model
+        ? { waitingPickAlone: modelState.waitingPickAlone }
+        : {}),
+      ...(modelState.missingExtensionPin && provider === modelState.provider && model === modelState.model
+        ? { missingExtensionPin: modelState.missingExtensionPin }
+        : {}),
       ctx,
       sessionCtx,
       cfg,
       agentId,
       agentDir,
+      route,
       sessionEntry,
       previousSessionEntry,
       sessionStore,
@@ -522,6 +598,11 @@ async function replyToAcceptedMessage(
     handToHarness();
     return undefined;
   }
+  if (answersForHarness) {
+    typing.cleanup();
+    recordEarlyExitParticipation(command);
+    return { text: harnessCommandAnswer(sessionEntry?.acp?.agent, command.commandBodyNormalized) };
+  }
 
   await stageSandboxMedia({
     ctx,
@@ -532,6 +613,8 @@ async function replyToAcceptedMessage(
   });
 
   return runPreparedReply({
+    ...(configuredModel ? { configuredModel } : {}),
+    routedAs,
     ctx,
     sessionCtx,
     cfg,

@@ -8,10 +8,15 @@ import { resolveStorePath, SessionStore } from "../config/sessions.js";
 import { toAgentStoreSessionKey } from "../routing/session-key.js";
 import { redactRunNoticeMessage, redactRunNoticeUrlInText } from "../run-notice/redact.js";
 import { messageSpeakerKind } from "../sessions/message-speaker.js";
+import {
+  filterTranscriptMessageForNonOwner,
+  filterTranscriptMessagesForNonOwner,
+} from "../sessions/owner-failure-redaction.js";
 import { isRecordedPublicChat } from "../sessions/public-chat.js";
 import { isSystemEntryKeptInMemory } from "../sessions/system-entry-reader.js";
 import { onSessionTranscriptUpdate } from "../sessions/transcript-events.js";
 import { isChatGenerationTrashed } from "../trash/store.js";
+import { chatsWithCalls } from "../voice/telephony/line-store.js";
 import type { AuthRateLimiter } from "./auth-rate-limit.js";
 import { authorizeHttpGatewayConnect, type ResolvedGatewayAuth } from "./auth.js";
 import { getIndexHeadersBySessionIds, missingHistoryRev, readHistoryPageAsync } from "./chat-history-index.js";
@@ -30,6 +35,7 @@ import {
 } from "./http-common.js";
 import { getBearerToken, getHeader } from "./http-utils.js";
 import { READ_SCOPE } from "./method-scopes.js";
+import { isOwnerVisibilityHttpAuth } from "./owner-failure-visibility.js";
 import { checkPlatformCallerSessionReadAccess, sendPlatformCallerManageHttpError } from "./platform-caller.js";
 import {
   attachPlayerOneTranscriptMeta,
@@ -183,6 +189,7 @@ async function paginateSessionMessages(
   after: number | undefined,
   /** The entry's version, the index's authority over the transcript header. */
   playerOneSessionVersion?: number,
+  includeOwnerOnlyFailures = true,
 ): Promise<PaginatedSessionHistory> {
   if (!transcriptPath) {
     return {
@@ -204,7 +211,8 @@ async function paginateSessionMessages(
     ...(after === undefined ? {} : { after }),
     ...(playerOneSessionVersion === undefined ? {} : { playerOneSessionVersion }),
   });
-  const items = page.messages.map(withSpeakerKind);
+  const visibleMessages = includeOwnerOnlyFailures ? page.messages : filterTranscriptMessagesForNonOwner(page.messages);
+  const items = visibleMessages.map(withSpeakerKind);
   return {
     items,
     messages: items,
@@ -244,7 +252,11 @@ function withSpeakerKind(message: unknown): unknown {
   const searchable = speaker !== "system" || isSystemEntryKeptInMemory(record);
   return {
     ...record,
-    __playerOne: { ...(meta as Record<string, unknown>), speaker, ...(searchable ? {} : { searchable: false }) },
+    __playerOne: {
+      ...(meta as Record<string, unknown>),
+      speaker,
+      ...(searchable ? {} : { searchable: false }),
+    },
   };
 }
 
@@ -332,6 +344,7 @@ function buildSessionCatalogRows(candidates: readonly SessionCatalogCandidate[])
   // whether the reports are worth fetching. Without it the indexer must GET
   // /sessions/<key>/reports for every session on every pass (#518).
   const reportRevs = getReportRevsBySessionKeys(candidates.map((candidate) => candidate.sessionKey));
+  const callChats = chatsWithCalls(candidates.map((candidate) => candidate.sessionKey));
   return candidates.map((candidate) => {
     const header = storedHeaders.get(candidate.sessionId);
     return {
@@ -353,6 +366,9 @@ function buildSessionCatalogRows(candidates: readonly SessionCatalogCandidate[])
       // A public sandboxed agent's chat, now or ever (`public-chat-marks.ts`):
       // the index records it on every row of the chat (review of A3, S5).
       publicChat: isRecordedPublicChat(candidate.sessionKey),
+      // A chat phone calls were held in: the index reads it once in full, so the callers' rows name the caller. Left
+      // out for any other chat, and for every chat while the call records cannot be read.
+      ...(callChats?.has(candidate.sessionKey) ? { phoneCalls: true } : {}),
     };
   });
 }
@@ -477,7 +493,7 @@ async function authorizeSessionReaderRequest(params: {
     rateLimiter?: AuthRateLimiter;
   };
   allowGatewayAuth: boolean;
-}): Promise<{ ok: true; platformCaller?: Readonly<{ actor: string }> } | { ok: false }> {
+}): Promise<{ ok: true; isOwner: boolean; platformCaller?: Readonly<{ actor: string }> } | { ok: false }> {
   const cfg = loadConfig();
   const token = getBearerToken(params.req); // secret-scan-ok: request reference only
   const authResult = await authorizeHttpGatewayConnect({
@@ -499,6 +515,7 @@ async function authorizeSessionReaderRequest(params: {
   if (authResult.ok) {
     return {
       ok: true,
+      isOwner: isOwnerVisibilityHttpAuth(authResult),
       ...(authResult.method === "platform-caller" ? { platformCaller: { actor: authResult.user ?? "" } } : {}),
     };
   }
@@ -623,6 +640,7 @@ export async function handleSessionHistoryHttpRequest(
       cursor,
       after,
       entry.playerOneSessionVersion,
+      authorized.isOwner,
     );
   const history = await readCurrentHistory();
 
@@ -703,12 +721,20 @@ export async function handleSessionHistoryHttpRequest(
         typeof update.messageSeq === "number" && Number.isSafeInteger(update.messageSeq) && update.messageSeq > 0
           ? update.messageSeq
           : undefined;
-      const nextMessage = redactRunNoticeMessage(
+      const rawNextMessage = redactRunNoticeMessage(
         attachPlayerOneTranscriptMeta(stripEnvelopeFromMessage(update.message), {
           ...(typeof update.messageId === "string" ? { id: update.messageId } : {}),
           ...(messageSeq === undefined ? {} : { seq: messageSeq }),
         }),
       );
+      let nextMessage = rawNextMessage;
+      if (!authorized.isOwner) {
+        const filtered = filterTranscriptMessageForNonOwner(rawNextMessage);
+        if (filtered.drop) {
+          return;
+        }
+        nextMessage = filtered.message;
+      }
       if (requestedLimit === undefined && cursor === undefined) {
         sseWrite(res, "message", {
           sessionKey: target.canonicalKey,

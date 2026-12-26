@@ -7,6 +7,7 @@ import {
   type ContextConnectionsInspectInput,
   type ContextConnectionsPreviewInput,
 } from "../../context-connections/types.js";
+import { isOwnerOperatorCaller } from "./agent-config-writer.js";
 import type { GatewayRequestHandlers } from "./types.js";
 
 /**
@@ -81,7 +82,11 @@ export const contextConnectionsHandlers: GatewayRequestHandlers = {
     }
   },
 
-  "context_connections.bulk_update": async ({ params, respond }) => {
+  "context_connections.bulk_update": async ({ params, respond, client }) => {
+    if (client && !isOwnerOperatorCaller(client)) {
+      respond(false, { error: "owner_only", message: "Only an owner connection may update context connections." });
+      return;
+    }
     try {
       const raw = params ?? {};
       if ("accessPreset" in raw || "confirmPublicWrite" in raw) {
@@ -107,7 +112,14 @@ export const contextConnectionsHandlers: GatewayRequestHandlers = {
   // Project parents (private-repo/1p/plans/projects/sections/07-project-parents.md C7): one project's
   // pass-on switch and its own access to an item it inherits. WRITE scope,
   // beside bulk_update. The service validates the item reference.
-  "context_connections.inheritance_update": async ({ params, respond }) => {
+  "context_connections.inheritance_update": async ({ params, respond, client }) => {
+    if (client && !isOwnerOperatorCaller(client)) {
+      respond(false, {
+        error: "owner_only",
+        message: "Only an owner connection may update context connection inheritance.",
+      });
+      return;
+    }
     try {
       const input = (params ?? {}) as ContextConnectionsInheritanceUpdateInput;
       if (typeof input.project !== "string" || !input.project.trim()) {

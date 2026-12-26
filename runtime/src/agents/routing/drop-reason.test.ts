@@ -18,7 +18,7 @@ describe("the substitution card for a row that waits for the operator's OK", () 
     const detail = formatDisplacementDetail({ reason: "account_not_routable", from: "xai/grok-5", needsOk: true });
     expect(detail).toContain("xai/grok-5");
     expect(detail).toContain("needs your OK");
-    expect(detail).toContain("Allow on Agent Models");
+    expect(detail).toContain("Allow on Routing & Models → Chat & Rules");
     expect(formatDisplacementDetail({ reason: "account_not_routable", from: "xai/grok-5" })).toContain(
       "only when you pick them",
     );

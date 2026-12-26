@@ -118,7 +118,7 @@ export async function keepCallAnswers(deps: CallAnswersDeps): Promise<CallAnswer
     if (seed.length > 0) {
       await deps.writeListeningOrder(seed);
       lines.push(
-        `Listening on calls (Voice Models, Transcription) takes the order you gave Live calls: ${placed.map(nameOf).join(", ")}.`,
+        `Listening on calls (Admin > Voice > Services, Dictation and calls) takes the order you gave Live calls: ${placed.map(nameOf).join(", ")}.`,
       );
     }
   }

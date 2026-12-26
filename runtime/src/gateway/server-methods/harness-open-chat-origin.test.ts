@@ -124,7 +124,10 @@ describe("dashboard harness chat origin recording at gateway doors", () => {
     expect(respond).toHaveBeenCalledWith(
       false,
       undefined,
-      expect.objectContaining({ message: expect.stringContaining("teammate start") }),
+      expect.objectContaining({
+        message: expect.stringContaining("teammate start"),
+        details: { reason: "chat_start_refused" },
+      }),
     );
     expect(state.initCalls).toEqual([]);
     expect(readSessionOrigin(key)).toBeUndefined();
@@ -148,7 +151,10 @@ describe("dashboard harness chat origin recording at gateway doors", () => {
     expect(respond).toHaveBeenCalledWith(
       false,
       undefined,
-      expect.objectContaining({ message: expect.stringContaining("teammate start") }),
+      expect.objectContaining({
+        message: expect.stringContaining("teammate start"),
+        details: { reason: "chat_start_refused" },
+      }),
     );
     expect(state.initCalls).toEqual([]);
     expect(readSessionOrigin(key)).toBeUndefined();
@@ -170,7 +176,10 @@ describe("dashboard harness chat origin recording at gateway doors", () => {
     expect(respondWrite).toHaveBeenCalledWith(
       false,
       undefined,
-      expect.objectContaining({ message: expect.stringContaining("teammate start") }),
+      expect.objectContaining({
+        message: expect.stringContaining("teammate start"),
+        details: { reason: "chat_start_refused" },
+      }),
     );
     expect(readSessionOrigin(keyWrite)).toBeUndefined();
 
@@ -194,7 +203,10 @@ describe("dashboard harness chat origin recording at gateway doors", () => {
     expect(respondProv).toHaveBeenCalledWith(
       false,
       undefined,
-      expect.objectContaining({ message: expect.stringContaining("teammate start") }),
+      expect.objectContaining({
+        message: expect.stringContaining("teammate start"),
+        details: { reason: "chat_start_refused" },
+      }),
     );
     expect(state.initCalls).toEqual([]);
     expect(readSessionOrigin(keyProv)).toBeUndefined();

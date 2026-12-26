@@ -129,18 +129,37 @@ export async function start(state: CronServiceState) {
       return;
     }
     droppedOnStart = dropJobsOnStart(state);
+    let clearedActedMark = false;
     const jobs = state.store?.jobs ?? [];
     for (const job of jobs) {
+      // A one-time job that may already have done part of its work before Arc stopped, by a crash or an orderly stop:
+      // settled as failed, not started again, and its owner is told (`applyJobResult`). A settled run never keeps the
+      // mark, so the mark alone says the run was cut short; switched off or not, as a "Run now" of a stopped job is.
+      if (job.schedule.kind === "at" && typeof job.state.actedAtMs === "number") {
+        applyJobResult(state, job, {
+          status: "error",
+          error: "Arc restarted while this task was running.",
+          deliveryOutcome: "not-requested",
+          startedAt: job.state.runningAtMs ?? job.state.actedAtMs,
+          endedAt: state.deps.nowMs(),
+        });
+        startupInterruptedJobIds.add(job.id);
+        continue;
+      }
+      if (typeof job.state.actedAtMs === "number") {
+        // A recurring job's run cut short: the mark decides nothing for it, and must not outlive the run, or the job
+        // would be settled above once it is changed into a one-time one.
+        job.state.actedAtMs = undefined;
+        clearedActedMark = true;
+      }
       if (typeof job.state.runningAtMs === "number") {
-        state.deps.log.warn(
-          { jobId: job.id, runningAtMs: job.state.runningAtMs },
-          "cron: clearing stale running marker on startup",
-        );
+        const runningAtMs = job.state.runningAtMs;
+        state.deps.log.warn({ jobId: job.id, runningAtMs }, "cron: clearing stale running marker on startup");
         job.state.runningAtMs = undefined;
         startupInterruptedJobIds.add(job.id);
       }
     }
-    if (startupInterruptedJobIds.size > 0 || droppedOnStart.length > 0) {
+    if (startupInterruptedJobIds.size > 0 || droppedOnStart.length > 0 || clearedActedMark) {
       await persist(state);
     }
   });
@@ -806,6 +825,7 @@ async function finishPreparedManualRun(
       model: coreResult.model,
       provider: coreResult.provider,
       usage: coreResult.usage,
+      modelNotice: coreResult.modelNotice,
     });
 
     if (shouldDelete && state.store) {

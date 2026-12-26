@@ -32,7 +32,7 @@ import { answerOf, zodShapeOf } from "./agent-tool-shape.js";
  */
 
 const STANDING_REFUSAL =
-  "This session no longer stands as Player One started it: the session has ended, its starter changed, or its harness was switched off. Nothing was written.";
+  "This session no longer stands as Arc started it: the session has ended, its starter changed, or its harness was switched off. Nothing was written.";
 
 const HARNESS_LOCK_ACTIONS = ["claim", "wait", "release", "status"] as const;
 
@@ -40,10 +40,10 @@ const HARNESS_LOCK_ACTIONS = ["claim", "wait", "release", "status"] as const;
 const LOCK_FIELDS_LEFT_OUT: ReadonlySet<string> = new Set(["on_expire", "claim_id"]);
 
 const LOCK_DESCRIPTION =
-  "Locks on things only one session may use at a time (a test runner, a deploy target, a file one writer at a time), or a few at once (a machine's seats: kind shared). One pool for this installation, shared with every Player One session, and a claim is held in this session's name. " +
+  "Locks on things only one session may use at a time (a test runner, a deploy target, a file one writer at a time), or a few at once (a machine's seats: kind shared). One pool for this installation, shared with every Arc session, and a claim is held in this session's name. " +
   "claim takes it now or says who holds it; wait takes it now or queues you; release gives it back or leaves the queue; status shows holders and queue. " +
   "Give a reason and the shortest ttl_minutes that covers the job, and release the moment the work is done. " +
-  "When a lock you wait for is yours, when your claim times out, or when your wait_minutes run out, Player One tells you in a prompt tagged as its system notice, after your current turn ends, so do not poll: end your turn, or carry on with other work, and act on the notice when it comes.";
+  "When a lock you wait for is yours, when your claim times out, or when your wait_minutes run out, Arc tells you in a prompt tagged as its system notice, after your current turn ends, so do not poll: end your turn, or carry on with other work, and act on the notice when it comes.";
 
 export const SESSION_JOURNAL_TOOL: McpSessionToolDefinition = {
   name: JOURNAL_TOOL_NAME,

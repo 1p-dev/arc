@@ -417,6 +417,10 @@ async function buildDefaultService(): Promise<ContextConnectionsService> {
       return removed;
     },
 
+    async listKeptMissingSources() {
+      return await (await import("../context-sources/kept-source.js")).listKeptMissingSources();
+    },
+
     async listInheritedKnowledge(projectId, itemType) {
       const items =
         itemType === "source"

@@ -1,6 +1,7 @@
 /**
  * The one plain line a channel or API reply carries when its chat was repinned
- * (`reconcile-model-pin.ts`): "Switched from <old> to <new>: <reason>".
+ * (`reconcile-model-pin.ts`): "Switched from <old> to <new>: <reason>". A chat that only lost the account picked for it
+ * (`agents/auth-profiles/session-override.ts`) gets the reason alone.
  *
  * `repinNotice` on the entry is never cleared here: the web UI reads it through
  * `chat.activity` and dismisses it itself. What a channel or API reply has
@@ -10,7 +11,7 @@
  *
  * A pin the pool's account list passed over for a turn (`pin-drop-notice.ts`) is carried the same way:
  * "Switched from <pinned> to <route> for this turn: <reason>", once per pinned model, route model and
- * reason, recorded as `poolFenceNoticeSentKey` after the send.
+ * reason, recorded as `poolFenceNoticeSentKey` after the send. When only the account changed, the reason alone is the line.
  */
 
 import type { SessionEntry } from "../config/sessions/types.js";
@@ -29,6 +30,9 @@ export type RepinNoticePayload = {
 
 export function formatRepinNoticeLine(notice: RepinNotice): string {
   const reason = trimReason(notice.reason);
+  if (notice.accountOnly) {
+    return `${reason}.`;
+  }
   return `Switched from ${notice.oldModel} to ${notice.newModel}${reason ? `: ${reason}` : ""}.`;
 }
 
@@ -38,6 +42,9 @@ function trimReason(reason: string): string {
 
 export function formatPoolFenceNoticeLine(fallback: PoolFenceFallback): string {
   const reason = trimReason(fallback.reason);
+  if (reason && fallback.pinnedModel === fallback.fallbackModel) {
+    return `${reason.charAt(0).toUpperCase()}${reason.slice(1)}.`;
+  }
   return `Switched from ${fallback.pinnedModel} to ${fallback.fallbackModel} for this turn${reason ? `: ${reason}` : ""}.`;
 }
 

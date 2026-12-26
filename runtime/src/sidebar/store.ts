@@ -1,4 +1,5 @@
 import type { DatabaseSync, SQLInputValue } from "node:sqlite";
+import type { HarnessId } from "../canon/harnesses/index.js";
 import { agentScopeCondition } from "../chat-catalog/agent-scope.js";
 import { getPlayerOneDb } from "../player-one-db/database.js";
 import { CHAT_KINDS, type ChatKind } from "../sessions/session-kind.js";
@@ -50,6 +51,8 @@ export type SidebarChatRow = {
   updatedAt: string;
   /** When the requesting operator last wrote in this chat (populated in `participated` mode). */
   lastOperatorAt?: string | null;
+  /** The coding harness the chat runs on, added by the gateway from the chat's record (`gateway/chat-harness.ts`). */
+  harness?: HarnessId;
 };
 
 export type SidebarFolderStat = SidebarFolderRef & {

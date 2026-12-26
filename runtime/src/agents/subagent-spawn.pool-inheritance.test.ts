@@ -2,6 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { setProviderExtensionInstalledStateResolver } from "../canon/provider-extension-installed.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import type { SessionEntry } from "../config/sessions.js";
 import { validateSessionsPatchParams } from "../gateway/protocol/index.js";
@@ -17,6 +18,7 @@ import {
   setSessionProjectId,
   setSystemAgentIds,
 } from "../projects/store.js";
+import { holdPhoneLineCall } from "../voice/phone-line-calls.js";
 import type { AuthProfileStore } from "./auth-profiles/types.js";
 import { writeAccountPool, writeAgentPool } from "./routing/pools-store.js";
 import { sessionRowPoolInput, setInheritedOperatorPoolProver } from "./routing/session-pool-rule.js";
@@ -41,6 +43,12 @@ const store: Record<string, SessionEntry> = {};
 
 vi.mock("../gateway/call.js", () => ({
   callGateway: (opts: unknown) => callGatewayMock(opts),
+}));
+
+// A configured default is patched in process, as the operator's: the same store, by the same applier.
+vi.mock("../gateway/operator-session-patch.js", () => ({
+  applyOperatorSessionPatch: async (params: { key: string; patch: Record<string, unknown> }) =>
+    await callGatewayMock({ method: "sessions.patch", params: { key: params.key, ...params.patch } }),
 }));
 
 vi.mock("../gateway/session-utils.js", async (importOriginal) => {
@@ -184,6 +192,7 @@ describe("spawnSubagentDirect inherits parent pool and project in safe order", (
   });
 
   afterEach(() => {
+    setProviderExtensionInstalledStateResolver(undefined);
     authStoreMock.store = null;
     agentListMock.list = undefined;
     setInheritedOperatorPoolProver(undefined);
@@ -193,6 +202,24 @@ describe("spawnSubagentDirect inherits parent pool and project in safe order", (
     closePlayerOneDb();
     setPlayerOneDbPathForTests(null);
     fs.rmSync(tmpDir, { recursive: true, force: true });
+  });
+
+  it("gives a helper started during a phone call the line's pool, and leaves the caller's chat as it is", async () => {
+    const caller = "voice:15550001111";
+    store[caller] = { sessionId: "s-call", updatedAt: 1 } as SessionEntry;
+    setSessionProjectId(caller, testingProjectId);
+
+    const release = holdPhoneLineCall(caller, "client-b");
+    const result = await spawnSubagentDirect({ task: "Look up the order" }, { agentSessionKey: caller });
+    release();
+
+    expect(result.status).toBe("accepted");
+    expect(store[result.childSessionKey ?? ""]).toMatchObject({
+      poolId: "client-b",
+      poolAssignedBy: "inherited",
+      poolInheritedFromOperator: true,
+    });
+    expect(store[caller]).not.toHaveProperty("poolId");
   });
 
   it("inherits an operator-approved cross-payer pool even when an explicit model sets initiatedBy=agent on initial patch", async () => {
@@ -323,6 +350,87 @@ describe("spawnSubagentDirect inherits parent pool and project in safe order", (
     expect(refused.error).toContain(resetIso);
     expect(store[refused.childSessionKey!]).toBeUndefined();
     expect(hasSessionProjectAssignment(refused.childSessionKey!)).toBe(false);
+  });
+
+  describe("a model the child's inherited pool has no account for", () => {
+    const MODEL = "anthropic/claude-sonnet-4-5";
+
+    beforeEach(() => {
+      writeAccountPool({
+        id: "client-b",
+        name: "Client B",
+        isDefault: false,
+        accountOrder: ["kimi:clientb"],
+        strategy: { kind: "inherit" },
+      });
+      authStoreMock.store = {
+        version: 1,
+        profiles: {
+          "anthropic:other": { type: "api_key", provider: "anthropic", key: "k-other" }, // secret-scan-ok: inert fixture
+          "kimi:clientb": { type: "api_key", provider: "kimi", key: "k-clientb" }, // secret-scan-ok: inert fixture
+        },
+      };
+      store[REQUESTER] = {
+        sessionId: "s-main",
+        updatedAt: 1,
+        poolId: "client-b",
+        poolAssignedBy: "operator",
+        poolCoversChildren: true,
+      } as SessionEntry;
+    });
+
+    it("refuses the start when the agent named the model", async () => {
+      const result = await spawnSubagentDirect({ task: "Inspect build", model: MODEL }, { agentSessionKey: REQUESTER });
+
+      expect(result.status).toBe("error");
+      expect(result.error).toContain("Client B");
+      expect(store[result.childSessionKey!]).toBeUndefined();
+    });
+
+    it("starts the child on its route when the model is only a configured default", async () => {
+      agentListMock.list = [{ id: "main", subagents: { model: MODEL } }];
+
+      const result = await spawnSubagentDirect({ task: "Inspect build" }, { agentSessionKey: REQUESTER });
+
+      expect(result.error).toBeUndefined();
+      expect(result.status).toBe("accepted");
+      expect(result.modelApplied).toBe(false);
+      expect(store[result.childSessionKey!]?.modelOverride).toBeUndefined();
+    });
+
+    it.each(["not_installed", "unknown"] as const)(
+      "keeps a configured default on an account in the pool whose extension is %s",
+      async (state) => {
+        const account = "anthropic:clientb";
+        writeAccountPool({
+          id: "client-b",
+          name: "Client B",
+          isDefault: false,
+          accountOrder: [account, "kimi:clientb"],
+          strategy: { kind: "inherit" },
+        });
+        authStoreMock.store!.profiles[account] = {
+          type: "oauth",
+          provider: "anthropic",
+          access: "a-clientb", // secret-scan-ok: inert fixture
+          refresh: "r-clientb", // secret-scan-ok: inert fixture
+          expires: Date.now() + 3_600_000,
+        };
+        setProviderExtensionInstalledStateResolver((provider, type) =>
+          provider === "anthropic" && type !== "api_key" ? state : "installed",
+        );
+        agentListMock.list = [{ id: "main", subagents: { model: `${MODEL}@${account}` } }];
+
+        const result = await spawnSubagentDirect({ task: "Inspect build" }, { agentSessionKey: REQUESTER });
+
+        // Dropped, the child would run on its route and that account would pay.
+        expect(result.error).toBeUndefined();
+        expect(store[result.childSessionKey!]).toMatchObject({
+          providerOverride: "anthropic",
+          authProfileOverride: account,
+        });
+      },
+    );
   });
 
   describe("a child of another agent in a project with no pool settings", () => {

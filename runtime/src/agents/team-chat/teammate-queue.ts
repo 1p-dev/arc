@@ -14,6 +14,7 @@ import { resolveSubagentReach } from "../subagent-reach.js";
 import { checkAgentChatRequesterAccess, resolveAgentChatToolContext, type AgentChatRuntimeOptions } from "./target.js";
 import { resolveNamed } from "./teammate-move.js";
 import { hasTeamChatThreadFrom } from "./thread-store.js";
+import { isOperatorsOwnChat } from "./trusted-contact.js";
 
 /**
  * `teammate action=queue`: inspect a session's waiting `session_input_queue`
@@ -191,7 +192,7 @@ export async function runTeammateQueue(
         viewerRole = "lead";
       }
     }
-  } else if (reach === "descendants") {
+  } else if (reach === "descendants" && !(context.outsideTurn && isOperatorsOwnChat(targetKey, context))) {
     if (hasTeamChatThreadFrom(callerKey, targetKey) || hasQueuedInputFromSender(db, targetKey, callerKey)) {
       viewerRole = "sender";
     }

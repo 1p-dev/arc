@@ -1,7 +1,7 @@
 import { appIsTheOperator } from "../../apps/permissions/index.js";
 import type { MessageOrigin } from "../../sessions/message-origin.js";
 import { isOperatorChatConnection } from "../operator-chat-connection.js";
-import { isOperatorCaller } from "./agent-config-writer.js";
+import { isOwnerOperatorCaller } from "./agent-config-writer.js";
 import type { GatewayClient, GatewayRequestHandlerOptions } from "./types.js";
 
 /**
@@ -65,5 +65,5 @@ export function isOperatorDismissCaller(client: GatewayClient | null | undefined
   if (appAsOperator !== undefined) {
     return appAsOperator;
   }
-  return isOperatorCaller(client);
+  return isOwnerOperatorCaller(client);
 }

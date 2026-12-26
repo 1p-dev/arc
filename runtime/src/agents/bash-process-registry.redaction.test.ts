@@ -118,6 +118,19 @@ describe("exec output redaction in the process registry", () => {
     expect(s.aggregated).toContain("Environment=KEYBOARD=us\n");
   });
 
+  it("holds a plain-looking value until its end is known, then masks or shows the whole of it", () => {
+    const secret = session();
+    appendOutput(secret, "stdout", "sessionKey=abcdef");
+    expect(secret.aggregated).not.toContain("abcdef");
+    appendOutput(secret, "stdout", "0123456789\n");
+    expect(secret.aggregated).toBe("sessionKey=[REDACTED:sessionKey]\n");
+
+    const plain = session();
+    appendOutput(plain, "stdout", "model_key=anthropic/claude");
+    appendOutput(plain, "stdout", "-opus-5-6\n");
+    expect(plain.aggregated).toBe("model_key=anthropic/claude-opus-5-6\n");
+  });
+
   it("redacts a secret-named assignment split at '=' or inside the key", () => {
     const s1 = session();
     appendOutput(s1, "stdout", "Environment=SIDECAR__SEEDPASSWORD=");
@@ -189,6 +202,35 @@ describe("exec output redaction in the process registry", () => {
     appendOutput(s, "stdout", chunk);
     appendOutput(s, "stdout", chunk);
     expect(performance.now() - started).toBeLessThan(100);
+  });
+
+  it("keeps a JSX key expression as written wherever the output is split, and still masks a secret in braces", () => {
+    const run = (first: string, second: string) => {
+      const s = session();
+      appendOutput(s, "stdout", first);
+      appendOutput(s, "stdout", second);
+      flushPendingOutput(s);
+      return s.aggregated;
+    };
+    const plain = "<li key={activeKey ?? null}>one</li>\n";
+    const random = ["Zx9Qw7Lm", "2Kp4Rt8V"].join("");
+    const secret = `<li key={${random}}>one</li>\n`;
+    const quoted = `<Row apiKey={"${random}"} />\n`;
+    for (let at = 1; at < plain.length; at += 1) {
+      expect(run(plain.slice(0, at), plain.slice(at)), `split at ${at}`).toBe(plain);
+    }
+    for (let at = 1; at < secret.length; at += 1) {
+      expect(run(secret.slice(0, at), secret.slice(at)), `split at ${at}`).not.toContain(random);
+    }
+    for (let at = 1; at < quoted.length; at += 1) {
+      expect(run(quoted.slice(0, at), quoted.slice(at)), `split at ${at}`).toBe(
+        '<Row apiKey={"[REDACTED:apiKey]"} />\n',
+      );
+    }
+    const slash = `key={foo}/${random}\n`;
+    for (let at = 1; at < slash.length; at += 1) {
+      expect(run(slash.slice(0, at), slash.slice(at)), `split at ${at}`).not.toContain(random);
+    }
   });
 
   it("flushes short held output before outcome read and never slices a non-secret key like COMPASS into PASS", () => {
@@ -324,5 +366,38 @@ describe("exec output redaction in the process registry", () => {
     appendOutput(s15, "stdout", 'fake-spoof-secret-99"}\n'); // secret-scan-ok -- fixture
     expect(s15.aggregated).toBe('{"password": "[REDACTED:password]"}\n');
     expect(drainSession(s15).stdout).toBe('[REDACTED:password]"}\n');
+  });
+
+  it("keeps split JSX props and non-secret interpolations while masking chunked passphrases and suffixes", () => {
+    const run = (first: string, second: string) => {
+      const s = session();
+      appendOutput(s, "stdout", first);
+      appendOutput(s, "stdout", second);
+      flushPendingOutput(s);
+      return s.aggregated;
+    };
+    const jsxLine = "tokenForms={channelForms.map((form) => form.channel)}\n";
+    for (let at = 1; at < jsxLine.length; at += 1) {
+      expect(run(jsxLine.slice(0, at), jsxLine.slice(at)), `jsx split at ${at}`).toBe(jsxLine);
+    }
+    const selfProp = "<Row credential={credential} />\n"; // secret-scan-ok -- fixture
+    for (let at = 1; at < selfProp.length; at += 1) {
+      expect(run(selfProp.slice(0, at), selfProp.slice(at)), `self-prop split at ${at}`).toBe(selfProp);
+    }
+    const interpLine = '`sessionKey=${params.sessionKey ?? "?"} runId=${runId}`\n';
+    for (let at = 1; at < interpLine.length; at += 1) {
+      expect(run(interpLine.slice(0, at), interpLine.slice(at)), `interp split at ${at}`).toBe(interpLine);
+    }
+    const suffixSecret = "fake-suffix-secret-99"; // secret-scan-ok -- fixture
+    const spoofed = `TOKEN=\${x}${suffixSecret}\n`; // secret-scan-ok -- fixture
+    for (let at = 1; at < spoofed.length; at += 1) {
+      expect(run(spoofed.slice(0, at), spoofed.slice(at)), `spoofed split at ${at}`).not.toContain(suffixSecret);
+    }
+    const envPhrase = 'API_KEY="The quick brown fox jumps over the lazy dog."\n'; // secret-scan-ok -- fixture
+    for (let at = 1; at < envPhrase.length; at += 1) {
+      expect(run(envPhrase.slice(0, at), envPhrase.slice(at)), `env phrase split at ${at}`).not.toContain(
+        "quick brown fox",
+      );
+    }
   });
 });

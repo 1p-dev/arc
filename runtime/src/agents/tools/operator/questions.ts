@@ -57,6 +57,12 @@ import {
   checkOperatorTextWorkspaceLinksAccess,
   type WorkspaceLinkAccessChecker,
 } from "../../../workspaces/card-workspace-links.js";
+import {
+  SHARE_MEMBER_IN_TURN,
+  SHARE_WAKE_TURN,
+  shareMemberWordsInTurn,
+  shareWakeWithoutOperatorWords,
+} from "../../share-member-turn.js";
 import { checkInboxWritingGate, isInboxWritingGatedAction, type ReadInboxSkillWindow } from "./inbox-writing-gate.js";
 
 const ACTIONS = ["ask", "inform", "list", "update", "replace", "close", "withdraw", "answered_here", "remind"] as const;
@@ -82,7 +88,7 @@ const QuestionsInput = {
     requestId: {
       type: "string",
       description:
-        "The entry to act on, from ask, inform or list. Needed for every action except ask, inform and list.",
+        "The entry to act on, from ask, inform or list. Needed for every action except ask, inform and list. With list, that one entry comes back whole: its context, body and options too.",
     },
     question: {
       type: "string",
@@ -267,6 +273,8 @@ const MESSAGES: Record<string, string> = {
 
 export type QuestionsToolOptions = {
   readonly runId?: string;
+  /** The session the calling turn runs in. */
+  readonly sessionId?: string;
   readonly now?: () => number;
   readonly readSkillWindow?: ReadInboxSkillWindow;
 };
@@ -283,7 +291,7 @@ export function createQuestionsTool(
     name: "questions",
     label: "Questions",
     description:
-      "Write inbox entries for the operator and manage the ones this chat owns (up to 20 open per chat). ask creates an entry awaiting a reply at urgency normal (default), urgent (requires a one-line reason), or low, with optional tagline, body ({ markdown?, uiIds? }, max 64 KB JSON), priority (high/normal/low), replyTo session, people contact ids, options ({ label, effect?, icon?, colour? } — icons from Lucide e.g. rocket, check, eye-off, trash-2; colour sparingly from neutral/brand/success/warning/danger/info), free tags, and hold: true when asked live in chat (kept hidden from the inbox and notifications until settled with answered_here or released on timeout/session end); outcomes (answered, dismissed, closed, expired, withdrawn) arrive at replyTo. inform writes an information-only entry (kind:info, urgency low by default). list shows open entries owned by this chat or routed to it via replyTo. update edits an entry in place (keeping its requestId and prior revisions, editing channel copies where the channel supports updates). replace revises an entry in place with a new ask under the same requestId. close closes an entry with an outcome line. withdraw takes an entry off. answered_here records an operator answer given in chat (for held entries, requires the operator's own turn in this chat). remind moves a waiting reminder. You can only act on entries this chat created or is the replyTo target of.",
+      "Write inbox entries for the operator and manage the ones this chat owns (up to 20 open per chat). ask creates an entry awaiting a reply at urgency normal (default), urgent (requires a one-line reason), or low, with optional tagline, body ({ markdown?, uiIds? }, max 64 KB JSON), priority (high/normal/low), replyTo session, people contact ids, options ({ label, effect?, icon?, colour? } — icons from Lucide e.g. rocket, check, eye-off, trash-2; colour sparingly from neutral/brand/success/warning/danger/info), free tags, and hold: true when asked live in chat (kept hidden from the inbox and notifications until settled with answered_here or released on timeout/session end); outcomes (answered, dismissed, closed, expired, withdrawn) arrive at replyTo. inform writes an information-only entry (kind:info, urgency low by default). list shows open entries owned by this chat or routed to it via replyTo, in short: leftOut names the fields an entry has that are not shown, and list with its requestId returns that entry whole. A context, body or options given to update replaces the old one entirely, so read the entry whole before correcting part of it. update edits an entry in place (keeping its requestId and prior revisions, editing channel copies where the channel supports updates). replace revises an entry in place with a new ask under the same requestId. close closes an entry with an outcome line. withdraw takes an entry off. answered_here records an operator answer given in chat (for held entries, requires the operator's own turn in this chat). remind moves a waiting reminder. You can only act on entries this chat created or is the replyTo target of.",
     parameters: QuestionsInput,
     async execute(_id: string, params: Record<string, unknown>) {
       const input = params as Input;
@@ -314,6 +322,12 @@ export function createQuestionsTool(
         if (verdict.stripConfirmReason) {
           effectiveInput = { ...input, reason: undefined };
         }
+      }
+      if (action === "answered_here" && shareMemberWordsInTurn(options?.sessionId)) {
+        return fail(SHARE_MEMBER_IN_TURN.code, SHARE_MEMBER_IN_TURN.message);
+      }
+      if (action === "answered_here" && shareWakeWithoutOperatorWords(options?.sessionId)) {
+        return fail(SHARE_WAKE_TURN.code, SHARE_WAKE_TURN.message);
       }
       const workspaceCaller: WorkspaceCallerContext = caller ?? { agentId: resolvedAgent, sessionKey: callerSession };
       return await run(
@@ -387,8 +401,14 @@ async function run(
           })
         : failure(informed);
     }
-    case "list":
-      return ok({ questions: listOwnEntries(sessionKey).map(summary) });
+    case "list": {
+      const entries = listOwnEntries(sessionKey);
+      if (!requestId) {
+        return ok({ questions: entries.map(summary) });
+      }
+      const entry = entries.find((candidate) => candidate.id === requestId);
+      return entry ? ok({ questions: [wholeEntry(entry)] }) : fail("not_found");
+    }
     case "update": {
       const bodyCheck =
         input.body !== undefined ? validateInboxBody(input.body) : { ok: true as const, value: undefined };
@@ -519,10 +539,28 @@ function optional<K extends string>(key: K, value: number | undefined): { [P in 
   return (value === undefined ? {} : { [key]: value }) as { [P in K]?: number };
 }
 
+/** What an entry says beyond its `summary`, for the fields it has. */
+function entryDetail(request: OperatorRequest) {
+  return {
+    ...(request.context ? { context: request.context } : {}),
+    ...(request.body ? { body: request.body } : {}),
+    ...(request.options && request.options.length > 0 ? { options: request.options } : {}),
+    ...(request.optionMeta ? { optionMeta: request.optionMeta } : {}),
+    ...(request.recommendation ? { recommendation: request.recommendation } : {}),
+  };
+}
+
+/** One entry as the operator was shown it, for `list` with its `requestId`: what a correction has to start from. */
+function wholeEntry(request: OperatorRequest) {
+  const { leftOut: _leftOut, ...shown } = summary(request);
+  return { ...shown, ...entryDetail(request) };
+}
+
 /** One open question, or an unread information entry (`kind: "info"`), as `list` shows it. */
 function summary(request: OperatorRequest) {
   const waitingForReminder = Boolean(request.remindAt) && !request.escalatedAt;
   const freeTags = extractFreeFormNotificationTags(request.tags);
+  const leftOut = Object.keys(entryDetail(request));
   return {
     requestId: request.id,
     ...(extractNotificationKindFromTags(request.tags) === "info" ? { kind: "info" } : {}),
@@ -540,6 +578,7 @@ function summary(request: OperatorRequest) {
     ...(waitingForReminder ? { remindAt: request.remindAt } : {}),
     ...(request.deadline ? { expiresAt: request.deadline } : {}),
     askedAt: request.createdAt,
+    ...(leftOut.length > 0 ? { leftOut } : {}),
   };
 }
 

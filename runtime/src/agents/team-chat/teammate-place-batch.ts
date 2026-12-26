@@ -74,7 +74,7 @@ export async function runningCheck(now = Date.now()): Promise<(sessionKey: strin
       run.cleanupHandled !== true &&
       now - run.endedAt < RESULT_ON_ITS_WAY_MS;
     return (
-      Boolean(sessionId && isEmbeddedPiRunActive(sessionId)) ||
+      Boolean(sessionId && isEmbeddedPiRunActive(sessionId, { orWaiting: true })) ||
       isSessionRunQueued({ sessionKey, ...(sessionId ? { sessionId } : {}) }) ||
       isSubagentSessionRunActive(sessionKey) ||
       resultOnItsWay ||

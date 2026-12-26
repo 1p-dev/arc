@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import WebSocket from "ws";
 import { VOICE_TUNNEL_CAPABILITY_VOICE_RESUME } from "../canon/voice-speech-models.js";
-import { ROUTING_SURFACE_HEADER, pickWireHeaders } from "../canon/wire-headers.js";
+import { ROUTING_SURFACE_HEADER, VOICE_TUNNEL_REQUEST_HEADER, pickWireHeaders } from "../canon/wire-headers.js";
 /**
  * The runtime's end of the shared voice-bot tunnel.
  *
@@ -14,6 +14,7 @@ import { ROUTING_SURFACE_HEADER, pickWireHeaders } from "../canon/wire-headers.j
  * calls through the same registry the `voice.*` RPCs use. A `cancel` stops one
  * model request when the caller interrupts its reply (`tunnel-requests.ts`).
  */
+import { shortenOwnerFailureIn } from "../sessions/owner-failure-text.js";
 import { textFromUnknown } from "../shared/unknown-text.js";
 import { keepVoiceCallLanguage } from "./call-language.js";
 import { voiceCallTurnContext } from "./call-turn-context.js";
@@ -21,6 +22,7 @@ import { setAgentVoiceConfig } from "./config.js";
 import { liveCallUse, resolveVoiceCallConnections, voiceCallKeys } from "./connection.js";
 import { runFastVoiceTool } from "./fast-voice-tools.js";
 import { deriveGatewayIdFromCredential, deriveVoiceBotCredential, signVoiceStart } from "./gateway-identity.js";
+import { TELEPHONY_TRANSPORT } from "./live-session-origin.js";
 import { queueRealtimeVoiceTranscript } from "./realtime-transcript.js";
 import {
   acknowledgeVoiceSessionPreparation,
@@ -31,6 +33,7 @@ import {
   recordVoiceCallEnded,
   startVoiceSession,
 } from "./sessions.js";
+import { beginVoiceTunnelRequest } from "./tunnel-request-marks.js";
 import { TunnelRequestsInFlight } from "./tunnel-requests.js";
 
 type Logger = {
@@ -335,6 +338,9 @@ export class VoiceTunnelClient {
     // Model Router: voice-tunnel requests are live calls -- route them via
     // the "voice" surface (latency-sensitive chains, post-call revert).
     headers[ROUTING_SURFACE_HEADER] = "voice";
+    // This process's own mark for the request (`tunnel-request-marks.ts`), set last so a peer's header cannot stand in.
+    const tunnelMark = beginVoiceTunnelRequest();
+    headers[VOICE_TUNNEL_REQUEST_HEADER] = tunnelMark.mark;
 
     // Aborted by the voice-bot's cancel (tunnel-requests.ts). That is the
     // expected end of a reply the caller interrupted: nothing more is sent for
@@ -388,6 +394,7 @@ export class VoiceTunnelClient {
       }
       throw err;
     } finally {
+      tunnelMark.end();
       this.requestsInFlight.settle(correlationId, request);
     }
   }
@@ -401,8 +408,14 @@ export class VoiceTunnelClient {
 
     if (action === "start") {
       // Same call-start bookkeeping as the voice.session.start RPC: a start
-      // against a registered sessionKey is a reconnect, not a new call.
-      const preexistingCall = body?.sessionKey ? getVoiceSession({ sessionKey: body.sessionKey }) : undefined;
+      // against a registered sessionKey or callId is a reconnect, not a new call.
+      const namedSessionKey = typeof body?.sessionKey === "string" ? body.sessionKey.trim() : "";
+      const namedCallId = typeof body?.callId === "string" ? body.callId.trim() : "";
+      const preexistingCall = namedSessionKey
+        ? getVoiceSession({ sessionKey: namedSessionKey })
+        : namedCallId
+          ? getVoiceSession({ callId: namedCallId })
+          : undefined;
       // Resolve the selected providers before mutating the live-call registry.
       // Otherwise an invalid direct/control start leaves voice mode stuck on
       // even though the voice-bot never received a usable session.
@@ -438,10 +451,15 @@ export class VoiceTunnelClient {
         startedByOrigin: _peerStartedBy,
         startedByOperatorId: _peerStartedByOperatorId,
         startedOnNewRow: _peerStartedOnNewRow,
+        // A call's metadata is the gateway's and the phone code's: a peer's start keeps the live record's.
+        metadata: _peerMetadata,
+        transport: peerTransport,
         ...peerBody
       } = body ?? {};
       const session = startVoiceSession({
         ...peerBody,
+        // A phone call starts on its phone line, never from the voice bot; a live call keeps its own transport.
+        ...(String(peerTransport ?? "").trim() === TELEPHONY_TRANSPORT ? {} : { transport: peerTransport }),
         instanceIdRequired: supportsPreparationAck,
         // This voice-bot asks for a cut-off reply's rest itself (voice-resume.ts); never on a Fast voice call.
         voiceResume:
@@ -593,11 +611,13 @@ export class VoiceTunnelClient {
   }
 
   private sendResponse(correlationId: string, status: number, body: any): void {
+    // The voice bot is not the owner: a model failure's full reason stays here.
+    const told = shortenOwnerFailureIn(body);
     this.send({
       type: "response",
       id: correlationId,
       status,
-      body: typeof body === "string" ? body : JSON.stringify(body),
+      body: typeof told === "string" ? told : JSON.stringify(told),
     });
   }
 

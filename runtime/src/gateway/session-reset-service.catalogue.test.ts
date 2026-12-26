@@ -33,11 +33,12 @@ vi.mock("../acp/control-plane/manager.js", async (importOriginal) => ({
   getAcpSessionManager: () => acp,
 }));
 
+import { setInheritedOperatorPoolProver } from "../agents/routing/session-pool-rule.js";
 import { createSessionsAdoptTool } from "../agents/tools/sessions/session-recovery.js";
 import { sessionIndexOnStart } from "../chat-catalog/session-index.js";
 import { closeChatCatalogDbForTests, getChatCatalogDb, setChatCatalogDbPathForTests } from "../chat-catalog/store.js";
 import { clearConfigCache } from "../config/config.js";
-import { SessionStore } from "../config/sessions.js";
+import { SessionStore, type SessionEntry } from "../config/sessions.js";
 import { closeSessionsDb, setSessionsDbPathForTests } from "../config/sessions/sessions-db.js";
 import { createEndpoint, getEndpointById } from "../infra/webhook-endpoints.js";
 import { closeOrchestrationDb, setOrchestrationDbPathForTests } from "../player-one-db/orchestration-store.js";
@@ -315,21 +316,118 @@ describe("a reset harness chat's account pin", () => {
     expect(stickyAccountOf("ak_other_session", "anthropic")).toBe("anthropic:d2");
   });
 
-  it("drops poolInheritedFromOperator alongside poolId and poolAssignedBy across performGatewaySessionReset", async () => {
-    const first = await startHarnessChat(HARNESS_CHAT);
+  it.each([
+    {
+      what: "it inherited from the operator's pick",
+      pool: { poolAssignedBy: "inherited", poolInheritedFromOperator: true },
+    },
+    { what: "it inherited, with when", pool: { poolAssignedBy: "inherited", poolInheritedAt: 5, importedAt: 4 } },
+    { what: "an agent set", pool: { poolAssignedBy: "agent" } },
+    { what: "nobody is recorded as having set", pool: {} },
+  ] as Array<{ what: string; pool: Partial<SessionEntry> }>)("keeps a pool $what, as it was set", async ({ pool }) => {
+    await startHarnessChat(HARNESS_CHAT);
+    const { storePath } = loadSessionEntry(HARNESS_CHAT);
+    const before = { poolId: "pool-client", ...pool };
+    await SessionStore.update(storePath, HARNESS_CHAT, async () => before);
+
+    await reset(HARNESS_CHAT);
+    const after = loadSessionEntry(HARNESS_CHAT).entry;
+    expect(after).toMatchObject(before);
+    expect(after?.poolAssignedBy).toBe(pool.poolAssignedBy);
+    expect(after?.poolInheritedFromOperator).toBe(pool.poolInheritedFromOperator);
+  });
+
+  it.each([
+    {
+      what: "writes down that an inherited pool was the operator's choice",
+      proof: { kind: "proven" as const },
+      mark: true,
+    },
+    {
+      what: "leaves an inherited pool nobody can vouch for unmarked",
+      proof: { kind: "unproven" as const, cause: "parent_gone" as const },
+      mark: undefined,
+    },
+  ])("$what, before the chat that started this one is no longer named", async ({ proof, mark }) => {
+    const child = "agent:main:chat:inherited-pool-reset";
+    await ensureAppendableSession(child);
+    const { storePath } = loadSessionEntry(child);
+    await SessionStore.update(storePath, child, async () => ({
+      poolId: "pool-client",
+      poolAssignedBy: "inherited" as const,
+      spawnedBy: "agent:main:chat:starter",
+    }));
+    const prove = vi.fn(() => proof);
+    setInheritedOperatorPoolProver({ prove });
+    try {
+      await reset(child);
+    } finally {
+      setInheritedOperatorPoolProver(undefined);
+    }
+
+    expect(prove).toHaveBeenCalledWith(
+      expect.objectContaining({ spawnedBy: "agent:main:chat:starter" }),
+      // A cached proof may be out of date, and this one is stored for good.
+      { fresh: true },
+    );
+    const after = loadSessionEntry(child).entry;
+    expect(after).toMatchObject({ poolId: "pool-client", poolAssignedBy: "inherited" });
+    expect(after?.poolInheritedFromOperator).toBe(mark);
+  });
+
+  it("keeps the pool a person picked for the chat, and whether it covers the chats it starts", async () => {
+    await startHarnessChat(HARNESS_CHAT);
+    const { storePath } = loadSessionEntry(HARNESS_CHAT);
+    const picked = { poolId: "pool-client", poolAssignedBy: "operator" as const, poolCoversChildren: false };
+    await SessionStore.update(storePath, HARNESS_CHAT, async () => picked);
+
+    await reset(HARNESS_CHAT);
+    expect(loadSessionEntry(HARNESS_CHAT).entry).toMatchObject(picked);
+  });
+
+  it.each([
+    {
+      what: "beside its model",
+      picked: {
+        providerOverride: "anthropic",
+        modelOverride: "claude-opus-5-5",
+        authProfileOverride: "anthropic:work",
+        authProfileOverrideSource: "user" as const,
+      },
+    },
+    {
+      what: "in its model",
+      picked: { providerOverride: "anthropic", modelOverride: "claude-opus-5-5@anthropic:work" },
+    },
+  ])("keeps the account a person picked for the chat, written $what", async ({ picked }) => {
+    await startHarnessChat(HARNESS_CHAT);
+    const { storePath } = loadSessionEntry(HARNESS_CHAT);
+    await SessionStore.update(storePath, HARNESS_CHAT, async () => picked);
+
+    await reset(HARNESS_CHAT);
+    expect(loadSessionEntry(HARNESS_CHAT).entry).toMatchObject(picked);
+  });
+
+  it.each([
+    { what: "Arc placed the chat on", chosen: { authProfileOverrideSource: "auto" as const } },
+    {
+      what: "an agent named",
+      chosen: { authProfileOverrideSource: "user" as const, modelInitiatedBy: "agent" as const },
+    },
+  ])("drops an account $what", async ({ chosen }) => {
+    await startHarnessChat(HARNESS_CHAT);
     const { storePath } = loadSessionEntry(HARNESS_CHAT);
     await SessionStore.update(storePath, HARNESS_CHAT, async () => ({
-      poolId: "pool-client",
-      poolAssignedBy: "inherited",
-      poolInheritedFromOperator: true,
+      providerOverride: "anthropic",
+      modelOverride: "claude-opus-5-5",
+      authProfileOverride: "anthropic:work",
+      ...chosen,
     }));
 
-    const next = await reset(HARNESS_CHAT);
-    expect(next).not.toBe(first);
+    await reset(HARNESS_CHAT);
     const after = loadSessionEntry(HARNESS_CHAT).entry;
-    expect(after?.poolId).toBeUndefined();
-    expect(after?.poolAssignedBy).toBeUndefined();
-    expect(after?.poolInheritedFromOperator).toBeUndefined();
+    expect(after?.authProfileOverride).toBeUndefined();
+    expect(after?.modelOverride).toBeUndefined();
   });
 });
 
@@ -416,6 +514,7 @@ describe("session target preservation across reset and repoint", () => {
         sessionKey: HARNESS_CHAT,
         expectedSessionId: first,
         target,
+        harnessChosenBy: { by: "you" },
         storePath,
       }),
     ).toEqual({ ok: true, target, created: true });
@@ -424,6 +523,7 @@ describe("session target preservation across reset and repoint", () => {
     expect(next).not.toBe(first);
     const after = loadSessionEntry(HARNESS_CHAT).entry;
     expect(after?.sessionTarget).toEqual(target);
+    expect(after?.harnessChosenBy).toEqual({ by: "you" });
     expect(after?.acp?.agent).toBe("claude");
 
     // Late writer holding the pre-reset sessionId is still refused by CAS.

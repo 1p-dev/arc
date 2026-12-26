@@ -17,6 +17,7 @@
  */
 
 import fs from "node:fs/promises";
+import { filterTranscriptMessageForNonOwner } from "../sessions/owner-failure-redaction.js";
 import { readTranscriptFile } from "../sessions/transcript-file.js";
 import { readDisplayedMidTurnText } from "../sessions/transcript-records.js";
 import { readTranscriptTailBranch, type TranscriptBranchReader } from "../sessions/transcript-tail-branch.js";
@@ -36,16 +37,28 @@ function asRecord(value: unknown): TranscriptRecord | undefined {
 }
 
 /** What a transcript record said, as a stored message, or undefined. A mid-turn message is the operator's. */
-function saidMessage(record: TranscriptRecord): unknown {
+function saidMessage(record: TranscriptRecord, ownerVisibility: boolean): unknown {
   if (record.type === "message") {
-    return chatMessageForVoice(record.message) ? record.message : undefined;
+    let message = record.message;
+    if (!ownerVisibility) {
+      const filtered = filterTranscriptMessageForNonOwner(message);
+      if (filtered.drop) {
+        return undefined;
+      }
+      message = filtered.message;
+    }
+    return chatMessageForVoice(message) ? message : undefined;
   }
   const midTurn = readDisplayedMidTurnText(record);
   return midTurn ? { role: "user", content: midTurn } : undefined;
 }
 
 /** The said messages (oldest first) and the latest compaction summary, from records newest first. */
-export function collectRecentChat(newestFirst: Iterable<unknown>): { messages: unknown[]; summary?: string } {
+export function collectRecentChat(
+  newestFirst: Iterable<unknown>,
+  opts?: { ownerVisibility?: boolean },
+): { messages: unknown[]; summary?: string } {
+  const ownerVisibility = opts?.ownerVisibility !== false;
   const messages: unknown[] = [];
   let summary: string | undefined;
   let walked = 0;
@@ -57,7 +70,7 @@ export function collectRecentChat(newestFirst: Iterable<unknown>): { messages: u
         summary = record.summary;
       }
     } else if (record && messages.length < RECENT_CHAT_MESSAGES) {
-      const said = saidMessage(record);
+      const said = saidMessage(record, ownerVisibility);
       if (said) {
         messages.unshift(said);
       }
@@ -118,12 +131,18 @@ function activePathNewestFirst(records: readonly TranscriptRecord[]): Transcript
 }
 
 /** The chat's recent said messages and latest compaction summary, from a whole transcript's text. */
-export function recentChatFromTranscript(text: string): { messages: unknown[]; summary?: string } {
-  return collectRecentChat(activePathNewestFirst(parseRecords(text)));
+export function recentChatFromTranscript(
+  text: string,
+  opts?: { ownerVisibility?: boolean },
+): { messages: unknown[]; summary?: string } {
+  return collectRecentChat(activePathNewestFirst(parseRecords(text)), opts);
 }
 
 /** The recent part of the chat behind this session key, or nothing when it has no transcript yet. */
-export async function readRecentChatForVoice(sessionKey: string): Promise<{ messages: unknown[]; summary?: string }> {
+export async function readRecentChatForVoice(
+  sessionKey: string,
+  opts?: { ownerVisibility?: boolean },
+): Promise<{ messages: unknown[]; summary?: string }> {
   try {
     const { storePath, entry } = loadSessionEntry(sessionKey);
     if (!entry?.sessionId) {
@@ -135,13 +154,13 @@ export async function readRecentChatForVoice(sessionKey: string): Promise<{ mess
     }
     const branch = readTranscriptTailBranch({ transcriptPath, maxEntries: MAX_ENTRIES_WALKED });
     if ("reader" in branch) {
-      return collectRecentChat(walkBranch(branch.reader));
+      return collectRecentChat(walkBranch(branch.reader), opts);
     }
     const { size } = await fs.stat(transcriptPath);
     if (size > WHOLE_READ_MAX_BYTES) {
       return { messages: [] };
     }
-    return recentChatFromTranscript(await readTranscriptFile(transcriptPath));
+    return recentChatFromTranscript(await readTranscriptFile(transcriptPath), opts);
   } catch {
     return { messages: [] };
   }

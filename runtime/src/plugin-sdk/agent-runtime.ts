@@ -12,6 +12,7 @@ export * from "../agents/identity.js";
 export * from "../agents/model-auth-markers.js";
 export * from "../agents/model-auth.js";
 export * from "../agents/model-catalog.js";
+export { defaultModelAfterRefusal, recordModelRefusal } from "../agents/model-refusal.js";
 export * from "../agents/model-selection.js";
 export * from "../agents/pi-embedded-block-chunker.js";
 export * from "../agents/pi-embedded-utils.js";

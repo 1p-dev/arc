@@ -1,3 +1,4 @@
+import type { Api, AssistantMessage, Model } from "@earendil-works/pi-ai";
 import type { ProviderAccountTest } from "../agents/providers/account-test/contract.js";
 
 export type MediaUnderstandingKind = "audio.transcription" | "video.description" | "image.description";
@@ -80,6 +81,13 @@ export type VideoDescriptionResult = {
   model?: string;
 };
 
+/** A finished image call: the model as sent, its answer, and the account that served it. */
+export type ImageDescriptionCall = {
+  model: Model<Api>;
+  message: AssistantMessage;
+  profileId?: string;
+};
+
 export type ImageDescriptionRequest = {
   buffer: Buffer;
   fileName: string;
@@ -96,6 +104,11 @@ export type ImageDescriptionRequest = {
   onPurpose?: boolean;
   /** The operator allowed the model, which the list chose: a kept-out account serves it only if it cannot bill. */
   allowed?: boolean;
+  /**
+   * Called with a call the model finished, before its text is read, so the caller can count its usage
+   * (`agents/media-read-usage.ts`). Handed in, so a provider plugin loads none of the accounting.
+   */
+  onFinishedCall?: (call: ImageDescriptionCall) => void;
   agentDir: string;
   cfg: import("../config/config.js").PlayerOneConfig;
   model: string;
@@ -121,6 +134,8 @@ export type ImagesDescriptionRequest = {
   onPurpose?: boolean;
   /** As `ImageDescriptionRequest.allowed`. */
   allowed?: boolean;
+  /** As `ImageDescriptionRequest.onFinishedCall`. */
+  onFinishedCall?: (call: ImageDescriptionCall) => void;
   agentDir: string;
   cfg: import("../config/config.js").PlayerOneConfig;
 };

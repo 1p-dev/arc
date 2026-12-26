@@ -73,7 +73,7 @@ import { isCliProxyProviderRecord, isLinkedRouterProvider } from "../router-pane
 import { isAuthoritativeRouterOperator } from "../router-panel/rpc.js";
 import { forgetRouterPanelSessions } from "../router-panel/signin.js";
 import { invalidateHelloOnboardingCache } from "../server/ws-connection/hello-onboarding-cache.js";
-import { isOwnerOperatorCaller } from "./agent-config-writer.js";
+import { isInternalLoopbackToolCaller, isOwnerOperatorCaller } from "./agent-config-writer.js";
 import {
   accountDependentsGate,
   disconnectGate,
@@ -338,7 +338,7 @@ export function withLastSignInAttempts(
  */
 function signInThrewMessage(stage: "start" | "finish", error: unknown): string {
   const reason = error instanceof Error ? error.message : String(error);
-  return `The sign-in could not ${stage} because of an error in Player One (${reason}). Start the sign-in again.`;
+  return `The sign-in could not ${stage} because of an error in Arc (${reason}). Start the sign-in again.`;
 }
 
 /**
@@ -700,7 +700,15 @@ export const onboardHandlers: GatewayRequestHandlers = {
    * more than one account is connected; provider-only stays valid while there
    * is exactly one, which is the compatibility the UI relies on.
    */
-  "onboard.oauth.refresh": async ({ params, respond, context }) => {
+  "onboard.oauth.refresh": async ({ params, respond, context, client }) => {
+    if (client && !isOwnerOperatorCaller(client)) {
+      respond(
+        false,
+        undefined,
+        errorShape(ErrorCodes.INVALID_REQUEST, "Only an owner connection may refresh OAuth credentials."),
+      );
+      return;
+    }
     try {
       const input = params as { provider?: unknown; profileId?: unknown; profileName?: unknown } | undefined;
       const result = await handleOnboardOAuthRefresh({
@@ -738,7 +746,15 @@ export const onboardHandlers: GatewayRequestHandlers = {
    * account already connected is a failure with its own code,
    * `onboard_oauth_other_account`, whose message names both accounts.
    */
-  "onboard.oauth.callback": async ({ params, respond, context }) => {
+  "onboard.oauth.callback": async ({ params, respond, context, client }) => {
+    if (!isOwnerOperatorCaller(client)) {
+      respond(
+        false,
+        undefined,
+        errorShape(ErrorCodes.INVALID_REQUEST, "Only the operator can complete a browser sign-in."),
+      );
+      return;
+    }
     try {
       const input = params as { sessionId?: unknown; callbackUrl?: unknown; profileId?: unknown } | undefined;
       const result = await handleOnboardOAuthCallback({
@@ -789,6 +805,14 @@ export const onboardHandlers: GatewayRequestHandlers = {
    * pending-session map because it is a global singleton; see oauth-start.ts.
    */
   "onboard.oauth.start": async ({ params, respond, context, client }) => {
+    if (client && !isOwnerOperatorCaller(client) && !isInternalLoopbackToolCaller(client)) {
+      respond(
+        false,
+        undefined,
+        errorShape(ErrorCodes.INVALID_REQUEST, "Only an owner connection may start OAuth sign-in."),
+      );
+      return;
+    }
     try {
       const input = params as { provider?: unknown; profileId?: unknown } | undefined;
       const provider = typeof input?.provider === "string" ? input.provider.trim() : "";
@@ -819,11 +843,18 @@ export const onboardHandlers: GatewayRequestHandlers = {
         return;
       }
       if (deviceSignIn) {
+        const rawRunId =
+          client?.internal?.allowCronCreatedBy && params && typeof params === "object"
+            ? (params as { agentRunId?: unknown }).agentRunId
+            : undefined;
+        const runId = typeof rawRunId === "string" && rawRunId.trim() ? rawRunId.trim() : undefined;
         await startProviderDeviceSignIn({
           provider,
           deviceSignIn,
           profileId: input?.profileId,
           starter: deviceSignInStarter(client, params),
+          isOperator: isOwnerOperatorCaller(client),
+          ...(runId ? { runId } : {}),
           respond,
           log: context.logGateway,
           onAccountChanged: () => broadcastProviderAuthChanged(context),

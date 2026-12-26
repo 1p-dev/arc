@@ -10,6 +10,8 @@ export type PerplexityEmbeddingClient = {
   ssrfPolicy?: SsrFPolicy;
   fetchFn?: typeof fetch;
   model: string;
+  /** The id the request sends, when it is not `model`: a router's own spelling of it (`a1/<model>`). */
+  wireModelId?: string;
 };
 
 const PERPLEXITY_API_HOST = "api.perplexity.ai";
@@ -57,7 +59,10 @@ export function createPerplexityEmbeddingProvider(
     if (input.length === 0) {
       return [];
     }
-    const body: { model: string; input: string[]; encoding_format?: "base64_int8" } = { model: client.model, input };
+    const body: { model: string; input: string[]; encoding_format?: "base64_int8" } = {
+      model: client.wireModelId ?? client.model,
+      input,
+    };
     if (int8) {
       body.encoding_format = "base64_int8";
     }
@@ -93,7 +98,14 @@ export function resolvePerplexityEmbeddingClient(
   options: EmbeddingProviderOptions,
   connection: EmbeddingConnection,
 ): PerplexityEmbeddingClient {
-  const { baseUrl, headers, ssrfPolicy, fetchFn } = remoteEmbeddingBearerClient(connection);
-  const model = connection.wireModelId ?? normalizePerplexityModel(options.model);
-  return { baseUrl, headers, ssrfPolicy, ...(fetchFn ? { fetchFn } : {}), model };
+  const { baseUrl, headers, ssrfPolicy, fetchFn, wireModelId } = remoteEmbeddingBearerClient(connection);
+  const model = normalizePerplexityModel(options.model);
+  return {
+    baseUrl,
+    headers,
+    ssrfPolicy,
+    ...(fetchFn ? { fetchFn } : {}),
+    model,
+    ...(wireModelId ? { wireModelId } : {}),
+  };
 }

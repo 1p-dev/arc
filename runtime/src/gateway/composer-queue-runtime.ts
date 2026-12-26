@@ -38,6 +38,9 @@ export type GatewayComposerQueueService = {
     steerProvenance?: InputProvenance;
     /** The operator's own connection wrote the text (`StoredSessionInputPayload.operatorConnection`). */
     operatorConnection?: true;
+    gatewayClientScopes?: string[];
+    /** The card's door accepted the row's `uiResponse` (`StoredSessionInputPayload.cardPressAccepted`). */
+    cardPressAccepted?: true;
     composerAuthor?: ComposerRowAuthor;
   }): {
     status: "queued" | "duplicate" | "processed" | "dropped";
@@ -65,6 +68,7 @@ export type GatewayComposerQueueService = {
     steerProvenance?: InputProvenance;
     /** The operator's own connection wrote the text (`StoredSessionInputPayload.operatorConnection`). */
     operatorConnection?: true;
+    gatewayClientScopes?: string[];
     keepsPoolStamp?: true;
     keepsModelStamp?: true;
     editor: ComposerRowEditor;
@@ -72,7 +76,7 @@ export type GatewayComposerQueueService = {
     | { ok: true; item: ServerComposerQueueItem; queue: QueueSnapshot }
     | {
         ok: false;
-        reason: "started" | "read" | "processed" | "dropped" | "missing" | "not_author";
+        reason: "started" | "read" | "processed" | "dropped" | "missing" | "not_author" | "card_answer";
         queue: QueueSnapshot;
       };
   removeComposerItem(params: { sessionKey: string; idempotencyKey: string; editor: ComposerRowEditor }): Promise<
@@ -96,11 +100,21 @@ export type GatewayComposerQueueService = {
     keptNotAuthorCount: number;
     queue: QueueSnapshot;
   };
-  pauseComposerQueue(params: { sessionKey: string; pauseReason?: ComposerQueuePauseReason; revertUnread?: boolean }): {
+  pauseComposerQueue(params: {
+    sessionKey: string;
+    pauseReason?: ComposerQueuePauseReason;
+    revertUnread?: boolean;
+    /** The queue goes on in the same step: nobody is shown the pause. */
+    unannounced?: boolean;
+  }): {
     ok: true;
     queue: QueueSnapshot;
   };
-  resumeComposerQueue(params: { sessionKey: string }): { ok: true; queue: QueueSnapshot };
+  resumeComposerQueue(params: {
+    sessionKey: string;
+    /** A message that failed stays held: a Stop is no *Try again*. */
+    keepFailed?: boolean;
+  }): { ok: true; queue: QueueSnapshot };
   reorderComposerQueue(params: { sessionKey: string; orderedIds: readonly string[]; editor: ComposerRowEditor }): {
     ok: true;
     queue: QueueSnapshot;

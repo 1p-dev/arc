@@ -47,6 +47,16 @@ vi.mock("./harness-pool/translated.js", () => ({
   servedFromHarnessList: async ({ resolved: model }: { resolved: unknown }) => model,
 }));
 
+vi.mock("../agents/auth-profiles.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../agents/auth-profiles.js")>()),
+  ensureAuthProfileStore: () => ({
+    version: 1,
+    profiles: { "anthropic:plan": { type: "oauth", provider: "anthropic", expires: 0 } },
+  }),
+}));
+// What a failure does to the account's health is `protocol-proxy-account-health.ts`'s own.
+vi.mock("./protocol-proxy-account-health.js", () => ({ reportTranslatedProxyFailure: vi.fn(async () => {}) }));
+
 const rawModel: Model<"openai-completions"> = {
   provider: "test-provider",
   id: "test-model",
@@ -268,6 +278,72 @@ describe("raw OpenAI protocol translation", () => {
     };
     expect(body.choices[0]?.message.tool_calls).toHaveLength(2);
     expect(body.choices[0]?.finish_reason).toBe("tool_calls");
+  });
+
+  describe("a custom tool, as GitHub Copilot CLI sends apply_patch to a GPT model", () => {
+    const patch = "*** Begin Patch\n*** Add File: a.txt\n+hi\n*** End Patch\n";
+    const customCall = { id: "call_1", type: "custom", custom: { name: "apply_patch", input: patch } };
+    const request = {
+      model: resolved.id,
+      messages: [{ role: "user", content: "add a.txt" }],
+      tools: [
+        { type: "custom", custom: { name: "apply_patch", description: "Edits files", format: { type: "text" } } },
+      ],
+    };
+    const answer = assistant([{ type: "toolCall", id: "call_1", name: "apply_patch", arguments: { input: patch } }]);
+    const sentContext = () => (inference.run.mock.calls[0]?.[0] as { context: Context } | undefined)?.context;
+
+    it("reaches the model as a function, and its call returns as a custom call", async () => {
+      inference.run.mockReturnValue(eventStream({ result: answer }));
+      const { res } = await runChat(request);
+
+      expect(res.statusCode).toBe(200);
+      expect(sentContext()?.tools).toMatchObject([{ name: "apply_patch", parameters: { required: ["input"] } }]);
+      const body = JSON.parse(res.bodyText()) as { choices: Array<{ message: { tool_calls: unknown[] } }> };
+      expect(body.choices[0]?.message.tool_calls).toEqual([customCall]);
+    });
+
+    it("returns the custom call when streaming too", async () => {
+      inference.run.mockReturnValue(
+        eventStream({
+          events: [
+            {
+              type: "toolcall_end",
+              contentIndex: 0,
+              toolCall: answer.content[0] as Extract<AssistantMessage["content"][number], { type: "toolCall" }>,
+              partial: answer,
+            },
+            { type: "done", reason: "toolUse", message: answer },
+          ],
+        }),
+      );
+      const { res } = await runChat({ ...request, stream: true });
+
+      const calls = parseSseData(res.bodyText()).flatMap((event) =>
+        (event.choices as Array<{ delta?: { tool_calls?: unknown[] } }>).flatMap(
+          (choice) => choice.delta?.tool_calls ?? [],
+        ),
+      );
+      expect(calls).toEqual([{ index: 0, ...customCall }]);
+    });
+
+    it("carries the call and its output in the next request", async () => {
+      inference.run.mockReturnValue(eventStream({}));
+      const { res } = await runChat({
+        ...request,
+        messages: [
+          ...request.messages,
+          { role: "assistant", content: null, tool_calls: [customCall] },
+          { role: "tool", tool_call_id: "call_1", content: "Added 1 file" },
+        ],
+      });
+
+      expect(res.statusCode).toBe(200);
+      expect(sentContext()?.messages.slice(1)).toMatchObject([
+        { role: "assistant", content: [{ type: "toolCall", name: "apply_patch", arguments: { input: patch } }] },
+        { role: "toolResult", toolCallId: "call_1", toolName: "apply_patch" },
+      ]);
+    });
   });
 
   it("rejects remote Chat images before provider dispatch", async () => {
@@ -806,6 +882,34 @@ describe("raw proxy spend attribution", () => {
         day: expect.objectContaining({ calls: 1, inputTokens: 7, outputTokens: 3 }),
       }),
     ]);
+  });
+
+  it("records Anthropic's refusal of a Claude sign-in by its code, and answers as for any other 400", async () => {
+    const model = "anthropic/claude-opus-5-5";
+    inference.resolve.mockResolvedValue({
+      ...resolved,
+      id: model,
+      model: { ...rawModel, provider: "anthropic", id: "claude-opus-5-5" },
+      profileId: "anthropic:plan",
+    });
+    const answersTo = async (words: string) => {
+      const error = Object.assign(new Error(words), { status: 400 });
+      inference.run.mockReturnValue(eventStream({ error }));
+      const chat = await runChat({ model, messages: [{ role: "user", content: "hi" }] }, undefined, key);
+      const responses = await runResponses({ model, input: "hi" }, key);
+      return [chat.res, responses.res].map((res) => ({ status: res.statusCode, body: JSON.parse(res.bodyText()) }));
+    };
+    const refused = await answersTo("Third-party apps now draw from your extra usage, not your plan limits.");
+    const { summarizeUsageEventOutcomes } = await import("./usage-db/store.js");
+    expect(summarizeUsageEventOutcomes({ source: "proxy-call" })).toMatchObject({
+      error: 2,
+      lastError: { upstreamStatus: 400, errorReason: "claude_sign_in_extra_usage" },
+    });
+    expect(refused[0]).toEqual({
+      status: 502,
+      body: { error: { message: "Upstream inference failed.", type: "api_error" } },
+    });
+    expect(refused).toEqual(await answersTo("max_tokens is too large"));
   });
 
   it("records a streamed chat call exactly once", async () => {

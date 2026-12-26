@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { PlayerOneConfig, PluginRuntime, RuntimeEnv } from "../../runtime-api.js";
+import { dispatchReplyFromConfigWithSettledDispatcher } from "../../runtime-api.js";
 import type { MSTeamsMessageHandlerDeps } from "../monitor-handler.js";
 import { setMSTeamsRuntime } from "../runtime.js";
 import { createMSTeamsMessageHandler } from "./message-handler.js";
@@ -126,6 +127,16 @@ describe("an allowed Teams message on its way to the agent", () => {
     dispatched.calls.length = 0;
     replyDispatcher.calls.length = 0;
     inboundMedia.result = { media: [], notReceived: [] };
+  });
+
+  it("answers with one fixed sentence when the message could not be handled", async () => {
+    vi.mocked(dispatchReplyFromConfigWithSettledDispatcher).mockRejectedValueOnce(new Error("boom"));
+    const { deps } = createDeps(OPEN_DMS);
+    const context = dmActivity("hello");
+    await createMSTeamsMessageHandler(deps)(context as never);
+    expect(context.sendActivity).toHaveBeenCalledExactlyOnceWith(
+      "Sorry, I can't answer right now. Please try again later.",
+    );
   });
 
   it("queues no system event of its own: the turn carries the message once, as the sender's", async () => {

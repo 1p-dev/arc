@@ -19,15 +19,18 @@
  * - four sets from one member on their way at once, then `busy`.
  *
  * The verdict back to the sender is the wake's prediction: `taken_up` when a
- * turn will take it in (Always, or a turn running), else `waiting`.
+ * turn will take it in (Always, or a running turn that takes a member's input
+ * now), else `waiting`. The answer stays on the send's row, so the same send
+ * announced again hears it again, whatever has moved here since.
  */
 
 import fs from "node:fs/promises";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { workspaceGet } from "../../workspaces/manager.js";
 import type { ShareSendAnnouncedAnswer } from "../files-hooks.js";
+import { SHARE_MEMBER_INPUT } from "../member-input.js";
 import { shareCopyPath } from "../paths.js";
-import { insertReceivedSend, updateShareSend } from "../sends.js";
+import { insertReceivedSend, readAnnounceAnswer, updateShareSend } from "../sends.js";
 import { findShareDocumentByName, insertMemberShareDocument, listShareDocuments } from "../store-documents.js";
 import type { ShareRecord, ShareRosterMember } from "../store-rows.js";
 import { SHARE_DOCUMENT_MAX_BYTES, SHARE_MAX_DOCUMENTS, type ShareWireRefusal } from "../types.js";
@@ -37,6 +40,7 @@ import { writeShareChatChain } from "./budget-store.js";
 import { shareFilesConsumer } from "./consumer-instance.js";
 import { shareFilesDeps } from "./deps.js";
 import { encodeShareFilesDestination, resolveShareFilesLanding } from "./destination.js";
+import { recordShareNoteTurnStart } from "./running-turn.js";
 import { instanceIncomingBytes, openInboundSends, shareIncomingBytes } from "./sends-queries.js";
 import { readShareAlways } from "./wake-cards.js";
 
@@ -144,7 +148,8 @@ async function writeRefusalEntry(
   send: DeclaredShareSend,
   capNote: string,
 ) {
-  if (!share.localSessionKey) {
+  const sessionKey = share.localSessionKey;
+  if (!sessionKey) {
     return;
   }
   const entry = composeShareAnnouncementEntry({
@@ -168,18 +173,23 @@ async function writeRefusalEntry(
   // the lane append, where the member route's answer waited behind that turn
   // (private-repo/1p/plans/shared-documents/details/build-log.md, "### live-fixes", Left). The member
   // route's per-key limit bounds how often this can land.
-  await shareFilesDeps()
-    .deliverPassive({ sessionKey: share.localSessionKey, ...entry }, async () => true)
+  const deps = shareFilesDeps();
+  await deps
+    .deliverPassive({ sessionKey, ...entry }, () => deps.reserveJoin(sessionKey, sender.keyId), {
+      ...SHARE_MEMBER_INPUT,
+      afterWrite: () => recordShareNoteTurnStart(sessionKey),
+    })
     .catch(() => "skipped" as const);
 }
 
-/** The verdict a sender hears: taken up when a turn will take it in. */
+/** The verdict a sender hears: taken up when the running turn takes a member's input now, or Always wakes the chat. */
 function predictVerdict(share: ShareRecord, sender: ShareRosterMember): "taken_up" | "waiting" {
   const sessionKey = share.localSessionKey;
   if (!sessionKey) {
     return "waiting";
   }
-  return shareFilesDeps().isRunActive(sessionKey) || readShareAlways(sessionKey, share.localId, sender.keyId)
+  return shareFilesDeps().joinsRunningTurn(sessionKey, sender.keyId) ||
+    (readShareAlways(sessionKey, share.localId, sender.keyId) && !shareFilesDeps().isHarnessChat(sessionKey))
     ? "taken_up"
     : "waiting";
 }
@@ -211,6 +221,18 @@ export async function receiveShareSend(
   // AG-2): a co-member claiming it would choose when that turn runs.
   if (send.reason === "join" && !sender.isOwner) {
     return { ok: false, reason: "bad_body" };
+  }
+  const answered = readAnnounceAnswer({
+    shareLocalId: share.localId,
+    senderParticipantId: sender.participantId,
+    sendId: send.sendId,
+    sha256: send.sha256,
+    filename: send.filename,
+  });
+  if (answered) {
+    return answered === "taken_up" || answered === "waiting"
+      ? { ok: true, verdict: answered }
+      : { ok: false, reason: answered };
   }
   const landing = resolveShareFilesLanding(share, sender.participantId, send.sendId);
   if (!consumer || !landing) {
@@ -257,7 +279,7 @@ export async function receiveShareSend(
     return { ok: false, reason: "send_conflict" };
   }
   if (!inserted.inserted) {
-    // A retried announcement of a send already taken: the same answer, nothing new.
+    // Announced again while the first announcement is still being answered: nothing new.
     return { ok: true, verdict: predictVerdict(share, sender) };
   }
   if (documentCheck.adds) {
@@ -276,7 +298,7 @@ export async function receiveShareSend(
       // A send that goes no further lets go of its set id, as a refused accept's does below.
       await updateShareSend(
         { shareLocalId: share.localId, senderParticipantId: sender.participantId, sendId: send.sendId },
-        { state: "refused", stateReason: "name_taken", setId: null },
+        { state: "refused", stateReason: "name_taken", setId: null, announceAnswer: "name_taken" },
         now,
       );
       return { ok: false, reason: "name_taken" };
@@ -299,11 +321,16 @@ export async function receiveShareSend(
     // side holds, under another send id, is refused here, and kept it would
     // answer for that set in place of the send it belongs to (the Opus review
     // of the live fixes, R4).
-    await updateShareSend(key, { state: "failed", stateReason: accepted.reason, setId: null }, now);
+    await updateShareSend(
+      key,
+      { state: "failed", stateReason: accepted.reason, setId: null, announceAnswer: "invalid_offer" },
+      now,
+    );
     log.info(`evt=share-send-not-accepted share=${share.shareId} reason=${accepted.reason}`);
     return { ok: false, reason: "invalid_offer" };
   }
-  await updateShareSend(key, { state: "fetching", setId: accepted.setId }, now);
+  const verdict = predictVerdict(share, sender);
+  await updateShareSend(key, { state: "fetching", setId: accepted.setId, announceAnswer: verdict }, now);
   if (share.localSessionKey) {
     // The latest causal chain to reach this chat, which a send this chat's agent makes in answer advances (L10).
     await writeShareChatChain(share.localSessionKey, send.chain, now);
@@ -312,5 +339,5 @@ export async function receiveShareSend(
     shareId: share.shareId,
     ...(share.localSessionKey ? { sessionKey: share.localSessionKey } : {}),
   });
-  return { ok: true, verdict: predictVerdict(share, sender) };
+  return { ok: true, verdict };
 }

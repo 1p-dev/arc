@@ -18,14 +18,17 @@ import type { TransferOffer, TransferPurpose, TransferStatus } from "../../insta
 import { workspaceCreate } from "../../workspaces/manager.js";
 import { setShareTransportForTests } from "../client.js";
 import { resetShareFilesHooksForTests } from "../files-hooks.js";
+import { recordJoinAskInTransaction } from "../operator-join.js";
 import { memberTag, sendTag, shareTag } from "../paths.js";
 import { ownerShareRow, rosterRow } from "../sharing.test-helpers.js";
 import { insertShareDocumentInTransaction } from "../store-documents.js";
 import type { ShareRecord } from "../store-rows.js";
 import { getShareByLocalId, insertShare, runShareTransaction } from "../store.js";
+import { reserveShareInjectionRow } from "./budget-store.js";
 import { setShareFilesConsumer } from "./consumer-instance.js";
 import { setShareFilesDepsForTests, type ShareFilesDeps } from "./deps.js";
 import { createShareFilesConsumer } from "./transfer-consumer.js";
+import { armShareJoinWakeRow } from "./wake-cards.js";
 
 export const SHARE_AGENT = "share-files-agent";
 export const JAILED_AGENT = "share-files-jailed";
@@ -174,6 +177,8 @@ export type ShareFilesWorld = {
   };
   runActive: { value: boolean };
   paused: { value: boolean };
+  /** The chat runs on a coding harness. */
+  harnessChat: { value: boolean };
   now: { value: number };
   writeFile: (relative: string, text: string) => void;
   dispose: () => void;
@@ -276,6 +281,7 @@ export async function setupShareFilesWorld(
     effects: { entries: [], turns: [], doors: [], bells: [], cancelled: [] },
     runActive: { value: false },
     paused: { value: false },
+    harnessChat: { value: false },
     now: { value: T0 },
     writeFile,
     dispose: () => {
@@ -295,9 +301,11 @@ export async function setupShareFilesWorld(
     });
   });
   const deps: Partial<ShareFilesDeps> = {
-    deliverPassive: async (params, mayInject) => {
+    deliverPassive: async (params, mayInject, stamp) => {
       world.effects.entries.push(params as unknown as Record<string, unknown>);
-      return world.runActive.value && (await mayInject()) ? "steered" : "appended";
+      const joined = world.runActive.value && (await mayInject());
+      stamp?.onSettled?.(joined ? "read" : "written");
+      return joined ? "steered" : "appended";
     },
     deliverSystemTurn: async (params) => {
       world.effects.turns.push(params as unknown as Record<string, unknown>);
@@ -317,11 +325,21 @@ export async function setupShareFilesWorld(
     }) as never,
     emitChanged: () => {},
     isRunActive: () => world.runActive.value,
+    joinsRunningTurn: () => world.runActive.value,
+    reserveJoin: (sessionKey, senderKey) => reserveShareInjectionRow({ sessionKey, senderKey, now: world.now.value }),
     isChatPaused: () => world.paused.value,
+    isHarnessChat: () => world.harnessChat.value,
     now: () => world.now.value,
   };
   setShareFilesDepsForTests(deps);
   return world;
+}
+
+/** The world's share as one the operator joined, whose first files start a turn. */
+export async function armOperatorJoinWake(world: ShareFilesWorld): Promise<void> {
+  const { localId } = world.share();
+  await runShareTransaction((database) => recordJoinAskInTransaction(database, localId, true, T0));
+  await armShareJoinWakeRow(world.sessionKey, localId, T0);
 }
 
 /** A member's announcement of a send, as its instance would sign and post it. */

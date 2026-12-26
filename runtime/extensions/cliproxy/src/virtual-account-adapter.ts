@@ -1,5 +1,5 @@
 import type { ModelApi } from "player-one/plugin-sdk/provider-models";
-import type { ProviderUsageSnapshot } from "player-one/plugin-sdk/provider-usage";
+import type { ProviderLimitResetCall, ProviderUsageSnapshot } from "player-one/plugin-sdk/provider-usage";
 import { dropRouterPrefixedCopies } from "player-one/plugin-sdk/router-model-map";
 import { parseCliProxyTraceId } from "player-one/plugin-sdk/router-provider";
 import {
@@ -21,6 +21,7 @@ import {
   type VirtualAccountSnapshot,
   type VirtualAccountVia,
 } from "player-one/plugin-sdk/virtual-account-adapter";
+import { relayLimitResetCall } from "./limit-reset-relay.js";
 import { isLocalCliProxyRoot, requestCliProxyManagement, resolveCliProxyManagementRoot } from "./management-api.js";
 import { readCliProxyManagement } from "./management-read.js";
 import { assignCliProxyAccountPrefixes } from "./management-write.js";
@@ -35,6 +36,7 @@ import {
 } from "./virtual-account-errors.js";
 import {
   allocateCliProxyOpaquePrefixes,
+  cliProxyAccountListing,
   normalizeCliProxyCredentialsToSnapshots,
   resolveCliProxyVendorUsageType,
 } from "./virtual-account-mapping.js";
@@ -405,6 +407,7 @@ export function createCliProxyVirtualAccountAdapter(): VirtualAccountAdapter {
         // The reason rides on the error so the sync can record it for the router card (T-1209).
         throw Object.assign(new Error(read.error), read.failure ? { failure: read.failure } : {});
       }
+      conn.onListing?.(cliProxyAccountListing(read.credentials));
       return normalizeCliProxyCredentialsToSnapshots({
         credentials: read.credentials,
         modelsByRef: read.modelsByRef,
@@ -578,6 +581,43 @@ export function createCliProxyVirtualAccountAdapter(): VirtualAccountAdapter {
       usageQueueByConnection.delete(conn.connectionProfileId.trim().toLowerCase());
     },
 
+    async holdsCooldown(conn: AdapterConnectionContext, account: VirtualAccountVia): Promise<boolean | undefined> {
+      const now = conn.now?.() ?? Date.now();
+      const managementAuth = conn.managementToken?.trim(); // secret-scan-ok: runtime value from connection context
+      const root = resolveCliProxyManagementRoot(resolveManagementRoot(conn));
+      const { fetchFn, heldUntil } = resolveGuardedManagementFetch(conn);
+      const recordHold = () => recordCliProxyManagementHold(conn.connectionProfileId, heldUntil(), now);
+      if (!managementAuth || !root || heldUntil() !== undefined) {
+        return undefined;
+      }
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), conn.timeoutMs ?? DEFAULT_MANAGEMENT_TIMEOUT_MS);
+      try {
+        const listRes = await requestCliProxyManagement({
+          root,
+          route: "authFiles",
+          managementKey: managementAuth,
+          fetchFn,
+          signal: controller.signal,
+        });
+        recordHold();
+        if (!listRes.ok) {
+          return undefined;
+        }
+        const entry = findMatchingAuthFile(extractAuthFilesList(await listRes.json().catch(() => null)), account.ref);
+        // An account that is missing or switched off there is for the clear itself to explain.
+        if (!entry || entry.disabled === true) {
+          return undefined;
+        }
+        return entry.unavailable === true || collectAuthFileRetryAt(entry, now) !== undefined;
+      } catch {
+        recordHold();
+        return undefined;
+      } finally {
+        clearTimeout(timer);
+      }
+    },
+
     async clearCooldown(
       conn: AdapterConnectionContext,
       account: VirtualAccountVia,
@@ -739,6 +779,37 @@ export function createCliProxyVirtualAccountAdapter(): VirtualAccountAdapter {
         };
       } finally {
         clearTimeout(timer);
+      }
+    },
+
+    async sendLimitResetCall(
+      conn: AdapterConnectionContext,
+      account: VirtualAccountVia,
+      call: ProviderLimitResetCall,
+      ids: Readonly<Record<string, string>>,
+    ) {
+      const vendor =
+        conn.accountKind === "api"
+          ? undefined
+          : resolveCliProxyVendorUsageType(conn.accountTypeHint, conn.upstreamProvider);
+      const { fetchFn, heldUntil } = resolveGuardedManagementFetch(conn);
+      if ((vendor !== "claude" && vendor !== "codex") || heldUntil() !== undefined) {
+        return "not_sent";
+      }
+      try {
+        return await relayLimitResetCall({
+          routerRoot: resolveManagementRoot(conn),
+          managementAuth: conn.managementToken?.trim() ?? "", // secret-scan-ok: runtime value from connection context
+          vendor,
+          provider: conn.upstreamProvider ?? "",
+          ref: account.ref,
+          call,
+          ids,
+          timeoutMs: conn.timeoutMs ?? DEFAULT_MANAGEMENT_TIMEOUT_MS,
+          fetchFn,
+        });
+      } finally {
+        recordCliProxyManagementHold(conn.connectionProfileId, heldUntil(), conn.now?.() ?? Date.now());
       }
     },
 

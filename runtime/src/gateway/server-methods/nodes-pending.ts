@@ -10,6 +10,7 @@ import {
   validateNodePendingDrainParams,
   validateNodePendingEnqueueParams,
 } from "../protocol/index.js";
+import { isInternalGatewayRuntimeCaller, isOwnerOperatorCaller } from "./agent-config-writer.js";
 import { respondInvalidParams, respondUnavailableOnThrow } from "./nodes.helpers.js";
 import {
   maybeSendNodeWakeNudge,
@@ -54,7 +55,18 @@ export const nodePendingHandlers: GatewayRequestHandlers = {
     });
     respond(true, { nodeId, ...drained }, undefined);
   },
-  "node.pending.enqueue": async ({ params, respond, context }) => {
+  "node.pending.enqueue": async ({ params, respond, context, client }) => {
+    if (client && !isOwnerOperatorCaller(client) && !isInternalGatewayRuntimeCaller(client)) {
+      respond(
+        false,
+        undefined,
+        errorShape(
+          ErrorCodes.INVALID_REQUEST,
+          "node.pending.enqueue requires an owner connection or internal runtime caller",
+        ),
+      );
+      return;
+    }
     if (!validateNodePendingEnqueueParams(params)) {
       respondInvalidParams({
         respond,

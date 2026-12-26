@@ -606,7 +606,7 @@ describe("migrate-saved-choices: pooled router refs, suffixes, and boot replay",
     expect(second.migratedModelRefs).toEqual({});
   });
 
-  it("heals identically when cliproxy:default is switched back on (routable) without changing any account switches", async () => {
+  it("leaves saved choices and account switches alone when cliproxy:default is switched back on (routable)", async () => {
     const storeWithDefaultOn = makeMigratedStore();
     storeWithDefaultOn.accountPlace!["cliproxy:default"] = "routable";
     storeWithDefaultOn.accountPlace!["openai-codex:via:cliproxy:a6"] = "not_routable";
@@ -635,12 +635,12 @@ describe("migrate-saved-choices: pooled router refs, suffixes, and boot replay",
     expect(readRoutingTable().default).toEqual({
       auto: true,
       models: [
-        "google-antigravity/gemini-4-neon-xhigh@google-antigravity:via:cliproxy:a8[high]",
-        "google-antigravity/gemini-4-carbon@google-antigravity:via:cliproxy:a8[high]",
+        "cliproxy/gemini-4-neon-xhigh[high]",
+        "cliproxy/gemini-4-carbon-high[high]",
         "openai-codex/gpt-6.2-sol[high]",
       ],
     });
-    // Account switches (`cliproxy:default` routable, `a6` not_routable) are untouched by the heal.
+    // Account switches (`cliproxy:default` routable, `a6` not_routable) are untouched too.
     const afterStore = JSON.parse(fs.readFileSync(authPath, "utf8")) as AuthProfileStore;
     expect(afterStore.accountPlace?.["cliproxy:default"]).toBe("routable");
     expect(afterStore.accountPlace?.["openai-codex:via:cliproxy:a6"]).toBe("not_routable");

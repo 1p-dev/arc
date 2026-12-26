@@ -17,6 +17,10 @@ import { usageCooldownReasonLabel } from "../../agents/auth-profiles/usage.js";
 import { providerDisplayName } from "../../agents/providers/provider-issue.js";
 import { formatDurationCompact } from "../../infra/format-time/format-duration.js";
 
+/** For a pool-bound API key's caller, who may not be the owner: what allows an answer, naming no account. */
+export const POOL_CHAT_OFF_NOTICE =
+  "No account in this API key's pool can answer right now. Switching Chat on for the pool's pay-per-use account in Accounts & Pools allows it.";
+
 export type PoolLimit = {
   provider: string;
   /** When the first account that could serve is usable again (ms). */

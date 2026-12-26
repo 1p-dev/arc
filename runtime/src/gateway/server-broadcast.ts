@@ -7,6 +7,11 @@ import { CONTACTS_MODES_CHANGED_EVENT } from "../notifications/modes-events.js";
 import { WEB_UI_ALERT_EVENT } from "../notifications/web-ui.js";
 import { appProjectLookup } from "./app-project-lookup.js";
 import { ADMIN_SCOPE, APPROVALS_SCOPE, PAIRING_SCOPE, READ_SCOPE, WRITE_SCOPE } from "./method-scopes.js";
+import {
+  isCardOnlyBroadcastEvent,
+  isOwnerVisibilityClient,
+  redactBroadcastEventForNonOwner,
+} from "./owner-failure-visibility.js";
 import { platformCallerHearsEvent, type PlatformCallerSessionLookup } from "./platform-caller-session.js";
 import { isPlatformCallerClient, redactPlatformCallerEventPayload } from "./platform-caller.js";
 import { MAX_BUFFERED_BYTES } from "./server-constants.js";
@@ -22,6 +27,11 @@ export const EVENT_SCOPE_GUARDS: Record<string, string[]> = {
   "node.pair.resolved": [PAIRING_SCOPE],
   "sessions.changed": [READ_SCOPE],
   "session.message": [READ_SCOPE],
+  // Live chat and agent turn events match the session read scope (`chat.history`, `sessions.list`).
+  // Software platform callers and Arc apps keep their own-session and project checks, and subscribed
+  // nodes continue to receive session events through `nodeSendToSession`.
+  chat: [READ_SCOPE],
+  agent: [READ_SCOPE],
   // Error-held composer queue change signal (sessionKey and held flag only, no message text);
   // matches `chat.queue.held` and `sessions.list` (READ_SCOPE), fenced from apps and software callers.
   "chat.queue.held.changed": [READ_SCOPE],
@@ -50,6 +60,9 @@ export const EVENT_SCOPE_GUARDS: Record<string, string[]> = {
   // `apps.placements`, which ask the write scope (they read every project's workspace), so the
   // event asks the same.
   [APPS_CHANGED_EVENT]: [WRITE_SCOPE],
+  // A preference of the person's changed, with its new value. All of them are `ui.prefs.get`,
+  // which is READ, so the event asks the same.
+  "ui.prefs.updated": [READ_SCOPE],
   // A share changed; ids and a revision only. What it is now is `shares.list`
   // or `shares.get`, which are READ, so the event asks the same (D30).
   "shares.changed": [READ_SCOPE],
@@ -69,9 +82,10 @@ export const EVENT_SCOPE_GUARDS: Record<string, string[]> = {
   // per-watcher fan-out in `server-maintenance.ts`.
   "instance.overview.changed": [READ_SCOPE],
   // Web UI notification channel alert (`notifications/web-ui.ts`): metadata
-  // only (itemId, kind, level, tags). Matches `operator.listRequests` (WRITE)
-  // so only operator browsers with write scope hear it.
-  [WEB_UI_ALERT_EVENT]: [WRITE_SCOPE],
+  // only (itemId, kind, level, tags). Restricted to owner-scoped operator
+  // sessions (ADMIN) so write-only paired devices never receive live Inbox
+  // itemIds.
+  [WEB_UI_ALERT_EVENT]: [ADMIN_SCOPE],
   // The control plane's upgrade status for this instance moved. The READ scope
   // matches the method: an operator who may call `platform.upgrade.status` may
   // hear that its answer changed, and the role check keeps it off node-role
@@ -174,6 +188,9 @@ export function createGatewayBroadcaster(params: {
       seq: eventSeq,
       stateVersion: opts?.stateVersion,
     });
+    const cardOnlyEvent = isCardOnlyBroadcastEvent(event, payload);
+    let nonOwnerPayload: { changed: boolean; payload: unknown } | undefined;
+    let nonOwnerFrame: string | undefined;
     let softwareFrame: string | undefined;
     if (shouldLogWs()) {
       const logMeta: Record<string, unknown> = {
@@ -197,6 +214,10 @@ export function createGatewayBroadcaster(params: {
       if (!hasEventScope(c, event, payload, appProjects, platformSessionLookup)) {
         continue;
       }
+      const ownerReader = isOwnerVisibilityClient(c);
+      if (cardOnlyEvent && !ownerReader) {
+        continue;
+      }
       const buffered = c.socket.bufferedAmount;
       const slow = buffered > MAX_BUFFERED_BYTES;
       if (slow && opts?.dropIfSlow) {
@@ -213,20 +234,37 @@ export function createGatewayBroadcaster(params: {
         continue;
       }
       let outFrame = frame;
-      if (isPlatformCallerClient(c)) {
-        if (softwareFrame === undefined) {
-          const redacted = redactPlatformCallerEventPayload(event, payload);
-          softwareFrame = redacted.changed
-            ? JSON.stringify({
-                type: "event",
-                event,
-                payload: redacted.payload,
-                seq: eventSeq,
-                stateVersion: opts?.stateVersion,
-              })
-            : frame;
+      if (!ownerReader) {
+        nonOwnerPayload ??= redactBroadcastEventForNonOwner(event, payload);
+        if (isPlatformCallerClient(c)) {
+          if (softwareFrame === undefined) {
+            const redacted = redactPlatformCallerEventPayload(event, nonOwnerPayload.payload);
+            softwareFrame =
+              redacted.changed || nonOwnerPayload.changed
+                ? JSON.stringify({
+                    type: "event",
+                    event,
+                    payload: redacted.payload,
+                    seq: eventSeq,
+                    stateVersion: opts?.stateVersion,
+                  })
+                : frame;
+          }
+          outFrame = softwareFrame;
+        } else {
+          if (nonOwnerFrame === undefined) {
+            nonOwnerFrame = nonOwnerPayload.changed
+              ? JSON.stringify({
+                  type: "event",
+                  event,
+                  payload: nonOwnerPayload.payload,
+                  seq: eventSeq,
+                  stateVersion: opts?.stateVersion,
+                })
+              : frame;
+          }
+          outFrame = nonOwnerFrame;
         }
-        outFrame = softwareFrame;
       }
       recipients += 1;
       countWsFrameOut(c.wsStats, outFrame.length, buffered);

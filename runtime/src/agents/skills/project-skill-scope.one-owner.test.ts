@@ -68,7 +68,9 @@ function isProductionSource(name: string): boolean {
 }
 
 function productionFiles(dir: string): string[] {
-  if (!fs.existsSync(dir)) return [];
+  if (!fs.existsSync(dir)) {
+    return [];
+  }
   return fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
     const full = path.join(dir, entry.name);
     if (entry.isDirectory()) {
@@ -91,7 +93,9 @@ function readersCalled(file: string, text: string): Set<string> {
         : ts.isPropertyAccessExpression(callee)
           ? callee.name.text
           : undefined;
-      if (name && READERS.has(name)) called.add(name);
+      if (name && READERS.has(name)) {
+        called.add(name);
+      }
     }
     ts.forEachChild(node, visit);
   };
@@ -106,10 +110,14 @@ function callers(): { scanned: number; calls: Map<string, Set<string>> } {
   const mightCall = new RegExp(`\\b(?:${[...READERS].join("|")})\\b`);
   for (const full of files) {
     const text = fs.readFileSync(full, "utf8");
-    if (!mightCall.test(text)) continue;
+    if (!mightCall.test(text)) {
+      continue;
+    }
     const file = path.relative(runtimeRoot, full).split(path.sep).join("/");
     const called = readersCalled(file, text);
-    if (called.size > 0) calls.set(file, called);
+    if (called.size > 0) {
+      calls.set(file, called);
+    }
   }
   return { scanned: files.length, calls };
 }

@@ -38,8 +38,11 @@ function walk(dir: string, out: string[] = []): string[] {
   }
   for (const entry of entries) {
     const full = path.join(dir, entry.name);
-    if (entry.isDirectory()) walk(full, out);
-    else if (entry.isFile() && entry.name === "SKILL.md") out.push(full);
+    if (entry.isDirectory()) {
+      walk(full, out);
+    } else if (entry.isFile() && entry.name === "SKILL.md") {
+      out.push(full);
+    }
   }
   return out;
 }
@@ -55,7 +58,9 @@ function walk(dir: string, out: string[] = []): string[] {
  */
 function metadataKeys(content: string): string[] {
   const raw = parseFrontmatter(content).metadata;
-  if (!raw) return [];
+  if (!raw) {
+    return [];
+  }
   return [...raw.matchAll(/(?:^|[\s{,])(["']?)([A-Za-z][\w-]*)\1\s*:/g)].map((match) => match[2]);
 }
 

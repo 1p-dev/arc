@@ -3,6 +3,7 @@ import type { DatabaseSync } from "node:sqlite";
 import type { InputProvenance } from "../../sessions/input-provenance.js";
 import type { MessageOrigin } from "../../sessions/message-origin.js";
 import type { QueuedRowTaken } from "../halted-inputs.js";
+import { emitComposerQueueChanged } from "./composer-queue-events.js";
 import { queuedMessageSenderKey } from "./queued-message-lateness.js";
 import { RESUMED_INPUT_KEY_PREFIX } from "./resumed-inputs.js";
 import {
@@ -100,6 +101,11 @@ export function hasQueuedSessionInput(db: DatabaseSync, sessionKey: string): boo
   return row?.queued === 1;
 }
 
+/** A card's answer: its words are the card's own, so nobody rewrites the row. */
+function carriesCardPress(payload: StoredSessionInputPayload): boolean {
+  return payload.input.kind === "user" && payload.input.uiResponse !== undefined;
+}
+
 function ownerBypassSql(alias: string): string {
   return `(
     (
@@ -128,6 +134,36 @@ function ownerBypassSql(alias: string): string {
   )`;
 }
 
+/**
+ * A message of the operator's that failed and waits for them (*Try again*, an edit or its removal), and holds nothing
+ * else back. A settings change, a command and a message with picks are not among them: they pause the queue when they
+ * fail, since what comes after would run on the choice they replace.
+ */
+export function isHeldAlone(
+  item: Pick<QueuedSessionInput, "composerItem" | "itemKind" | "payload" | "deliveryIssue">,
+): boolean {
+  const { input } = item.payload;
+  return (
+    item.composerItem === true &&
+    item.itemKind !== "session-settings" &&
+    Boolean(item.deliveryIssue) &&
+    input.kind === "user" &&
+    input.sessionOverrides === undefined &&
+    input.isSlashCommand !== true
+  );
+}
+
+/** `isHeldAlone`, as SQL. */
+function heldAloneSql(alias: string): string {
+  return `(
+    ${alias}.composer_item = 1
+    AND COALESCE(${alias}.item_kind, 'message') = 'message'
+    AND COALESCE(${alias}.delivery_issue, '') <> ''
+    AND json_extract(${alias}.payload_json, '$.input.sessionOverrides') IS NULL
+    AND COALESCE(json_extract(${alias}.payload_json, '$.input.isSlashCommand'), 0) = 0
+  )`;
+}
+
 function earlierOrderSql(earlier: string, current: string): string {
   return `(
     COALESCE(${earlier}.order_key, ${earlier}.rowid) < COALESCE(${current}.order_key, ${current}.rowid)
@@ -141,10 +177,11 @@ function earlierOrderSql(earlier: string, current: string): string {
 /**
  * Whether `current` waits for `earlier` at all. A row from outside the chat's own queue does not wait for the
  * operator's queued ones, except a message held during a halt: it comes after the message that resumed the session,
- * also while that one waits to be tried again. A paused queue holds nothing back, since it may stay paused.
+ * also while that one waits to be tried again. A paused queue holds nothing back, since it may stay paused, and
+ * neither does a message that failed.
  */
 function waitsForEarlierSql(current: string, earlier: string): string {
-  return `(
+  return `(NOT ${heldAloneSql(earlier)} AND (
     ${current}.composer_item = 1
     OR ${earlier}.composer_item = 0
     OR (
@@ -157,7 +194,45 @@ function waitsForEarlierSql(current: string, earlier: string): string {
            AND queue_state.paused = 1
       )
     )
-  )`;
+  ))`;
+}
+
+/**
+ * Put the chat's composer rows, settings changes included, ahead of the rows other sessions, timers and the system
+ * have waiting in it: when the operator writes, and when their queue goes on again. A composer row waits for every row
+ * before it, each a turn of its own, so it would otherwise come after everything that arrived first. A restart's
+ * continuation (`consumeOnClaim`) stays first. Keys only go down, in their present order: a raised key would let rows
+ * queued later pass it, since SQLite reuses the highest rowids. Leased rows count too: one armed for the next run comes
+ * back to the queue when nothing collects it. Runs inside the caller's transaction.
+ */
+function moveComposerRowsAhead(db: DatabaseSync, sessionKey: string, now: number): void {
+  const other = db
+    .prepare(
+      `SELECT MIN(COALESCE(order_key, rowid)) AS first
+         FROM session_input_queue
+        WHERE session_key = ? AND composer_item = 0
+          AND json_extract(payload_json, '$.consumeOnClaim') IS NULL`,
+    )
+    .get(sessionKey) as { first: number | null } | undefined;
+  const firstOther = other?.first;
+  if (typeof firstOther !== "number") {
+    return;
+  }
+  const rows = db
+    .prepare(
+      `SELECT delivery_id, COALESCE(order_key, rowid) AS position
+         FROM session_input_queue
+        WHERE session_key = ?
+          AND (composer_item = 1 OR json_extract(payload_json, '$.consumeOnClaim') IS NOT NULL)
+        ORDER BY composer_item ASC, position ASC, rowid ASC`,
+    )
+    .all(sessionKey) as Array<{ delivery_id: string; position: number }>;
+  if (!rows.some((row) => row.position >= firstOther)) {
+    return;
+  }
+  const base = Math.min(firstOther, ...rows.map((row) => row.position)) - rows.length;
+  const setKey = db.prepare("UPDATE session_input_queue SET order_key = ?, updated_at = ? WHERE delivery_id = ?");
+  rows.forEach((row, index) => setKey.run(base + index, now, row.delivery_id));
 }
 
 const activeQueuedSessionQueryByDatabase = new WeakMap<DatabaseSync, ReturnType<DatabaseSync["prepare"]>>();
@@ -176,6 +251,7 @@ export function hasActiveQueuedSessionInput(db: DatabaseSync, sessionKey: string
       `SELECT 1 AS queued
          FROM session_input_queue q
         WHERE q.session_key = ?
+          AND NOT ${heldAloneSql("q")}
           AND (
             (q.lease_owner IS NOT NULL AND (q.lease_expires_at IS NULL OR q.lease_expires_at > ?))
             OR (
@@ -433,6 +509,14 @@ export function isHarnessPromptPending(db: DatabaseSync, sessionKey: string, ide
   return row?.pending === 1;
 }
 
+/** Marks a queued row whose sender knows that it waits for a paired computer (`computer-wait.ts`). */
+export function markComputerWaitTold(db: DatabaseSync, deliveryId: string): void {
+  db.prepare(
+    `UPDATE session_input_queue SET payload_json = json_set(payload_json, '$.computerWaitTold', json('true'))
+      WHERE delivery_id = ?`,
+  ).run(deliveryId);
+}
+
 export type RecordedSessionInputOutcome = "queued" | "processed" | "dropped";
 
 const recordedOutcomeQueriesByDatabase = new WeakMap<
@@ -596,7 +680,12 @@ function fromRow(row: QueueRow): QueuedSessionInput {
     ...(typeof row.steer_reject_reason === "string" && row.steer_reject_reason
       ? { steerRejectReason: row.steer_reject_reason }
       : {}),
-    ...(typeof row.delivery_issue === "string" && row.delivery_issue ? { deliveryIssue: row.delivery_issue } : {}),
+    ...(typeof row.delivery_issue === "string" && row.delivery_issue
+      ? {
+          deliveryIssue: row.delivery_issue,
+          ...(payload.attachmentAtFault ? { attachmentAtFault: true as const } : {}),
+        }
+      : {}),
     ...(typeof row.cooldown_until === "number" ? { cooldownUntil: row.cooldown_until } : {}),
   };
 }
@@ -684,24 +773,25 @@ function rowHasAttachments(row: QueuedSessionInput): boolean {
 }
 
 /**
- * List sessions whose server-held composer queue is paused on an error with at
- * least one failed message row still waiting, newest update first.
+ * List the chats where a composer row failed and waits for the operator, newest update first: one that holds the whole
+ * queue (paused on an error), or a message held alone while the rest goes on.
  */
 export function listHeldFailedComposerQueues(db: DatabaseSync): HeldFailedComposerQueueRow[] {
-  const pausedSessions = db
+  const sessions = db
     .prepare(
-      `SELECT session_key, updated_at
-         FROM session_composer_queue_state
-        WHERE paused = 1 AND pause_reason = 'error'
-        ORDER BY updated_at DESC`,
+      `SELECT state.session_key, state.updated_at, (state.paused = 1 AND state.pause_reason = 'error') AS all_held
+         FROM session_composer_queue_state state
+        WHERE (state.paused = 1 AND state.pause_reason = 'error')
+           OR EXISTS (
+             SELECT 1 FROM session_input_queue q WHERE q.session_key = state.session_key AND ${heldAloneSql("q")}
+           )
+        ORDER BY state.updated_at DESC`,
     )
-    .all() as Array<{ session_key: string; updated_at: number }>;
+    .all() as Array<{ session_key: string; updated_at: number; all_held: number }>;
   const out: HeldFailedComposerQueueRow[] = [];
-  for (const stateRow of pausedSessions) {
-    const items = listComposerQueueItems(db, stateRow.session_key);
-    if (items.length === 0) {
-      continue;
-    }
+  for (const stateRow of sessions) {
+    const queued = listComposerQueueItems(db, stateRow.session_key);
+    const items = stateRow.all_held === 1 ? queued : queued.filter(isHeldAlone);
     const failed = items.find((item) => typeof item.deliveryIssue === "string" && item.deliveryIssue.trim().length > 0);
     if (!failed || !failed.deliveryIssue) {
       continue;
@@ -749,7 +839,7 @@ export function buildComposerQueueSnapshot(params: {
     let itemState: ComposerQueueItemState;
     if (live && live.state !== "entered") {
       itemState = live.state;
-    } else if (row.deliveryIssue && state.paused && state.pauseReason === "error") {
+    } else if (isHeldAlone(row) || (row.deliveryIssue && state.paused && state.pauseReason === "error")) {
       itemState = "failed";
     } else if (state.paused) {
       itemState = "paused";
@@ -760,7 +850,12 @@ export function buildComposerQueueSnapshot(params: {
     }
     const agentRead = live?.agentRead === true || itemState === "read";
     const editable =
-      kind === "message" && (itemState === "queued" || itemState === "paused" || itemState === "next_turn");
+      kind === "message" &&
+      !carriesCardPress(row.payload) &&
+      (itemState === "queued" ||
+        itemState === "paused" ||
+        itemState === "next_turn" ||
+        (itemState === "failed" && isHeldAlone(row)));
     const cancellable = kind === "session-settings" ? itemState !== "applying" : !agentRead;
     const text = kind === "message" && row.payload.input.kind === "user" ? row.payload.input.text : undefined;
     const displayText =
@@ -772,6 +867,7 @@ export function buildComposerQueueSnapshot(params: {
         ? stripAttachmentContentForSnapshot(row.attachmentsJson)
         : undefined;
     const patch = kind === "session-settings" ? (row.patch ?? {}) : undefined;
+    const ownTurn = kind === "message" && (row.payload.steerMode === "defer" || live?.ownTurn === true);
     return {
       deliveryId: row.deliveryId,
       idempotencyKey: row.idempotencyKey,
@@ -783,7 +879,9 @@ export function buildComposerQueueSnapshot(params: {
       ...(patch ? { patch } : {}),
       ...(live?.processingKind === "audio" ? { processingKind: "audio" as const } : {}),
       ...(row.steerRejectReason ? { steerRejectReason: row.steerRejectReason } : {}),
+      ...(ownTurn ? { ownTurn: true as const } : {}),
       ...(row.deliveryIssue ? { deliveryIssue: row.deliveryIssue } : {}),
+      ...(row.attachmentAtFault ? { attachmentAtFault: true as const } : {}),
       cancellable,
       editable,
       agentRead,
@@ -893,6 +991,20 @@ export function dropQueuedSessionInputsForJob(
   );
 }
 
+function countComposerRows(db: DatabaseSync, sessionKey: string): number {
+  const row = db
+    .prepare("SELECT COUNT(*) AS rows FROM session_input_queue WHERE session_key = ? AND composer_item = 1")
+    .get(sessionKey) as { rows: number };
+  return row.rows;
+}
+
+/** Rows of the chat's own queue were dropped outside the queue's service: tell its listeners, as the service does. */
+function tellComposerRowsGone(db: DatabaseSync, sessionKey: string, before: number): void {
+  if (countComposerRows(db, sessionKey) < before) {
+    emitComposerQueueChanged(readComposerQueueSnapshot(db, sessionKey));
+  }
+}
+
 /**
  * Drop what was queued for a session before it was halted (arc lane F review,
  * finding 3).
@@ -911,6 +1023,7 @@ export function dropQueuedSessionInputsForSession(
   sessionKey: string,
   options: { queuedBefore: number; now?: number; onDropped?: (row: QueuedRowTaken) => void },
 ): DropQueuedSessionInputsForJobResult {
+  const composerRows = countComposerRows(db, sessionKey);
   const result = dropUnleasedRows(
     db,
     `SELECT delivery_id, session_key, idempotency_key, lease_expires_at, created_at, payload_json
@@ -926,6 +1039,7 @@ export function dropQueuedSessionInputsForSession(
   if (!remainingComposer) {
     db.prepare("DELETE FROM session_composer_queue_state WHERE session_key = ?").run(sessionKey);
   }
+  tellComposerRowsGone(db, sessionKey, composerRows);
   return result;
 }
 
@@ -942,7 +1056,8 @@ export function takeQueuedUserInputsForSession(
   sessionKey: string,
   options: { canTake: (row: QueuedRowTaken) => boolean; onTaken: (row: QueuedRowTaken) => void; now?: number },
 ): DropQueuedSessionInputsForJobResult {
-  return dropUnleasedRows(
+  const composerRows = countComposerRows(db, sessionKey);
+  const result = dropUnleasedRows(
     db,
     `SELECT delivery_id, session_key, idempotency_key, lease_expires_at, created_at, payload_json
        FROM session_input_queue
@@ -953,6 +1068,8 @@ export function takeQueuedUserInputsForSession(
     options.onTaken,
     options.canTake,
   );
+  tellComposerRowsGone(db, sessionKey, composerRows);
+  return result;
 }
 
 /**
@@ -1152,14 +1269,18 @@ export function createSessionInputQueueStore(db: DatabaseSync) {
        attempts, available_at, created_at, updated_at
      ) VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?)`,
   );
-  // A chat's rows run in rowid order, so a rowid below every other is the head
-  // of its chat. An empty table yields NULL, which SQLite replaces with its own
-  // next rowid.
+  // A chat's rows run in key order (`order_key`, else rowid), so a rowid below
+  // every other key is the head of its chat; a resumed queue's keys can lie
+  // below every rowid (`moveComposerRowsAhead`). An empty table yields NULL,
+  // which SQLite replaces with its own next rowid.
   const insertQueuedAhead = db.prepare(
     `INSERT OR IGNORE INTO session_input_queue (
        rowid, delivery_id, session_key, idempotency_key, input_kind, payload_json,
        attempts, available_at, created_at, updated_at
-     ) VALUES ((SELECT MIN(rowid) - 1 FROM session_input_queue), ?, ?, ?, ?, ?, 0, ?, ?, ?)`,
+     ) VALUES (
+       (SELECT MIN(MIN(rowid), COALESCE(MIN(order_key), MIN(rowid))) - 1 FROM session_input_queue),
+       ?, ?, ?, ?, ?, 0, ?, ?, ?
+     )`,
   );
   const upsertReceipt = db.prepare(
     `INSERT INTO session_input_receipts (
@@ -1435,9 +1556,9 @@ export function createSessionInputQueueStore(db: DatabaseSync) {
           excludedIds.length > 0 ? `AND current.delivery_id NOT IN (${excludedIds.map(() => "?").join(", ")})` : "";
         const candidates = db
           .prepare(
-            `SELECT current.delivery_id
+            `SELECT current.delivery_id, current.session_key
                FROM session_input_queue current
-              WHERE current.available_at <= ?
+              WHERE current.available_at <= ? AND NOT ${heldAloneSql("current")}
                 AND (current.lease_expires_at IS NULL OR current.lease_expires_at <= ?)
                 ${excludeSql}
                 ${excludeIdSql}
@@ -1501,6 +1622,7 @@ export function createSessionInputQueueStore(db: DatabaseSync) {
             params.limit,
           ) as Array<{
           delivery_id: string;
+          session_key: string;
         }>;
         const claim = db.prepare(
           `UPDATE session_input_queue
@@ -1510,7 +1632,15 @@ export function createSessionInputQueueStore(db: DatabaseSync) {
         );
         const read = db.prepare("SELECT * FROM session_input_queue WHERE delivery_id = ?");
         const claimed: QueuedSessionInput[] = [];
+        // One row per chat: another session's row does not wait for the
+        // operator's, so both can be ready at once, and claimed together they
+        // would race for the turn. The first in line has it; the other is
+        // claimed when that one is done.
+        const claimedSessions = new Set<string>();
         for (const candidate of candidates) {
+          if (claimedSessions.has(candidate.session_key)) {
+            continue;
+          }
           const result = claim.run(
             params.owner,
             params.now + params.leaseMs,
@@ -1521,6 +1651,7 @@ export function createSessionInputQueueStore(db: DatabaseSync) {
           if (Number(result.changes ?? 0) !== 1) {
             continue;
           }
+          claimedSessions.add(candidate.session_key);
           const row = read.get(candidate.delivery_id) as QueueRow | undefined;
           if (!row) {
             throw new Error(`Claimed session input disappeared: ${candidate.delivery_id}`);
@@ -1577,7 +1708,7 @@ export function createSessionInputQueueStore(db: DatabaseSync) {
         .prepare(
           `SELECT current.delivery_id, current.session_key, current.composer_item, current.item_kind
              FROM session_input_queue current
-            WHERE current.available_at <= ?
+            WHERE current.available_at <= ? AND NOT ${heldAloneSql("current")}
               AND (current.lease_expires_at IS NULL OR current.lease_expires_at <= ?)
               ${excludeSql}
               ${excludeIdSql}
@@ -1673,7 +1804,7 @@ export function createSessionInputQueueStore(db: DatabaseSync) {
         .prepare(
           `SELECT COUNT(*) AS n
              FROM session_input_queue current
-            WHERE current.available_at <= ?
+            WHERE current.available_at <= ? AND NOT ${heldAloneSql("current")}
               AND (current.lease_expires_at IS NULL OR current.lease_expires_at <= ?)
               ${excludeSql}
               AND NOT (
@@ -1875,7 +2006,8 @@ export function createSessionInputQueueStore(db: DatabaseSync) {
       return Number(result.changes ?? 0) === 1;
     },
 
-    deferComposerSettingsBarrier(params: {
+    /** Put a claimed row that waits for the chat to be free (a settings change, a card's answer) back for later. */
+    deferComposerRowWhileBusy(params: {
       deliveryId: string;
       owner: string;
       availableAt: number;
@@ -1891,14 +2023,18 @@ export function createSessionInputQueueStore(db: DatabaseSync) {
       return Number(result.changes ?? 0) === 1;
     },
 
-    pullForwardComposerSettings(sessionKey: string, now: number): number {
+    /** The chat is free: its rows `deferComposerRowWhileBusy` put back may go now. */
+    pullForwardComposerRowsWaitingForChat(sessionKey: string, now: number): number {
       const result = db
         .prepare(
           `UPDATE session_input_queue
               SET available_at = ?, updated_at = ?
             WHERE session_key = ?
               AND composer_item = 1
-              AND item_kind = 'session-settings'
+              AND (
+                item_kind = 'session-settings'
+                OR (attempts = 0 AND COALESCE(json_extract(payload_json, '$.cardPressAccepted') = 1, 0) = 1)
+              )
               AND lease_owner IS NULL
               AND available_at > ?`,
         )
@@ -2049,7 +2185,34 @@ export function createSessionInputQueueStore(db: DatabaseSync) {
       return row ? fromRow(row) : undefined;
     },
 
-    hasEarlierComposerSteerBlocker(sessionKey: string, deliveryId: string): boolean {
+    /** Whether no other row of the chat that still waits (unleased) comes before this one. */
+    isFirstWaiting(sessionKey: string, deliveryId: string, now: number): boolean {
+      const row = db
+        .prepare(
+          `SELECT 1 AS first
+             FROM session_input_queue current
+            WHERE current.delivery_id = ?
+              AND current.session_key = ?
+              AND NOT EXISTS (
+                SELECT 1
+                  FROM session_input_queue earlier
+                 WHERE earlier.session_key = current.session_key
+                   AND (earlier.lease_owner IS NULL OR earlier.lease_expires_at <= ?)
+                   AND NOT ${heldAloneSql("earlier")}
+                   AND ${earlierOrderSql("earlier", "current")}
+              )`,
+        )
+        .get(deliveryId, sessionKey, now) as { first?: number } | undefined;
+      return row?.first === 1;
+    },
+
+    /**
+     * Whether a composer row before this one must reach the chat first: a settings change, one that takes a turn of its
+     * own, or one no worker has yet. A refusal is no reason: the row may be the message whose own turn is running now,
+     * refused only because no turn ran when it was written. Nor is a row in `inChat` (its message is in the chat
+     * already) or one that failed and is held alone.
+     */
+    hasEarlierComposerSteerBlocker(sessionKey: string, deliveryId: string, inChat: readonly string[] = []): boolean {
       const row = db
         .prepare(
           `SELECT 1 AS blocked
@@ -2069,12 +2232,13 @@ export function createSessionInputQueueStore(db: DatabaseSync) {
               AND (
                 earlier.item_kind = 'session-settings'
                 OR earlier.steer_mode = 'defer'
-                OR earlier.steer_reject_reason IS NOT NULL
                 OR earlier.lease_owner IS NULL
               )
+              AND NOT ${heldAloneSql("earlier")}
+              AND earlier.delivery_id NOT IN (SELECT value FROM json_each(?))
             LIMIT 1`,
         )
-        .get(deliveryId, sessionKey) as { blocked?: number } | undefined;
+        .get(deliveryId, sessionKey, JSON.stringify(inChat)) as { blocked?: number } | undefined;
       return row?.blocked === 1;
     },
 
@@ -2088,6 +2252,8 @@ export function createSessionInputQueueStore(db: DatabaseSync) {
       ownerTurnAuthorized?: true;
       steerProvenance?: InputProvenance;
       operatorConnection?: true;
+      gatewayClientScopes?: string[];
+      cardPressAccepted?: true;
       composerAuthor?: ComposerRowAuthor;
       now?: number;
       deliveryId?: string;
@@ -2112,6 +2278,10 @@ export function createSessionInputQueueStore(db: DatabaseSync) {
         ...(params.ownerTurnAuthorized ? { ownerTurnAuthorized: true } : {}),
         ...(params.steerProvenance ? { steerProvenance: params.steerProvenance } : {}),
         ...(params.operatorConnection ? { operatorConnection: true as const } : {}),
+        ...(params.operatorConnection && params.gatewayClientScopes?.length
+          ? { gatewayClientScopes: [...params.gatewayClientScopes] }
+          : {}),
+        ...(params.cardPressAccepted ? { cardPressAccepted: true as const } : {}),
         ...(params.composerAuthor ? { composerAuthor: params.composerAuthor } : {}),
       };
       const payloadJson = JSON.stringify(payload);
@@ -2153,6 +2323,9 @@ export function createSessionInputQueueStore(db: DatabaseSync) {
           null,
         );
         stampOrderKeyFromRowid.run(deliveryId);
+        if (params.operatorConnection) {
+          moveComposerRowsAhead(db, params.delivery.sessionKey, now);
+        }
         // Enqueueing a new message lifts any user/error pause.
         bumpRevisionAndResumeStmt.run(params.delivery.sessionKey, now);
         const insertedRow = db
@@ -2231,6 +2404,10 @@ export function createSessionInputQueueStore(db: DatabaseSync) {
         if (tailIsMergeable && tail) {
           const existingPatch = parseOptionalJsonRecord(tail.patch_json) ?? {};
           const mergedPatch: Record<string, unknown> = { ...existingPatch };
+          // Whether the cost was shown belongs to the change that set the switch, never to a later one.
+          if (Object.hasOwn(params.patch, "fastMode") || unsetSet.has("fastMode")) {
+            delete mergedPatch.fastModeCostShown;
+          }
           for (const [k, v] of Object.entries(params.patch)) {
             if (v === undefined) {
               delete mergedPatch[k];
@@ -2332,6 +2509,7 @@ export function createSessionInputQueueStore(db: DatabaseSync) {
       steerProvenance?: InputProvenance;
       /** The editor is the operator's own connection (`operatorConnection`); without it any edit clears the row's. */
       operatorConnection?: true;
+      gatewayClientScopes?: string[];
       /** The editor would mint the row's pool stamp itself; without it any edit clears the stamp. */
       keepsPoolStamp?: true;
       /** The editor would mint the row's model stamp itself; without it any edit clears the stamp. */
@@ -2344,7 +2522,7 @@ export function createSessionInputQueueStore(db: DatabaseSync) {
       | { ok: true; item: QueuedSessionInput; state: ComposerQueueStateRow }
       | {
           ok: false;
-          reason: "started" | "read" | "processed" | "dropped" | "missing" | "not_author";
+          reason: "started" | "read" | "processed" | "dropped" | "missing" | "not_author" | "card_answer";
           state: ComposerQueueStateRow;
         } {
       const now = params.now ?? Date.now();
@@ -2384,6 +2562,11 @@ export function createSessionInputQueueStore(db: DatabaseSync) {
           db.exec("COMMIT");
           return { ok: false, reason: "not_author", state };
         }
+        if (carriesCardPress(payload)) {
+          const state = readComposerQueueState(db, params.sessionKey);
+          db.exec("COMMIT");
+          return { ok: false, reason: "card_answer", state };
+        }
         const nextDisplayText = params.displayText ?? params.text;
         // The new text is the editor's word: its steer stamp is the editing connection's, never the author's. Except
         // where the edit keeps another author's voice note: the transcript replaces the text before the steer
@@ -2399,6 +2582,7 @@ export function createSessionInputQueueStore(db: DatabaseSync) {
           poolOverrideAuthorized: poolStamp,
           modelOverrideAuthorized: modelStamp,
           operatorConnection: _authorsConnection,
+          gatewayClientScopes: _authorsScopes,
           ...unstamped
         } = payload;
         const keepsAnotherAuthorsAudio = (payload.input.attachments?.length ?? 0) > 0 && authorsStamp === undefined;
@@ -2418,6 +2602,9 @@ export function createSessionInputQueueStore(db: DatabaseSync) {
             ? {
                 steerProvenance: params.steerProvenance,
                 ...(params.operatorConnection ? { operatorConnection: true as const } : {}),
+                ...(params.operatorConnection && params.gatewayClientScopes?.length
+                  ? { gatewayClientScopes: [...params.gatewayClientScopes] }
+                  : {}),
                 ...(poolStamp && params.keepsPoolStamp ? { poolOverrideAuthorized: poolStamp } : {}),
               }
             : {}),
@@ -2573,6 +2760,8 @@ export function createSessionInputQueueStore(db: DatabaseSync) {
       sessionKey: string;
       paused: boolean;
       pauseReason?: ComposerQueuePauseReason | null;
+      /** When it goes on: leave the reason on a message that failed, so it stays held. */
+      keepFailed?: boolean;
       now?: number;
     }): ComposerQueueStateRow {
       const now = params.now ?? Date.now();
@@ -2581,12 +2770,15 @@ export function createSessionInputQueueStore(db: DatabaseSync) {
         const reason = params.paused ? (params.pauseReason ?? "user") : null;
         setComposerPauseStmt.run(params.sessionKey, params.paused ? 1 : 0, reason, now);
         if (!params.paused) {
-          db.prepare(
-            `UPDATE session_input_queue
-                SET delivery_issue = NULL,
-                    updated_at = ?
-              WHERE session_key = ? AND composer_item = 1 AND delivery_issue IS NOT NULL`,
-          ).run(now, params.sessionKey);
+          if (!params.keepFailed) {
+            db.prepare(
+              `UPDATE session_input_queue
+                  SET delivery_issue = NULL,
+                      updated_at = ?
+                WHERE session_key = ? AND composer_item = 1 AND delivery_issue IS NOT NULL`,
+            ).run(now, params.sessionKey);
+          }
+          moveComposerRowsAhead(db, params.sessionKey, now);
         }
         const state = readComposerQueueState(db, params.sessionKey);
         db.exec("COMMIT");
@@ -2717,6 +2909,8 @@ export function createSessionInputQueueStore(db: DatabaseSync) {
       owner?: string;
       steerRejectReason?: string | null;
       deliveryIssue?: string | null;
+      /** With `deliveryIssue`: the attached file is the problem. Every write of an issue sets or clears the mark. */
+      attachmentAtFault?: boolean;
       payload?: StoredSessionInputPayload;
       displayText?: string | null;
       attachments?: unknown[] | null;
@@ -2735,9 +2929,18 @@ export function createSessionInputQueueStore(db: DatabaseSync) {
         setClauses.push("delivery_issue = ?");
         values.push(params.deliveryIssue);
       }
-      if (params.payload !== undefined) {
-        setClauses.push("payload_json = ?");
-        values.push(JSON.stringify(params.payload));
+      if (params.payload !== undefined || params.deliveryIssue !== undefined) {
+        const payloadSql = params.payload !== undefined ? "?" : "payload_json";
+        if (params.payload !== undefined) {
+          values.push(JSON.stringify(params.payload));
+        }
+        if (params.deliveryIssue === undefined) {
+          setClauses.push(`payload_json = ${payloadSql}`);
+        } else if (params.deliveryIssue !== null && params.attachmentAtFault === true) {
+          setClauses.push(`payload_json = json_set(${payloadSql}, '$.attachmentAtFault', json('true'))`);
+        } else {
+          setClauses.push(`payload_json = json_remove(${payloadSql}, '$.attachmentAtFault')`);
+        }
       }
       if (params.displayText !== undefined) {
         setClauses.push("display_text = ?");

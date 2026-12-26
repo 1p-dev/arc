@@ -14,6 +14,7 @@ import type { ProviderMessagesForward } from "../../plugins/types.js";
 import { streamSimple } from "../pi-api-registry.js";
 import { resolveProviderCapabilities } from "../provider-capabilities.js";
 import { resolveCuratedCanonicalTarget } from "../providers/discovered-model-metadata.js";
+import { createRouterAffinityScopeWrapper } from "../providers/router-affinity-scope.js";
 import {
   createAnthropicEffortWrapper,
   createAnthropicOAuthPreambleWrapper,
@@ -424,6 +425,9 @@ export function applyExtraParamsToAgent(
   // OpenCode): ensure non-strict function tools send explicit `strict: false`
   // rather than omitted/`null` (T-1212).
   agent.streamFn = createOpenAIResponsesToolStrictDefaultWrapper(agent.streamFn);
+
+  // Outside the router's own wrapper, which reads it.
+  agent.streamFn = createRouterAffinityScopeWrapper(agent.streamFn);
 
   // Outermost, so every wrapper above sees the agent's key and `agentId` symbol
   // and this rewrite runs after theirs: one prompt cache key per agent and model,

@@ -47,6 +47,7 @@ import type { GatewayRequestHandler } from "../gateway/server-methods/types.js";
 import type { InternalHookHandler } from "../hooks/internal-hooks.js";
 import type { HookEntry } from "../hooks/types.js";
 import type { ImageGenerationProvider } from "../image-generation/types.js";
+import type { ProviderLimitResetSupport } from "../infra/provider-usage.limit-reset-support.js";
 import type { ProviderUsageSnapshot } from "../infra/provider-usage.types.js";
 import type { MediaUnderstandingProvider } from "../media-understanding/types.js";
 import type { RuntimeEnv } from "../runtime.js";
@@ -1202,6 +1203,8 @@ export type ProviderOwnSignInUsageEntry = Omit<ProviderUsageSnapshot, "provider"
 export type ProviderHarnessSignInWatch = {
   openFailed: (error: unknown) => void;
   turnFailed: (error: unknown) => void;
+  /** Whether a turn's failure is the provider's limit, and when it lifts, where the failure says so. */
+  limitOf?: (error: unknown) => { resetsAt?: number } | undefined;
   turnSucceeded: () => void;
   details: (now: number) => Record<string, unknown>;
 };
@@ -1310,6 +1313,8 @@ export type ProviderHarnessSignIn = {
       computer: ProviderHarnessSignInComputer;
       now: number;
       refused: "start" | "turn";
+      /** When true, the words name neither the computer nor the sign-in's home. */
+      redactLocations?: boolean;
     },
     ctx: ProviderHarnessSignInRuntimeContext,
   ) => string | undefined;
@@ -1660,6 +1665,11 @@ export type ProviderPlugin = {
     ctx: ProviderFetchUsageSnapshotContext,
   ) => Promise<ProviderUsageSnapshot | null | undefined> | ProviderUsageSnapshot | null | undefined;
   /**
+   * The limit resets this provider grants, as the requests that read them. Taken only from a bundled plugin or a
+   * trusted operator extension: these requests carry the account's sign-in.
+   */
+  limitResets?: ProviderLimitResetSupport;
+  /**
    * Provider-owned missing-auth message override.
    *
    * Return a custom message when the provider wants a more specific recovery
@@ -1962,6 +1972,7 @@ export type ProviderConnectionAttachment = Pick<
   | "usage"
   | "resolveUsageAuth"
   | "fetchUsageSnapshot"
+  | "limitResets"
   | "buildMissingAuthMessage"
   | "validateConnectionWrite"
   | "validateCredential"

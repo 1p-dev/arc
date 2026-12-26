@@ -1,4 +1,5 @@
 import { getAgentTags, getAllAgentTags, listTags, reorderTags, setAgentTags } from "../../agents/tags/store.js";
+import { isOwnerOperatorCaller } from "./agent-config-writer.js";
 import type { GatewayRequestHandlers } from "./types.js";
 
 /**
@@ -35,7 +36,11 @@ export const agentTagsHandlers: GatewayRequestHandlers = {
     respond(true, { agentId, tags: getAgentTags(agentId) });
   },
 
-  "agent-tags.set": ({ params, respond }) => {
+  "agent-tags.set": ({ params, respond, client }) => {
+    if (client && !isOwnerOperatorCaller(client)) {
+      respond(false, { error: "owner_only", message: "Only an owner connection may update agent tags." });
+      return;
+    }
     const { agentId, tags } = (params ?? {}) as { agentId?: string; tags?: string[] };
     if (!agentId) {
       respond(false, { error: "missing agentId", message: "agentId is required." });
@@ -55,7 +60,11 @@ export const agentTagsHandlers: GatewayRequestHandlers = {
     }
   },
 
-  "agent-tags.reorder": ({ params, respond }) => {
+  "agent-tags.reorder": ({ params, respond, client }) => {
+    if (client && !isOwnerOperatorCaller(client)) {
+      respond(false, { error: "owner_only", message: "Only an owner connection may reorder agent tags." });
+      return;
+    }
     const { tags } = (params ?? {}) as { tags?: string[] };
     if (!Array.isArray(tags)) {
       respond(false, { error: "tags must be an ordered array" });

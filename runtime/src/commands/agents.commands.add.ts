@@ -173,7 +173,7 @@ export async function agentsAddCommand(
 
   const prompter = createClackPrompter();
   try {
-    await prompter.intro("Add Player One agent");
+    await prompter.intro("Add Arc agent");
     const name =
       nameInput ??
       (await prompter.text({

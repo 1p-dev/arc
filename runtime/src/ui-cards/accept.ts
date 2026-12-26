@@ -9,6 +9,7 @@ import { collectActionContexts, collectDeclaredActions, FORM_SKIPPED_KEY } from 
 import type { UiResponseStamp } from "./stamp.js";
 import { PENDING_PRESS_TTL_MS, type UiInstancesStore } from "./store.js";
 import { type CardLimits, type CardRecord, DISMISS_ACTION, REOPEN_ACTION, type UiResponse } from "./types.js";
+import type { UndeliveredPress } from "./undelivered-press.js";
 
 /**
  * The answer path (seam S5): one acceptance function the `agent` door and the
@@ -74,6 +75,8 @@ export type UiResponseRefusal = {
     retryAfterMs?: number;
     /** For a vault refusal: what went wrong, by name (`ticket_expired`, `name_owned`, ...). */
     vault?: string;
+    /** For a press that had waited in the chat's queue: what the person is told, since no page waits for this answer. */
+    undelivered?: UndeliveredPress;
   };
 };
 
@@ -106,6 +109,13 @@ export type AcceptUiResponseInput = {
   operatorConnection: boolean;
   /** Where this session's transcript is, for the append watcher; null when unknown. */
   transcriptPath: string | null;
+  /**
+   * A press that waits in the chat's queue comes here twice. `entering`: it is about to be queued. A final answer takes
+   * the lock, which it then holds for as long as it waits; anything else is only checked, and does its work when the
+   * queue sends it on. `leaving`: the queue sends it on, and an answer passes the lock it holds itself, by its key.
+   * Every other check is made again, so an answer to a card that was changed or closed meanwhile is refused.
+   */
+  queue?: "entering" | "leaving";
 };
 
 export type UiResponseAcceptor = (input: AcceptUiResponseInput) => AcceptUiResponseResult;
@@ -211,6 +221,26 @@ function checkContext(
   return null;
 }
 
+/** A press that moves its card nowhere now: not final, about to wait in the queue, or landed already. */
+function checkedOnly(
+  card: CardRecord,
+  composed: { text: string; marker: string },
+  stamp: UiResponseStamp,
+): UiResponseAcceptance {
+  return {
+    ok: true,
+    uiId: card.uiId,
+    card,
+    message: composed.text,
+    marker: composed.marker,
+    stamp,
+    final: false,
+    dismissed: false,
+    reopened: false,
+    release: () => {},
+  };
+}
+
 function nowIso(now: () => number): string {
   return new Date(now()).toISOString();
 }
@@ -245,6 +275,7 @@ export function createUiResponseAcceptor(params: {
     pressKey: string,
     transcriptPath: string | null,
     values: Record<string, unknown>,
+    entersQueue: boolean,
   ): AcceptUiResponseResult => {
     const details = { uiId: card.uiId };
     if (card.state !== "answered") {
@@ -272,6 +303,24 @@ export function createUiResponseAcceptor(params: {
     const previousPressKey = store.lockInfo(card.uiId)?.pressKey ?? null;
     // Start over: the deck opens on its new round with no marks, in the record itself, so a reload agrees.
     const startedOver = startOverData(card, values);
+    // The press is bound to the answer it withdraws, so its marker carries
+    // that answer's round and revision, as every press's marker does.
+    const composed = composeUiResponseText({
+      card,
+      action: REOPEN_ACTION,
+      round: before.round,
+      revision: before.revision,
+      values: startedOver ? values : {},
+    });
+    const stamp: UiResponseStamp = {
+      uiId: card.uiId,
+      round: before.round,
+      revision: before.revision,
+      action: REOPEN_ACTION,
+    };
+    if (entersQueue) {
+      return checkedOnly(card, composed, stamp);
+    }
     const opened = store.transition(card.uiId, "answered", "open", {
       expectRevision: card.revision,
       ...reopenedNumbers(card),
@@ -289,22 +338,13 @@ export function createUiResponseAcceptor(params: {
         state: store.get(card.uiId)?.state,
       });
     }
-    // The press is bound to the answer it withdraws, so its marker carries
-    // that answer's round and revision, as every press's marker does.
-    const composed = composeUiResponseText({
-      card,
-      action: REOPEN_ACTION,
-      round: before.round,
-      revision: before.revision,
-      values: startedOver ? values : {},
-    });
     return {
       ok: true,
       uiId: card.uiId,
       card: opened,
       message: composed.text,
       marker: composed.marker,
-      stamp: { uiId: card.uiId, round: before.round, revision: before.revision, action: REOPEN_ACTION },
+      stamp,
       final: false,
       dismissed: false,
       reopened: true,
@@ -419,18 +459,33 @@ export function createUiResponseAcceptor(params: {
       });
     }
     if (isReopen) {
-      return reopen(card, response.idempotencyKey, input.transcriptPath, values);
+      return reopen(card, response.idempotencyKey, input.transcriptPath, values, input.queue === "entering");
     }
+    let holdsLock = false;
+    // A coding harness's chat has the answer's row before the harness has read it, so after a restart the queue sends
+    // on an answer that its own row has answered already. It is the same answer, and goes on once more.
+    const answeredByThisPress =
+      input.queue === "leaving" &&
+      isFinal &&
+      !isDismiss &&
+      card.state === "answered" &&
+      store.lockInfo(card.uiId)?.pressKey === response.idempotencyKey;
     if (card.state === "pending") {
+      const lock = store.lockInfo(card.uiId);
+      holdsLock = input.queue === "leaving" && isFinal && !isDismiss && lock?.pressKey === response.idempotencyKey;
       // A press whose turn was dropped without telling us: give the lock back
       // after the TTL rather than refusing this card for ever.
-      const lock = store.lockInfo(card.uiId);
       const since = lock?.pendingSince ? Date.parse(lock.pendingSince) : Number.NaN;
-      if (Number.isFinite(since) && now() - since >= pendingTtlMs) {
+      if (
+        !holdsLock &&
+        Number.isFinite(since) &&
+        now() - since >= pendingTtlMs &&
+        !store.pressWaitsInQueue(card.uiId)
+      ) {
         card = store.transition(card.uiId, "pending", "open", { pressKey: null, pendingSince: null }) ?? card;
       }
     }
-    if (card.state !== "open") {
+    if (card.state !== "open" && !holdsLock && !answeredByThisPress) {
       const why =
         card.state === "pending"
           ? "This card is being answered already."
@@ -439,7 +494,8 @@ export function createUiResponseAcceptor(params: {
             : "This card is closed.";
       return refuse("not_open", why, { ...details, state: card.state });
     }
-    if (!isFinal && !isDismiss) {
+    // Counted once for a press that waits in the queue, when it is sent.
+    if (!isFinal && !isDismiss && input.queue !== "leaving") {
       const retryAfterMs = rateLimited(card.uiId);
       if (retryAfterMs !== null) {
         return refuse("rate_limited", "Too many presses on this card. Wait a moment and try again.", {
@@ -470,6 +526,10 @@ export function createUiResponseAcceptor(params: {
         ? { changed: true as const }
         : {}),
     };
+
+    if (answeredByThisPress || (isDismiss ? input.queue === "entering" : !isFinal)) {
+      return checkedOnly(card, composed, stamp);
+    }
 
     if (isDismiss) {
       const closed = store.transition(card.uiId, "open", "closed", {
@@ -503,22 +563,7 @@ export function createUiResponseAcceptor(params: {
       };
     }
 
-    if (!isFinal) {
-      return {
-        ok: true,
-        uiId: card.uiId,
-        card,
-        message: composed.text,
-        marker: composed.marker,
-        stamp,
-        final: false,
-        dismissed: false,
-        reopened: false,
-        release: () => {},
-      };
-    }
-
-    const pending = store.transition(card.uiId, "open", "pending", {
+    const pending = store.transition(card.uiId, holdsLock ? "pending" : "open", "pending", {
       expectRevision: card.revision,
       pressKey,
       pendingSince: nowIso(now),
@@ -542,6 +587,10 @@ export function createUiResponseAcceptor(params: {
       dismissed: false,
       reopened: false,
       release: () => {
+        // The queue may try this answer again, so it keeps its lock until its row has gone (`queued-presses.ts`).
+        if (input.queue === "leaving") {
+          return;
+        }
         const info = store.lockInfo(card.uiId);
         if (info?.pressKey === pressKey) {
           store.transition(card.uiId, "pending", "open", { pressKey: null, pendingSince: null });
@@ -554,7 +603,8 @@ export function createUiResponseAcceptor(params: {
 /**
  * Every pending press older than the TTL goes back to open: the turn that
  * carried it never wrote its row (a crash between the door and the lane, a
- * gateway restart). Called from the read RPCs so a reload after a restart
+ * gateway restart). One that waits in the chat's queue is still on its way and
+ * keeps its lock. Called from the read RPCs so a reload after a restart
  * finds an answerable card.
  */
 export function settleStalePendingPresses(params: {
@@ -566,7 +616,7 @@ export function settleStalePendingPresses(params: {
   const reopened: string[] = [];
   for (const row of params.store.listPending()) {
     const since = row.pendingSince ? Date.parse(row.pendingSince) : Number.NaN;
-    if (!Number.isFinite(since) || params.now() - since < ttl) {
+    if (!Number.isFinite(since) || params.now() - since < ttl || params.store.pressWaitsInQueue(row.uiId)) {
       continue;
     }
     if (params.store.transition(row.uiId, "pending", "open", { pressKey: null, pendingSince: null })) {

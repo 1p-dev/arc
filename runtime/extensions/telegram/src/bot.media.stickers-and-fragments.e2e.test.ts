@@ -252,4 +252,155 @@ describe("telegram text fragments", () => {
     },
     TEXT_FRAGMENT_TEST_TIMEOUT_MS,
   );
+
+  it(
+    "never joins a forwarded message to near-limit text: each comes as its own message, the forward with its sender",
+    async () => {
+      const { handler, replySpy } = await createBotHandlerWithOptions({});
+      const part1 = "A".repeat(4050);
+      const forwarded = "B".repeat(50);
+
+      await handler({
+        message: {
+          chat: { id: 42, type: "private" },
+          from: { id: 777, is_bot: false, first_name: "Ada" },
+          message_id: 10,
+          date: 1736380800,
+          text: part1,
+        },
+        me: { username: "player_one_bot" },
+        getFile: async () => ({}),
+      });
+
+      await handler({
+        message: {
+          chat: { id: 42, type: "private" },
+          from: { id: 777, is_bot: false, first_name: "Ada" },
+          message_id: 11,
+          date: 1736380801,
+          text: forwarded,
+          forward_origin: {
+            type: "user",
+            date: 1736380700,
+            sender_user: { id: 888, is_bot: false, first_name: "Bea" },
+          },
+        },
+        me: { username: "player_one_bot" },
+        getFile: async () => ({}),
+      });
+
+      await vi.waitFor(
+        () => {
+          expect(replySpy).toHaveBeenCalledTimes(2);
+        },
+        { timeout: TEXT_FRAGMENT_FLUSH_MS * 6, interval: 5 },
+      );
+      const bodies = replySpy.mock.calls.map((call) => (call[0] as { RawBody?: string }).RawBody ?? "");
+      expect(bodies.some((body) => body.includes(part1.slice(0, 32)) && body.includes(forwarded))).toBe(false);
+      const forwardPayload = replySpy.mock.calls
+        .map((call) => call[0] as { RawBody?: string; ForwardedFrom?: string })
+        .find((payload) => (payload.RawBody ?? "").includes(forwarded));
+      expect(forwardPayload?.ForwardedFrom).toBeTruthy();
+    },
+    TEXT_FRAGMENT_TEST_TIMEOUT_MS,
+  );
+
+  it.each([
+    [
+      "in a forum topic, whose messages reply to the topic's own notice",
+      {
+        message_id: 1,
+        date: 1736380000,
+        chat: { id: 42, type: "supergroup" },
+        forum_topic_created: { name: "Plans", icon_color: 0 },
+      },
+    ],
+    [
+      "sent as a reply, whose first part carries it",
+      { message_id: 5, date: 1736380000, chat: { id: 42, type: "private" }, text: "earlier" },
+    ],
+  ])(
+    "joins a long text %s",
+    async (_, replyTo) => {
+      const { handler, replySpy } = await createBotHandlerWithOptions({});
+      const part1 = "A".repeat(4050);
+      const part2 = "B".repeat(50);
+      const chat = { id: 42, type: "private" };
+      const forum = replyTo.chat.type !== "private";
+
+      await handler({
+        message: {
+          chat,
+          from: { id: 777, is_bot: false, first_name: "Ada" },
+          message_id: 10,
+          date: 1736380800,
+          text: part1,
+          reply_to_message: replyTo,
+        },
+        me: { username: "player_one_bot" },
+        getFile: async () => ({}),
+      });
+      await handler({
+        message: {
+          chat,
+          from: { id: 777, is_bot: false, first_name: "Ada" },
+          message_id: 11,
+          date: 1736380801,
+          text: part2,
+          ...(forum ? { reply_to_message: replyTo } : {}),
+        },
+        me: { username: "player_one_bot" },
+        getFile: async () => ({}),
+      });
+
+      await vi.waitFor(
+        () => {
+          expect(replySpy).toHaveBeenCalledTimes(1);
+        },
+        { timeout: TEXT_FRAGMENT_FLUSH_MS * 6, interval: 5 },
+      );
+      const payload = replySpy.mock.calls[0][0] as { RawBody?: string };
+      expect(payload.RawBody).toContain(part1.slice(0, 32));
+      expect(payload.RawBody).toContain(part2.slice(0, 32));
+    },
+    TEXT_FRAGMENT_TEST_TIMEOUT_MS,
+  );
+
+  it(
+    "joins a long forwarded text in two parts, keeping who wrote it",
+    async () => {
+      const { handler, replySpy } = await createBotHandlerWithOptions({});
+      const part1 = "A".repeat(4050);
+      const part2 = "B".repeat(50);
+      const origin = { type: "user", date: 1736380700, sender_user: { id: 888, is_bot: false, first_name: "Bea" } };
+      for (const [id, text] of [
+        [10, part1],
+        [11, part2],
+      ] as const) {
+        await handler({
+          message: {
+            chat: { id: 42, type: "private" },
+            from: { id: 777, is_bot: false, first_name: "Ada" },
+            message_id: id,
+            date: 1736380800 + id,
+            text,
+            forward_origin: origin,
+          },
+          me: { username: "player_one_bot" },
+          getFile: async () => ({}),
+        });
+      }
+      await vi.waitFor(
+        () => {
+          expect(replySpy).toHaveBeenCalledTimes(1);
+        },
+        { timeout: TEXT_FRAGMENT_FLUSH_MS * 6, interval: 5 },
+      );
+      const payload = replySpy.mock.calls[0][0] as { RawBody?: string; ForwardedFrom?: string };
+      expect(payload.RawBody).toContain(part1.slice(0, 32));
+      expect(payload.RawBody).toContain(part2.slice(0, 32));
+      expect(payload.ForwardedFrom).toBeTruthy();
+    },
+    TEXT_FRAGMENT_TEST_TIMEOUT_MS,
+  );
 });

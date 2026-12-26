@@ -188,3 +188,10 @@ export async function resolveSenderCommandAuthorization(params: ResolveSenderCom
     commandAuthorized,
   };
 }
+
+// Kept last: the API baseline records the line of every export above.
+export {
+  isChannelOwnerSender,
+  resolveChannelEventOrigin,
+  type ChannelEventOrigin,
+} from "../channels/channel-event-origin.js";

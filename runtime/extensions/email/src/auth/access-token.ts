@@ -26,7 +26,7 @@ export class EmailOAuthTokenError extends Error {
       code === "OAUTH_SEND_SCOPE_MISSING"
         ? `The mailbox connection for ${address} lacks permission to send; reconnect it with sending allowed.`
         : code === "OAUTH_RECONNECT_REQUIRED"
-          ? `The mailbox connection for ${address} needs to be reconnected before Player One can sign in.`
+          ? `The mailbox connection for ${address} needs to be reconnected before Arc can sign in.`
           : `A sign-in token for ${address} could not be obtained from the mailbox connection.`,
     );
     this.name = "EmailOAuthTokenError";

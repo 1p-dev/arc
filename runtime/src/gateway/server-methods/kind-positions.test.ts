@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   currentProviderOrders,
   forgetProviderOrders,
+  providerModelsOff,
   providerOrdersOfKinds,
   providerPosition,
 } from "./kind-positions.js";
@@ -16,6 +17,7 @@ const row = (provider: string, key = `${provider}/m`) => ({ key, provider, name:
 const lists = (...providers: string[]) => ({
   routable: providers.map((provider) => row(provider)),
   notRoutable: [],
+  off: [],
   customised: false,
 });
 
@@ -49,6 +51,54 @@ describe("a provider's place in a kind's order", () => {
     expect(providerPosition(orders, "embedding", "voyage")).toBeUndefined();
     expect(providerPosition(orders, "transcription", "openai")).toBeUndefined();
     expect(providerPosition(orders, "chat", "openai")).toBeUndefined();
+  });
+
+  it("says a provider's models are switched off when a switch leaves it none in the upper list", () => {
+    const switched = (provider: string, key: string, value: "never" | "off") => ({
+      ...row(provider, key),
+      switch: value,
+    });
+    const orders = providerOrdersOfKinds({
+      revision: 1,
+      purposes: {
+        embedding: {
+          providers: [],
+          lists: {
+            ...lists("openai"),
+            // Memory search's setting calls Google `gemini`; the row's provider is the catalogue's.
+            notRoutable: [
+              switched("google", "gemini/one", "never"),
+              switched("openai", "openai/two", "never"),
+              row("voyage"),
+            ],
+            off: [switched("mistral", "mistral/three", "off")],
+          },
+        },
+      },
+    } as unknown as ModelPurposesPayload);
+    expect(providerModelsOff(orders, "embedding", "google")).toBe(true);
+    expect(providerModelsOff(orders, "embedding", "mistral")).toBe(true);
+    // One model is still automatic; no switch was touched; a kind with no lists says nothing.
+    expect(providerModelsOff(orders, "embedding", "openai")).toBe(false);
+    expect(providerModelsOff(orders, "embedding", "voyage")).toBe(false);
+    expect(providerModelsOff(orders, "chat", "google")).toBe(false);
+  });
+
+  it("asks every list Live calls covers before it says a provider's models are switched off", () => {
+    const off = (provider: string) => ({ ...row(provider, provider), switch: "off" });
+    const orders = providerOrdersOfKinds({
+      revision: 1,
+      purposes: {
+        "realtime-voice": { providers: [], lists: lists("openai") },
+        "realtime-transcription": { providers: [], lists: lists("xai") },
+      },
+      liveVoice: { lists: { ...lists(), off: [off("openai"), off("xai"), off("elevenlabs")] } },
+    } as unknown as ModelPurposesPayload);
+    // OpenAI still runs realtime calls and xAI still listens on calls; ElevenLabs serves nothing of a call.
+    expect(providerModelsOff(orders, "live-voice", "openai")).toBe(false);
+    expect(providerModelsOff(orders, "live-voice", "xai")).toBe(false);
+    expect(providerModelsOff(orders, "live-voice", "elevenlabs")).toBe(true);
+    expect(providerModelsOff(new Map(), "live-voice", "elevenlabs")).toBe(false);
   });
 
   it("is read once a moment, again after a write forgets it, and never from an answer that fails", async () => {

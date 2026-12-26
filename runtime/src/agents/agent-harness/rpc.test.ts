@@ -1,6 +1,12 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PlayerOneConfig } from "../../config/config.js";
+import { AGENT_TOOL_CLIENT_DISPLAY_NAME } from "../../gateway/protocol/client-info.js";
+import type { GatewayClient } from "../../gateway/server-methods/types.js";
 import type { MachineRecord } from "../../machines/types.js";
+import { grantOrdinaryHarnessComputerConsent, hasOrdinaryHarnessComputerConsent } from "./ordinary-computer-consent.js";
 import type { AgentHarnessRow } from "./store.js";
 import type { HarnessUpdateDeps } from "./update.js";
 
@@ -28,6 +34,7 @@ vi.mock("../../config/config.js", async (importOriginal) => ({
 }));
 vi.mock("../../machines/store.js", () => ({
   listMachines: () => Object.values(state.machines),
+  readMachine: (name: string) => state.machines[name],
 }));
 vi.mock("./store.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./store.js")>()),
@@ -67,17 +74,32 @@ import { defaultAgentHarnessRow } from "./store.js";
  */
 
 type Answer = { ok: boolean; payload: Record<string, unknown> };
+const OPERATOR_CLIENT = {
+  connect: {
+    role: "operator",
+    scopes: ["operator.admin", "operator.write", "operator.read"],
+    client: { id: "player-one-ui" },
+  },
+};
 
-async function call(method: string, params: unknown): Promise<Answer> {
+async function call(method: string, params: unknown, ...rest: [unknown?]): Promise<Answer> {
+  const client = rest.length > 0 ? rest[0] : OPERATOR_CLIENT;
   const handlers = new Map<
     string,
-    (call: { params?: unknown; respond: (ok: boolean, payload?: unknown) => void }) => unknown
+    (call: {
+      params?: unknown;
+      client?: GatewayClient | null;
+      respond: (ok: boolean, payload?: unknown) => void;
+    }) => Promise<void> | void
   >();
   registerHarnessAgentRpcs({ registerGatewayMethod: (name, handler) => handlers.set(name, handler) });
   let answer: Answer | undefined;
   await handlers.get(method)?.({
     params,
-    respond: (ok, payload) => (answer = { ok, payload: payload as Record<string, unknown> }),
+    client: client as GatewayClient | null | undefined,
+    respond: (ok, payload) => {
+      answer = { ok, payload: payload as Record<string, unknown> };
+    },
   });
   if (!answer) {
     throw new Error(`${method} did not answer`);
@@ -143,6 +165,29 @@ describe("agent.harness.get", () => {
     });
     expect(state.offered).not.toHaveBeenCalled();
   });
+
+  it("refuses non-operator app and software callers on agent.harness.get and agent.harness.models", async () => {
+    state.rows.set("robin", defaultAgentHarnessRow("robin", "claude"));
+    const refusedCallers: unknown[] = [
+      null,
+      { connect: { client: { id: "player-one-ui" } }, internal: { platformCaller: { actor: "svc" } } },
+      {
+        connect: { client: { id: "player-one-ui" } },
+        internal: { app: { source: "workspace", name: "app-other", mintedByOwner: false } },
+      },
+    ];
+    for (const client of refusedCallers) {
+      expect(await call("agent.harness.get", { agentId: "robin" }, client)).toMatchObject({
+        ok: false,
+        payload: { error: "operator_only" },
+      });
+      expect(await call("agent.harness.models", { sessionKey: "agent:robin:acp:1" }, client)).toMatchObject({
+        ok: false,
+        payload: { error: "operator_only" },
+      });
+    }
+    expect(state.offered).not.toHaveBeenCalled();
+  });
 });
 
 describe("agent.harness.set", () => {
@@ -181,5 +226,237 @@ describe("agent.harness.set", () => {
       harness: { machine: "runner-host", mayChange: "anything", reach: "computer" },
     });
     expect(answer.payload.scopeNarrowed).toBeUndefined();
+  });
+
+  it("refuses non-operator connections without changing stored settings", async () => {
+    const initial = defaultAgentHarnessRow("robin", "claude");
+    state.rows.set("robin", initial);
+    const nonOperators: unknown[] = [
+      null,
+      { connect: { client: { id: "gateway-client" } } },
+      { connect: { client: { id: "player-one-ui" } }, internal: { platformCaller: { actor: "svc" } } },
+      {
+        connect: { client: { id: "player-one-ui" } },
+        internal: { app: { source: "workspace", name: "app-other", mintedByOwner: false } },
+      },
+    ];
+    for (const client of nonOperators) {
+      const answer = await call(
+        "agent.harness.set",
+        { agentId: "robin", harness: { model: "anthropic/opus@anthropic:kept" } },
+        client,
+      );
+      expect(answer).toMatchObject({ ok: false, payload: { error: "operator_only" } });
+    }
+    expect(state.rows.get("robin")).toEqual(initial);
+  });
+});
+
+describe("agent.harnessComputerConsent.*", () => {
+  const prevStateDir = process.env.PLAYER_ONE_STATE_DIR;
+  let tmpStateDir: string | undefined;
+
+  const OWNER_OPERATOR_CLIENT = {
+    connect: {
+      role: "operator",
+      scopes: ["operator.admin"],
+      client: { id: "player-one-ui" },
+    },
+  };
+
+  beforeEach(() => {
+    tmpStateDir = fs.mkdtempSync(path.join(os.tmpdir(), "arc-consent-rpc-"));
+    process.env.PLAYER_ONE_STATE_DIR = tmpStateDir;
+  });
+
+  afterEach(() => {
+    if (prevStateDir === undefined) {
+      delete process.env.PLAYER_ONE_STATE_DIR;
+    } else {
+      process.env.PLAYER_ONE_STATE_DIR = prevStateDir;
+    }
+    if (tmpStateDir) {
+      fs.rmSync(tmpStateDir, { recursive: true, force: true });
+      tmpStateDir = undefined;
+    }
+  });
+
+  it("requires an owner operator connection for both list and revoke", async () => {
+    grantOrdinaryHarnessComputerConsent({
+      agentId: "scout",
+      nodeId: "n1",
+      machine: "runner-host",
+      approvedBy: "operator",
+    });
+
+    const nonOwners: unknown[] = [
+      undefined,
+      null,
+      { connect: { role: "operator", scopes: ["operator.admin"], client: { id: "gateway-client" } } },
+      {
+        connect: {
+          role: "operator",
+          scopes: ["operator.admin"],
+          client: { id: "gateway-client", displayName: AGENT_TOOL_CLIENT_DISPLAY_NAME },
+        },
+      },
+      {
+        connect: { role: "operator", scopes: ["operator.admin"], client: { id: "player-one-ui" } },
+        internal: { platformCaller: { actor: "svc" } },
+      },
+      {
+        connect: { role: "operator", scopes: ["operator.admin"], client: { id: "player-one-ui" } },
+        internal: { localRuntimeCapability: { tokenId: "cap-1" } },
+      },
+      {
+        connect: { role: "operator", scopes: ["operator.write"], client: { id: "player-one-ui" } },
+      },
+      {
+        connect: { role: "node", scopes: ["operator.admin"], client: { id: "player-one-ui" } },
+      },
+      {
+        connect: { role: "operator", scopes: ["operator.admin"], client: { id: "player-one-ui" } },
+        internal: { app: { source: "workspace", name: "app-other", mintedByOwner: false } },
+      },
+      {
+        connect: { role: "operator", scopes: ["operator.admin"], client: { id: "player-one-ui" } },
+        internal: { apiKeyCaller: { keyId: "k1", scopes: ["mcp.read"] } },
+      },
+    ];
+
+    for (const client of nonOwners) {
+      expect(await call("agent.harnessComputerConsent.list", {}, client)).toMatchObject({
+        ok: false,
+        payload: { error: "operator_only" },
+      });
+      expect(
+        await call("agent.harnessComputerConsent.revoke", { agentId: "scout", nodeId: "n1" }, client),
+      ).toMatchObject({
+        ok: false,
+        payload: { error: "operator_only" },
+      });
+    }
+    expect(hasOrdinaryHarnessComputerConsent({ agentId: "scout", nodeId: "n1" })).toBe(true);
+
+    const listed = await call("agent.harnessComputerConsent.list", {}, OWNER_OPERATOR_CLIENT);
+    expect(listed.ok).toBe(true);
+    expect(listed.payload.consents).toHaveLength(1);
+  });
+
+  it("revokes consents by computer nodeId or machine without agentId and validates targets", async () => {
+    grantOrdinaryHarnessComputerConsent({
+      agentId: "scout",
+      nodeId: "n1",
+      machine: "runner-host",
+      approvedBy: "operator",
+    });
+    grantOrdinaryHarnessComputerConsent({
+      agentId: "writer",
+      nodeId: "n1",
+      machine: "runner-host",
+      approvedBy: "operator",
+    });
+    grantOrdinaryHarnessComputerConsent({
+      agentId: "scout",
+      nodeId: "n2",
+      machine: "lab-mac",
+      approvedBy: "operator",
+    });
+
+    expect(await call("agent.harnessComputerConsent.revoke", {}, OWNER_OPERATOR_CLIENT)).toMatchObject({
+      ok: false,
+      payload: { error: "invalid_params" },
+    });
+    expect(await call("agent.harnessComputerConsent.revoke", { agentId: "!!!" }, OWNER_OPERATOR_CLIENT)).toMatchObject({
+      ok: false,
+      payload: { error: "invalid_params" },
+    });
+    expect(
+      await call(
+        "agent.harnessComputerConsent.revoke",
+        { agentId: "scout", nodeId: "n1", machine: "lab-mac" },
+        OWNER_OPERATOR_CLIENT,
+      ),
+    ).toMatchObject({
+      ok: false,
+      payload: { error: "invalid_params" },
+    });
+    expect(
+      await call("agent.harnessComputerConsent.revoke", { machine: "missing-box" }, OWNER_OPERATOR_CLIENT),
+    ).toMatchObject({
+      ok: false,
+      payload: { error: "machine_not_found" },
+    });
+
+    const computerRevoke = await call(
+      "agent.harnessComputerConsent.revoke",
+      { machine: "runner-host" },
+      OWNER_OPERATOR_CLIENT,
+    );
+    expect(computerRevoke).toEqual({
+      ok: true,
+      payload: { nodeId: "n1", revoked: 2 },
+    });
+    expect(hasOrdinaryHarnessComputerConsent({ agentId: "scout", nodeId: "n1" })).toBe(false);
+    expect(hasOrdinaryHarnessComputerConsent({ agentId: "writer", nodeId: "n1" })).toBe(false);
+    expect(hasOrdinaryHarnessComputerConsent({ agentId: "scout", nodeId: "n2" })).toBe(true);
+  });
+
+  it("lists and revokes consents for renamed or removed computers by stored machine label and rejects ambiguous labels", async () => {
+    grantOrdinaryHarnessComputerConsent({
+      agentId: "scout",
+      nodeId: "n-old-1",
+      machine: "retired-laptop",
+      approvedBy: "operator",
+    });
+
+    const listed = await call(
+      "agent.harnessComputerConsent.list",
+      { machine: "retired-laptop" },
+      OWNER_OPERATOR_CLIENT,
+    );
+    expect(listed.ok).toBe(true);
+    expect(listed.payload.consents).toHaveLength(1);
+
+    const revoked = await call(
+      "agent.harnessComputerConsent.revoke",
+      { machine: "retired-laptop" },
+      OWNER_OPERATOR_CLIENT,
+    );
+    expect(revoked).toEqual({
+      ok: true,
+      payload: { nodeId: "n-old-1", revoked: 1 },
+    });
+    expect(hasOrdinaryHarnessComputerConsent({ agentId: "scout", nodeId: "n-old-1" })).toBe(false);
+
+    // Two distinct nodeIds recorded under the same retired label require an explicit nodeId.
+    grantOrdinaryHarnessComputerConsent({
+      agentId: "scout",
+      nodeId: "n-old-a",
+      machine: "shared-old-name",
+      approvedBy: "operator",
+    });
+    grantOrdinaryHarnessComputerConsent({
+      agentId: "writer",
+      nodeId: "n-old-b",
+      machine: "shared-old-name",
+      approvedBy: "operator",
+    });
+    expect(
+      await call("agent.harnessComputerConsent.revoke", { machine: "shared-old-name" }, OWNER_OPERATOR_CLIENT),
+    ).toMatchObject({
+      ok: false,
+      payload: { error: "ambiguous_machine" },
+    });
+    expect(hasOrdinaryHarnessComputerConsent({ agentId: "scout", nodeId: "n-old-a" })).toBe(true);
+    expect(hasOrdinaryHarnessComputerConsent({ agentId: "writer", nodeId: "n-old-b" })).toBe(true);
+
+    const byNode = await call("agent.harnessComputerConsent.revoke", { nodeId: "n-old-a" }, OWNER_OPERATOR_CLIENT);
+    expect(byNode).toEqual({
+      ok: true,
+      payload: { nodeId: "n-old-a", revoked: 1 },
+    });
+    expect(hasOrdinaryHarnessComputerConsent({ agentId: "scout", nodeId: "n-old-a" })).toBe(false);
+    expect(hasOrdinaryHarnessComputerConsent({ agentId: "writer", nodeId: "n-old-b" })).toBe(true);
   });
 });

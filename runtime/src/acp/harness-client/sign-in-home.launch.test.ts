@@ -53,7 +53,9 @@ function sidekick() {
   return { transport, launches };
 }
 
-function open(computer: AcpRuntimeComputer, platform = "linux") {
+type StoreEnv = Readonly<Record<string, string>> | undefined;
+
+function open(computer: AcpRuntimeComputer, platform = "linux", signInStoreEnv: () => StoreEnv = () => undefined) {
   const { transport, launches } = sidekick();
   const facts: HarnessComputerFacts = { connected: true, platform, displayName: computer.name, relay: true };
   const computerDeps = {
@@ -62,6 +64,7 @@ function open(computer: AcpRuntimeComputer, platform = "linux") {
     publicEndpoints: () => undefined,
     ensureHome: async () => AGENT_FOLDER,
     launchEnv: async () => ({ PATH: PLACE_PATH }),
+    signInStoreEnv: async () => signInStoreEnv(),
   };
   const plan: HarnessSessionPlan = {
     sessionKey: SESSION,
@@ -79,10 +82,8 @@ function open(computer: AcpRuntimeComputer, platform = "linux") {
     computer: computerDeps,
   } as unknown as LiveSessionDeps;
   const computerSide = new HarnessComputerSide(computer, plan, computerDeps, async () => null);
-  return {
-    launches,
-    prepared: prepareHarnessOpen({ plan, deps, computerSide, arcMcp: undefined }),
-  };
+  const prepare = () => prepareHarnessOpen({ plan, deps, computerSide, arcMcp: undefined });
+  return { launches, prepare, prepared: prepare() };
 }
 
 const SAMS: AcpRuntimeComputer = { name: "sams-server", nodeId: "node-1", reach: "computer" };
@@ -143,6 +144,27 @@ describe("an Antigravity session's launch on its paired computer", () => {
     const again = (await open({ ...SAMS, home: "agy2-home" }).prepared).signature;
     expect(new Set([none, first, second]).size).toBe(3);
     expect(again).toBe(first);
+  });
+
+  it("starts on the coders' own sign-in store when it holds a sign-in, and keeps it for the session", async () => {
+    const own = { CODER_STORE: "1" };
+    let held: StoreEnv;
+    const { prepare, prepared } = open(SAMS, "linux", () => held);
+    const before = await prepared;
+    expect(before.launch.env).not.toHaveProperty("CODER_STORE");
+    held = own;
+    const signedIn = await prepare();
+    expect(signedIn.launch.env).toMatchObject({ ...own, PATH: PLACE_PATH });
+    expect(signedIn.signature).not.toBe(before.signature);
+    // A sign-in that lapses later never moves the session to another account.
+    held = undefined;
+    expect((await prepare()).signature).toBe(signedIn.signature);
+  });
+
+  it("runs in the agent's sign-in home when it has one, whatever the account's own store holds", async () => {
+    const { launch } = await open({ ...SAMS, home: "agy2-home" }, "linux", () => ({ CODER_STORE: "1" })).prepared;
+    expect(launch.env.HOME).toBe("/home/sam/agy2-home");
+    expect(launch.env).not.toHaveProperty("CODER_STORE");
   });
 
   it("refuses a sign-in home on a Windows computer before anything starts", async () => {

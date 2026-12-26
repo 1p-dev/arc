@@ -26,15 +26,29 @@ type SignInState = {
   profileId?: string;
   login?: string;
   error?: string;
+  providerStayedOff?: boolean;
+  accountStayedOff?: boolean;
+  turnOnApprovalId?: string;
+  turnOnCardError?: string;
 };
-type UsedForRow = { kind: string; label?: string; routable: boolean; held?: boolean; canBill?: boolean };
+type UsedForRow = {
+  kind: string;
+  label?: string;
+  routable: boolean;
+  held?: boolean;
+  canBill?: boolean;
+};
 
 export type SignInContext = {
   /** The Accounts page's path, for the operator. */
   accountsPage: string;
   /** The chat the tool runs in: the card goes there, and its sign-ins are the ones it may read. */
   sessionKey: string;
+  /** The run starting this sign-in, so any turn-on card raised on completion preserves its turn origin. */
+  runId?: string;
   operatorDeviceTurn?: OperatorDeviceTurn;
+  /** The caller's exec runs in a sandbox: it starts no sign-in, whose card and answers name the account. */
+  sandboxed?: boolean;
   /** For tests: the gateway client. */
   withGateway?: <T>(run: (client: LoopbackGatewayClient) => Promise<T>) => Promise<T>;
 };
@@ -48,6 +62,9 @@ function err(code: string, message: string) {
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 export async function executeSignIn(params: Record<string, unknown>, ctx: SignInContext) {
+  if (ctx.sandboxed === true) {
+    return err("sandboxed", "providers action=sign_in is not available to a sandboxed session. Nothing was started.");
+  }
   const provider = typeof params.provider === "string" ? params.provider.trim().toLowerCase() : "";
   const profileId = typeof params.profileId === "string" ? params.profileId.trim() : "";
   if (provider !== GITHUB_COPILOT_PROVIDER_ID) {
@@ -75,11 +92,13 @@ export async function executeSignIn(params: Record<string, unknown>, ctx: SignIn
   const withGateway = ctx.withGateway ?? withLoopbackGateway;
   let started: SignInStart | undefined;
   try {
+    const runId = ctx.runId?.trim() || ctx.operatorDeviceTurn?.runId?.trim() || "";
     started = await withGateway(
       async (client) =>
         await client.request<SignInStart>("onboard.oauth.start", {
           provider,
           agentSessionKey: ctx.sessionKey,
+          ...(runId ? { agentRunId: runId } : {}),
           ...(profileId ? { profileId } : {}),
         }),
     );
@@ -96,7 +115,10 @@ export async function executeSignIn(params: Record<string, unknown>, ctx: SignIn
   });
 }
 
-function usesNote(rows: UsedForRow[] | undefined): string {
+function usesNote(rows: UsedForRow[] | undefined, chatEndsTrial: boolean): string {
+  if (rows && chatEndsTrial && rows.some((row) => row.kind === "chat" && !row.routable)) {
+    return `Chat on it stays off for now, because switching it on ends the operator's Player One free trial. Call providers(action=use_for, profileId, kinds: ["chat"]) now: it asks them on a card in this chat. ${usesNote(rows, false)}`;
+  }
   if (!rows) {
     return "Read what it is used for with providers(action=used_for) before telling the operator.";
   }
@@ -114,22 +136,23 @@ export async function executeSignInStatus(params: Record<string, unknown>, ctx: 
   const withGateway = ctx.withGateway ?? withLoopbackGateway;
   let state: SignInState;
   let usedFor: UsedForRow[] | undefined;
+  let chatEndsTrial = false;
   try {
-    ({ state, usedFor } = await withGateway(async (client) => {
+    ({ state, usedFor, chatEndsTrial } = await withGateway(async (client) => {
       // Read as this chat: only the sign-ins it started answer.
       const read = await client.request<SignInState>("onboard.oauth.status", {
         sessionId: signInId,
         agentSessionKey: ctx.sessionKey,
       });
-      const rows =
+      const uses =
         read.status === "done" && read.profileId
-          ? (
-              await client
-                .request<{ rows?: UsedForRow[] }>("providers.usedFor", { profileId: read.profileId })
-                .catch(() => undefined)
-            )?.rows
+          ? await client
+              .request<{ rows?: UsedForRow[]; chatEndsTrial?: true }>("providers.usedFor", {
+                profileId: read.profileId,
+              })
+              .catch(() => undefined)
           : undefined;
-      return { state: read, usedFor: rows };
+      return { state: read, usedFor: uses?.rows, chatEndsTrial: uses?.chatEndsTrial === true };
     }));
   } catch (error) {
     return err("not_found", messageOf(error));
@@ -142,14 +165,36 @@ export async function executeSignInStatus(params: Record<string, unknown>, ctx: 
         expiresAt: new Date(state.expiresAt).toISOString(),
         note: "Waiting for the operator to enter the code from the card on GitHub and approve Arc. Ask again in a little while, not in a loop.",
       });
-    case "done":
+    case "done": {
+      const providerStayedOff = state.providerStayedOff === true;
+      const accountStayedOff = state.accountStayedOff === true;
+      const stayedOff = providerStayedOff || accountStayedOff;
+      const whatStayedOff =
+        providerStayedOff && accountStayedOff
+          ? "The provider and this account"
+          : providerStayedOff
+            ? "The provider"
+            : "This account";
+      const pronoun = providerStayedOff && accountStayedOff ? "them" : "it";
+      const stayedOffNote = stayedOff
+        ? state.turnOnApprovalId
+          ? ` ${whatStayedOff} stayed off. An approval card in this chat asks the operator whether to turn ${pronoun} back on; nothing turns on until they say yes. Carry on with the rest of your work: you will be told in this chat when they answer.`
+          : ` ${whatStayedOff} stayed off. The operator can turn ${pronoun} back on in Admin → Accounts & Pools (${ctx.accountsPage}).`
+        : "";
       return ok({
         ...base,
         profileId: state.profileId,
         ...(state.login ? { login: state.login } : {}),
         ...(usedFor ? { usedFor } : {}),
-        note: `Signed in${state.login ? ` to GitHub as ${state.login}` : ""}: the account is connected as ${state.profileId ?? "a GitHub Copilot account"}, and its models are offered now. Tell the operator which GitHub account it is. ${usesNote(usedFor)}`,
+        ...(providerStayedOff ? { providerStayedOff: true } : {}),
+        ...(accountStayedOff ? { accountStayedOff: true } : {}),
+        ...(state.turnOnApprovalId ? { turnOnPending: true, turnOnApprovalId: state.turnOnApprovalId } : {}),
+        ...(state.turnOnCardError ? { turnOnCardError: state.turnOnCardError } : {}),
+        note: stayedOff
+          ? `Signed in${state.login ? ` to GitHub as ${state.login}` : ""}: the sign-in was saved as ${state.profileId ?? "a GitHub Copilot account"}. Tell the operator which GitHub account it is.${stayedOffNote} ${usesNote(usedFor, false)}`
+          : `Signed in${state.login ? ` to GitHub as ${state.login}` : ""}: the account is connected as ${state.profileId ?? "a GitHub Copilot account"}, and its models are offered now. Tell the operator which GitHub account it is. ${usesNote(usedFor, chatEndsTrial)}`,
       });
+    }
     default:
       return ok({
         ...base,

@@ -63,9 +63,18 @@ function resolveSubagentDenyList(depth: number, maxSpawnDepth: number): string[]
   return [...SUBAGENT_TOOL_DENY_ALWAYS];
 }
 
-function resolveSubagentDenyListForRole(role: SubagentSessionRole): string[] {
-  if (role === "leaf") {
-    return [...SUBAGENT_TOOL_DENY_ALWAYS, ...SUBAGENT_TOOL_DENY_LEAF];
+/** The tool that lists, steers and stops the sessions below the caller: it starts none, so depth does not bound it. */
+const CONTROL_CHILDREN_TOOL = "subagents";
+
+function resolveSubagentDenyListForSession(capabilities: {
+  role: SubagentSessionRole;
+  canControlChildren: boolean;
+}): string[] {
+  if (capabilities.role === "leaf") {
+    const denied = capabilities.canControlChildren
+      ? SUBAGENT_TOOL_DENY_LEAF.filter((toolName) => toolName !== CONTROL_CHILDREN_TOOL)
+      : SUBAGENT_TOOL_DENY_LEAF;
+    return [...SUBAGENT_TOOL_DENY_ALWAYS, ...denied];
   }
   return [...SUBAGENT_TOOL_DENY_ALWAYS];
 }
@@ -105,7 +114,7 @@ export function resolveSubagentToolPolicyDetailsForSession(
     [...(allow ?? []), ...(alsoAllow ?? [])].map((toolName) => normalizeToolName(toolName)),
   );
   const deny = [
-    ...resolveSubagentDenyListForRole(capabilities.role).filter(
+    ...resolveSubagentDenyListForSession(capabilities).filter(
       (toolName) => !explicitAllow.has(normalizeToolName(toolName)),
     ),
     ...(Array.isArray(configured?.deny) ? configured.deny : []),

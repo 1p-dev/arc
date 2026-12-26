@@ -700,7 +700,7 @@ describe("callGateway url override auth requirements", () => {
   });
 
   it("throws when env URL override is set without env credentials", async () => {
-    process.env.PLAYER_ONE_GATEWAY_LISTEN_URL = "wss://override.example/ws";
+    process.env.PLAYER_ONE_GATEWAY_LISTEN_URL = "ws://127.0.0.1:9443/ws";
     loadConfig.mockReturnValue({
       gateway: {
         mode: "local",
@@ -711,8 +711,33 @@ describe("callGateway url override auth requirements", () => {
     await expect(callGateway({ method: "health" })).rejects.toThrow("explicit credentials");
   });
 
-  it("names PLAYER_ONE_GATEWAY_TOKEN and PLAYER_ONE_GATEWAY_PASSWORD in the url override error", async () => {
+  it("uses the local gateway's own credentials when the env URL is only its public address", async () => {
+    process.env.PLAYER_ONE_GATEWAY_LISTEN_URL = "https://arc.example.com";
+    loadConfig.mockReturnValue({
+      gateway: {
+        mode: "local",
+        auth: { mode: "token", token: "local-token" }, // secret-scan-ok: test fixture
+      },
+    });
+
+    await callGateway({ method: "health" });
+
+    expect(lastClientOptions?.url).toBe("ws://127.0.0.1:18789");
+    expect(lastClientOptions?.token).toBe("local-token");
+  });
+
+  it("still needs credentials for an env URL in remote mode", async () => {
     process.env.PLAYER_ONE_GATEWAY_LISTEN_URL = "wss://override.example/ws";
+    loadConfig.mockReturnValue({
+      gateway: { mode: "remote", remote: { url: "wss://remote.example/ws", token: "remote-token" } }, // secret-scan-ok: test fixture
+    });
+
+    await expect(callGateway({ method: "health" })).rejects.toThrow("explicit credentials");
+    expect(lastClientOptions).toBeNull();
+  });
+
+  it("names PLAYER_ONE_GATEWAY_TOKEN and PLAYER_ONE_GATEWAY_PASSWORD in the url override error", async () => {
+    process.env.PLAYER_ONE_GATEWAY_LISTEN_URL = "ws://127.0.0.1:9443/ws";
     loadConfig.mockReturnValue({
       gateway: {
         mode: "local",

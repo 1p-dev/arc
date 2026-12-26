@@ -5,7 +5,7 @@
 
 import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { join, posix, resolve } from "node:path";
 import type { FlowArtifactSpec } from "../flowdown/builds/artifact-spec.js";
 import {
   assertFlowBuildArtifactIntegrity,
@@ -23,13 +23,15 @@ import {
   type FlowTriggerSubscription,
 } from "../flowdown/store/trigger-registry.js";
 import { getOrchestrationDb as getDb, sqlParams } from "../player-one-db/orchestration-store.js";
+import { parseFlowWebhookPrincipalId } from "../vault/flow-webhook-principal.js";
+import type { VaultActorRef, VaultAuthorizationContext } from "../vault/types.js";
 import {
   restoreLegacyArtifactCommandExecutable,
   restorePortableArtifactExecutableFiles,
   validateImportedFlowArtifactSpec,
 } from "./apply-artifacts.js";
 import { upsertRow } from "./apply-entities.js";
-import { assertUnder, mappedId, mergeDirWithUndo, readJsonFromStaging } from "./apply-fs.js";
+import { assertUnder, mappedId, mergeDirWithUndo, outsideFolders, readJsonFromStaging } from "./apply-fs.js";
 import type { EntityApplier } from "./apply-types.js";
 import { resolveImportedAutomationOrigin } from "./import-origin.js";
 import { flowArchiveSegment, splitFlowId, type PortableFlowTriggerState } from "./pack.js";
@@ -202,6 +204,117 @@ export async function restoreFlowTriggerStates(params: {
   return held;
 }
 
+async function revokeOverwrittenFlowVaultAccess(workspaceId: string, flowName: string): Promise<void> {
+  const exactFlowPrincipal = `flow:${workspaceId}:${flowName}`;
+  const matchesWebhook = (principalId: string | undefined): boolean => {
+    const parsed = parseFlowWebhookPrincipalId(principalId);
+    return parsed !== null && parsed.workspaceId === workspaceId && parsed.flowName === flowName;
+  };
+  const operatorCtx: VaultAuthorizationContext = {
+    principalType: "operator",
+    principalId: "backup-import",
+    consumer: "backup-import",
+    purpose: "revoke overwritten flow Vault access",
+    operator: true,
+  };
+  const actor: VaultActorRef = { principalType: "operator", principalId: "backup-import" };
+  try {
+    const vaultRuntime = await import("../vault/runtime.js");
+    // Ensure the Vault runtime store is open without requiring decryption keys.
+    if (typeof vaultRuntime.getVaultRuntimeStatus === "function") {
+      await vaultRuntime.getVaultRuntimeStatus();
+    }
+    const openService =
+      typeof vaultRuntime.getOpenVaultServiceForMasking === "function"
+        ? vaultRuntime.getOpenVaultServiceForMasking()
+        : undefined;
+    if (openService) {
+      try {
+        const items = await openService.listItems(operatorCtx);
+        for (const item of items) {
+          const grants = await openService.listItemGrants(operatorCtx, item.id);
+          for (const grant of grants) {
+            if (
+              (grant.principalType === "agent" && grant.principalId === exactFlowPrincipal) ||
+              (grant.principalType === "integration" && matchesWebhook(grant.principalId))
+            ) {
+              await openService.revokeGrant(operatorCtx, grant.id);
+            }
+          }
+          const bindings = await openService.listItemUseBindings(operatorCtx, item.id);
+          for (const binding of bindings) {
+            if (binding.revokedAt !== undefined) {
+              continue;
+            }
+            if (
+              (binding.principalType === "agent" && binding.principalId === exactFlowPrincipal) ||
+              (binding.principalType === "integration" && matchesWebhook(binding.principalId)) ||
+              binding.consumer === exactFlowPrincipal
+            ) {
+              await openService.revokeUseBinding(operatorCtx, binding.id);
+            }
+          }
+        }
+        const pending = await openService.listAccessRequests(operatorCtx, { status: "pending" });
+        for (const request of pending) {
+          if (
+            (request.target.principalType === "agent" && request.target.principalId === exactFlowPrincipal) ||
+            (request.target.principalType === "integration" && matchesWebhook(request.target.principalId))
+          ) {
+            await openService.decideAccessRequest(operatorCtx, request.id, {
+              decision: "deny",
+              reason: "Flow overwritten by backup import",
+            });
+          }
+        }
+        return;
+      } catch {
+        // Fall through to metadata store cleanup when the Vault is locked.
+      }
+    }
+
+    const store =
+      typeof vaultRuntime.getOpenVaultStoreForMaintenance === "function"
+        ? vaultRuntime.getOpenVaultStoreForMaintenance()
+        : undefined;
+    if (!store) {
+      return;
+    }
+    for (const binding of store.listUseBindings({ activeOnly: true })) {
+      if (
+        (binding.principalType === "agent" && binding.principalId === exactFlowPrincipal) ||
+        (binding.principalType === "integration" && matchesWebhook(binding.principalId)) ||
+        binding.consumer === exactFlowPrincipal
+      ) {
+        store.revokeUseBinding(binding.id);
+      }
+    }
+    for (const request of store.listAccessRequests({ status: "pending" })) {
+      if (
+        (request.target.principalType === "agent" && request.target.principalId === exactFlowPrincipal) ||
+        (request.target.principalType === "integration" && matchesWebhook(request.target.principalId))
+      ) {
+        store.decideAccessRequest({
+          id: request.id,
+          status: "cancelled",
+          decidedBy: actor,
+          decisionReason: "Flow overwritten by backup import",
+        });
+      }
+    }
+    for (const grant of store.listGrantsForPrincipal("agent", exactFlowPrincipal)) {
+      store.removeGrant(grant.id, actor);
+    }
+    for (const grant of store.listGrantsForPrincipalType("integration")) {
+      if (matchesWebhook(grant.principalId)) {
+        store.removeGrant(grant.id, actor);
+      }
+    }
+  } catch {
+    // Best-effort cleanup when the Vault store is unavailable.
+  }
+}
+
 export const flowApplier: EntityApplier = {
   type: "flow",
   exists(id) {
@@ -210,7 +323,8 @@ export const flowApplier: EntityApplier = {
   },
   async apply(entity, ctx) {
     const targetId = ctx.targetId ?? entity.id;
-    if (ctx.resolution === "skip" && this.exists(targetId)) {
+    const existed = this.exists(targetId);
+    if (ctx.resolution === "skip" && existed) {
       return false;
     }
     const { workspaceId, flowName } = splitFlowId(targetId);
@@ -228,10 +342,11 @@ export const flowApplier: EntityApplier = {
     }
     // flowDirRel / flowPathRel come from a (possibly hostile) manifest and are
     // used as fs destinations — assert they stay inside the workspace dir.
-    const destFlowDir = assertUnder(ws.localPath, meta.flowDirRel);
-    const newFlowPath = assertUnder(ws.localPath, meta.flowPathRel);
+    const flowFile = posix.relative(meta.flowDirRel, meta.flowPathRel);
+    const destFlowDir = ctx.folder ?? assertUnder(ws.localPath, meta.flowDirRel);
+    const newFlowPath = ctx.folder ? assertUnder(ctx.folder, flowFile) : assertUnder(ws.localPath, meta.flowPathRel);
     const srcDir = join(ctx.stagingDir, "flows", seg, "source");
-    mergeDirWithUndo(ctx, destFlowDir, srcDir);
+    mergeDirWithUndo(ctx, destFlowDir, srcDir, outsideFolders(ctx.leaves));
 
     // Restore the build row, re-pathed from the old host's flow dir to this one.
     const buildPath = join(ctx.stagingDir, "flows", seg, "build.json");
@@ -402,6 +517,12 @@ export const flowApplier: EntityApplier = {
       }
       build.makerOrigin = resolveImportedAutomationOrigin(build.makerOrigin, ctx.approvingTurn) ?? null;
       upsertRow("flow_builds", build);
+    }
+    const isWholeInstanceRestore =
+      ctx.hold !== undefined ||
+      (ctx.applying !== undefined && [...ctx.applying].some((key) => key.startsWith("instance:")));
+    if (existed && !isWholeInstanceRestore) {
+      await revokeOverwrittenFlowVaultAccess(workspaceId, flowName);
     }
     const heldTriggers = await restoreFlowTriggerStates({
       payload: meta.triggerStates,

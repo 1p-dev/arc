@@ -31,8 +31,10 @@ import type { AccountUseRefusal, AvailabilityContext } from "../../canon/availab
 import type { PlayerOneConfig } from "../../config/config.js";
 import {
   RECORDING_TRANSCRIBER_REFUSAL,
+  transcriptionPoolLack,
   type RecordingTranscriber,
 } from "../../media-understanding/recording-transcriber.js";
+import type { TranscriptionPoolLack } from "../../media-understanding/recording-transcription-messages.js";
 import type { TurnUseContext } from "../../sessions/turn-use-context.js";
 import {
   connectedVoiceProviders,
@@ -77,6 +79,11 @@ export interface DictationRoutePlan {
   chunkedRefusals: string[];
   /** Structured account-use refusals (`not_used_in_arc`, `not_for_others`, etc.) across both paths. */
   accountRefusals: DictationAccountUseRefusal[];
+  /**
+   * Nothing can transcribe because the chat's pool holds none of the transcribers' accounts (`transcriptionPoolLack`),
+   * with the pool's name the seam set for the turn's own person only. Set only when neither path has a candidate.
+   */
+  poolLack?: TranscriptionPoolLack;
 }
 
 export interface DictationRoutingDeps {
@@ -87,6 +94,8 @@ export interface DictationRoutingDeps {
   connectedProviders?: typeof connectedVoiceProviders;
   resolveCallConnections?: typeof resolveVoiceCallConnections;
   resolveTranscriptionChain?: typeof transcriptionChain;
+  /** Whether the chat's pool is why nothing transcribes (`transcriptionPoolLack`); tests inject it. */
+  resolveTranscriptionPoolLack?: (cfg: PlayerOneConfig) => TranscriptionPoolLack | undefined;
   /**
    * Optional override for reading the auth-profile store (tests inject an in-memory store).
    * Defaults to `ensureAuthProfileStore(agentDir, { allowKeychainPrompt: false })`.
@@ -285,7 +294,11 @@ export async function resolveDictationRoutePlan(
     cfg: params.cfg,
     ...(params.turnContext ? { turnContext: params.turnContext } : {}),
   });
-  const orderedCandidates = getCandidates(connected, params.cfg);
+  // Read in the dictation's turn, so the chat's own pool orders and judges the transcribers.
+  const readCandidates = () => getCandidates(connected, params.cfg);
+  const orderedCandidates = params.turnContext
+    ? runInTurnUseScope(params.turnContext, readCandidates)
+    : readCandidates();
 
   const liveCandidates: LiveDictationCandidate[] = [];
   const liveRefusals: string[] = [];
@@ -344,7 +357,24 @@ export async function resolveDictationRoutePlan(
     }
     chunkedChain.push(row);
   }
-  return { liveCandidates, chunkedChain, liveRefusals, chunkedRefusals, accountRefusals };
+  // Nothing to transcribe with on either path, and no account switch refused it: whether the chat's pool is why, read
+  // for the same turn the chain was.
+  const getPoolLack = deps.resolveTranscriptionPoolLack ?? ((cfg: PlayerOneConfig) => transcriptionPoolLack(cfg));
+  const readPoolLack = () => getPoolLack(params.cfg);
+  const poolLack =
+    liveCandidates.length === 0 && chunkedChain.length === 0 && accountRefusals.length === 0
+      ? params.turnContext
+        ? runInTurnUseScope(params.turnContext, readPoolLack)
+        : readPoolLack()
+      : undefined;
+  return {
+    liveCandidates,
+    chunkedChain,
+    liveRefusals,
+    chunkedRefusals,
+    accountRefusals,
+    ...(poolLack ? { poolLack } : {}),
+  };
 }
 
 export { RECORDING_TRANSCRIBER_REFUSAL };

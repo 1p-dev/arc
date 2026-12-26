@@ -17,12 +17,12 @@ import { MCP_SETUP_TOOL_NAME } from "./tools/setup.js";
  */
 export function mcpServerInstructions(skillVersion: string): string {
   return [
-    "Player One is the operator's own AI workspace: agents that work in chats, filed under projects, and a queue of decisions that wait for the operator.",
+    "Arc is the operator's own AI workspace: agents that work in chats, filed under projects, and a queue of decisions that wait for the operator.",
     "Read with agents_list, chats_list and chat_read (pass the cursor it returns as `after` to read only what is new), and decisions_list for what is waiting for the operator.",
-    "Talk to an agent with chat_start and chat_send; your messages appear as yours, never as the operator's. Answer a decision with decision_answer, tell the operator something with notify_operator, and search what Player One knows with memory_search and memory_read (memory_spaces lists the memory spaces, each by its ref).",
-    "Player One may leave work for you: its agents message you, and inbox shows those messages. Answer in the same chat with chat_send.",
+    "Talk to an agent with chat_start and chat_send; your messages appear as yours, never as the operator's. Answer a decision with decision_answer, tell the operator something with notify_operator, and search what Arc knows with memory_search and memory_read (memory_spaces lists the memory spaces, each by its ref).",
+    "Arc may leave work for you: its agents message you, and inbox shows those messages. Answer in the same chat with chat_send.",
     "You see only the tools your key allows.",
-    `The Player One skill is at version ${skillVersion}. If this is the first time you connect, or your saved Player One skill's version differs from ${skillVersion}, call ${MCP_SETUP_TOOL_NAME} and follow it: it says who you are here and where to save the skill.`,
+    `The Arc skill is at version ${skillVersion}. If this is the first time you connect, or your saved Arc skill's version differs from ${skillVersion}, call ${MCP_SETUP_TOOL_NAME} and follow it: it says who you are here and where to save the skill.`,
     "Checking is optional. Once in a while, for example at the start of a session, compare your saved copy's version with this one and replace it if this one is newer.",
   ].join("\n");
 }
@@ -50,6 +50,6 @@ export function harnessSessionInstructions(): string {
     "mcp_servers lists and adds MCP servers of your own, which only your sessions are given; one that holds a Vault key waits for the operator's yes.",
     "Any other tool here is one of your agent's own Arc tools, as its policy allows, such as memory and Vault: the same tool an Arc agent calls. Your shell, files and web are your own harness's tools, not these.",
     "Only a few of your Arc tools are listed: lock, mcp_servers and your agent's other tools are not until you load them. tools_search finds them; tools_load adds one to this session for good; tools_call calls one by name when your tool list does not show it.",
-    "A prompt tagged as a system notice from Player One is the runtime telling you something, such as a lock now yours or timed out, or a timer: it is not the operator or your manager.",
+    "A prompt tagged as a system notice from Arc is the runtime telling you something, such as a lock now yours or timed out, or a timer: it is not the operator or your manager.",
   ].join("\n");
 }

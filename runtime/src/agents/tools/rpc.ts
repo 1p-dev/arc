@@ -1,5 +1,4 @@
 import * as fs from "fs/promises";
-import { resolvePlayerOneConfigPath } from "../../canon/paths.js";
 /**
  * Runtime RPC handlers for per-agent tool configuration.
  *
@@ -7,7 +6,9 @@ import { resolvePlayerOneConfigPath } from "../../canon/paths.js";
  * - `agent.tools.get` -- read stored group + overrides + resolved config
  * - `agent.tools.set` -- write group + overrides, resolve, patch 1p.json;
  *   a changed group, or a cleared override, is also the agent's profile row
- *   (`agent-profiles/tool-group-change.ts`)
+ *   (`agent-profiles/tool-group-change.ts`). With `profile` it changes the
+ *   agent's type instead: tools, skills and row together
+ *   (`agent-profiles/change.ts`)
  * - `agent.tools.catalogue` -- list groups, profiles and every known tool for
  *   the pickers
  * - `agent.tools.staleName.preview` -- every agent and list carrying one tool
@@ -21,15 +22,39 @@ import { resolvePlayerOneConfigPath } from "../../canon/paths.js";
  * the same path the provisioning sweep uses, so operator saves keep the
  * agent's dynamic tools and a sandboxed agent stays pinned to the jail group.
  */
+import { AGENT_TYPE_NOUNS, type ChangeableAgentType, isChangeableAgentType } from "../../canon/agent-types.js";
+import { resolvePlayerOneConfigPath } from "../../canon/paths.js";
 import { composeAgentsIntoConfig, mutateConfigFile, SKIP_WRITE } from "../../config/mutate.js";
+import { isOwnerOperatorCaller } from "../../gateway/server-methods/agent-config-writer.js";
+import type { GatewayClient } from "../../gateway/server-methods/types.js";
+import { formatErrorMessage } from "../../infra/errors.js";
+import {
+  type AgentRegistrationTools,
+  type AgentTypeChange,
+  agentTypeChangeRefusal,
+  changeAgentType,
+  type ChangedAgentType,
+  enqueueAgentToolChange,
+} from "../agent-profiles/change.js";
 import { resolveAgentProfileId } from "../agent-profiles/resolve.js";
+import { agentProfileRowKey, readAgentProfileRow } from "../agent-profiles/store.js";
+import type { AgentProfileId } from "../agent-profiles/table.js";
 import {
   profileToolOverrideOfChosenRow,
   recordProfileOfChosenToolGroup,
   recordProfileWithoutToolOverride,
 } from "../agent-profiles/tool-group-change.js";
+import {
+  denialsShared,
+  keepOperatorDenialsForGroup,
+  listAgentTypes,
+  operatorDenyAfterEdit,
+  operatorToolLists,
+  type ToolLists,
+} from "../agent-profiles/type-lists.js";
 import { ENGRAM_AGENT_ID } from "../policy/system-agents.js";
 import type { AgentRole } from "../registry/agent-workspace-bootstrap.js";
+import { resolveDefaultAgentId } from "../registry/agent-workspace.js";
 import {
   ensureOrdinaryAgentRuntimeTools,
   isRetainedAgentToolPolicy,
@@ -74,6 +99,7 @@ type Logger = {
 type GatewayMethodContext = {
   params: Record<string, unknown> | null | undefined;
   respond: (ok: boolean, payload?: unknown) => void;
+  client?: GatewayClient | null;
 };
 
 type RegisterGatewayMethod = (name: string, handler: (ctx: GatewayMethodContext) => Promise<void> | void) => void;
@@ -132,15 +158,18 @@ async function handleGet(ctx: GatewayMethodContext): Promise<void> {
     : resolveAgentTools(agentId, deriveStoredRole(entry), !!entry.default, isSandbox);
 
   const agentProfile = resolveAgentProfileId(agentId);
+  const typeFixedBecause = readTypeChangeRefusal(agentId, loaded);
 
   ctx.respond(true, {
     agentId,
     agentProfile,
+    ...(typeFixedBecause ? { typeFixedBecause } : {}),
     stored: stored !== null,
     policySource: retainedAgentPolicy ? "agent-config" : stored ? "operator-override" : "role-default",
     group,
     alsoAllow,
     deny,
+    ...(stored?.operatorDeny ? { operatorDeny: stored.operatorDeny } : {}),
     resolved,
     current: currentTools,
   });
@@ -149,11 +178,20 @@ async function handleGet(ctx: GatewayMethodContext): Promise<void> {
 // ── agent.tools.set ──────────────────────────────────────────────────
 
 async function handleSet(ctx: GatewayMethodContext, logger: Logger): Promise<void> {
+  if (ctx.client && !isOwnerOperatorCaller(ctx.client)) {
+    ctx.respond(false, {
+      error: "owner_only",
+      message: "Only an owner connection may change agent tool policies.",
+    });
+    return;
+  }
   const params = (ctx.params ?? {}) as {
     agentId?: string;
     group?: string;
+    profile?: unknown;
     alsoAllow?: unknown;
     deny?: unknown;
+    operatorDeny?: unknown;
     clear?: boolean;
     replaceAgentPolicy?: boolean;
   };
@@ -162,23 +200,13 @@ async function handleSet(ctx: GatewayMethodContext, logger: Logger): Promise<voi
     ctx.respond(false, { error: "missing_agent_id" });
     return;
   }
-  if (agentId === "engram") {
+  if (agentProfileRowKey(agentId) === ENGRAM_AGENT_ID) {
     ctx.respond(false, {
       error: "protected_system_agent",
       message: "Engram's target-scoped tool surface is fixed.",
     });
     return;
   }
-  const loaded = await readAgentEntryWithDefaults(agentId);
-  if (!loaded) {
-    ctx.respond(false, { error: "unknown_agent", agentId });
-    return;
-  }
-  const { entry, defaultSandbox } = loaded;
-  const storedCurrent = getAgentToolConfig(agentId);
-  const currentTools = (entry.tools as ResolvedToolConfig | undefined) ?? {};
-  const isSandbox = isEffectiveSandboxActive(entry, defaultSandbox);
-  const retainedAgentPolicy = !storedCurrent && isRetainedAgentToolPolicy(currentTools, agentId, isSandbox);
 
   // Explicit "clear" removes the operator override and falls back to the
   // role default resolved by the provisioning sweep. An agent whose chosen
@@ -187,44 +215,104 @@ async function handleSet(ctx: GatewayMethodContext, logger: Logger): Promise<voi
   // operator wrote by hand in the agent's registration: replacing that needs
   // the same confirmation a set asks for (`replaceAgentPolicy`).
   if (params.clear === true) {
-    let profileTools: ReturnType<typeof profileToolOverrideOfChosenRow>;
-    try {
-      profileTools = retainedAgentPolicy ? undefined : profileToolOverrideOfChosenRow(agentId);
-      if (profileTools) {
-        await setAgentToolConfig(agentId, profileTools);
+    await enqueueAgentToolChange(agentId, async () => {
+      const loaded = await readAgentEntryWithDefaults(agentId);
+      if (!loaded) {
+        ctx.respond(false, { error: "unknown_agent", agentId });
+        return;
       }
-    } catch (err) {
-      ctx.respond(false, { error: "clear_failed", message: String(err) });
+      const { entry, defaultSandbox } = loaded;
+      const storedCurrent = getAgentToolConfig(agentId);
+      const currentTools = (entry.tools as ResolvedToolConfig | undefined) ?? {};
+      const isSandbox = isEffectiveSandboxActive(entry, defaultSandbox);
+      const retainedAgentPolicy = !storedCurrent && isRetainedAgentToolPolicy(currentTools, agentId, isSandbox);
+
+      let profileTools: ReturnType<typeof profileToolOverrideOfChosenRow>;
+      try {
+        profileTools = retainedAgentPolicy ? undefined : profileToolOverrideOfChosenRow(agentId);
+        if (profileTools) {
+          await setAgentToolConfig(agentId, { ...profileTools, operatorDeny: [] });
+        }
+      } catch (err) {
+        ctx.respond(false, { error: "clear_failed", message: String(err) });
+        return;
+      }
+      if (profileTools) {
+        ctx.respond(true, { agentId, cleared: true, resolved: await reconcileAgentTools(agentId, logger) });
+        return;
+      }
+      if (!storedCurrent) {
+        const retainedResolved = retainedAgentPolicy
+          ? ensureOrdinaryAgentRuntimeTools(currentTools, agentId, isSandbox)
+          : currentTools;
+        ctx.respond(true, {
+          agentId,
+          cleared: false,
+          unchanged: true,
+          resolved: retainedResolved,
+        });
+        return;
+      }
+      try {
+        await deleteAgentToolConfig(agentId);
+      } catch (err) {
+        ctx.respond(false, { error: "clear_failed", message: String(err) });
+        return;
+      }
+      const fallback = await reconcileAgentTools(agentId, logger);
+      // The choice of a group is taken back, and the agent's profile row with
+      // it: what the agent is worked out to be from the registration as the
+      // reconcile left it.
+      await recordProfileWithoutToolOverride(agentId);
+      ctx.respond(true, { agentId, cleared: true, resolved: fallback });
+    });
+    return;
+  }
+
+  if (params.profile !== undefined) {
+    if (!isChangeableAgentType(params.profile)) {
+      ctx.respond(false, { error: "invalid_profile", message: "An agent can be made a worker or a coding agent." });
       return;
     }
-    if (profileTools) {
-      ctx.respond(true, { agentId, cleared: true, resolved: await reconcileAgentTools(agentId, logger) });
-      return;
-    }
-    if (!storedCurrent) {
-      const retainedResolved = retainedAgentPolicy
-        ? ensureOrdinaryAgentRuntimeTools(currentTools, agentId, isSandbox)
-        : currentTools;
-      ctx.respond(true, {
-        agentId,
-        cleared: false,
-        unchanged: true,
-        resolved: retainedResolved,
-      });
-      return;
+    const hasOperatorDeny = params.operatorDeny !== undefined;
+    let lists: ToolLists | undefined;
+    if (params.alsoAllow !== undefined || params.deny !== undefined || hasOperatorDeny) {
+      if (
+        !isStringArray(params.alsoAllow) ||
+        !isStringArray(params.deny) ||
+        (hasOperatorDeny && !isStringArray(params.operatorDeny))
+      ) {
+        ctx.respond(false, {
+          error: "invalid_lists",
+          message: "Provide both alsoAllow and deny as lists of tool names, or leave both out.",
+        });
+        return;
+      }
+      lists = {
+        alsoAllow: sanitiseList(params.alsoAllow),
+        deny: sanitiseList(params.deny),
+        ...(hasOperatorDeny ? { operatorDeny: sanitiseList(params.operatorDeny) } : {}),
+      };
     }
     try {
-      await deleteAgentToolConfig(agentId);
+      const changed = await changeTypeOfAgent(
+        {
+          agentId,
+          to: params.profile,
+          // The page sends both lists it showed. Without them the stored ones are carried over.
+          ...(lists ? { lists } : {}),
+        },
+        { replaceAgentPolicy: params.replaceAgentPolicy === true },
+        logger,
+      );
+      ctx.respond(true, { agentId, agentProfile: params.profile, ...changed });
     } catch (err) {
-      ctx.respond(false, { error: "clear_failed", message: String(err) });
-      return;
+      if (err instanceof TypeChangeRpcError) {
+        ctx.respond(false, err.payload);
+        return;
+      }
+      ctx.respond(false, { error: "type_not_changed", message: formatErrorMessage(err) });
     }
-    const fallback = await reconcileAgentTools(agentId, logger);
-    // The choice of a group is taken back, and the agent's profile row with
-    // it: what the agent is worked out to be from the registration as the
-    // reconcile left it.
-    await recordProfileWithoutToolOverride(agentId);
-    ctx.respond(true, { agentId, cleared: true, resolved: fallback });
     return;
   }
 
@@ -235,37 +323,258 @@ async function handleSet(ctx: GatewayMethodContext, logger: Logger): Promise<voi
     ctx.respond(false, { error: "invalid_group", value: params.group });
     return;
   }
-  if (retainedAgentPolicy && params.replaceAgentPolicy !== true) {
-    ctx.respond(false, {
-      error: "agent_policy_replacement_requires_confirmation",
-      message: "This agent has a custom restricted tool policy. Confirm replacing it with a named tool group.",
-    });
-    return;
-  }
-  const alsoAllow = sanitiseList(params.alsoAllow);
-  const deny = sanitiseList(params.deny);
+  await enqueueAgentToolChange(agentId, async () => {
+    const loaded = await readAgentEntryWithDefaults(agentId);
+    if (!loaded) {
+      ctx.respond(false, { error: "unknown_agent", agentId });
+      return;
+    }
+    const { entry, defaultSandbox } = loaded;
+    const storedCurrent = getAgentToolConfig(agentId);
+    const currentTools = (entry.tools as ResolvedToolConfig | undefined) ?? {};
+    const isSandbox = isEffectiveSandboxActive(entry, defaultSandbox);
+    const retainedAgentPolicy = !storedCurrent && isRetainedAgentToolPolicy(currentTools, agentId, isSandbox);
+    if (retainedAgentPolicy && params.replaceAgentPolicy !== true) {
+      ctx.respond(false, {
+        error: "agent_policy_replacement_requires_confirmation",
+        message: "This agent has a custom restricted tool policy. Confirm replacing it with a named tool group.",
+      });
+      return;
+    }
+    // Another group than the tab showed for the agent is the operator's choice
+    // of what the agent is, and its profile row says so. A save that keeps the
+    // group changes lists only.
+    const hasOperatorDeny = params.operatorDeny !== undefined;
+    if (hasOperatorDeny && !isStringArray(params.operatorDeny)) {
+      ctx.respond(false, {
+        error: "invalid_lists",
+        message: "Provide operatorDeny as a list of tool names, or leave it out.",
+      });
+      return;
+    }
+    const groupBefore = storedCurrent?.group ?? (retainedAgentPolicy ? null : inferGroupFromConfig(currentTools));
+    const alsoAllow = sanitiseList(params.alsoAllow);
+    const rawDeny = sanitiseList(params.deny);
+    const deny =
+      group !== groupBefore && !hasOperatorDeny
+        ? keepOperatorDenialsForGroup(storedCurrent, alsoAllow, rawDeny)
+        : rawDeny;
+    const newlyDenied = deny.filter((name) => !storedCurrent?.deny.includes(name));
+    const operatorDeny =
+      group !== groupBefore
+        ? []
+        : hasOperatorDeny
+          ? denialsShared(resolveAgentProfileId(agentId), deny, sanitiseList(params.operatorDeny))
+          : operatorDenyAfterEdit(storedCurrent, resolveAgentProfileId(agentId), deny, newlyDenied);
 
-  let stored;
+    let stored;
+    try {
+      stored = await setAgentToolConfig(agentId, {
+        group,
+        alsoAllow,
+        deny,
+        operatorDeny,
+      });
+    } catch (err) {
+      ctx.respond(false, { error: "persist_failed", message: String(err) });
+      return;
+    }
+    if (group !== groupBefore) {
+      await recordProfileOfChosenToolGroup(agentId, group);
+    }
+
+    const resolved = await reconcileAgentTools(agentId, logger);
+    ctx.respond(true, { agentId, stored, resolved });
+  });
+}
+
+/**
+ * The lists a save stores. An agent moved to another group leaves behind the
+ * names its own profile put in them (a coding agent's left-out tools); the
+ * operator's stay.
+ */
+function listsForGroup(
+  agentId: string,
+  groupChanges: boolean,
+  lists: ToolLists,
+): { alsoAllow: string[]; deny: string[] } {
+  if (!groupChanges) {
+    return { alsoAllow: [...lists.alsoAllow], deny: [...lists.deny] };
+  }
+  const operator = operatorToolLists(lists, resolveAgentProfileId(agentId));
+  return { alsoAllow: [...operator.alsoAllow], deny: [...operator.deny] };
+}
+
+// ── the agent's type ─────────────────────────────────────────────────
+
+export type LoadedAgentEntry = {
+  config: Record<string, any>;
+  entry: Record<string, any>;
+  defaultSandbox: unknown;
+  defaultAgentId: string;
+};
+
+/** The sentence a refusal carries, else its code. Either may be anything, so only text is used. */
+function typeChangeErrorText(payload: Record<string, unknown>): string {
+  if (typeof payload.message === "string") {
+    return payload.message;
+  }
+  return typeof payload.error === "string" ? payload.error : "type_not_changed";
+}
+
+class TypeChangeRpcError extends Error {
+  readonly payload: Record<string, unknown>;
+  constructor(payload: Record<string, unknown>) {
+    super(typeChangeErrorText(payload));
+    this.name = "TypeChangeRpcError";
+    this.payload = payload;
+  }
+}
+
+/** Why the agent's type is fixed, for the page to say, or null. A check that cannot be made is a reason too. */
+function readTypeChangeRefusal(agentId: string, loaded: LoadedAgentEntry): string | null {
   try {
-    stored = await setAgentToolConfig(agentId, {
-      group,
-      alsoAllow,
-      deny,
+    return agentTypeChangeRefusal(agentId, loaded.entry, loaded.defaultSandbox, {
+      defaultAgentId: loaded.defaultAgentId,
     });
   } catch (err) {
-    ctx.respond(false, { error: "persist_failed", message: String(err) });
-    return;
+    return `what it runs on could not be read (${formatErrorMessage(err)})`;
   }
-  // Another group than the tab showed for the agent is the operator's choice
-  // of what the agent is, and its profile row says so. A save that keeps the
-  // group changes lists only.
-  const groupBefore = storedCurrent?.group ?? (retainedAgentPolicy ? null : inferGroupFromConfig(currentTools));
-  if (group !== groupBefore) {
-    await recordProfileOfChosenToolGroup(agentId, group);
-  }
+}
 
-  const resolved = await reconcileAgentTools(agentId, logger);
-  ctx.respond(true, { agentId, stored, resolved });
+/** Change an agent's type, checking its current registration inside the per-agent queue and under the config lock. */
+async function changeTypeOfAgent(
+  change: AgentTypeChange,
+  options: { replaceAgentPolicy?: boolean; fromPermissionRequest?: boolean },
+  logger: Logger,
+): Promise<ChangedAgentType> {
+  return await changeAgentType(change, registrationToolsOf(change.agentId, change.to, options, logger));
+}
+
+/**
+ * The registration's side of a type change: verifying the fresh registration
+ * inside the per-agent queue, writing the resolved tools under the config lock,
+ * and writing back the tools held before if a later step fails.
+ */
+function registrationToolsOf(
+  agentId: string,
+  to: ChangeableAgentType,
+  options: { replaceAgentPolicy?: boolean; fromPermissionRequest?: boolean },
+  logger: Logger,
+): AgentRegistrationTools {
+  let before: { tools: unknown } | undefined;
+  return {
+    prepare: async () => {
+      if (options.fromPermissionRequest) {
+        const refusal = await agentTypeRequestRefusal(agentId, to);
+        if (refusal) {
+          throw new Error(`Not changed: ${refusal}.`);
+        }
+      }
+      const loaded = await readAgentEntryWithDefaults(agentId);
+      if (!loaded) {
+        throw new TypeChangeRpcError({ error: "unknown_agent", agentId });
+      }
+      const refusal = readTypeChangeRefusal(agentId, loaded);
+      if (refusal) {
+        throw new Error(`Not changed: ${refusal}.`);
+      }
+      const storedCurrent = getAgentToolConfig(agentId);
+      const currentTools = (loaded.entry.tools as ResolvedToolConfig | undefined) ?? {};
+      const isSandbox = isEffectiveSandboxActive(loaded.entry, loaded.defaultSandbox);
+      const retainedAgentPolicy = !storedCurrent && isRetainedAgentToolPolicy(currentTools, agentId, isSandbox);
+      if (retainedAgentPolicy && !options.replaceAgentPolicy) {
+        throw new TypeChangeRpcError({
+          error: "agent_policy_replacement_requires_confirmation",
+          message: "This agent has a custom restricted tool policy. Confirm replacing it with the type's tools.",
+        });
+      }
+      return { config: loaded.config, replacesHandWrittenPolicy: retainedAgentPolicy };
+    },
+    store: async () => {
+      const { resolved, failure } = await writeResolvedAgentTools(agentId, logger, {
+        beforeWrite: (entry, config) => {
+          const loaded = loadedEntryFromConfig(config, entry);
+          const refusal = readTypeChangeRefusal(agentId, loaded);
+          if (refusal) {
+            throw new Error(refusal);
+          }
+        },
+        onWrite: (entry) => {
+          before = { tools: entry.tools === undefined ? undefined : structuredClone(entry.tools) };
+        },
+      });
+      if (failure !== undefined) {
+        throw failure;
+      }
+      return resolved;
+    },
+    putBack: async () => {
+      if (!before) {
+        return;
+      }
+      const { tools } = before;
+      await mutateConfigFile(
+        (config) => {
+          const list = Array.isArray(config?.agents?.list) ? (config.agents.list as any[]) : null;
+          const entry = list?.find((a) => a.id === agentId);
+          if (!entry) {
+            return SKIP_WRITE;
+          }
+          if (tools === undefined) {
+            delete entry.tools;
+          } else {
+            entry.tools = tools;
+          }
+          return true;
+        },
+        { label: "agent-type-put-back" },
+      );
+    },
+  };
+}
+
+/** Why a permission request for this type cannot be raised or applied, or null. */
+export async function agentTypeRequestRefusal(agentId: string, profile: ChangeableAgentType): Promise<string | null> {
+  const loaded = await readAgentEntryWithDefaults(agentId);
+  if (!loaded) {
+    return `there is no agent "${agentId}"`;
+  }
+  const refusal = readTypeChangeRefusal(agentId, loaded);
+  if (refusal) {
+    return `the type of ${agentId} cannot be changed: ${refusal}`;
+  }
+  const currentTools = (loaded.entry.tools as ResolvedToolConfig | undefined) ?? {};
+  if (!getAgentToolConfig(agentId) && isRetainedAgentToolPolicy(currentTools, agentId, false)) {
+    return `${agentId} has a custom restricted tool policy, which the operator replaces on its Tools tab`;
+  }
+  let current: AgentProfileId;
+  try {
+    readAgentProfileRow(agentId);
+    current = resolveAgentProfileId(agentId);
+  } catch (err) {
+    return `its current type could not be read (${formatErrorMessage(err)})`;
+  }
+  if (current === profile) {
+    return `${agentId} is already ${AGENT_TYPE_NOUNS[profile]}`;
+  }
+  // The card says what a worker or a coding agent loses and keeps, which is not true of any other type.
+  return isChangeableAgentType(current)
+    ? null
+    : `${agentId} is neither a worker nor a coding agent, so the operator changes its type on its Tools tab`;
+}
+
+/**
+ * An approved request to change an agent's type, checked again as the agent is
+ * now and applied as the Tools tab's own change. No agent tool reaches this;
+ * the operator's approval does. Throws when nothing was changed.
+ */
+export async function applyAgentTypeRequest(
+  agentId: string,
+  profile: ChangeableAgentType,
+  logger: Logger,
+): Promise<void> {
+  await changeTypeOfAgent({ agentId, to: profile }, { fromPermissionRequest: true }, logger);
 }
 
 // ── an approved permission request ───────────────────────────────────
@@ -283,39 +592,52 @@ export async function applyAgentToolRequest(
   change: { group?: string; allow: readonly string[]; deny: readonly string[] },
   logger: Logger,
 ): Promise<ResolvedToolConfig> {
-  if (agentId === ENGRAM_AGENT_ID) {
+  if (agentProfileRowKey(agentId) === ENGRAM_AGENT_ID) {
     throw new Error("Engram's tools are fixed.");
   }
-  const loaded = await readAgentEntryWithDefaults(agentId);
-  if (!loaded) {
-    throw new Error(`There is no agent "${agentId}".`);
-  }
-  const { entry, defaultSandbox } = loaded;
-  if (isEffectiveSandboxActive(entry, defaultSandbox)) {
-    throw new Error(`${agentId} is sandboxed: its tools are fixed by its jail.`);
-  }
-  const stored = getAgentToolConfig(agentId);
-  const currentTools = (entry.tools as ResolvedToolConfig | undefined) ?? {};
-  if (!stored && isRetainedAgentToolPolicy(currentTools, agentId, false)) {
-    throw new Error(`${agentId} has a custom restricted tool policy. Change it on its Tools tab.`);
-  }
-  const named = change.group ?? stored?.group ?? inferGroupFromConfig(currentTools);
-  const group = readToolGroup(named);
-  if (!group) {
-    throw new Error(`There is no tool group "${named}".`);
-  }
-  const allow = new Set(change.allow);
-  const deny = new Set(change.deny);
-  await setAgentToolConfig(agentId, {
-    group,
-    alsoAllow: [...(stored?.alsoAllow ?? []), ...allow].filter((tool) => !deny.has(tool)),
-    deny: [...(stored?.deny ?? []), ...deny].filter((tool) => !allow.has(tool)),
+  return await enqueueAgentToolChange(agentId, async () => {
+    const loaded = await readAgentEntryWithDefaults(agentId);
+    if (!loaded) {
+      throw new Error(`There is no agent "${agentId}".`);
+    }
+    const { entry, defaultSandbox } = loaded;
+    if (isEffectiveSandboxActive(entry, defaultSandbox)) {
+      throw new Error(`${agentId} is sandboxed: its tools are fixed by its jail.`);
+    }
+    const stored = getAgentToolConfig(agentId);
+    const currentTools = (entry.tools as ResolvedToolConfig | undefined) ?? {};
+    if (!stored && isRetainedAgentToolPolicy(currentTools, agentId, false)) {
+      throw new Error(`${agentId} has a custom restricted tool policy. Change it on its Tools tab.`);
+    }
+    const named = change.group ?? stored?.group ?? inferGroupFromConfig(currentTools);
+    const group = readToolGroup(named);
+    if (!group) {
+      throw new Error(`There is no tool group "${named}".`);
+    }
+    const allow = new Set(change.allow);
+    const deny = new Set(change.deny);
+    const groupChanges = group !== (stored?.group ?? inferGroupFromConfig(currentTools));
+    const kept = listsForGroup(agentId, groupChanges, {
+      alsoAllow: stored?.alsoAllow ?? [],
+      deny: stored?.deny ?? [],
+      operatorDeny: stored?.operatorDeny,
+    });
+    const nextDeny = [...kept.deny, ...deny].filter((tool) => !allow.has(tool));
+    await setAgentToolConfig(agentId, {
+      group,
+      alsoAllow: [...kept.alsoAllow, ...allow].filter((tool) => !deny.has(tool)),
+      deny: nextDeny,
+      // The operator approved these denials, whether or not the agent's type made them already.
+      operatorDeny: groupChanges
+        ? []
+        : operatorDenyAfterEdit(stored, resolveAgentProfileId(agentId), nextDeny, change.deny),
+    });
+    // A group the operator approved is a group the operator chose, as on the tab.
+    if (groupChanges) {
+      await recordProfileOfChosenToolGroup(agentId, group);
+    }
+    return await reconcileAgentTools(agentId, logger);
   });
-  // A group the operator approved is a group the operator chose, as on the tab.
-  if (group !== (stored?.group ?? inferGroupFromConfig(currentTools))) {
-    await recordProfileOfChosenToolGroup(agentId, group);
-  }
-  return await reconcileAgentTools(agentId, logger);
 }
 
 /** Whether a tool name is one this instance knows: a core tool or a registered one. */
@@ -335,6 +657,9 @@ export function isKnownToolName(name: string): boolean {
  * rendered disabled with no message, and could not be blocked at all. The tab
  * had no way to learn which those were, and guessing is what produced the bug.
  * The key is additive: an older UI reading this payload ignores it.
+ *
+ * `types` are the agent types the picker offers beside the groups, each with
+ * the lists it puts on an agent, so the page previews what a save stores.
  */
 function handleCatalogue(ctx: GatewayMethodContext): void {
   const groups = listGroups().map((g) => ({
@@ -347,7 +672,7 @@ function handleCatalogue(ctx: GatewayMethodContext): void {
     description: t.description,
     source: t.source,
   }));
-  ctx.respond(true, { groups, profiles: listToolProfileGrants(), tools });
+  ctx.respond(true, { groups, types: listAgentTypes(), profiles: listToolProfileGrants(), tools });
 }
 
 // ── agent.tools.staleName.* ──────────────────────────────────────────
@@ -538,51 +863,61 @@ async function removeStaleNameFromAgent(
   match: StaleNameMatch,
   name: string,
 ): Promise<{ lists: StaleNameOccurrence[] }> {
-  let wrote = false;
-  if (match.hasStoredOverride) {
-    const stored = getAgentToolConfig(match.agentId);
-    if (!stored) {
-      throw new Error("stored tool config disappeared");
+  return await enqueueAgentToolChange(match.agentId, async () => {
+    let wrote = false;
+    if (match.hasStoredOverride) {
+      const stored = getAgentToolConfig(match.agentId);
+      if (!stored) {
+        throw new Error("stored tool config disappeared");
+      }
+      const pruned = removeToolNameFromStoredPolicy(stored, name);
+      if (pruned.removedFrom.length > 0) {
+        await setAgentToolConfig(match.agentId, {
+          group: stored.group,
+          alsoAllow: pruned.stored.alsoAllow,
+          deny: pruned.stored.deny,
+          ...(pruned.stored.operatorDeny !== undefined ? { operatorDeny: pruned.stored.operatorDeny } : {}),
+        });
+        wrote = true;
+      }
     }
-    const pruned = removeToolNameFromStoredPolicy(stored, name);
-    if (pruned.removedFrom.length > 0) {
-      await setAgentToolConfig(match.agentId, {
-        group: stored.group,
-        alsoAllow: pruned.stored.alsoAllow,
-        deny: pruned.stored.deny,
-      });
-      wrote = true;
-    }
-  }
 
-  await mutateConfigFile(
-    (config) => {
-      const list = Array.isArray(config?.agents?.list) ? (config.agents.list as any[]) : null;
-      const entry = list?.find((a) => a.id === match.agentId);
-      if (!entry) {
-        return SKIP_WRITE;
-      }
-      const current = (entry.tools ?? {}) as ResolvedToolConfig;
-      const pruned = removeToolNameFromResolvedPolicy(current, name);
-      if (pruned.removedFrom.length === 0) {
-        return SKIP_WRITE;
-      }
-      entry.tools = pruned.tools;
-      wrote = true;
-      return true;
-    },
-    { label: "agent-tools-stale-name-remove" },
-  );
-  if (!wrote) {
-    // The scan found the name and neither store had it by the time we wrote:
-    // the agent's policy changed underneath us, or its entry is gone. Report
-    // it rather than counting it as removed.
-    throw new Error("the agent's tool policy changed while the removal ran; nothing was written");
-  }
-  return { lists: match.occurrences };
+    await mutateConfigFile(
+      (config) => {
+        const list = Array.isArray(config?.agents?.list) ? (config.agents.list as any[]) : null;
+        const entry = list?.find((a) => a.id === match.agentId);
+        if (!entry) {
+          return SKIP_WRITE;
+        }
+        const current = (entry.tools ?? {}) as ResolvedToolConfig;
+        const pruned = removeToolNameFromResolvedPolicy(current, name);
+        if (pruned.removedFrom.length === 0) {
+          return SKIP_WRITE;
+        }
+        entry.tools = pruned.tools;
+        wrote = true;
+        return true;
+      },
+      { label: "agent-tools-stale-name-remove" },
+    );
+    if (!wrote) {
+      // The scan found the name and neither store had it by the time we wrote:
+      // the agent's policy changed underneath us, or its entry is gone. Report
+      // it rather than counting it as removed.
+      throw new Error("the agent's tool policy changed while the removal ran; nothing was written");
+    }
+    return { lists: match.occurrences };
+  });
 }
 
 async function handleStaleNameRemove(ctx: GatewayMethodContext, logger: Logger): Promise<void> {
+  if (ctx.client && !isOwnerOperatorCaller(ctx.client)) {
+    ctx.respond(false, {
+      error: "owner_only",
+      message: "Only an owner connection may change agent tool policies.",
+    });
+    return;
+  }
   const params = (ctx.params ?? {}) as { name?: unknown; agentIds?: unknown };
   const name = normaliseStaleToolName(typeof params.name === "string" ? params.name : "");
   if (!name) {
@@ -642,6 +977,10 @@ async function handleStaleNameRemove(ctx: GatewayMethodContext, logger: Logger):
 
 // ── Helpers ──────────────────────────────────────────────────────────
 
+function isStringArray(value: unknown): value is string[] {
+  return Array.isArray(value) && value.every((v) => typeof v === "string");
+}
+
 function sanitiseList(value: unknown): string[] {
   if (!Array.isArray(value)) {
     return [];
@@ -649,7 +988,22 @@ function sanitiseList(value: unknown): string[] {
   return value.filter((v): v is string => typeof v === "string" && v.length > 0);
 }
 
+function defaultAgentIdOfConfig(config: Record<string, any>): string {
+  const legacy = typeof config?.agents?.default === "string" ? config.agents.default.trim() : "";
+  return legacy ? agentProfileRowKey(legacy) : resolveDefaultAgentId(config);
+}
+
+function loadedEntryFromConfig(config: Record<string, any>, entry: Record<string, any>): LoadedAgentEntry {
+  return {
+    config,
+    entry,
+    defaultSandbox: config?.agents?.defaults?.sandbox,
+    defaultAgentId: defaultAgentIdOfConfig(config),
+  };
+}
+
 async function readAgentConfigSnapshot(): Promise<{
+  config: Record<string, any>;
   entries: Array<Record<string, any>>;
   defaultSandbox: unknown;
 }> {
@@ -658,20 +1012,19 @@ async function readAgentConfigSnapshot(): Promise<{
     const config = composeAgentsIntoConfig(JSON.parse(raw));
     const list = config?.agents?.list;
     return {
+      config,
       entries: Array.isArray(list) ? list : [],
       defaultSandbox: config?.agents?.defaults?.sandbox,
     };
   } catch {
-    return { entries: [], defaultSandbox: undefined };
+    return { config: {}, entries: [], defaultSandbox: undefined };
   }
 }
 
-export async function readAgentEntryWithDefaults(
-  agentId: string,
-): Promise<{ entry: Record<string, any>; defaultSandbox: unknown } | null> {
-  const { entries, defaultSandbox } = await readAgentConfigSnapshot();
+export async function readAgentEntryWithDefaults(agentId: string): Promise<LoadedAgentEntry | null> {
+  const { config, entries } = await readAgentConfigSnapshot();
   const entry = entries.find((a: any) => a.id === agentId) ?? null;
-  return entry ? { entry, defaultSandbox } : null;
+  return entry ? loadedEntryFromConfig(config, entry) : null;
 }
 
 export async function readAgentEntry(agentId: string): Promise<Record<string, any> | null> {
@@ -737,6 +1090,18 @@ function inferGroupFromConfig(tools: ResolvedToolConfig): ToolGroup {
  * config surface: acknowledge, do not write.
  */
 async function reconcileAgentTools(agentId: string, logger: Logger): Promise<ResolvedToolConfig> {
+  return (await writeResolvedAgentTools(agentId, logger)).resolved;
+}
+
+/** `reconcileAgentTools`, with the failure it logs handed back for a caller that has to undo on one. */
+async function writeResolvedAgentTools(
+  agentId: string,
+  logger: Logger,
+  options?: {
+    beforeWrite?: (entry: Record<string, any>, config: Record<string, any>) => void;
+    onWrite?: (entry: Record<string, any>) => void;
+  },
+): Promise<{ resolved: ResolvedToolConfig; failure?: Error }> {
   let target: ResolvedToolConfig = {};
   let found = false;
   let unchanged = false;
@@ -749,6 +1114,7 @@ async function reconcileAgentTools(agentId: string, logger: Logger): Promise<Res
           return SKIP_WRITE;
         }
         found = true;
+        options?.beforeWrite?.(entry, config);
         const isSandbox = isEffectiveSandboxActive(entry, config?.agents?.defaults?.sandbox);
         target = resolveAgentTools(agentId, deriveStoredRole(entry), !!entry.default, isSandbox);
         const current: ResolvedToolConfig = (entry.tools ?? {}) as ResolvedToolConfig;
@@ -756,6 +1122,7 @@ async function reconcileAgentTools(agentId: string, logger: Logger): Promise<Res
           unchanged = true;
           return SKIP_WRITE;
         }
+        options?.onWrite?.(entry);
         entry.tools = target;
         return true;
       },
@@ -763,19 +1130,20 @@ async function reconcileAgentTools(agentId: string, logger: Logger): Promise<Res
     );
     if (result === SKIP_WRITE && !found) {
       logger.warn(`agent.tools.set: agent ${agentId} not found in 1p.json`);
-      return {};
+      return { resolved: {}, failure: new Error(`agent ${agentId} is no longer registered`) };
     }
     if (unchanged) {
       logger.info(
         `agent.tools.set: ${agentId} already resolved (${target.profile ?? "no-profile"}, ${(target.allow ?? target.alsoAllow ?? []).length} allow, ${(target.deny ?? []).length} deny); nothing written`,
       );
-      return target;
+      return { resolved: target };
     }
     logger.info(
       `agent.tools.set: wrote ${agentId} (${target.profile ?? "no-profile"}, ${(target.allow ?? target.alsoAllow ?? []).length} allow, ${(target.deny ?? []).length} deny)`,
     );
   } catch (err) {
     logger.warn(`agent.tools.set: failed to write 1p.json: ${String(err)}`);
+    return { resolved: target, failure: err instanceof Error ? err : new Error(String(err)) };
   }
-  return target;
+  return { resolved: target };
 }

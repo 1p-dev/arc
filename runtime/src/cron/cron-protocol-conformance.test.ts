@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CronJobStateSchema, CronPayloadSchema } from "../gateway/protocol/schema.js";
+import { CronJobPatchSchema, CronJobStateSchema, CronPayloadSchema } from "../gateway/protocol/schema.js";
 
 type SchemaLike = {
   anyOf?: Array<SchemaLike>;
@@ -28,6 +28,25 @@ describe("cron protocol conformance", () => {
       "agent",
       "person",
     ]);
+  });
+
+  it("reads a one-time job's acted marks in its state, and takes neither from a patch", () => {
+    const stateProperties = (CronJobStateSchema as SchemaLike).properties ?? {};
+    expect(stateProperties.actedAtMs).toBeDefined();
+    expect(stateProperties.stoppedAfterActing).toBeDefined();
+    const patchState = ((CronJobPatchSchema as SchemaLike).properties?.state ?? {}) as SchemaLike;
+    expect(patchState.properties?.runningAtMs).toBeDefined();
+    expect(patchState.properties?.actedAtMs).toBeUndefined();
+    expect(patchState.properties?.stoppedAfterActing).toBeUndefined();
+  });
+
+  it("reads a job's record of refusals for unreadable settings in its state, and takes none from a patch", () => {
+    const stateProperties = (CronJobStateSchema as SchemaLike).properties ?? {};
+    expect(stateProperties.settingsUnreadableCount).toBeDefined();
+    expect(stateProperties.settingsUnreadableSinceMs).toBeDefined();
+    const patchState = ((CronJobPatchSchema as SchemaLike).properties?.state ?? {}) as SchemaLike;
+    expect(patchState.properties?.settingsUnreadableCount).toBeUndefined();
+    expect(patchState.properties?.settingsUnreadableSinceMs).toBeUndefined();
   });
 
   it("cron job state schema keeps the full failover reason set", () => {

@@ -47,6 +47,7 @@ export const ORCHESTRATION_TABLES = [
   "contact_handles",
   "contact_lists",
   "contact_modes",
+  "contact_trust",
   "contacts",
   "domain_events",
   "dynamic_tool_invocations",

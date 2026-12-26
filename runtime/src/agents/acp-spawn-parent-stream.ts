@@ -1,6 +1,7 @@
 import { appendFile, mkdir } from "node:fs/promises";
 import path from "node:path";
 import { getAcpSessionManager } from "../acp/control-plane/manager.js";
+import { harnessNoticeStamp } from "../acp/harness-notice-stamp.js";
 import { RESUME_HELD_LEAD } from "../acp/runtime/resume-held.js";
 import { readAcpSessionEntry, upsertAcpSessionMeta } from "../acp/runtime/session-meta.js";
 import { resolveSessionFilePath, resolveSessionFilePathOptions } from "../config/sessions/paths.js";
@@ -8,12 +9,10 @@ import { isCutShortLifecycleEnd, onAgentEvent } from "../infra/agent-events.js";
 import { cleanTagLabel } from "../sessions/session-label.js";
 import { queueTeamChatChainForNextTurn } from "../sessions/team-chat-turn-chain.js";
 import { nextTeamChatWakeChain, type TeamChatCausalChain } from "../sessions/team-chat.js";
-import { scheduledJobsStamp } from "../sessions/turn-scheduled-jobs.js";
 import { deliverSystemSessionInput } from "./session-input/system-delivery.js";
 import { noteManagerTold } from "./session-told.js";
 import { harnessSecretValues } from "./tool-result-mask/harness-secrets.js";
 import { scrubHarnessText } from "./tool-result-mask/harness-text.js";
-import { reportTurnFor } from "./turn-origin.js";
 
 const DEFAULT_MAX_RELAY_LIFETIME_MS = 6 * 60 * 60 * 1000;
 // The harness's final answer is relayed verbatim into the parent turn on
@@ -230,11 +229,14 @@ export function startAcpSpawnParentStreamRelay(params: {
     const masked = scrubHarnessText(cleaned, secretValues);
     logEvent("system_event", { contextKey, text: masked });
     eventSequence += 1;
-    // The scheduled jobs the harness's work descends from (its run's and its session's, `reportTurnFor`), which the
-    // parent's turn this wakes carries, so what it sends on is judged by their makers (the review of lane G,
-    // G3). Left unstamped: `acp-progress` is self-originating (`sessions/message-origin.ts`), so the woken
-    // turn never inherits the parent's last turn origin.
-    const { scheduledJobs, scheduledJobMakers } = reportTurnFor({ runId, sessionKey: params.childSessionKey });
+    // Stamped from the harness's and parent's own records (`harnessNoticeStamp` / `sessionEndNoticeTurn`), carrying
+    // both the more-outside origin and the scheduled jobs both sides descend from so an inside lead woken after a
+    // failure or restart can act on its coder while outside or unreadable chains stay refused.
+    const stamp = harnessNoticeStamp({
+      childSessionKey: params.childSessionKey,
+      targetSessionKey: parentSessionKey,
+      runId,
+    });
     if (params.teamChatChain) {
       queueTeamChatChainForNextTurn(parentSessionKey, nextTeamChatWakeChain(params.teamChatChain));
     }
@@ -247,11 +249,11 @@ export function startAcpSpawnParentStreamRelay(params: {
       input: {
         kind: "system",
         type: "acp-progress",
+        ...stamp,
         text: masked,
         rollupKey: `${contextPrefix}:status`,
         modelContextLimit: 1,
         suppressAssistantDisplay: false,
-        ...scheduledJobsStamp({ scheduledJobs, scheduledJobMakers }),
         data: {
           source: "acp",
           event,
@@ -365,21 +367,23 @@ export function startAcpSpawnParentStreamRelay(params: {
 
     if (phase === "error") {
       const errorText = toTrimmedString((event.data as { error?: unknown } | undefined)?.error);
+      // Harness error text stays out of the notice itself: the full error is persisted in the harness's chat
+      // transcript (`persistChatRequestFailureInSessionLane`) and session metadata (`acp.lastError`).
       if (params.afterGatewayRestart) {
-        // A held session says itself what is kept and how it resumes (`acp/runtime/resume-held.ts`). Any other failure
-        // came after its session resumed, so its chat and its work are kept, and saying so is true.
         const held = errorText?.startsWith(RESUME_HELD_LEAD) === true;
         emit(
-          `A gateway restart cut ${relayLabel}'s turn short, and resuming it failed` +
-            `${errorText ? `: ${errorText.replace(/\.+$/, "")}` : ""}.` +
-            (held ? "" : " Its chat and its work so far are kept: send it a message to have it carry on."),
+          held
+            ? `A gateway restart cut ${relayLabel}'s turn short, and its harness session is held because it could not be resumed. Nothing was started fresh and its session is kept. Check its chat (${params.childSessionKey}) for the error, then send it a message once the cause is fixed.`
+            : `A gateway restart cut ${relayLabel}'s turn short, and resuming it failed. Its chat and its work so far are kept: send it a message to have it carry on. Check its chat (${params.childSessionKey}) for the error.`,
           `${contextPrefix}:error`,
           "error",
         );
-      } else if (errorText) {
-        emit(`${relayLabel} run failed: ${errorText}`, `${contextPrefix}:error`, "error");
       } else {
-        emit(`${relayLabel} run failed.`, `${contextPrefix}:error`, "error");
+        emit(
+          `${relayLabel} run failed. Check its chat (${params.childSessionKey}) for the error.`,
+          `${contextPrefix}:error`,
+          "error",
+        );
       }
       dispose();
     }

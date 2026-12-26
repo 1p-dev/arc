@@ -24,6 +24,12 @@ export function chatSendReplyText(replies: readonly DeliveredChatReply[], params
   return [text("block").join("\n"), finals].filter(Boolean).join("\n\n").trim();
 }
 
+/** Whether the written reply is Arc's sentence on a refused message and nothing else, so its row is marked as one. */
+export function chatReplyIsHarnessRefusal(replies: readonly DeliveredChatReply[]): boolean {
+  const said = replies.filter((entry) => Boolean(entry.payload.text?.trim()));
+  return said.length > 0 && said.every((entry) => entry.payload.isHarnessRefusal === true);
+}
+
 /**
  * Whether the reply is a harness turn's own: the text it streamed as blocks. A command typed in a harness chat answers
  * with a final alone, from Arc's command layer, and names no model; the harness's turn names the one it ran on.

@@ -38,12 +38,14 @@ export type AccountYesUpgrade = { uses: string[]; since: number };
 
 /**
  * Record a yes for every use automatic now, in the store in hand, and start keeping them. Undefined when the store
- * already keeps them. Pure over the store: the boot step below holds the lock.
+ * already keeps them. An account in `chatStaysOff` gets no yes for chat: its place there is off and isn't saved yet.
+ * Pure over the store: the boot step below holds the lock.
  */
 export function recordYesInStore(
   store: AuthProfileStore,
   now: number,
   guard?: StrippedStoreGuardContext,
+  chatStaysOff?: ReadonlySet<string>,
 ): AccountYesUpgrade | undefined {
   if (store.accountYesSince !== undefined) {
     return undefined;
@@ -57,6 +59,9 @@ export function recordYesInStore(
     for (const kind of servedKindsOfStoredProfile(store, profileId)) {
       // Read before the records are kept: the place alone answers, as it did before the upgrade.
       if (readAccountPlace(store, profileId, kind) === "not_routable" || readAccountYes(store, profileId, kind)) {
+        continue;
+      }
+      if (kind === "chat" && chatStaysOff?.has(profileId)) {
         continue;
       }
       writeYesInStore(store, profileId, kind, yesRecord({ via: "upgrade", now }, phrase));
@@ -76,6 +81,8 @@ export async function recordYesForAutomaticUses(
   params: {
     agentDir?: string;
     now?: number;
+    /** Accounts the step before placed out of chat but could not save (`placeExistingKeys`). */
+    chatStaysOff?: ReadonlySet<string>;
     hasPlacesMigrationMarker?: () => boolean;
     log?: { info: (message: string) => void; warn: (message: string) => void };
   } = {},
@@ -100,7 +107,7 @@ export async function recordYesForAutomaticUses(
           skippedStripped = true;
           return false;
         }
-        recorded = recordYesInStore(store, params.now ?? Date.now(), guard);
+        recorded = recordYesInStore(store, params.now ?? Date.now(), guard, params.chatStaysOff);
         return recorded !== undefined;
       },
     });

@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { defaultAgentHarnessRow, setAgentHarness } from "../agents/agent-harness/store.js";
 import { runCliAgent } from "../agents/cli-runner.js";
 import {
+  arcRefusalOf,
   assertAgentMayRunOnArc,
   readOnlyCronJobCheck,
   readOnlyHarnessArcCheck,
@@ -15,6 +16,7 @@ import type { PlayerOneConfig } from "../config/config.js";
 import { resolveCronOwnerNoticeCandidates } from "../gateway/server-cron.js";
 import { cronHandlers } from "../gateway/server-methods/cron.js";
 import { closePlayerOneDb, getPlayerOneDb, setPlayerOneDbPathForTests } from "../player-one-db/database.js";
+import { refusedByArcCheck } from "./arc-refusal.js";
 import { runCronIsolatedAgentTurn } from "./isolated-agent/run.js";
 import { type CronOwnerNotice, formatCronOwnerNoticeText } from "./owner-notice.js";
 import { CronService } from "./service.js";
@@ -112,7 +114,9 @@ describe("shared native-Arc gate for read-only harness agents", () => {
       allowed: false,
       code: "harness_settings_unreadable",
     });
-    await expect(assertAgentMayRunOnArc({ agentId: "ro-coder" })).rejects.toThrow(/Could not read/);
+    const refusal = await assertAgentMayRunOnArc({ agentId: "ro-coder" }).catch((error: unknown) => error);
+    expect(String(refusal)).toContain("Could not read");
+    expect(arcRefusalOf(refusal)).toMatchObject({ code: "harness_settings_unreadable", readFailed: true });
   });
 
   it("retries briefly on transient SQLITE_BUSY and fails closed if busy persists or on non-busy errors", async () => {
@@ -154,9 +158,13 @@ describe("shared native-Arc gate for read-only harness agents", () => {
       throw busyError;
     });
     try {
-      expect(await readOnlyHarnessArcCheckAsync("main", { sleep })).toMatchObject({
+      expect(await readOnlyHarnessArcCheckAsync("main", { sleep })).toEqual({
         allowed: false,
         code: "harness_settings_unreadable",
+        agentId: "main",
+        error: "Arc's database was busy, so main's settings could not be read.",
+        readFailed: true,
+        busy: true,
       });
       expect(sleeps).toEqual([25, 75, 150]);
     } finally {
@@ -237,6 +245,7 @@ describe("shared native-Arc gate for read-only harness agents", () => {
 
     await expect(
       runCliAgent({
+        turn: { origin: { origin: "operator", passedOn: false } },
         sessionId: "sid-2",
         sessionKey: "agent:ro-coder:main",
         agentId: "ro-coder",
@@ -249,6 +258,109 @@ describe("shared native-Arc gate for read-only harness agents", () => {
         runId: "run-2",
       }),
     ).rejects.toThrow(/change nothing.*Claude Code.*Its folder/);
+  });
+
+  it("says a run stopped on a busy database, and that nothing started only for a new message", async () => {
+    const db = getPlayerOneDb();
+    const realPrepare = db.prepare.bind(db);
+    const spy = vi.spyOn(db, "prepare").mockImplementation((...args) => {
+      if (String(args[0]).includes("agent_harness")) {
+        throw Object.assign(new Error("database is locked"), { errcode: 5 });
+      }
+      return realPrepare(...args);
+    });
+    const run = (extra: Partial<Parameters<typeof runEmbeddedPiAgent>[0]>) =>
+      runEmbeddedPiAgent({
+        sessionId: "sid-busy",
+        sessionKey: "agent:main:main",
+        agentId: "main",
+        sessionFile: path.join(scratch, "busy.jsonl"),
+        workspaceDir: scratch,
+        config: cfg,
+        prompt: "hi",
+        timeoutMs: 1_000,
+        runId: "run-busy",
+        trigger: "user",
+        ...extra,
+      }).then(
+        () => "ran",
+        (error: { code?: string; message: string }) => {
+          // The scheduler reads the check's verdict from the same error, to try a refused job again.
+          expect(arcRefusalOf(error)).toMatchObject({ readFailed: true, busy: true });
+          return `${error.code}: ${error.message}`;
+        },
+      );
+    const why = "Arc's database was busy, so this agent's settings could not be read.";
+    try {
+      expect(await run({})).toBe(`agent_settings_busy_before_start: ${why}`);
+      expect(await run({ resumeFailedTurn: true })).toBe(`agent_settings_busy: ${why}`);
+      expect(await run({ trigger: "cron" })).toBe(`agent_settings_busy: ${why}`);
+      expect(await run({ inputSystemEntry: { type: "gateway-restart", text: "Restarted." } as never })).toBe(
+        `agent_settings_busy: ${why}`,
+      );
+      // The words are read for a failure's reason, so an agent's name must not reach them.
+      expect(await run({ agentId: "billing", sessionKey: "agent:billing:main" })).toBe(
+        `agent_settings_busy_before_start: ${why}`,
+      );
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it("has a job refused on a busy database tried again, also when a walk over models wraps the refusal", async () => {
+    const db = getPlayerOneDb();
+    const spy = vi.spyOn(db, "prepare").mockImplementation(() => {
+      throw Object.assign(new Error("database is locked"), { errcode: 5 });
+    });
+    const refused = await assertAgentMayRunOnArc({ agentId: "billing" }).catch((error: unknown) => error);
+    spy.mockRestore();
+    const verdict = arcRefusalOf(new Error("All models failed (2)", { cause: refused }));
+    expect(verdict && refusedByArcCheck(verdict)).toEqual({
+      status: "error",
+      error: "Arc's database was busy, so billing's settings could not be read.",
+      errorKind: "agent-settings-unreadable",
+    });
+  });
+
+  it("keeps two messages of a chat in order when the settings are busy for the first, and still refuses both", async () => {
+    const db = getPlayerOneDb();
+    const realPrepare = db.prepare.bind(db);
+    let remainingBusy = 1;
+    const spy = vi.spyOn(db, "prepare").mockImplementation((...args) => {
+      if (remainingBusy > 0 && String(args[0]).includes("agent_harness")) {
+        remainingBusy -= 1;
+        throw Object.assign(new Error("database is locked"), { errcode: 5 });
+      }
+      return realPrepare(...args);
+    });
+    const ended: string[] = [];
+    const secondQueued = vi.fn();
+    const send = (name: string, onQueued?: () => void) =>
+      runEmbeddedPiAgent({
+        sessionId: "sid-order",
+        sessionKey: "agent:ro-coder:main",
+        agentId: "ro-coder",
+        sessionFile: path.join(scratch, "order.jsonl"),
+        workspaceDir: scratch,
+        config: cfg,
+        prompt: name,
+        timeoutMs: 1_000,
+        runId: `run-${name}`,
+        ...(onQueued ? { onQueued } : {}),
+      }).catch((error: unknown) => {
+        ended.push(`${name}: ${String(error)}`);
+      });
+    try {
+      await Promise.all([send("first"), send("second", secondQueued)]);
+    } finally {
+      spy.mockRestore();
+    }
+    expect(remainingBusy).toBe(0);
+    expect(ended).toEqual([
+      expect.stringMatching(/^first: .*change nothing/),
+      expect.stringMatching(/^second: .*change nothing/),
+    ]);
+    expect(secondQueued).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -436,6 +548,17 @@ describe("scheduled runs for read-only harness agents", () => {
         defaultMainSessionKey: "agent:main:main",
       }),
     ).toEqual([acpKey, "agent:main:main"]);
+  });
+
+  it("keeps the owner's chats for a notice that starts no turn while no agent's settings can be read", () => {
+    getPlayerOneDb().exec("DROP TABLE agent_harness");
+    expect(readOnlyHarnessArcCheck("main").allowed).toBe(false);
+    const chats = { primarySessionKey: "agent:main:webchat:1", defaultMainSessionKey: "agent:main:main" };
+    expect(resolveCronOwnerNoticeCandidates({ ...chats, startsNoTurn: true })).toEqual([
+      "agent:main:webchat:1",
+      "agent:main:main",
+    ]);
+    expect(resolveCronOwnerNoticeCandidates(chats)).toEqual([]);
   });
 
   it("allows reassigning an isolated task to an ordinary agent even when its sessionKey belongs to a read-only harness agent", async () => {

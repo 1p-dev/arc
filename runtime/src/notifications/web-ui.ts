@@ -62,7 +62,7 @@ export type WebUiBrowserConnection = {
   } & NonNullable<NonNullable<AppMarkedClient>["internal"]>;
 };
 
-const WEB_UI_WRITE_SCOPES = new Set(["operator.write", "operator.admin"]);
+const WEB_UI_WRITE_SCOPES = new Set(["operator.admin"]);
 
 /** Clients that are never web UI browsers, even if they connect with `mode: "webchat"`. */
 const NON_BROWSER_CLIENTS = new Set<string>([

@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { UNREADABLE_ACCOUNT_POOL_ID } from "../agents/routing/pools-store.js";
 import type { MemorySystemRow } from "../knowledge/memory-systems.js";
 import type { StoredMemorySpace } from "../memory-space-registry/store.js";
+import { UNREADABLE_PROJECT_ID } from "../projects/pool-read.js";
 import { DEFAULT_PROJECT_ID } from "../projects/types.js";
 import { foldProjectRoutingProjectId, type FoldProjectRoutingDeps } from "./fold-project-routing.js";
 
@@ -110,7 +112,15 @@ describe("foldProjectRoutingProjectId", () => {
     expect(foldProjectRoutingProjectId("fold-mixed-same", deps)).toBe("p-north");
   });
 
-  it("keeps Default, with a log line, when a store can't be read", () => {
+  it("is routed as the unreadable project when a linked project's pools can't be read", () => {
+    const unread = (projectId: string) => (projectId === "p-north" ? UNREADABLE_ACCOUNT_POOL_ID : "default");
+    expect(foldProjectRoutingProjectId("fold-mixed", { ...deps, projectPoolId: unread })).toBe(UNREADABLE_PROJECT_ID);
+    expect(logger.warn).toHaveBeenCalledWith(
+      'evt=fold-project-route-pools-unreadable space="mixed-memory" route=refused',
+    );
+  });
+
+  it("is routed as the unreadable project, with a log line, when a store can't be read", () => {
     const failing = (name: keyof FoldProjectRoutingDeps): FoldProjectRoutingDeps => ({
       ...deps,
       [name]: () => {
@@ -120,9 +130,9 @@ describe("foldProjectRoutingProjectId", () => {
     for (const name of ["spacesMadeAs", "instanceSystem", "spaceProjects", "projectPoolId"] as const) {
       logger.warn.mockClear();
       expect(foldProjectRoutingProjectId(name === "projectPoolId" ? "fold-mixed" : "fold-north", failing(name))).toBe(
-        undefined,
+        UNREADABLE_PROJECT_ID,
       );
-      expect(logger.warn).toHaveBeenCalledWith("evt=fold-project-route-unreadable error=Error route=default");
+      expect(logger.warn).toHaveBeenCalledWith("evt=fold-project-route-unreadable error=Error route=refused");
     }
   });
 });

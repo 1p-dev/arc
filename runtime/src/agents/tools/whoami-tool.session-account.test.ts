@@ -92,6 +92,14 @@ vi.mock("../auth-profiles/onboard-status.js", async (importOriginal) => ({
       },
       { id: "cliproxy:a2", provider: "cliproxy", type: "api_key", source: "profile", routerAccount: { prefix: "a2" } },
       {
+        id: "cliproxy:pat-home",
+        provider: "cliproxy",
+        type: "api_key",
+        source: "profile",
+        customName: "Pat Router",
+        routerAccount: { prefix: "pat-home", type: "claude", label: "router-label-pat", ref: "router-ref-pat" },
+      },
+      {
         id: "openai-codex:user-uuid-5678",
         provider: "openai-codex",
         type: "oauth",
@@ -143,7 +151,7 @@ vi.mock("../../sessions/session-files.js", async (importOriginal) => ({
   loadSessionMeta: async () => row.meta,
 }));
 
-const { createWhoamiTool } = await import("./whoami-tool.js");
+const { createProvidersInfoTool, createWhoamiTool } = await import("./whoami-tool.js");
 
 async function whoami(
   modelProvider = "anthropic",
@@ -343,9 +351,20 @@ describe("whoami: a derived router account", () => {
       "direct-user-id",
       "direct-acct-user-id",
       "direct-org-uuid",
+      '"D4"',
     ]) {
       expect(text).not.toContain(secret);
     }
+    expect(trusted.accountLabel).toBe("D4");
+  });
+
+  it("gives a sandboxed session no router account name the owner chose", async () => {
+    row.meta = { sessionId: "s", updatedAt: 1, authProfileOverride: "cliproxy:pat-home" };
+    expect(JSON.stringify(await whoami("cliproxy", undefined, true))).not.toMatch(/pat/iu);
+    expect(await whoami("cliproxy")).toMatchObject({
+      accountLabel: "Pat Router",
+      routerAccount: { prefix: "pat-home", label: "router-label-pat" },
+    });
   });
 
   it("withholds slug-shaped OAuth profile ids in accountId and accountOverride for sandboxed callers", async () => {
@@ -391,5 +410,51 @@ describe("whoami: a derived router account", () => {
   it("names one the router no longer lists by its prefix", async () => {
     row.meta = { sessionId: "s", updatedAt: 1, authProfileOverride: "cliproxy:a2" };
     expect(String((await whoami("cliproxy")).accountLabel)).toMatch(/ a2 \(via .+\)$/u);
+  });
+});
+
+describe("providers_info for a sandboxed caller", () => {
+  const info = async (sandboxed?: boolean) =>
+    (await (
+      createProvidersInfoTool(sandboxed === undefined ? undefined : { sandboxed }).execute as (
+        id: string,
+        params: Record<string, unknown>,
+      ) => Promise<unknown>
+    )("call", {})) as { status: string; providers: Array<Record<string, unknown>> };
+
+  it("names no account by its email, name, provider id or an id that holds one", async () => {
+    const answer = await info(true);
+    expect(answer.status).toBe("ok");
+    const text = JSON.stringify(answer);
+    for (const secret of [
+      "@",
+      "alex",
+      "Alex",
+      "user-uuid-5678",
+      "pat-home",
+      "Pat Router",
+      "Direct Org",
+      "Router Org",
+      "direct-",
+      "router-label",
+      "router-ref",
+      '"D4"',
+    ]) {
+      expect(text, secret).not.toContain(secret);
+    }
+    // Every account is still there, with its plan.
+    expect(answer.providers).toHaveLength((await info()).providers.length);
+    expect(answer.providers.find((entry) => (entry.account as { plan?: string })?.plan === "pro")).toMatchObject({
+      id: expect.stringMatching(/^openai-codex:acct-[0-9a-f]{10}$/u),
+    });
+  });
+
+  it("gives a trusted caller the rows as stored", async () => {
+    const plain = await info();
+    expect(plain.providers.find((entry) => entry.id === "anthropic:d4")).toMatchObject({
+      customName: "D4",
+      account: { email: "owner-d4@example.test" }, // pii-ok: fake address
+    });
+    expect(await info(false)).toEqual(plain);
   });
 });

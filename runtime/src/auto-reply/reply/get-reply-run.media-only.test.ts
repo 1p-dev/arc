@@ -38,7 +38,8 @@ vi.mock("../../config/sessions/store.js", () => ({
   upsertSessionStoreEntry: vi.fn(async () => {}),
 }));
 
-vi.mock("../../globals.js", () => ({
+vi.mock("../../globals.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../globals.js")>()),
   logVerbose: vi.fn(),
 }));
 
@@ -48,7 +49,8 @@ vi.mock("../../process/command-queue.js", () => ({
   isCommandLaneCancelled: vi.fn().mockReturnValue(false),
 }));
 
-vi.mock("../../routing/session-key.js", () => ({
+vi.mock("../../routing/session-key.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../routing/session-key.js")>()),
   normalizeMainKey: vi.fn().mockReturnValue("main"),
   normalizeAgentId: vi.fn((id?: string) => id ?? "default"),
 }));
@@ -99,6 +101,8 @@ vi.mock("./typing-mode.js", () => ({
   resolveTypingMode: vi.fn().mockReturnValue("off"),
 }));
 
+import { resolveSessionAuthProfileOverride } from "../../agents/auth-profiles/session-override.js";
+import { resolveRunAttemptThinkLevel } from "./agent-runner-utils.js";
 import { runReplyAgent } from "./agent-runner.runtime.js";
 import { drainSystemEventsEntry } from "./session-system-events.js";
 import { resolveTypingMode } from "./typing-mode.js";
@@ -177,6 +181,45 @@ function baseParams(
 describe("runPreparedReply media-only handling", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+  });
+
+  it("keeps a chat on its own account where no other may take over, whatever account the default names", async () => {
+    vi.mocked(resolveSessionAuthProfileOverride).mockResolvedValueOnce("google-antigravity:own");
+    const own = { provider: "google-antigravity", model: "gemini-test" };
+    await runPreparedReply(
+      baseParams({
+        ...own,
+        modelState: {
+          resolveDefaultThinkingLevel: async () => "medium",
+          ...own,
+          pinnedProfileId: "google-antigravity:named",
+        } as never,
+      }),
+    );
+    const run = vi.mocked(runReplyAgent).mock.calls[0]?.[0]?.followupRun.run;
+    expect(run).toMatchObject({
+      authProfileId: "google-antigravity:own",
+      primaryAllowedProfileIds: ["google-antigravity:own"],
+    });
+  });
+
+  it.each([
+    ["a route names", {}, "auto"],
+    ["the chat's own pin names", { pinned: true }, "user"],
+  ])("runs on the account %s, and counts only a pin as a pick", async (_who, pin, source) => {
+    const own = { provider: "anthropic", model: "claude-opus-4-1" };
+    await runPreparedReply(
+      baseParams({
+        modelState: {
+          resolveDefaultThinkingLevel: async () => "medium",
+          ...own,
+          pinnedProfileId: "anthropic:named",
+          ...pin,
+        } as never,
+      }),
+    );
+    const run = vi.mocked(runReplyAgent).mock.calls[0]?.[0]?.followupRun.run;
+    expect(run).toMatchObject({ authProfileId: "anthropic:named", authProfileIdSource: source });
   });
 
   it("allows media-only prompts and preserves thread context in queued followups", async () => {
@@ -431,6 +474,18 @@ describe("runPreparedReply media-only handling", () => {
     expect(call?.commandBody).not.toMatch(/^low\b/);
     expect(call?.commandBody).not.toContain("Node connected");
     expect(call?.followupRun.inboundSystemEntries?.[0]?.text).toBe("System: [t] Node connected.");
+  });
+
+  it("runs a model the catalogue doesn't know at the default its model list gave, and another one at its own", async () => {
+    // As get-reply-directives fills it in for a chat with no level of its own: a reasoning model starts at low.
+    await runPreparedReply(baseParams({ provider: "my-box", model: "own-reasoner", resolvedThinkLevel: "low" }));
+
+    const run = vi.mocked(runReplyAgent).mock.calls[0]?.[0]?.followupRun.run;
+    expect(run?.thinkLevel).toBe("low");
+    expect(resolveRunAttemptThinkLevel(run, "my-box", "own-reasoner")).toBe("low");
+    expect(resolveRunAttemptThinkLevel(run, "my-box", "another")).toBe("off");
+    // Nor does one that stands in for it take it over.
+    expect(resolveRunAttemptThinkLevel(run, "my-box", "another", true)).toBe("off");
   });
 
   it("carries system events to deferred turns as the entry, not inside followupRun.prompt", async () => {

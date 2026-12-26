@@ -90,6 +90,10 @@ function resolveToolErrorWarningPolicy(params: {
 }
 
 export function buildEmbeddedRunPayloads(params: {
+  /** What the turn said before its model changed, ahead of this run's own words (`said-before-switch.ts`). */
+  earlierTexts?: readonly string[];
+  /** `lastAssistant` is from before that change too, so its text is among `earlierTexts` already. */
+  lastAssistantIsEarlier?: boolean;
   assistantTexts: string[];
   toolMetas: ToolMetaEntry[];
   lastAssistant: AssistantMessage | undefined;
@@ -195,7 +199,8 @@ export function buildEmbeddedRunPayloads(params: {
     replyItems.push({ text: reasoningText, isReasoning: true });
   }
 
-  const fallbackAnswerText = params.lastAssistant ? extractAssistantText(params.lastAssistant) : "";
+  const fallbackAnswerText =
+    params.lastAssistant && !params.lastAssistantIsEarlier ? extractAssistantText(params.lastAssistant) : "";
   const shouldSuppressRawErrorText = (text: string) => {
     if (!lastAssistantErrored) {
       return false;
@@ -244,9 +249,10 @@ export function buildEmbeddedRunPayloads(params: {
   };
   const answerTexts = suppressAssistantArtifacts
     ? []
-    : (params.assistantTexts.length ? params.assistantTexts : fallbackAnswerText ? [fallbackAnswerText] : []).filter(
-        (text) => !shouldSuppressRawErrorText(text),
-      );
+    : [
+        ...(params.earlierTexts ?? []),
+        ...(params.assistantTexts.length ? params.assistantTexts : fallbackAnswerText ? [fallbackAnswerText] : []),
+      ].filter((text) => !shouldSuppressRawErrorText(text));
 
   let hasUserFacingAssistantReply = false;
   for (const text of answerTexts) {

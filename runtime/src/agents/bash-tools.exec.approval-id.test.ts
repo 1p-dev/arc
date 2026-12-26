@@ -314,9 +314,8 @@ describe("exec approvals", () => {
         interval: 20,
       })
       .toBe(approvalId);
-    expect((invokeParams as { params?: { suppressNotifyOnExit?: boolean } } | undefined)?.params).toMatchObject({
-      suppressNotifyOnExit: true,
-    });
+    // The computer is not asked to keep quiet: its event is the only true report when its answer is lost.
+    expect((invokeParams as { params?: Record<string, unknown> }).params?.suppressNotifyOnExit).toBeUndefined();
     await expect.poll(() => sessionInputMocks.deliver.mock.calls.length, { timeout: 2_000, interval: 20 }).toBe(1);
   });
 

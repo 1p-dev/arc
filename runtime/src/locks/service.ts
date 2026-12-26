@@ -50,8 +50,10 @@ function entryOf(board: readonly LockBoardEntry[], id: string): LockBoardEntry {
  * Take `input.resource` for `holder`. With `queue`, a session that cannot
  * have it now joins the back of the queue and is woken when it is its turn;
  * without, it is told who holds it. A session that already holds or waits
- * for it renews its own claim instead, keeping the kind and seats it was
- * taken with (another kind is refused): nobody queues behind itself.
+ * for it renews its own claim instead, keeping the kind it was taken with
+ * (another kind is refused): nobody queues behind itself. Seats it states
+ * replace those it had, and a waiter they make room for is served; with none
+ * stated it keeps its own.
  *
  * The caller's own row is settled quietly: promoted here, it is told by this
  * call's result, and timed out here, it is claiming again right now, so
@@ -93,6 +95,7 @@ export async function claimLock(
     if (own) {
       const renewed: LockRow = {
         ...own,
+        ...(input.seats === undefined ? {} : { seats: input.seats }),
         reason: input.reason,
         task: input.task,
         wakeMode: input.wakeMode,
@@ -100,15 +103,18 @@ export async function claimLock(
         expiresAt: now + (own.state === "held" ? input.ttlMs : input.waitMs),
         updatedAt: now,
       };
-      const after = mergeLockRows(current, [renewed]);
+      const restated = mergeLockRows(current, [renewed]);
+      // The rows were settled above, so this serves only a waiter the new seat count makes room for.
+      const served = settleResource(restated, now, own.id, resourceCeiling);
+      const after = mergeLockRows(restated, served);
       const board = boardOf(after);
       const claim = entryOf(board, own.id);
       const result: LockClaimOutcome =
-        own.state === "held"
+        claim.state === "held"
           ? { status: "held", claim, renewed: true, board }
           : { status: "queued", claim, position: queuePosition(after, own.id) ?? 1, board };
       return {
-        write: { update: [...settled.filter((row) => row.id !== own.id), renewed] },
+        write: { update: [...settled.filter((row) => row.id !== own.id), renewed, ...served] },
         result: { outcome: result, endedHeld },
       };
     }

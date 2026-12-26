@@ -262,17 +262,26 @@ describe("a built-in agent's picture follows its asset", () => {
 
 type Handler = (ctx: {
   params: unknown;
+  client?: unknown;
   respond: (ok: boolean, data: Record<string, unknown>) => void;
 }) => Promise<void> | void;
 
-async function rpc(method: string, params: unknown) {
+const OWNER_CLIENT = {
+  connect: {
+    role: "operator",
+    scopes: ["operator.admin", "operator.write"],
+    client: { id: "player-one-control-ui", mode: "ui" },
+  },
+};
+
+async function rpc(method: string, params: unknown, client: unknown = OWNER_CLIENT) {
   const handlers = new Map<string, Handler>();
   registerContactsGateway({
     registerGatewayMethod: (name: string, handler: Handler) => handlers.set(name, handler),
     logger: { warn: () => undefined, info: () => undefined },
   } as never);
   let result: { ok: boolean; data: Record<string, unknown> } | undefined;
-  await handlers.get(method)?.({ params, respond: (ok, data) => (result = { ok, data }) });
+  await handlers.get(method)?.({ params, client, respond: (ok, data) => (result = { ok, data }) });
   return result;
 }
 

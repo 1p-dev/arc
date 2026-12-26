@@ -198,6 +198,49 @@ describe("a harness's pool as the Admin Harnesses page reads it", () => {
   );
 
   it.skipIf(!isOptionalAddonPresent("anthropic-subscription"))(
+    "lists an account used only when picked as that, and keeps it out of the pool it walks",
+    async () => {
+      record = { accounts: [{ profileId: "anthropic-b" }, { profileId: "anthropic-a" }] };
+      const kept = (): AuthProfileStore => ({ ...store(), accountPlace: { "anthropic-b": "not_routable" } });
+
+      const view = await readHarnessPoolView("claude", deps({ store: kept }));
+
+      expect(view.list.find((entry) => entry.profileId === "anthropic-b")?.state).toBe("only-when-picked");
+      expect(view.pools[0]?.accounts.map((account) => account.profileId)).toEqual(["anthropic-a"]);
+    },
+  );
+
+  it("lists one that cannot serve as switched off, though it is used only when picked", async () => {
+    record = { accounts: [{ profileId: "anthropic-b" }, { profileId: "anthropic-a" }] };
+    const off = (): AuthProfileStore => ({
+      ...store(),
+      accountPlace: { "anthropic-b": "not_routable" },
+      operatorDisabled: { "anthropic-b": { setAt: NOW - HOUR } },
+    });
+
+    const view = await readHarnessPoolView("claude", deps({ store: off }));
+
+    expect(view.list.find((entry) => entry.profileId === "anthropic-b")?.state).toBe("parked");
+  });
+
+  it("shows an account used only when picked beside the pool's ready ones, as that", async () => {
+    const other = { ...store().profiles["anthropic-b"] } as AuthProfileStore["profiles"][string];
+    const three = (): AuthProfileStore => ({
+      ...store(),
+      profiles: { ...store().profiles, "anthropic-c": other },
+      accountPlace: { "anthropic-b": "not_routable" },
+    });
+
+    const view = await readHarnessPoolView(
+      "claude",
+      deps({ store: three, readRecord: () => ({ accounts: [], poolId: "default" }) }),
+    );
+
+    const states = Object.fromEntries((view.readyAccounts ?? []).map((account) => [account.profileId, account.state]));
+    expect(states).toMatchObject({ "anthropic-b": "only-when-picked", "anthropic-c": "ready" });
+  });
+
+  it.skipIf(!isOptionalAddonPresent("anthropic-subscription"))(
     "gives the harness's own list in its order with where each stands, and what could be added with how it bills",
     async () => {
       const withKey = (): AuthProfileStore =>

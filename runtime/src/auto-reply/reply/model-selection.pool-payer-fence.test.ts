@@ -22,6 +22,7 @@ import { closeSessionsDb, setSessionsDbPathForTests } from "../../config/session
 import type { SessionEntry } from "../../config/sessions/types.js";
 import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../../player-one-db/database.js";
 import { createProject, setSessionProjectId, updateProject } from "../../projects/store.js";
+import { settleOffPathEntryWrites } from "../../sessions/off-path-entry-writes.js";
 import { pendingPoolFenceNotice } from "../../sessions/repin-notice-delivery.js";
 import { buildEmbeddedRunBaseParams, resolveModelFallbackOptions } from "./agent-runner-utils.js";
 import { createModelSelectionState, resolveStoredModelOverride } from "./model-selection.js";
@@ -123,6 +124,56 @@ describe("channel turn pool payer fence", () => {
     expect(entry.authProfileOverride).toBeUndefined();
   });
 
+  it.each([
+    ["an ordinary message clears it", undefined, undefined],
+    ["a side question keeps it", true, "anthropic:acct-a"],
+  ])("an account outside the pool, saved for the chat: %s", async (_label, sideQuestion, kept) => {
+    poolsStore.writeAccountPool({
+      id: "pool-2",
+      name: "Pool #2",
+      isDefault: false,
+      accountOrder: ["anthropic:acct-b"],
+      strategy: { kind: "inherit" },
+    });
+    vi.spyOn(authProfilesRuntime, "ensureAuthProfileStore").mockReturnValue({
+      version: 1,
+      profiles: {
+        "anthropic:acct-a": { type: "api_key", provider: "anthropic", key: "k-a" },
+        "anthropic:acct-b": { type: "api_key", provider: "anthropic", key: "k-b" },
+      },
+    });
+    const sessionKey = "agent:main:telegram:side-question";
+    const entry: SessionEntry = {
+      sessionId: "chan-side-question",
+      updatedAt: Date.now(),
+      poolId: "pool-2",
+      authProfileOverride: "anthropic:acct-a",
+      authProfileOverrideSource: "user",
+    };
+    await createModelSelectionState({
+      cfg: {},
+      agentId: "main",
+      agentCfg: undefined,
+      sessionEntry: entry,
+      sessionStore: { [sessionKey]: entry },
+      sessionKey,
+      defaultProvider: "anthropic",
+      defaultModel: "claude-sonnet-4-6",
+      provider: "anthropic",
+      model: "claude-sonnet-4-6",
+      hasModelDirective: false,
+      ...(sideQuestion ? { sideQuestion } : {}),
+      route: {
+        primary: { provider: "anthropic", model: "claude-sonnet-4-6" },
+        fallbacks: [],
+        source: "default",
+        poolId: "pool-2",
+        poolName: "Pool #2",
+      },
+    });
+    expect(entry.authProfileOverride).toBe(kept);
+  });
+
   it("keeps a pin the pool holds no account for, runs the route, records the notice once, and clears it when the pin serves", async () => {
     poolsStore.writeAccountPool({
       id: "pool-2",
@@ -169,6 +220,7 @@ describe("channel turn pool payer fence", () => {
     // The fence is unchanged: the route runs, and the pin stays stored.
     expect(fenced.provider).toBe("anthropic");
     expect(fenced.pinned).toBeUndefined();
+    expect(fenced.standsInForPick).toBe(true);
     expect(entry.providerOverride).toBe("openai");
     expect(entry.modelOverride).toBe("gpt-5");
     const expected = {
@@ -199,6 +251,59 @@ describe("channel turn pool payer fence", () => {
     const served = await turn();
     expect(served.provider).toBe("openai");
     expect(served.pinned).toBe(true);
+    expect(entry.temporaryFallback).toBeUndefined();
+  });
+
+  it("records no switch when the picked model is the one the route runs, and drops an earlier record of one", async () => {
+    poolsStore.writeAccountPool({
+      id: poolsStore.DEFAULT_ACCOUNT_POOL_ID,
+      name: poolsStore.DEFAULT_ACCOUNT_POOL_NAME,
+      isDefault: true,
+      accountOrder: ["local-llm:config", "anthropic:acct-b"],
+      strategy: { kind: "inherit" },
+    });
+    vi.spyOn(authProfilesRuntime, "ensureAuthProfileStore").mockReturnValue({
+      version: 1,
+      profiles: { "anthropic:acct-b": { type: "api_key", provider: "anthropic", key: "k-b" } },
+    });
+    const sessionKey = "agent:main:telegram:picked-is-route";
+    const entry: SessionEntry = {
+      sessionId: "chan-picked-is-route",
+      updatedAt: Date.now(),
+      providerOverride: "local-llm",
+      modelOverride: "small-model",
+      temporaryFallback: {
+        active: true,
+        pinnedModel: "local-llm/small-model",
+        fallbackModel: "local-llm/small-model",
+        reason: "No account for local-llm/small-model is in Default Pool.",
+        poolFence: true,
+      },
+    };
+    const state = await createModelSelectionState({
+      cfg: {},
+      agentId: "main",
+      agentCfg: undefined,
+      sessionEntry: entry,
+      sessionStore: { [sessionKey]: entry },
+      sessionKey,
+      defaultProvider: "local-llm",
+      defaultModel: "small-model",
+      provider: "local-llm",
+      model: "small-model",
+      hasModelDirective: false,
+      route: {
+        primary: { provider: "local-llm", model: "small-model" },
+        fallbacks: [],
+        source: "default",
+        poolId: poolsStore.DEFAULT_ACCOUNT_POOL_ID,
+        poolName: poolsStore.DEFAULT_ACCOUNT_POOL_NAME,
+      },
+    });
+    expect(`${state.provider}/${state.model}`).toBe("local-llm/small-model");
+    // It is the picked model, so it keeps the chat's own effort level.
+    expect(state.standsInForPick).toBeUndefined();
+    expect(entry.modelOverride).toBe("small-model");
     expect(entry.temporaryFallback).toBeUndefined();
   });
 
@@ -312,6 +417,95 @@ describe("channel turn pool payer fence", () => {
     } finally {
       closeSessionsDb();
       setSessionsDbPathForTests(null);
+    }
+  });
+
+  it("runs a child chat on its own pool's model and leaves its parent's saved pick as it was", async () => {
+    vi.stubEnv("PLAYER_ONE_STATE_DIR", routingTempDir);
+    vi.stubEnv("PLAYER_ONE_AGENT_DIR", path.join(routingTempDir, "agent"));
+    closeSessionsDb();
+    setSessionsDbPathForTests(path.join(routingTempDir, "sessions.db"));
+    try {
+      saveAuthProfileStore(
+        {
+          version: 1,
+          profiles: {
+            "anthropic:acct-a": { type: "api_key", provider: "anthropic", key: "k-a" },
+            "openai:acct-o": { type: "api_key", provider: "openai", key: "k-o" },
+          },
+        },
+        process.env.PLAYER_ONE_AGENT_DIR,
+      );
+      clearRuntimeAuthProfileStoreSnapshots();
+      upsertProvider({ id: "anthropic", type: "anthropic", enabled: true, discovery: false }, "operator");
+      upsertProvider({ id: "openai", type: "openai", enabled: true, discovery: false }, "operator");
+      writeRoutingTable({
+        providerOrder: ["anthropic", "openai"],
+        default: { models: ["anthropic/claude-sonnet-4-6", "openai/gpt-5"] },
+        rules: [],
+      });
+      poolsStore.writeAccountPool({
+        id: poolsStore.DEFAULT_ACCOUNT_POOL_ID,
+        name: poolsStore.DEFAULT_ACCOUNT_POOL_NAME,
+        isDefault: true,
+        accountOrder: ["anthropic:acct-a", "openai:acct-o"],
+        strategy: { kind: "inherit" },
+      });
+      poolsStore.writeAccountPool({
+        id: "pool-2",
+        name: "Pool #2",
+        isDefault: false,
+        accountOrder: ["anthropic:acct-a"],
+        strategy: { kind: "inherit" },
+      });
+      flushRouterCaches();
+
+      const storeDir = path.join(routingTempDir, "agents", "main", "sessions");
+      mkdirSync(storeDir, { recursive: true });
+      const storePath = path.join(storeDir, "sessions.json");
+      const parentSessionKey = "agent:main:discord:channel:parent";
+      await SessionStore.upsert(storePath, parentSessionKey, {
+        sessionId: "chan-parent",
+        updatedAt: Date.now(),
+        providerOverride: "openai",
+        modelOverride: "gpt-5",
+      });
+      const savedParent = structuredClone(SessionStore.get(storePath, parentSessionKey));
+      const sessionKey = `${parentSessionKey}:thread:1`;
+      const entry: SessionEntry = {
+        sessionId: "thread-child",
+        updatedAt: Date.now(),
+        poolId: "pool-2",
+        poolAssignedBy: "operator",
+      };
+
+      // Two turns: the second reads the parent's row as the first one left it.
+      for (let turn = 0; turn < 2; turn += 1) {
+        const state = await createModelSelectionState({
+          cfg: {},
+          agentId: "main",
+          agentCfg: undefined,
+          sessionEntry: entry,
+          sessionStore: { [sessionKey]: entry },
+          sessionKey,
+          parentSessionKey,
+          storePath,
+          defaultProvider: "anthropic",
+          defaultModel: "claude-sonnet-4-6",
+          provider: "anthropic",
+          model: "claude-sonnet-4-6",
+          hasModelDirective: false,
+        });
+        await settleOffPathEntryWrites();
+
+        expect(`${state.provider}/${state.model}`).toBe("anthropic/claude-sonnet-4-6");
+        expect(SessionStore.get(storePath, parentSessionKey)).toEqual(savedParent);
+      }
+    } finally {
+      closeSessionsDb();
+      setSessionsDbPathForTests(null);
+      vi.unstubAllEnvs();
+      clearRuntimeAuthProfileStoreSnapshots();
     }
   });
 

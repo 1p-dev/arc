@@ -15,6 +15,7 @@
 import { db, type Row } from "../a2a/store/rows.js";
 import { runPlayerOneDbWrite } from "../player-one-db/database.js";
 import { parseSendDetails, type ShareSendDetails } from "./send-details.js";
+import type { ShareWireRefusal } from "./types.js";
 
 export const SHARE_SEND_STATES = [
   "sent",
@@ -29,6 +30,15 @@ export const SHARE_SEND_STATES = [
 export type ShareSendState = (typeof SHARE_SEND_STATES)[number];
 export type ShareSendDirection = "sent" | "received";
 export type ShareSendRowReason = "send" | "fetch" | "join";
+
+/** What the member that announced a send was answered: a verdict, or why the send was refused once its row stood. */
+export const SHARE_ANNOUNCE_ANSWERS = [
+  "taken_up",
+  "waiting",
+  "name_taken",
+  "invalid_offer",
+] as const satisfies readonly ("taken_up" | "waiting" | ShareWireRefusal)[];
+export type ShareAnnounceAnswer = (typeof SHARE_ANNOUNCE_ANSWERS)[number];
 
 /** A recipient of a send this instance made, and where its set stands. */
 export type ShareSendRecipient = { participantId: string; setId: string | null; outcome: string };
@@ -233,6 +243,27 @@ export async function insertReceivedSend(
   });
 }
 
+/**
+ * What the first announcement of this very send (the same hash and name) was answered. Null for a send not announced
+ * before, one still being answered, and a row from before the answer was recorded.
+ */
+export function readAnnounceAnswer(send: {
+  shareLocalId: string;
+  senderParticipantId: string;
+  sendId: string;
+  sha256: string;
+  filename: string;
+}): ShareAnnounceAnswer | null {
+  const row = db()
+    .prepare(
+      `SELECT announce_answer FROM share_sends
+        WHERE share_local_id = ? AND sender_participant_id = ? AND send_id = ? AND direction = 'received'
+          AND sha256 = ? AND filename = ?`,
+    )
+    .get(send.shareLocalId, send.senderParticipantId, send.sendId, send.sha256, send.filename) as Row | undefined;
+  return SHARE_ANNOUNCE_ANSWERS.find((answer) => answer === row?.announce_answer) ?? null;
+}
+
 export type ShareSendPatch = {
   state?: ShareSendState;
   stateReason?: string | null;
@@ -242,6 +273,7 @@ export type ShareSendPatch = {
   entryWritten?: boolean;
   recipients?: ShareSendRecipient[];
   details?: ShareSendDetails;
+  announceAnswer?: ShareAnnounceAnswer;
 };
 
 /** Move one send's row; answers whether a row changed. */
@@ -280,6 +312,9 @@ export async function updateShareSend(
   if (patch.details !== undefined) {
     put("details_json", JSON.stringify(patch.details));
   }
+  if (patch.announceAnswer !== undefined) {
+    put("announce_answer", patch.announceAnswer);
+  }
   if (sets.length === 0) {
     return false;
   }
@@ -297,12 +332,14 @@ export async function updateShareSend(
 
 /**
  * A turn has seen what was waiting in these shares: clear `waiting` on every
- * received row of them created at or before `before`. Answers the rows cleared.
+ * received row of them created at or before `before`, but those the turn has not been told of (`except`, by send id).
+ * Answers the rows cleared.
  */
 export async function markShareSendsSeen(
   shareLocalIds: readonly string[],
   before: number,
   now: number,
+  except: readonly string[] = [],
 ): Promise<number> {
   if (shareLocalIds.length === 0) {
     return 0;
@@ -312,9 +349,10 @@ export async function markShareSendsSeen(
     db()
       .prepare(
         `UPDATE share_sends SET waiting = 0, updated_at = ?
-          WHERE waiting = 1 AND direction = 'received' AND created_at <= ? AND share_local_id IN (${marks})`,
+          WHERE waiting = 1 AND direction = 'received' AND created_at <= ? AND share_local_id IN (${marks})
+            AND send_id NOT IN (${except.map(() => "?").join(", ")})`,
       )
-      .run(now, before, ...shareLocalIds),
+      .run(now, before, ...shareLocalIds, ...except),
   );
   return Number(result.changes ?? 0);
 }

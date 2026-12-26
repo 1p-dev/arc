@@ -111,6 +111,39 @@ export function reloadResolvedBrowserConfig(
   applyResolvedConfig(current, freshResolved, { reloadEvaluateGate: true });
 }
 
+function readBrowserConfigFromDisk(): BrowserServerState["resolved"] {
+  const cfg = createConfigIO().loadConfig();
+  return resolveBrowserConfig(cfg.browser, cfg);
+}
+
+/**
+ * The browser config to serve a request from. The runtime snapshot answers in
+ * the ordinary case. It can lag a config write, and a snapshot from before a
+ * profile was created would drop that profile here and mark its running browser
+ * for a relaunch. So the file is read when the caller asks for it, and when the
+ * snapshot lacks a profile this server knows: a profile is gone only when the
+ * file says so. A file that cannot be read leaves the snapshot's answer.
+ */
+function readFreshBrowserConfig(
+  current: BrowserServerState["resolved"],
+  mode: "cached" | "fresh",
+): BrowserServerState["resolved"] {
+  const snapshot = getRuntimeConfigSnapshot();
+  if (!snapshot) {
+    return readBrowserConfigFromDisk();
+  }
+  const fromSnapshot = resolveBrowserConfig(snapshot.browser, snapshot);
+  const lacksKnownProfile = Object.keys(current.profiles).some((name) => !(name in fromSnapshot.profiles));
+  if (mode === "cached" && !lacksKnownProfile) {
+    return fromSnapshot;
+  }
+  try {
+    return readBrowserConfigFromDisk();
+  } catch {
+    return fromSnapshot;
+  }
+}
+
 export function refreshResolvedBrowserConfigFromDisk(params: {
   current: BrowserServerState;
   refreshConfigFromDisk: boolean;
@@ -123,9 +156,7 @@ export function refreshResolvedBrowserConfigFromDisk(params: {
   // Route-level browser config hot reload should observe on-disk changes immediately.
   // The shared loadConfig() helper may return a cached snapshot for the configured TTL,
   // which can leave request-time browser guards stale (for example evaluateEnabled).
-  const cfg = getRuntimeConfigSnapshot() ?? createConfigIO().loadConfig();
-  const freshResolved = resolveBrowserConfig(cfg.browser, cfg);
-  applyResolvedConfig(params.current, freshResolved);
+  applyResolvedConfig(params.current, readFreshBrowserConfig(params.current.resolved, params.mode));
 }
 
 export function resolveBrowserProfileWithHotReload(params: {
@@ -143,7 +174,7 @@ export function resolveBrowserProfileWithHotReload(params: {
     return profile;
   }
 
-  // Hot-reload: profile missing; retry with a fresh disk read without flushing the global cache.
+  // Hot-reload: profile missing; read the file itself, without flushing the global cache.
   refreshResolvedBrowserConfigFromDisk({
     current: params.current,
     refreshConfigFromDisk: params.refreshConfigFromDisk,

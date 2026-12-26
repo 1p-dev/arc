@@ -1,4 +1,4 @@
-import { appIsTheOperator } from "../../apps/permissions/index.js";
+import { appIsTheOperator, isAppClient } from "../../apps/permissions/index.js";
 import { ADMIN_SCOPE } from "../method-scopes.js";
 import {
   AGENT_TOOL_CLIENT_DISPLAY_NAME,
@@ -84,6 +84,14 @@ export function isOwnerOperatorCaller(client: GatewayClient | null | undefined):
 }
 
 /**
+ * Owner operator connection excluding every Arc app (even this installation's own).
+ * Used for irreversible actions that require the operator's own confirmation in Arc.
+ */
+export function isDirectOwnerOperatorCaller(client: GatewayClient | null | undefined): boolean {
+  return isOwnerOperatorCaller(client) && !isAppClient(client);
+}
+
+/**
  * True only for the runtime's own admin-scoped loopback `gateway-client` connection (used by
  * in-process agent tools via `withLoopbackGateway`), excluding platform callers, local runtime
  * capabilities, and non-owner Arc apps. Used alongside `isHeldRunOwnerTurn` so only a genuine
@@ -94,6 +102,8 @@ export function isInternalLoopbackToolCaller(client: GatewayClient | null | unde
     !client?.connect?.client ||
     client?.internal?.platformCaller ||
     client?.internal?.localRuntimeCapability ||
+    // An API key connects as `gateway-client` too, from outside: never the runtime's own tool connection.
+    client?.internal?.apiKeyCaller ||
     appIsTheOperator(client) === false
   ) {
     return false;
@@ -103,4 +113,26 @@ export function isInternalLoopbackToolCaller(client: GatewayClient | null | unde
   }
   const scopes = client.connect.scopes;
   return Array.isArray(scopes) && scopes.includes(ADMIN_SCOPE);
+}
+
+/**
+ * True for the runtime's own canonical-device backend connection (such as
+ * `callGatewayTool` with least-privilege scopes or `withLoopbackGateway`),
+ * excluding platform callers, local runtime capabilities, API keys, and Arc apps.
+ * External paired devices never receive `internal.allowMessageOrigin`.
+ */
+export function isInternalGatewayRuntimeCaller(client: GatewayClient | null | undefined): boolean {
+  if (
+    !client?.connect?.client ||
+    client.internal?.platformCaller ||
+    client.internal?.localRuntimeCapability ||
+    client.internal?.apiKeyCaller ||
+    appIsTheOperator(client) !== undefined
+  ) {
+    return false;
+  }
+  if (normalizeGatewayClientId(client.connect.client.id) !== GATEWAY_CLIENT_IDS.GATEWAY_CLIENT) {
+    return false;
+  }
+  return isInternalLoopbackToolCaller(client) || client.internal?.allowMessageOrigin === true;
 }

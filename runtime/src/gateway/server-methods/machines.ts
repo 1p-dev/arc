@@ -25,6 +25,7 @@ import type { NodeListNode } from "../../shared/node-list-types.js";
 import { isChatGenerationTrashed } from "../../trash/store.js";
 import { ErrorCodes, errorShape } from "../protocol/index.js";
 import { loadSessionEntry } from "../session-utils.lookup.js";
+import { isInternalLoopbackToolCaller, isOwnerOperatorCaller } from "./agent-config-writer.js";
 import { listMergedNodes } from "./nodes-merged.js";
 import type { GatewayRequestContext, GatewayRequestHandlers } from "./types.js";
 
@@ -289,7 +290,17 @@ export function createMachinesHandlers(overrides: MachinesGatewayDeps = {}): Gat
   const localPlatformFn = overrides.localPlatform ?? (() => process.platform);
 
   return {
-    "machines.list": async ({ params, respond, context }) => {
+    "machines.list": async ({ params, respond, client, context }) => {
+      if (!isOwnerOperatorCaller(client) && !isInternalLoopbackToolCaller(client)) {
+        respond(
+          false,
+          undefined,
+          errorShape(ErrorCodes.INVALID_REQUEST, "Reading machines requires an operator or internal tool connection.", {
+            details: { code: "operator_only" },
+          }),
+        );
+        return;
+      }
       const filters = readMachineFilters(params);
       if (isMachineRefusal(filters)) {
         respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, filters.error));
@@ -310,7 +321,21 @@ export function createMachinesHandlers(overrides: MachinesGatewayDeps = {}): Gat
       }
     },
 
-    "machines.get": async ({ params, respond, context }) => {
+    "machines.get": async ({ params, respond, client, context }) => {
+      if (!isOwnerOperatorCaller(client) && !isInternalLoopbackToolCaller(client)) {
+        respond(
+          false,
+          undefined,
+          errorShape(
+            ErrorCodes.INVALID_REQUEST,
+            "Reading a machine requires an operator or internal tool connection.",
+            {
+              details: { code: "operator_only" },
+            },
+          ),
+        );
+        return;
+      }
       const name = readMachineName(params.name);
       if (isMachineRefusal(name)) {
         respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, name.error));

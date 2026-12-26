@@ -452,14 +452,18 @@ export function deleteProvider(id: string): void {
   bump(s);
 }
 
+/** Throws when `id` has no row: a switch that changed nothing must never read as saved (`provider-switch.ts` makes one). */
 export function setProviderEnabled(id: string, enabled: boolean, source: ProviderWriteSource): void {
   const s = open();
   if (!s) {
     throw new Error("providers store unavailable");
   }
-  s.db
+  const { changes } = s.db
     .prepare(`UPDATE providers SET enabled = ?, updated_at = ?, updated_by = ? WHERE id = ?`)
     .run(enabled ? 1 : 0, Date.now(), source, id);
+  if (Number(changes) === 0) {
+    throw new Error(`provider "${id}" has no record to switch`);
+  }
   bump(s);
 }
 

@@ -358,6 +358,19 @@ describe.skipIf(process.platform === "win32")("the agent-confirm token", () => {
     expect(lead).toContain(first.payload.unresolved[0]?.reason ?? "(none)");
   });
 
+  it("does not call a plain delete recursive when the line could not be read (mai, 2026-12-23)", async () => {
+    const first = await gate("a=$(mktemp); (echo ok); rm -f $a");
+
+    expect(first.kind).toBe("required");
+    if (first.kind !== "required") {
+      return;
+    }
+    const text = buildConfirmRequiredResult(first.payload).content[0];
+    expect(text?.type === "text" ? text.text : "").toMatch(
+      /^This is a delete in a line that could not be read in full, so it did not run and nobody was asked\./u,
+    );
+  });
+
   it("names no reason in the lead line when targets are listed", async () => {
     const first = await gate("rm -rf build");
 

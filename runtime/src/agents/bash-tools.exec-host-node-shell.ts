@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import type { AgentToolResult } from "@earendil-works/pi-agent-core";
+import { RUN_LEFT_CODE } from "../gateway/node-invoke-resume.js";
 import { formatDurationCompact } from "../infra/format-time/format-duration.js";
 import { NODE_SHELL_CLOSE_COMMAND, NODE_SHELL_RUN_COMMAND } from "../infra/node-commands.js";
 import { registerNodeShellRun, type NodeShellRunListener } from "../infra/node-shell-runs.js";
@@ -50,6 +51,7 @@ import {
   type NodeShellStartAck,
 } from "./bash-tools.exec-node-shell-contract.js";
 import { buildNodeShellResultText, buildNodeShellStartedText } from "./bash-tools.exec-node-shell-result.js";
+import { endStoppedRun, untilStopped } from "./bash-tools.exec-node-shell-stop.js";
 import { prepareNodeShellSecrets, type NodeShellSecrets } from "./bash-tools.exec-node-shell-vault.js";
 import { registerExecCompletionCallback, type ExecProcessOutcome } from "./bash-tools.exec-runtime.js";
 import type { ExecToolDetails } from "./bash-tools.exec-types.js";
@@ -98,6 +100,8 @@ export type ExecuteNodeShellCommandParams = {
   notifyOnExit: boolean;
   origin?: MessageOrigin;
   warnings: string[];
+  /** The tool call's own signal: a Stop ends the wait and the command (`bash-tools.exec-node-shell-stop.ts`). */
+  signal?: AbortSignal;
 };
 
 const MIN_INVOKE_TIMEOUT_MS = 10_000;
@@ -554,8 +558,8 @@ async function attemptNodeShellCommand(
   const route = routeNodeShellRun({ params, runId, timeoutMs, busyReported });
   const chatShell = route.oneOff ? null : { nodeId, key: route.shellSessionKey };
 
-  const remoteKill = async () => {
-    await callGatewayTool(
+  const closeShell = () =>
+    callGatewayTool(
       "node.invoke",
       { timeoutMs: MIN_INVOKE_TIMEOUT_MS },
       {
@@ -565,6 +569,8 @@ async function attemptNodeShellCommand(
         idempotencyKey: crypto.randomUUID(),
       },
     );
+  const remoteKill = async () => {
+    await closeShell();
     route.settle({ closed: true });
     return {
       ok: true,
@@ -583,6 +589,7 @@ async function attemptNodeShellCommand(
   let invokeParams: NodeShellRunParams;
   let held: HeldNodeShellRun | null;
   try {
+    params.signal?.throwIfAborted();
     const workdir = params.requestedWorkdir?.trim() || route.oneOff?.cwd || undefined;
     warnings = route.oneOff ? [oneOffShellNote(computer, route.oneOff, workdir), ...params.warnings] : params.warnings;
     invokeParams = {
@@ -616,12 +623,27 @@ async function attemptNodeShellCommand(
   }
 
   let payload: unknown;
+  const call = invokeShell({ nodeId, command: NODE_SHELL_RUN_COMMAND, invokeParams, timeoutMs: invokeTimeoutMs });
   try {
-    payload = await invokeShell({ nodeId, command: NODE_SHELL_RUN_COMMAND, invokeParams, timeoutMs: invokeTimeoutMs });
+    payload = await untilStopped(call, params.signal);
   } catch (error) {
+    if (params.signal?.aborted) {
+      held?.release();
+      void endStoppedRun({
+        runId,
+        nodeId,
+        call,
+        streams: params.startRequested,
+        close: closeShell,
+        onEnded: () => route.settle({ closed: true }),
+        onLeft: route.keepClaim,
+      });
+      await secrets?.release();
+      throw error;
+    }
     // The route first, so nothing below can leave it open.
     const explained = chatShell ? explainUnansweredRun(error, computer) : error;
-    if (explained !== error) {
+    if (explained !== error || String(error).includes(RUN_LEFT_CODE)) {
       // Unanswered: the shell may well be holding this command, so it stays
       // marked busy and the chat's next command goes to a one-off shell.
       route.keepClaim();
@@ -981,7 +1003,17 @@ async function handleStartedRun(args: {
   // command included, and the agent learnt the exit only from the callback
   // after its turn or by polling the registry.
   const yieldWindowMs = params.yieldWindowMs ?? 0;
-  const end = yieldWindowMs > 0 ? await settleWithin(completion, yieldWindowMs) : null;
+  let end: NodeShellRunEnd | null = null;
+  try {
+    end = yieldWindowMs > 0 ? await untilStopped(settleWithin(completion, yieldWindowMs), params.signal) : null;
+  } catch (error) {
+    // Stopped inside the window, before the command was left to run on: it ends too, and its exit wakes nobody.
+    session.notifyOnExit = false;
+    void args.remoteKill().catch((closeError: unknown) => {
+      logWarn(`exec: could not stop run ${runId} on ${params.node.nodeId}: ${String(closeError)}`);
+    });
+    throw error;
+  }
   if (end) {
     if (!end.result) {
       // The run is over and whatever it sent is in the registry, but there is

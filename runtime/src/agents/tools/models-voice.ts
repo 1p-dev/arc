@@ -2,8 +2,9 @@
  * The `models` tool's voice actions, over the loopback like the rest of the
  * tool, so the tool and the Voice Models page read one answer:
  *
- * - `reorder`: the order of the Speech (`spoken-replies`) or Live calls
- *   (`live-voice`) list, as a drag on the page writes it. It moves rows within
+ * - `reorder`: the order of the Speech (`spoken-replies`), Transcription
+ *   (`transcription`), Realtime or Listening on calls list, as a drag on the
+ *   page writes it. It moves rows within
  *   Used automatically only: a row below the line is used only when picked,
  *   and moving one up can bill, so that stays the operator's on the page.
  * - `voice`: what an agent's voice takes for each use and the level that
@@ -17,21 +18,39 @@ import { withLoopbackGateway } from "../../gateway/loopback/client.js";
 import type { ModelPurposesPayload } from "../../gateway/server-methods/model-purposes.js";
 import type { AgentVoiceExplanation } from "../../voice/resolver/explain.js";
 import { turnedOffRefusal } from "../routing/kind-resolver.js";
-import { kindListsOf, LIVE_CALLS_RETIRED } from "./models-kinds.js";
+import { kindListsOf, LIVE_CALLS_RETIRED, purposesCaller } from "./models-kinds.js";
 
 /**
- * What Listening on calls decides beyond calls, said the same here and on Admin > Voice > Transcription, where one
+ * What Listening on calls decides beyond calls, said the same here and on Admin > Voice > Services, where one
  * choice, "Service for voice notes and dictation", puts a provider first on this list and on Transcription models.
  */
 export const CALL_LISTENING_SERVICE_NOTE =
-  'Live dictation in the chat box listens with this list too, and so does a chained call; voice notes and recordings follow the Transcription models list (kind=transcription) instead. The operator sets one service for both on Admin > Voice > Transcription, "Service for voice notes and dictation".';
+  'Live dictation in the chat box listens with this list too, and so does a chained call; voice notes and recordings follow the Transcription models list (kind=transcription) instead. One service for both: reorder each list with that provider\'s row first, or the operator picks it on Admin > Voice > Services, "Service for voice notes and dictation".';
+
+/** What Transcription decides, and the list to reorder as well when dictation should use the same service. */
+export const TRANSCRIPTION_SERVICE_NOTE =
+  "Voice notes and recordings follow this list; live dictation and chained calls listen with Listening on calls (kind=call-listening) instead, so reorder that one too to put both on one service.";
 
 /**
- * The lists `reorder` writes: the voice lists, Speech and Live calls, whose rows are providers, and Realtime, a call's
- * own list, whose rows are `provider/model`.
+ * The lists `reorder` writes: Speech, whose rows are providers, and Transcription, Realtime and Listening on calls,
+ * whose rows are `provider/model`.
  */
-export const REORDERABLE_KINDS = ["spoken-replies", "realtime", "call-listening"] as const;
+export const REORDERABLE_KINDS = ["spoken-replies", "transcription", "realtime", "call-listening"] as const;
 type ReorderableKind = (typeof REORDERABLE_KINDS)[number];
+
+/** What a list's new order applies from. */
+const APPLIES_FROM: Readonly<Record<ReorderableKind, string>> = {
+  "spoken-replies": "reply",
+  transcription: "voice note",
+  realtime: "call",
+  "call-listening": "call",
+};
+
+/** What a list decides beyond its own name, for the lists that share a service. */
+const SERVICE_NOTES: Partial<Record<ReorderableKind, string>> = {
+  transcription: TRANSCRIPTION_SERVICE_NOTE,
+  "call-listening": CALL_LISTENING_SERVICE_NOTE,
+};
 
 function ok(data: Record<string, unknown>) {
   return { status: "ok", ...data };
@@ -59,7 +78,7 @@ export async function executeReorder(params: Record<string, unknown>) {
   if (!isReorderableKind(kind)) {
     return err(
       "invalid_kind",
-      `reorder takes kind, one of ${REORDERABLE_KINDS.join(", ")} (Speech, Realtime or Listening on calls).`,
+      `reorder takes kind, one of ${REORDERABLE_KINDS.join(", ")} (Speech, Transcription, Realtime or Listening on calls).`,
     );
   }
   const named = readOrder(params.order);
@@ -107,11 +126,17 @@ export async function executeReorder(params: Record<string, unknown>) {
     }
     const first = lists.routable.find((row) => row.key === order[0]);
     const bills = first && isBillingPhrase(first.billing) && phraseCanBill(first.billing);
+    const serviceNote = SERVICE_NOTES[kind];
+    // Transcription has no voice of an agent's own to say goes its own way.
+    const ownVoiceNote =
+      kind === "transcription"
+        ? ""
+        : " An agent with a voice of its own does not follow it (voice(action=explain, agent=<id>) says who does).";
     return ok({
       kind,
       order,
-      note: `${label} now tries ${order.join(", ")}, first first, from the next ${kind === "spoken-replies" ? "reply" : "call"}. An agent with a voice of its own does not follow it (voice(action=explain, agent=<id>) says who does).${
-        kind === "call-listening" ? ` ${CALL_LISTENING_SERVICE_NOTE}` : ""
+      note: `${label} now tries ${order.join(", ")}, first first, from the next ${APPLIES_FROM[kind]}.${ownVoiceNote}${
+        serviceNote ? ` ${serviceNote}` : ""
       }${bills ? ` ${order[0]} can add to a bill: tell the operator.` : ""}`,
     });
   });
@@ -119,7 +144,7 @@ export async function executeReorder(params: Record<string, unknown>) {
 
 /** What the `voice` read says of each level. */
 const LEVEL_WORDS =
-  "decidedBy, highest first: request = named by the call itself; agent = the agent's own voice (voice set_voice; clear_voice clears it), and on a realtime call its Realtime with (voice set_voice realtimeProvider; clear_voice setting realtime-with); call-mode = the agent's own call mode ran the call realtime (Call mode on its voice page; voice set_voice callMode); call = a reconnect stays on its call's choice; list = the Voice Models list for that use; config = the installation's call mode ran the call realtime, or a transcriber the config names or one on this machine ran before the list.";
+  "decidedBy, highest first: request = named by the call itself; agent = the agent's own voice (voice set_voice; clear_voice clears it), and on a realtime call its Realtime with (voice set_voice realtimeProvider; clear_voice setting realtime-with); call-mode = the agent's own call mode ran the call realtime (When you call it on Admin > Voice; voice set_voice callMode); call = a reconnect stays on its call's choice; list = the order on Admin > Voice > Services for that use; config = the installation's call mode ran the call realtime, or a transcriber the config names or one on this machine ran before the list.";
 
 /**
  * The Transcription list row to name in the top-level `transcription` summary: taken from the turn-judged
@@ -158,7 +183,7 @@ export async function executeVoiceRoute(agentId: string, callerSessionKey?: stri
         ...(callerSessionKey ? { callerSessionKey } : {}),
         ...(callerRunId ? { callerRunId } : {}),
       }),
-      client.request<ModelPurposesPayload>("models.purposes", {}),
+      client.request<ModelPurposesPayload>("models.purposes", { ...purposesCaller(callerSessionKey, callerRunId) }),
     ]);
     const route = voice?.route;
     if (!route) {

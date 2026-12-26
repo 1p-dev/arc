@@ -11,6 +11,7 @@ import {
 import { resolveAcpSessionIdentifierLinesFromIdentity } from "../../../acp/runtime/session-identifiers.js";
 import { readAcpSessionEntry } from "../../../acp/runtime/session-meta.js";
 import { splitTrailingAuthProfile } from "../../../agents/model-ref-profile.js";
+import { pickedAccountEnd } from "../../../sessions/picked-account-end.js";
 import type { CommandHandlerResult, HandleCommandsParams } from "../commands-types.js";
 import { harnessAccountRefusal } from "../harness-account-refusal.js";
 import {
@@ -130,7 +131,22 @@ function namedAccountRefusal(params: {
     return undefined;
   }
   const chat = params.typedChat?.trim();
-  return stopWithText(harnessAccountRefusal(acp.agent, `${params.command} ${model}${chat ? ` ${chat}` : ""}`));
+  return stopWithText(harnessAccountRefusal(acp.agent, `${params.command} ${model}${chat ? ` ${chat}` : ""}`, "acp"));
+}
+
+/** Runs a change of the chat's model or options, and gives what its answer adds when that ended the named account. */
+async function withPickEndNotice<T>(
+  commandParams: HandleCommandsParams,
+  targetSessionKey: string,
+  change: () => Promise<T>,
+): Promise<{ result: T; pickEnd: string }> {
+  const { cfg } = commandParams;
+  const sessionKey = canonicalizeAcpSessionKey({ cfg, sessionKey: targetSessionKey });
+  const readRow = () => readAcpSessionEntry({ cfg, sessionKey })?.entry;
+  const before = readRow();
+  const result = await change();
+  const end = pickedAccountEnd(before, readRow());
+  return { result, pickEnd: end ? ` ${end}` : "" };
 }
 
 export async function handleAcpStatusAction(
@@ -257,14 +273,19 @@ export async function handleAcpSetAction(
         };
       }
       const validated = validateRuntimeConfigOptionInput(key, value);
-      const options = await getAcpSessionManager().setSessionConfigOption({
-        cfg: params.cfg,
-        sessionKey: target.sessionKey,
-        key: validated.key,
-        value: validated.value,
-      });
+      const { result: options, pickEnd } = await withPickEndNotice(
+        params,
+        target.sessionKey,
+        async () =>
+          await getAcpSessionManager().setSessionConfigOption({
+            cfg: params.cfg,
+            sessionKey: target.sessionKey,
+            key: validated.key,
+            value: validated.value,
+          }),
+      );
       return {
-        text: `✅ Updated ACP config option for ${target.sessionKey}: ${validated.key}=${validated.value}. Effective options: ${formatRuntimeOptionsText(options)}`,
+        text: `✅ Updated ACP config option for ${target.sessionKey}: ${validated.key}=${validated.value}. Effective options: ${formatRuntimeOptionsText(options)}${pickEnd}`,
       };
     },
     fallbackCode: "ACP_TURN_FAILED",
@@ -390,22 +411,28 @@ export async function handleAcpModelAction(
       (await withAcpCommandErrorBoundary({
         run: async () => {
           const model = validateRuntimeModelInput(value);
-          const options = await getAcpSessionManager().setSessionConfigOption({
-            cfg: params.cfg,
-            sessionKey: targetSessionKey,
-            key: "model",
-            value: model,
-          });
+          const { result: options, pickEnd } = await withPickEndNotice(
+            params,
+            targetSessionKey,
+            async () =>
+              await getAcpSessionManager().setSessionConfigOption({
+                cfg: params.cfg,
+                sessionKey: targetSessionKey,
+                key: "model",
+                value: model,
+              }),
+          );
           return {
             model,
             options,
+            pickEnd,
           };
         },
         fallbackCode: "ACP_TURN_FAILED",
         fallbackMessage: "Could not update ACP model.",
-        onSuccess: ({ model, options }) =>
+        onSuccess: ({ model, options, pickEnd }) =>
           stopWithText(
-            `✅ Updated ACP model for ${targetSessionKey}: ${model}. Effective options: ${formatRuntimeOptionsText(options)}`,
+            `✅ Updated ACP model for ${targetSessionKey}: ${model}. Effective options: ${formatRuntimeOptionsText(options)}${pickEnd}`,
           ),
       })),
   });
@@ -426,12 +453,17 @@ export async function handleAcpResetOptionsAction(
 
   return await withAcpCommandErrorBoundary({
     run: async () =>
-      await getAcpSessionManager().resetSessionRuntimeOptions({
-        cfg: params.cfg,
-        sessionKey: targetSessionKey,
-      }),
+      await withPickEndNotice(
+        params,
+        targetSessionKey,
+        async () =>
+          await getAcpSessionManager().resetSessionRuntimeOptions({
+            cfg: params.cfg,
+            sessionKey: targetSessionKey,
+          }),
+      ),
     fallbackCode: "ACP_TURN_FAILED",
     fallbackMessage: "Could not reset ACP runtime options.",
-    onSuccess: () => stopWithText(`✅ Reset ACP runtime options for ${targetSessionKey}.`),
+    onSuccess: ({ pickEnd }) => stopWithText(`✅ Reset ACP runtime options for ${targetSessionKey}.${pickEnd}`),
   });
 }

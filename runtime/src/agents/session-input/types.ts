@@ -1,4 +1,6 @@
+import type { InboxThreadSection } from "../../channels/operator/inbox-thread-section.js";
 import type { SessionOverrides } from "../../gateway/protocol/schema/agent.js";
+import type { InboundFileReadGrantRef } from "../../sessions/inbound-read-grants.js";
 import { isHostedOwnerInputProvenance, type InputProvenance } from "../../sessions/input-provenance.js";
 import type { MessageOrigin } from "../../sessions/message-origin.js";
 import type { InputSystemEntry, SystemEntryType, SystemSeverity } from "../../sessions/system-entry.js";
@@ -36,6 +38,8 @@ export type SessionUserInput = {
   sessionOverrides?: SessionOverrides;
   /** Workspace-backed media prepared by the runtime before this turn starts. */
   attachments?: SessionInputAttachmentReference[];
+  /** Server-checked workspace files this queued turn may read on an outside turn, for this turn only. */
+  inboundReadGrants?: InboundFileReadGrantRef[];
   /** Inline/gateway attachments preserved for composer queue display and turn dispatch. */
   composerAttachments?: unknown[];
   /** Card press response payload for queued composer UI card presses. */
@@ -44,6 +48,8 @@ export type SessionUserInput = {
   isSlashCommand?: boolean;
   /** Trusted per-run instructions preserved across durable preprocessing. */
   extraSystemPrompt?: string;
+  /** An inbox reply's thread lines in `extraSystemPrompt`, read again before its turn. Only the runtime sets it. */
+  inboxThread?: InboxThreadSection;
   inputProvenance?: InputProvenance;
   teamChat?: TeamChatRunContext;
 };
@@ -52,6 +58,8 @@ export type SessionSystemInput = {
   kind: "system";
   type: SystemEntryType;
   text: string;
+  /** An inbox reply's thread lines in `text`, read again before its turn. Only the runtime sets it. */
+  inboxThread?: InboxThreadSection;
   /**
    * The origin of the turn this entry continues, for one an earlier turn
    * scheduled (a timer's callback): the turn it starts carries it
@@ -227,6 +235,29 @@ export const SESSION_INPUT_TARGET_MISSING_REASONS = [
 
 export type SessionInputTargetMissingReason = (typeof SESSION_INPUT_TARGET_MISSING_REASONS)[number];
 
+/** The row can't run as it was sent, and trying again changes nothing: it is held with this reason, not retried. */
+export class SessionInputRefusedError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "SessionInputRefusedError";
+  }
+}
+
+/**
+ * The card refused the answer this row carries: it was closed, changed or answered while the row waited. Trying again
+ * changes nothing, and nothing behind it has to wait: the row is dropped, and the person is told why.
+ */
+export class SessionInputCardPressRefusedError extends Error {
+  constructor(
+    message: string,
+    /** What the person is told, and what they had answered (`ui-cards/undelivered-press.ts`). */
+    readonly undelivered: { text: string; answer: string },
+  ) {
+    super(message);
+    this.name = "SessionInputCardPressRefusedError";
+  }
+}
+
 /** Permanent delivery failure: the target no longer has a session record. */
 export class SessionInputTargetNotFoundError extends Error {
   readonly reason: SessionInputTargetMissingReason;
@@ -268,9 +299,9 @@ export type StoredSessionInputPayload = {
   /**
    * Gateway-stamped provenance a steer of this row carries into a running turn: the one `chat.send` gives the same
    * person's message steered live (`auto-reply/reply/steer-origin.ts`), stamped at `chat.queue.enqueue` from the
-   * connection's owner authority. Read by the steer and by the turn of a queued command
-   * (`gateway/server-methods/chat-queue-executors.ts`), only for a person's message with no provenance of its own; any
-   * other row's turn runs on `input`. Never caller supplied.
+   * connection's owner authority. Read by the steer, by the turn the row's recordings are transcribed in
+   * (`recording-turn.ts`) and by the turn of a queued command (`gateway/server-methods/chat-queue-executors.ts`), only
+   * for a person's message with no provenance of its own; any other row's turn runs on `input`. Never caller supplied.
    */
   steerProvenance?: InputProvenance;
   /**
@@ -281,15 +312,30 @@ export type StoredSessionInputPayload = {
    */
   operatorConnection?: true;
   /**
+   * Gateway-recorded client scopes captured from the direct operator connection when the row was
+   * queued or edited. Never caller supplied; cleared on any non-operator edit.
+   */
+  gatewayClientScopes?: string[];
+  /**
+   * Gateway-stamped proof that the card's door accepted this row's `uiResponse` from the connection that queued it
+   * (`acceptUiResponseAtDoor`). The queue sends the row on through the runtime's own client, which the door would
+   * refuse as not the operator's chat. Never caller supplied, and such a row is never edited.
+   */
+  cardPressAccepted?: true;
+  /**
    * Gateway-recorded author of a session-settings row (`ComposerRowAuthor`), judged from the queuing connection at
    * `chat.queue.enqueue`: who may remove it, and whose settings rows a later patch may merge into. Never caller supplied.
    */
   settingsAuthor?: ComposerRowAuthor;
+  /** Its sender knows that the row waits for a paired computer to connect (`computer-wait.ts`). Never caller supplied. */
+  computerWaitTold?: true;
   /**
    * Gateway-recorded author of a composer message row (`ComposerRowAuthor`), judged from the queuing connection at
    * `chat.queue.enqueue`: carries server-verified `ownerAuthority` without relying on provenance origin strings.
    */
   composerAuthor?: ComposerRowAuthor;
+  /** The row's delivery issue lies in its attached file (`isAttachmentAtFault`). Written with the issue, never caller supplied. */
+  attachmentAtFault?: true;
 };
 
 /**
@@ -323,6 +369,15 @@ export function isOperatorQueuedMessage(item: {
     hasTrustedSteerProvenance(item.payload) &&
     item.payload.steerProvenance?.origin === "operator"
   );
+}
+
+/** The card a queued row's accepted answer is for (`cardPressAccepted`), or undefined for any other row. */
+export function acceptedCardPressUiId(payload: { input?: unknown; cardPressAccepted?: unknown }): string | undefined {
+  const input = payload.input as { kind?: unknown; uiResponse?: unknown } | null | undefined;
+  const uiId = (input?.uiResponse as { uiId?: unknown } | null | undefined)?.uiId;
+  return payload.cardPressAccepted === true && input?.kind === "user" && typeof uiId === "string" && uiId
+    ? uiId
+    : undefined;
 }
 
 /**
@@ -438,6 +493,8 @@ export type ComposerQueueLiveState = {
   state: "preprocessing" | "delivering" | "steered" | "read" | "applying" | "entered";
   processingKind?: "audio";
   agentRead?: boolean;
+  /** Beside `delivering`: no reply took the message, so it is on its way to a turn of its own. */
+  ownTurn?: true;
 };
 
 export type ServerComposerQueueItem = {
@@ -451,7 +508,14 @@ export type ServerComposerQueueItem = {
   patch?: Record<string, unknown>;
   processingKind?: "audio";
   steerRejectReason?: string;
+  /**
+   * The message goes as a turn of its own rather than joining the running reply: it always does (a command, inline file
+   * data, picks, a pressed button), or no reply took it.
+   */
+  ownTurn?: true;
   deliveryIssue?: string;
+  /** Set beside `deliveryIssue` when the attached file is the problem, so another file can help. */
+  attachmentAtFault?: true;
   cancellable: boolean;
   editable: boolean;
   agentRead: boolean;
@@ -496,10 +560,9 @@ export function requestsSessionModelOverride(input: unknown): boolean {
   ) {
     return false;
   }
-  return (
-    Object.prototype.hasOwnProperty.call(user.sessionOverrides, "model") &&
-    (user.sessionOverrides as { model?: unknown }).model !== undefined
-  );
+  // Auto is held to the model's rule: it picks the model too.
+  const overrides = user.sessionOverrides as { model?: unknown; autoModel?: unknown };
+  return overrides.model !== undefined || overrides.autoModel === true;
 }
 
 export function requestsSessionPoolOverride(input: unknown): boolean {
@@ -633,6 +696,8 @@ export type QueuedSessionInput = {
   steerRejectReason?: string;
   /** Human-readable delivery or preprocessing issue. */
   deliveryIssue?: string;
+  /** Set beside `deliveryIssue` when the attached file is the problem, so another file can help. */
+  attachmentAtFault?: true;
   /** Epoch ms while parked for an account cooldown wait (> 0); null/absent otherwise. */
   cooldownUntil?: number | null;
 };
@@ -738,6 +803,13 @@ export function toInputSystemEntry(input: SessionSystemInput, idempotencyKey: st
   };
 }
 
+/** The paired computer a session's first row waits for, and which rows behind it have waited long enough. */
+export type SessionInputComputerWait = {
+  name: string;
+  /** Why `item` is given up on now, or undefined while it may still wait. */
+  overdue: (item: QueuedSessionInput) => Error | undefined;
+};
+
 export type SessionInputStreamGateWaitOutcome =
   | { outcome: "granted"; release?: () => void }
   | { outcome: "aborted" }
@@ -745,15 +817,20 @@ export type SessionInputStreamGateWaitOutcome =
 
 /**
  * Pre-claim gate consulted before `claimReadyHeads` claims a session's head row.
- * When a paired computer's process-stream cap is full, returning `{ kind: "wait" }`
+ * When a paired computer is not connected, or its process-stream cap is full, returning `{ kind: "wait" }`
  * keeps the row (including `consumeOnClaim` rows) unconsumed in SQLite while
- * waiting in per-computer FIFO order so waking messages survive a gateway restart.
+ * waiting (for a stream slot, in per-computer FIFO order) so waking messages survive a gateway restart.
  */
+export type SessionInputStreamGateDecision =
+  | { kind: "proceed" }
+  | {
+      kind: "wait";
+      wait: (signal: AbortSignal) => Promise<SessionInputStreamGateWaitOutcome>;
+      /** Set while the wait is for the computer to connect. */
+      computer?: SessionInputComputerWait;
+    };
+
 export type SessionInputStreamGate = {
-  check: (sessionKey: string) =>
-    | { kind: "proceed" }
-    | {
-        kind: "wait";
-        wait: (signal: AbortSignal) => Promise<SessionInputStreamGateWaitOutcome>;
-      };
+  /** `readHead` reads the head row whole; only a gate that needs it pays for the read. */
+  check: (sessionKey: string, readHead: () => QueuedSessionInput | undefined) => SessionInputStreamGateDecision;
 };

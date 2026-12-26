@@ -189,7 +189,7 @@ describe("createSynologyChatPlugin", () => {
 
       expect(mockSendMessage).toHaveBeenCalledWith(
         "https://nas/incoming",
-        "Player One: your access has been approved.",
+        "Arc: your access has been approved.",
         "USER1",
         true,
       );

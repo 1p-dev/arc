@@ -10,6 +10,7 @@ import { resolveAgentDir, resolveDefaultAgentId, resolveSessionAgentId } from ".
 import { ensureAuthProfileStore, resolveAuthProfileDisplayLabel } from "../agents/auth-profiles.js";
 import { isVirtualAccountCredential } from "../agents/auth-profiles/virtual-account-fields.js";
 import { harnessChatModels, type HarnessChatModels } from "../agents/harness-chat-model/chat-models.js";
+import { displayHarnessModelRef } from "../agents/harness-chat-model/model-ref.js";
 import { normalizeProviderId, normalizeProviderIdForAuth } from "../agents/provider-id.js";
 import { harnessDefinitionOf } from "../canon/harnesses/index.js";
 import { PRODUCT_EMOJI, formatProductVersionLine } from "../canon/product-name.js";
@@ -127,7 +128,8 @@ export async function buildHarnessStatusCard(
 
   const harnessName = harnessDefinitionOf(chat.harness)?.displayName ?? chat.harness;
   const modelRef = chat.running ?? chat.agentDefault;
-  const modelLine = modelRef ? `🧠 Model: ${modelRef}` : undefined;
+  const shownModel = displayHarnessModelRef(modelRef);
+  const modelLine = shownModel ? `🧠 Model: ${shownModel}` : undefined;
   const effort = resolveHarnessEffort(chat, modelRef);
   const effortLine = effort ? `⚙️ Effort: ${effort}` : undefined;
 

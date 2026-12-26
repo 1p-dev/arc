@@ -11,28 +11,39 @@ import { addMachine, setMachineSeatLimit } from "../../machines/service.js";
 import { getPlayerOneDb, setPlayerOneDbPathForTests } from "../../player-one-db/database.js";
 import type { NodeListNode } from "../../shared/node-list-types.js";
 import { projectScopeOf } from "../method-project-scope.js";
-import { authorizeOperatorScopesForMethod, isAdminOnlyMethod, isReadMethod } from "../method-scopes.js";
+import { ADMIN_SCOPE, authorizeOperatorScopesForMethod, isAdminOnlyMethod, isReadMethod } from "../method-scopes.js";
+import { GATEWAY_CLIENT_IDS, GATEWAY_CLIENT_MODES } from "../protocol/client-info.js";
 import {
   createMachinesHandlers,
   machinesHandlers,
   type MachinesGetResult,
   type MachinesListResult,
 } from "./machines.js";
+import type { GatewayClient } from "./types.js";
 
 let scratch = "";
 const NOW = 1_765_000_000_000;
+
+const OPERATOR_CLIENT = {
+  connect: {
+    role: "operator",
+    scopes: [ADMIN_SCOPE],
+    client: { id: GATEWAY_CLIENT_IDS.CONTROL_UI, version: "1", platform: "web", mode: GATEWAY_CLIENT_MODES.UI },
+  },
+} as unknown as GatewayClient;
 
 async function callHandler(
   handlers: ReturnType<typeof createMachinesHandlers>,
   method: string,
   params: Record<string, unknown>,
+  client: GatewayClient | null = OPERATOR_CLIENT,
 ) {
   let result: { ok: boolean; payload?: unknown; error?: { code?: string; message?: string } } | undefined;
   const respond = (ok: boolean, payload?: unknown, error?: { code?: string; message?: string }) => {
     result = { ok, payload, error };
   };
   const handler = handlers[method];
-  await handler({ params, respond, client: null, context: {} } as unknown as Parameters<typeof handler>[0]);
+  await handler({ params, respond, client, context: {} } as unknown as Parameters<typeof handler>[0]);
   if (!result) {
     throw new Error("handler did not respond");
   }
@@ -247,6 +258,23 @@ describe("machines.* gateway methods", () => {
     // Invalid filter fails cleanly.
     const badFilter = await callHandler(handlers, "machines.list", { agent: "bad agent!!" });
     expect(badFilter.ok).toBe(false);
+
+    // Non-operator app and software callers are refused; internal loopback tool callers stay allowed.
+    const nonOwnerApp = {
+      connect: { client: { id: GATEWAY_CLIENT_IDS.CONTROL_UI } },
+      internal: { app: { source: "workspace", name: "other-app", mintedByOwner: false } },
+    } as unknown as GatewayClient;
+    const loopbackTool = {
+      connect: {
+        role: "operator",
+        scopes: [ADMIN_SCOPE],
+        client: { id: GATEWAY_CLIENT_IDS.GATEWAY_CLIENT, displayName: "Player One Internal Network" },
+      },
+    } as unknown as GatewayClient;
+    expect((await callHandler(handlers, "machines.list", {}, null)).ok).toBe(false);
+    expect((await callHandler(handlers, "machines.list", {}, nonOwnerApp)).ok).toBe(false);
+    expect((await callHandler(handlers, "machines.get", { name: "dev-wsl" }, nonOwnerApp)).ok).toBe(false);
+    expect((await callHandler(handlers, "machines.list", {}, loopbackTool)).ok).toBe(true);
   });
 
   it("gets one machine by name, surfaces damaged rows via handle, and refuses unknown or invalid names", async () => {

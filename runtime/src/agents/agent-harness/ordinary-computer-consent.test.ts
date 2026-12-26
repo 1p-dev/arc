@@ -7,7 +7,7 @@ import { readHarnessSessionStart } from "../../acp/control-plane/manager.hand-ov
 import { AcpSessionManager, __testing as acpManagerTesting } from "../../acp/control-plane/manager.js";
 import { DEFAULT_DEPS as DEFAULT_ACP_MANAGER_DEPS } from "../../acp/control-plane/manager.types.js";
 import { encodeHarnessHandle } from "../../acp/harness-client/handle.js";
-import type { AcpRuntime, AcpRuntimeHandle } from "../../acp/runtime/types.js";
+import type { AcpRuntime, AcpRuntimeEvent, AcpRuntimeHandle } from "../../acp/runtime/types.js";
 import { HARNESSES } from "../../canon/harnesses/index.js";
 import { machineSignInProfileId } from "../../canon/machine-sign-in.js";
 import { normalizePermissionRequestChange } from "../../canon/permission-requests.js";
@@ -15,6 +15,7 @@ import type { PlayerOneConfig } from "../../config/config.js";
 import { resolveStorePath, SessionStore } from "../../config/sessions.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
 import { writeHarnessPoolRecord } from "../../gateway/harness-pool/list-store.js";
+import { ADMIN_SCOPE } from "../../gateway/method-scopes.js";
 import {
   AGENT_TOOL_CLIENT_DISPLAY_NAME,
   GATEWAY_CLIENT_IDS,
@@ -651,7 +652,51 @@ describe("ordinary trusted agents on paired computers without a folder sandbox",
       drivesTrueDeps,
     );
     expect(contactStart.status).toBe("forbidden");
+    expect(contactStart.error).toContain("no folder sandbox on this computer");
+    expect(contactStart.error).not.toContain("dev-workstation");
     expect(listPermissionRequests({ status: "pending" })).toHaveLength(0);
+
+    // When no card can be raised, the operator reads its reason and a sandboxed starter a general one.
+    const { deps: noCardDeps } = makeStartDeps({
+      askForAccess: async () => ({ ok: false, message: "Refused: dev-workstation is no longer a paired computer." }),
+    });
+    const startWithoutCard = (sandboxed: boolean) =>
+      startHarnessTeammate(
+        { agentId: "coder", runOn: "antigravity", title: "t", message: "m" },
+        { agentSessionKey: MAIN_SESSION, config: cfg, operatorDeviceTurn: OPERATOR_TURN, sandboxed },
+        noCardDeps,
+      );
+    expect((await startWithoutCard(false)).error).toContain("dev-workstation is no longer a paired computer");
+    const hidden = await startWithoutCard(true);
+    expect(hidden.error).toContain("The operator could not be asked.");
+    expect(hidden.error).not.toContain("dev-workstation");
+
+    // When the switched harness's agent-use switch is off, a sandboxed starter reads general words.
+    const { deps: agentUseOffDeps } = makeStartDeps({
+      agentUse: {
+        readFacts: async () => ({
+          kind: "fixed",
+          accountWords: "Google Antigravity account",
+          computer: "dev-workstation",
+          home: "work-home",
+          allowed: false,
+        }),
+      },
+    });
+    const startWithAgentUseOff = (sandboxed: boolean) =>
+      startHarnessTeammate(
+        { agentId: "coder", runOn: "antigravity", title: "t", message: "m" },
+        { agentSessionKey: MAIN_SESSION, config: cfg, operatorDeviceTurn: OPERATOR_TURN, sandboxed },
+        agentUseOffDeps,
+      );
+    const operatorAgentUse = await startWithAgentUseOff(false);
+    expect(operatorAgentUse.status).toBe("forbidden");
+    expect(operatorAgentUse.error).toContain("dev-workstation (~/work-home)");
+    const hiddenAgentUse = await startWithAgentUseOff(true);
+    expect(hiddenAgentUse.status).toBe("forbidden");
+    expect(hiddenAgentUse.error).toContain("on a paired computer");
+    expect(hiddenAgentUse.error).not.toContain("dev-workstation");
+    expect(hiddenAgentUse.error).not.toContain("work-home");
 
     // An agent cannot use permission_request tool to raise or approve harness-reach.
     const permTool = createPermissionRequestTool({
@@ -709,7 +754,49 @@ describe("ordinary trusted agents on paired computers without a folder sandbox",
       return out!;
     };
 
-    const listed = await callRpc("agent.harnessComputerConsent.list", { agentId: "coder" });
+    const operatorClient: GatewayClient = {
+      connect: {
+        minProtocol: 1,
+        maxProtocol: 1,
+        role: "operator",
+        scopes: [ADMIN_SCOPE],
+        client: {
+          id: GATEWAY_CLIENT_IDS.WEBCHAT_UI,
+          displayName: "Arc Web UI",
+          version: "1.0.0",
+          platform: "web",
+          mode: GATEWAY_CLIENT_MODES.WEBCHAT,
+        },
+      },
+    };
+    const loopbackBackendClient: GatewayClient = {
+      connect: {
+        minProtocol: 1,
+        maxProtocol: 1,
+        role: "operator",
+        scopes: [ADMIN_SCOPE],
+        client: {
+          id: GATEWAY_CLIENT_IDS.GATEWAY_CLIENT,
+          displayName: "Player One Internal Network",
+          version: "1.0.0",
+          platform: "linux",
+          mode: GATEWAY_CLIENT_MODES.BACKEND,
+        },
+      },
+    };
+
+    expect(await callRpc("agent.harnessComputerConsent.list", { agentId: "coder" }, null)).toMatchObject({
+      ok: false,
+      payload: { error: "operator_only" },
+    });
+    expect(
+      await callRpc("agent.harnessComputerConsent.list", { agentId: "coder" }, loopbackBackendClient),
+    ).toMatchObject({
+      ok: false,
+      payload: { error: "operator_only" },
+    });
+
+    const listed = await callRpc("agent.harnessComputerConsent.list", { agentId: "coder" }, operatorClient);
     expect(listed.ok).toBe(true);
     expect((listed.payload.consents as unknown[]).length).toBe(1);
 
@@ -726,19 +813,25 @@ describe("ordinary trusted agents on paired computers without a folder sandbox",
         },
       },
     };
-    const agentRevoke = await callRpc(
-      "agent.harnessComputerConsent.revoke",
-      { agentId: "coder", machine: "dev-workstation" },
-      agentWriterClient,
-    );
-    expect(agentRevoke.ok).toBe(false);
-    expect(agentRevoke.payload.error).toBe("operator_only");
+    for (const nonOwner of [null, agentWriterClient, loopbackBackendClient]) {
+      const refusedRevoke = await callRpc(
+        "agent.harnessComputerConsent.revoke",
+        { agentId: "coder", machine: "dev-workstation" },
+        nonOwner,
+      );
+      expect(refusedRevoke.ok).toBe(false);
+      expect(refusedRevoke.payload.error).toBe("operator_only");
+    }
     expect(hasOrdinaryHarnessComputerConsent({ agentId: "coder", nodeId: NODE_A })).toBe(true);
 
-    const operatorRevoke = await callRpc("agent.harnessComputerConsent.revoke", {
-      agentId: "coder",
-      machine: "dev-workstation",
-    });
+    const operatorRevoke = await callRpc(
+      "agent.harnessComputerConsent.revoke",
+      {
+        agentId: "coder",
+        machine: "dev-workstation",
+      },
+      operatorClient,
+    );
     expect(operatorRevoke).toEqual({
       ok: true,
       payload: { agentId: "coder", nodeId: NODE_A, revoked: 1 },
@@ -1118,15 +1211,15 @@ describe("ordinary trusted agents on paired computers without a folder sandbox",
       ).toBe("refused");
       expect(isAuthorizedAcpSession(agyKey, entries.get(agyKey), acpCfg)).toBe(false);
 
-      await expect(
-        manager.runTurn({
-          cfg: acpCfg,
-          sessionKey: agyKey,
-          text: "continue work",
-          mode: "prompt",
-          requestId: "req-after-revoke",
-        }),
-      ).rejects.toThrow(/missing or was revoked/u);
+      const afterRevoke = manager.runTurn({
+        cfg: acpCfg,
+        sessionKey: agyKey,
+        text: "continue work",
+        mode: "prompt",
+        requestId: "req-after-revoke",
+      });
+      await expect(afterRevoke).rejects.toThrow(/missing or was revoked/u);
+      await expect(afterRevoke).rejects.not.toThrow(/dev-workstation/u);
       expect(runTurnMock).not.toHaveBeenCalled();
       expect(closeMock).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -1175,9 +1268,24 @@ describe("ordinary trusted agents on paired computers without a folder sandbox",
           respond: (ok: boolean, payload?: unknown) => void;
         }) => Promise<void> | void
       >();
+      const operatorClient: GatewayClient = {
+        connect: {
+          minProtocol: 1,
+          maxProtocol: 1,
+          role: "operator",
+          scopes: ["operator.admin"],
+          client: {
+            id: GATEWAY_CLIENT_IDS.WEBCHAT_UI,
+            version: "1.0.0",
+            platform: "web",
+            mode: GATEWAY_CLIENT_MODES.WEBCHAT,
+          },
+        },
+      };
       registerHarnessAgentRpcs({ registerGatewayMethod: (name, handler) => handlers.set(name, handler) });
       await handlers.get("agent.harnessComputerConsent.revoke")?.({
         params: { agentId: "coder", nodeId: NODE_A },
+        client: operatorClient,
         respond: () => {},
       });
       expect(closeMock).toHaveBeenCalledTimes(1);
@@ -1217,6 +1325,328 @@ describe("ordinary trusted agents on paired computers without a folder sandbox",
           reason: "device-unpaired",
         }),
       );
+    } finally {
+      acpManagerTesting.resetAcpSessionManagerForTests();
+    }
+  });
+
+  it("cuts pre-active turn startup, revokes endpoint keys immediately on active turns, and stops in-flight initializeSession on consent revocation", async () => {
+    const agyKey = "agent:coder:chat:88888888-8888-4888-8888-888888888888";
+    const agyHandleName = encodeHarnessHandle({
+      name: agyKey,
+      agent: "antigravity",
+      cwd: "/tmp/coder",
+      mode: "persistent",
+      computer: { name: "dev-workstation", nodeId: NODE_A, reach: "computer", home: "d1" },
+    });
+    const agyTarget = createSessionTarget({
+      sessionKey: agyKey,
+      kind: "harness",
+      harness: "antigravity",
+      place: { kind: "sidekick", name: "dev-workstation", nodeId: NODE_A },
+      signIn: { home: "d1" },
+      recordedAt: 1,
+    });
+    expect(agyTarget.ok).toBe(true);
+    if (!agyTarget.ok) {
+      return;
+    }
+
+    const entries = new Map<string, SessionEntry>([
+      [
+        agyKey,
+        {
+          sessionId: "s-agy-race",
+          updatedAt: 1,
+          acp: {
+            backend: "arc",
+            agent: "antigravity",
+            runtimeSessionName: agyHandleName,
+            mode: "persistent",
+            state: "idle",
+            lastActivityAt: 1,
+          },
+          sessionTarget: agyTarget.target,
+        },
+      ],
+    ]);
+
+    const closeMock = vi.fn(async (_input: { handle: AcpRuntimeHandle; reason: string }) => {});
+    const ensureSessionMock = vi.fn(async (input: { sessionKey: string }) => ({
+      sessionKey: input.sessionKey,
+      backend: "arc",
+      runtimeSessionName: agyHandleName,
+    }));
+    const runTurnMock = vi.fn(
+      (_input: { signal?: AbortSignal }): AsyncIterable<AcpRuntimeEvent> => (async function* () {})(),
+    );
+    const poolAllowedMock = vi.fn(async () => ({ ok: true as const }));
+    const endKeyMock = vi.fn(async (_sessionKey: string, _reason?: string) => {});
+
+    const runtime: AcpRuntime = {
+      ensureSession: ensureSessionMock,
+      runTurn: runTurnMock,
+      setConfigOption: vi.fn(async () => {}),
+      cancel: vi.fn(async () => {}),
+      close: closeMock,
+      routesThroughEndpoint: () => true,
+    };
+
+    const manager = new AcpSessionManager({
+      ...DEFAULT_ACP_MANAGER_DEPS,
+      listAcpSessions: async () => [],
+      readSessionEntry: ({ cfg: entryCfg, sessionKey }) => {
+        const entry = entries.get(sessionKey);
+        if (!entry) {
+          return null;
+        }
+        const effectiveCfg = entryCfg ?? cfg;
+        return {
+          cfg: effectiveCfg,
+          storePath: resolveStorePath(effectiveCfg.session?.store, { agentId: "coder" }),
+          sessionKey,
+          storeSessionKey: sessionKey,
+          entry,
+          acp: entry.acp,
+        };
+      },
+      upsertSessionMeta: async ({ sessionKey, mutate }) => {
+        const current = entries.get(sessionKey);
+        const nextAcp = mutate(current?.acp, current);
+        if (nextAcp === undefined || nextAcp === null) {
+          return current ?? null;
+        }
+        const updated: SessionEntry = {
+          ...(current ?? { sessionId: `s-${sessionKey}`, updatedAt: 1 }),
+          acp: nextAcp,
+        };
+        entries.set(sessionKey, updated);
+        return updated;
+      },
+      requireRuntimeBackend: () => ({ id: "arc", runtime }),
+      isInArc: async () => false,
+      loadArcWorkerSkill: async () => undefined,
+      harnessEndpoint: {
+        ...DEFAULT_ACP_MANAGER_DEPS.harnessEndpoint,
+        poolAllowed: poolAllowedMock,
+        routingAccount: async () => "routes",
+        wasRouted: async () => true,
+        servedModels: async () => ({ main: "claude-opus-5-5", served: [] }),
+        ensureKey: async () => true,
+        endKey: endKeyMock,
+        ownSignInAccount: async () => undefined,
+      },
+      harnessSessionStart: async () => ({
+        additionalDirectories: [],
+        readOnly: false,
+        computer: { name: "dev-workstation", nodeId: NODE_A, reach: "computer", ordinaryAgent: true, home: "d1" },
+      }),
+      harnessAgentRouting: async () => ({ machine: "dev-workstation", signInHome: "d1" }),
+    });
+
+    const acpCfg: PlayerOneConfig = {
+      ...cfg,
+      acp: { enabled: true, backend: "arc", dispatch: { enabled: true } },
+    };
+
+    try {
+      acpManagerTesting.setAcpSessionManagerForTests(manager);
+
+      // 1. Revocation during pre-activeTurnBySession turn startup (while routeHarnessEndpoint awaits poolAllowed):
+      //    workEndsBySession is bumped, endpoint key is revoked immediately, turn starts aborted and settles cancelled, and handle closes.
+      grantOrdinaryHarnessComputerConsent({
+        agentId: "coder",
+        nodeId: NODE_A,
+        machine: "dev-workstation",
+        approvedBy: "operator",
+      });
+      await manager.initializeSession({
+        cfg: acpCfg,
+        sessionKey: agyKey,
+        agent: "antigravity",
+        mode: "persistent",
+        backendId: "arc",
+      });
+
+      let inCredSetup!: () => void;
+      let releaseCredSetup!: () => void;
+      const credSetupReached = new Promise<void>((resolve) => {
+        inCredSetup = resolve;
+      });
+      poolAllowedMock.mockImplementationOnce(async () => {
+        inCredSetup();
+        await new Promise<void>((resolve) => {
+          releaseCredSetup = resolve;
+        });
+        return { ok: true };
+      });
+      const abortedAtStart: boolean[] = [];
+      runTurnMock.mockImplementationOnce((turnInput) => {
+        abortedAtStart.push(turnInput.signal?.aborted === true);
+        return (async function* () {
+          yield { type: "done" as const, stopReason: "cancelled" };
+        })();
+      });
+      endKeyMock.mockClear();
+      closeMock.mockClear();
+      let startupSettled: { failed: boolean; cancelled: boolean } | undefined;
+      const startupTurn = manager.runTurn({
+        cfg: acpCfg,
+        sessionKey: agyKey,
+        text: "start work",
+        mode: "prompt",
+        requestId: "req-startup-race",
+        onTurnSettled: (outcome) => {
+          startupSettled = outcome;
+        },
+      });
+      await credSetupReached;
+
+      revokeOrdinaryHarnessComputerConsent({ agentId: "coder", nodeId: NODE_A, reason: "test_startup_revoke" });
+      const endStartupPromise = manager.endOrdinaryHarnessSessionsOnComputer({
+        agentId: "coder",
+        nodeId: NODE_A,
+        reason: "ordinary-computer-consent-revoked",
+      });
+      // Endpoint key is revoked immediately before the startup await even finishes.
+      expect(endKeyMock).toHaveBeenCalledWith(agyKey, "session-gone");
+
+      releaseCredSetup();
+      await Promise.all([startupTurn, endStartupPromise]);
+      expect(abortedAtStart).toEqual([true]);
+      expect(startupSettled).toEqual({ failed: false, cancelled: true });
+      expect(closeMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          handle: expect.objectContaining({ sessionKey: agyKey }),
+          reason: "ordinary-computer-consent-revoked",
+        }),
+      );
+
+      // 2. Revocation during an active turn: endpoint key is revoked immediately and signal aborts before turn unwinds.
+      grantOrdinaryHarnessComputerConsent({
+        agentId: "coder",
+        nodeId: NODE_A,
+        machine: "dev-workstation",
+        approvedBy: "operator",
+      });
+      await manager.initializeSession({
+        cfg: acpCfg,
+        sessionKey: agyKey,
+        agent: "antigravity",
+        mode: "persistent",
+        backendId: "arc",
+      });
+
+      let inActiveTurn!: () => void;
+      let releaseActiveTurn!: () => void;
+      const activeTurnReached = new Promise<void>((resolve) => {
+        inActiveTurn = resolve;
+      });
+      let activeSignal: AbortSignal | undefined;
+      runTurnMock.mockImplementationOnce((turnInput) => {
+        activeSignal = turnInput.signal;
+        return (async function* () {
+          inActiveTurn();
+          await new Promise<void>((resolve) => {
+            releaseActiveTurn = resolve;
+          });
+          yield { type: "done" as const, stopReason: "cancelled" };
+        })();
+      });
+      endKeyMock.mockClear();
+      closeMock.mockClear();
+      let activeSettled: { failed: boolean; cancelled: boolean } | undefined;
+      const activeTurnPromise = manager.runTurn({
+        cfg: acpCfg,
+        sessionKey: agyKey,
+        text: "long work",
+        mode: "prompt",
+        requestId: "req-active-revoke",
+        onTurnSettled: (outcome) => {
+          activeSettled = outcome;
+        },
+      });
+      await activeTurnReached;
+
+      revokeOrdinaryHarnessComputerConsent({ agentId: "coder", nodeId: NODE_A, reason: "test_active_revoke" });
+      const endActivePromise = manager.endOrdinaryHarnessSessionsOnComputer({
+        agentId: "coder",
+        nodeId: NODE_A,
+        reason: "ordinary-computer-consent-revoked",
+      });
+      expect(activeSignal?.aborted).toBe(true);
+      expect(endKeyMock).toHaveBeenCalledWith(agyKey, "session-gone");
+
+      releaseActiveTurn();
+      await Promise.all([activeTurnPromise, endActivePromise]);
+      expect(activeSettled).toEqual({ failed: false, cancelled: true });
+      expect(closeMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          handle: expect.objectContaining({ sessionKey: agyKey }),
+          reason: "ordinary-computer-consent-revoked",
+        }),
+      );
+
+      // 3. Revocation while initializeSession is awaiting runtime.ensureSession:
+      //    initializeSession fails closed without caching, closes the late handle, and revokes the endpoint key.
+      grantOrdinaryHarnessComputerConsent({
+        agentId: "coder",
+        nodeId: NODE_A,
+        machine: "dev-workstation",
+        approvedBy: "operator",
+      });
+      let inEnsure!: () => void;
+      let releaseEnsure!: () => void;
+      const ensureReached = new Promise<void>((resolve) => {
+        inEnsure = resolve;
+      });
+      ensureSessionMock.mockImplementationOnce(async (input) => {
+        inEnsure();
+        await new Promise<void>((resolve) => {
+          releaseEnsure = resolve;
+        });
+        return {
+          sessionKey: input.sessionKey,
+          backend: "arc",
+          runtimeSessionName: agyHandleName,
+        };
+      });
+      endKeyMock.mockClear();
+      closeMock.mockClear();
+      const initPromise = manager.initializeSession({
+        cfg: acpCfg,
+        sessionKey: agyKey,
+        agent: "antigravity",
+        mode: "persistent",
+        backendId: "arc",
+      });
+      await ensureReached;
+
+      revokeOrdinaryHarnessComputerConsent({ agentId: "coder", nodeId: NODE_A, reason: "test_init_revoke" });
+      const endInitPromise = manager.endOrdinaryHarnessSessionsOnComputer({
+        agentId: "coder",
+        nodeId: NODE_A,
+        reason: "ordinary-computer-consent-revoked",
+      });
+      expect(endKeyMock).toHaveBeenCalledWith(agyKey, "session-gone");
+
+      releaseEnsure();
+      await expect(initPromise).rejects.toThrow(/missing or was revoked/u);
+      await expect(initPromise).rejects.not.toThrow(/dev-workstation/u);
+      await endInitPromise;
+      expect(closeMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          handle: expect.objectContaining({ sessionKey: agyKey }),
+          reason: "ordinary-computer-consent-revoked",
+        }),
+      );
+      expect(
+        await manager.endOrdinaryHarnessSessionsOnComputer({
+          agentId: "coder",
+          nodeId: NODE_A,
+          reason: "ordinary-computer-consent-revoked",
+        }),
+      ).toBe(0);
     } finally {
       acpManagerTesting.resetAcpSessionManagerForTests();
     }

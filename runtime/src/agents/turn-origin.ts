@@ -1,5 +1,6 @@
 import { resolveA2aHostedTurn } from "../a2a/conversation/hosted-turn.js";
 import { channelCanAnswerAsOperator } from "../channels/operator/inbound-authority.js";
+import { noteOperatorWordInRun } from "../channels/operator/operator-answer-run-gate.js";
 import { loadConfig } from "../config/config.js";
 import {
   readJobOrigin,
@@ -11,11 +12,13 @@ import { externalDirectChatOf } from "../sessions/external-direct-chat.js";
 import {
   type InputProvenance,
   isHarnessSessionReport,
+  isOtherAgentsMessage,
   isReceivedSessionMessage,
   ownScheduledJobsOfRun,
   readHttpApiSourceChannel,
 } from "../sessions/input-provenance.js";
 import {
+  isOwnerAuthorityWithheldSystemInput,
   isSelfOriginatingSystemEntry,
   type MessageOrigin,
   moreOutsideOrigin,
@@ -91,6 +94,8 @@ export type TurnOriginRun = {
   scheduledJobs?: readonly string[];
   /** And their maker stamps, the job's own taken as it fired (`cron/scheduled-lineage.ts`). */
   scheduledJobMakers?: ScheduledJobMakers;
+  /** Owner authority withheld for this run (e.g. scheduled job set from a harness-notice turn). */
+  ownerAuthorityWithheld?: boolean;
 };
 
 /** The channel is an external messaging channel: not the dashboard and not internal. */
@@ -123,8 +128,15 @@ export function readTurnOrigin(run: TurnOriginRun): ReadTurnOrigin {
     }
   }
   const provenance = run.inputProvenance;
-  // A harness session's report is from another session too, as the same harness's `teammate` send is.
-  const fromAnotherSession = provenance?.kind === "inter_session" || isHarnessSessionReport(provenance);
+  const acpProgressNotice =
+    (provenance?.kind === "internal_system" && provenance.sourceTool === "acp-progress") ||
+    [run.inputSystemEntry, ...(run.inputSystemEntries ?? [])].some(
+      (item) => typeof item === "object" && item !== null && (item as { type?: unknown }).type === "acp-progress",
+    );
+  // A harness session's report and any waking `acp-progress` notice are passed on from another session, never the
+  // operator's own turn, so `passedOn` stays true even when stamped with an inside origin.
+  const fromAnotherSession =
+    provenance?.kind === "inter_session" || isHarnessSessionReport(provenance) || acpProgressNotice;
   const systemEntry =
     provenance?.kind === "internal_system" ||
     (!provenance && (run.inputSystemEntry !== undefined || (run.inputSystemEntries?.length ?? 0) > 0));
@@ -148,7 +160,11 @@ export function readTurnOrigin(run: TurnOriginRun): ReadTurnOrigin {
   }
   if (turnlessSessionStep && effectiveSessionOrigin === undefined && sessionKey && !unreadable) {
     try {
-      if (isUnrecordedOperatorDashboardSession(sessionKey)) {
+      const isSentryRun = run.trigger === "heartbeat" || run.messageProvider === "exec-event";
+      if (
+        isUnrecordedOperatorDashboardSession(sessionKey) ||
+        (isSentryRun && isUnrecordedOperatorIsolatedSentrySession(sessionKey))
+      ) {
         effectiveSessionOrigin = "operator";
       }
     } catch {
@@ -244,12 +260,21 @@ export function readTurnOrigin(run: TurnOriginRun): ReadTurnOrigin {
     narrowedTurn.origin === "hook" && !unreadable && typeof run.hookSourceId === "string" && run.hookSourceId.trim()
       ? run.hookSourceId.trim()
       : undefined;
+  const ownerAuthorityWithheld =
+    run.ownerAuthorityWithheld === true ||
+    isOwnerAuthorityWithheldSystemInput({
+      inputProvenance: provenance,
+      inputSystemEntry: run.inputSystemEntry,
+      inputSystemEntries: run.inputSystemEntries,
+    });
   return {
     ...narrowedTurn,
     ...scheduledJobs,
+    ...(isOtherAgentsMessage(provenance, sessionKey) ? { fromOtherAgent: true as const } : {}),
     ...(receivedOnly.length > 0 ? { receivedScheduledJobs: receivedOnly } : {}),
     ...unreadableMark,
     ...unverifiedMark,
+    ...(ownerAuthorityWithheld ? { ownerAuthorityWithheld: true as const } : {}),
     ...(hookSourceId ? { hookSourceId } : {}),
     ...(messageOrigin ? { messageOrigin } : {}),
   };
@@ -565,6 +590,24 @@ export function holdRunTurnOrigin(
   };
 }
 
+/** Marks a held run's turn as started by another agent's message (`TurnOrigin.fromOtherAgent`). */
+export function markRunFromOtherAgent(runId: string): void {
+  const held = heldTurnOrigins.get(runId.trim());
+  if (held) {
+    held.origin.fromOtherAgent = true;
+  }
+}
+
+/**
+ * Called as the operator's own word is on its way into a run's turn (a message sent, a question asked); the function
+ * it returns, called once the turn has read it, records that. It holds the turn, not its run id, so it records nothing
+ * once that turn has ended, also when a later turn runs under the same id.
+ */
+export function operatorJoinsRun(runId = ""): () => void {
+  const held = heldTurnOrigins.get(runId.trim());
+  return () => void (held && heldTurnOrigins.get(runId.trim()) === held && noteOperatorWordInRun(runId));
+}
+
 /**
  * The origin a run holds while it runs, or undefined when this process holds none for it: what a steer into that run
  * would join (`agents/pi-embedded-runner/runs.ts`, `steerEmbeddedPiMessages`).
@@ -583,6 +626,17 @@ export function readHeldRunTurnUseContext(runId: string | undefined): TurnUseCon
   const id = runId?.trim();
   const held = id ? heldTurnOrigins.get(id)?.useContext : undefined;
   return held ? { ...held } : undefined;
+}
+
+/**
+ * The context held by the run a session is on now (its latest, while it still runs), or undefined when none is held.
+ * It is the run's own, as it was read at its start: unlike the ambient scope (`currentTurnUseScope`), it is never
+ * joined with the scope of a turn that happened to launch the run.
+ */
+export function readHeldTurnUseContextOfSession(sessionKey: string | undefined): TurnUseContext | undefined {
+  const session = sessionKey?.trim();
+  const runId = session ? latestRunOfSession.get(session) : undefined;
+  return isHeldRunOfSession(runId, session) ? readHeldRunTurnUseContext(runId) : undefined;
 }
 
 /**
@@ -855,7 +909,7 @@ export function isUnrecordedOperatorDashboardSession(
   if (!parsed?.agentId) {
     return false;
   }
-  if (resolveAgentLocalResourcePrincipal(parsed.agentId) !== "local") {
+  if (resolveAgentLocalResourcePrincipal(parsed.agentId, { sessionKey }) !== "local") {
     return false;
   }
   if (parsed.rest.toLowerCase() === "main" && loadConfig().session?.dmScope === "main") {
@@ -865,6 +919,33 @@ export function isUnrecordedOperatorDashboardSession(
     return false;
   }
   return !readAgentCreated(sessionKey);
+}
+
+const ISOLATED_SENTRY_SUFFIX = ":sentry";
+
+/**
+ * Whether an unrecorded isolated sentry row (`<parent>:sentry`, created when `sentry.isolatedSession`
+ * is enabled) belongs to an operator dashboard parent session whose own row records no outside origin.
+ * Fails closed when the isolated row is hosted or carries `startedBy`/`agentCreated`, when the parent
+ * is not an operator dashboard session, or when the parent records an outside origin.
+ */
+function isUnrecordedOperatorIsolatedSentrySession(sessionKey: string): boolean {
+  const parsed = parseAgentSessionKey(sessionKey);
+  if (!parsed?.agentId || !parsed.rest.toLowerCase().endsWith(ISOLATED_SENTRY_SUFFIX)) {
+    return false;
+  }
+  if (isA2aSessionKeyShape(sessionKey) || resolveA2aHostedTurn(sessionKey)) {
+    return false;
+  }
+  if (readSessionStartedBy(sessionKey) || readAgentCreated(sessionKey)) {
+    return false;
+  }
+  const parentKey = sessionKey.slice(0, -ISOLATED_SENTRY_SUFFIX.length);
+  if (!parentKey || !isUnrecordedOperatorDashboardSession(parentKey)) {
+    return false;
+  }
+  const parentOrigin = readSessionOrigin(parentKey);
+  return parentOrigin === undefined || parentOrigin === "operator";
 }
 
 /**

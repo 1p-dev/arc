@@ -9,19 +9,30 @@
 import { CallToolResultSchema } from "@modelcontextprotocol/sdk/types.js";
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
+import {
+  holdHarnessTurnOrigin,
+  readHarnessTurnOrigin,
+  resetHarnessTurnOriginsForTests,
+} from "../../acp/control-plane/harness-turn-origin.js";
 import { HARNESS_SESSION_MCP_TOOL_DENY } from "../../agents/harness-permissions/index.js";
+import { helperInheritsOwnerAuthority } from "../../agents/helper-owner-authority.js";
+import { applyOwnerOnlyToolPolicy } from "../../agents/tool-policy.js";
 import { harnessSecretValues } from "../../agents/tool-result-mask/harness-secrets.js";
 import { scrubHarnessText } from "../../agents/tool-result-mask/harness-text.js";
 import type { AnyAgentTool } from "../../agents/tools/common.js";
 import { errorResult, ToolInputError } from "../../agents/tools/common.js";
+import { createLockTool } from "../../agents/tools/lock-tool.js";
+import { createOperatorAnswerTool } from "../../agents/tools/operator/answer.js";
 import { jsonToolResultWithBlocks } from "../../agents/tools/registry/tool-result.js";
 import { createRunNoticeTool, RUN_NOTICE_TOOL_NAME } from "../../agents/tools/run-notice-tool.js";
 import { currentTurnUseScope, effectiveTurnUseContext, runInTurnUseScope } from "../../agents/turn-use-scope.js";
 import type { PlayerOneConfig } from "../../config/config.js";
+import type { SessionEntry } from "../../config/sessions.js";
 import { invokeAgentDoorTool } from "../../gateway/agent-tool-door-invoke.js";
 import type { AgentToolDoorInput } from "../../gateway/agent-tool-door.js";
 import type { WebhookEndpoint } from "../../infra/webhook-endpoints.js";
 import { buildFileToolContent } from "../../plugin-sdk/tool-file-content.js";
+import { createSessionTarget } from "../../sessions/session-target.js";
 import type { McpSessionActor } from "../session-actor.js";
 import { McpToolError } from "../tool-definition.js";
 import { runMcpSessionTool } from "../tool-runner.js";
@@ -639,5 +650,169 @@ describe("a call to one of them", () => {
       code: "invalid_argument",
       message: "image required",
     });
+  });
+
+  it("withholds owner authority during a harness-notice turn on an ordinary trusted agent's own harness chat, then restores it on the next ordinary turn", async () => {
+    resetHarnessTurnOriginsForTests();
+    const ordinarySessionKey = "agent:planner:chat:cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+    const targetResult = createSessionTarget({
+      sessionKey: ordinarySessionKey,
+      kind: "harness",
+      harness: "claude",
+      place: { kind: "gateway" },
+      recordedAt: 1,
+    });
+    expect(targetResult.ok).toBe(true);
+    if (!targetResult.ok) {
+      return;
+    }
+    const ordinaryCfg = {
+      agents: {
+        list: [{ id: "planner", tools: { allow: ["*"] } }],
+      },
+      acp: {
+        enabled: true,
+        backend: "arc",
+        allowedAgents: ["claude"],
+      },
+    } as unknown as PlayerOneConfig;
+    const ownerEntry: SessionEntry = {
+      sessionId: "s-ordinary-lead",
+      updatedAt: 1,
+      ownerAuthority: true,
+      acp: {
+        backend: "arc",
+        agent: "claude",
+        runtimeSessionName: "run-ordinary-lead",
+        mode: "persistent",
+        state: "idle",
+        lastActivityAt: 1,
+      },
+      sessionTarget: targetResult.target,
+    };
+
+    const capturedDoors: AgentToolDoorInput[] = [];
+    const doorDeps: SessionAgentToolDeps = {
+      loadConfig: () => ordinaryCfg,
+      readSessionEntry: () => ownerEntry,
+      openDoor: (input) => {
+        capturedDoors.push(input);
+        const ownerFlag = input.turn?.senderIsOwner === true;
+        const rawTools: AnyAgentTool[] = [
+          agentTool("cron", { ownerOnly: true }),
+          agentTool("gateway", { ownerOnly: true }),
+          agentTool("nodes", { ownerOnly: true }),
+          agentTool("harness_setup", { ownerOnly: true }),
+          agentTool("trash", { ownerOnly: true }),
+          agentTool("teammate"),
+          agentTool("oc_subagents"),
+          createOperatorAnswerTool(ordinarySessionKey, { senderIsOwner: ownerFlag }) as unknown as AnyAgentTool,
+          createLockTool({
+            sessionKey: ordinarySessionKey,
+            sandboxed: false,
+            senderIsOwner: ownerFlag,
+          }) as unknown as AnyAgentTool,
+        ];
+        return {
+          ok: true,
+          agentId: "planner",
+          tools: applyOwnerOnlyToolPolicy(rawTools, ownerFlag),
+        };
+      },
+      invoke: async (call) => ({ ok: true, result: await call.tool.execute(call.toolCallId, call.args) }),
+      sandboxed: () => false,
+      chainOf: () => undefined,
+      halted: () => false,
+      vaultTool: () => null,
+      secretValues: async () => [],
+    };
+    const ordinaryActor: McpSessionActor = {
+      logId: "log-ordinary-lead",
+      sessionKey: ordinarySessionKey,
+      starterSessionKey: "agent:main:main",
+      agentId: "planner",
+      speakerKey: ordinarySessionKey,
+      requireStanding: () => "planner",
+      turn: () => readHarnessTurnOrigin(ordinarySessionKey),
+    };
+
+    // 1. Active harness-notice turn: inside origin, but ownerAuthorityWithheld=true.
+    const releaseNotice = holdHarnessTurnOrigin({
+      sessionKey: ordinarySessionKey,
+      runId: "run-notice-wake",
+      origin: { origin: "operator", passedOn: true, ownerAuthorityWithheld: true },
+    });
+    try {
+      const noticeTools = buildSessionAgentTools(ordinaryActor, new Set(["journal"]), doorDeps);
+      expect(capturedDoors).toHaveLength(1);
+      expect(capturedDoors[0]?.turn?.senderIsOwner).toBe(false);
+      expect(capturedDoors[0]?.turn?.operatorDeviceTurn?.origin?.ownerAuthorityWithheld).toBe(true);
+
+      const listedNames = noticeTools.map((tool) => tool.name);
+      for (const ownerTool of ["cron", "gateway", "nodes", "harness_setup", "trash"]) {
+        expect(listedNames).not.toContain(ownerTool);
+      }
+      expect(listedNames).toContain("teammate");
+      expect(listedNames).toContain("oc_subagents");
+
+      // Direct single-tool call for an owner-only tool is not served either.
+      const directCron = buildSessionAgentTools(ordinaryActor, new Set(["journal"]), doorDeps, {
+        onlyToolNames: new Set(["cron"]),
+      });
+      expect(directCron).toEqual([]);
+
+      // operator_answer refuses as non-operator, lock break refuses as non-operator, helper gets no stamp.
+      const answerRes = await callTool(
+        noticeTools,
+        "operator_answer",
+        { requestId: "req-1", answer: "yes" },
+        ordinaryActor,
+      );
+      expect(answerRes).toMatchObject({ isError: true });
+      expect(JSON.stringify(answerRes)).toContain("Only the operator can answer operator questions.");
+
+      const breakRes = await callTool(
+        noticeTools,
+        "lock",
+        { action: "break", resource: "pc-tests-1p", reason: "force release" },
+        ordinaryActor,
+      );
+      expect(breakRes).toMatchObject({ isError: true });
+      expect(JSON.stringify(breakRes)).toContain("wait for the holder's claim to time out");
+
+      expect(
+        helperInheritsOwnerAuthority({
+          senderIsOwner: capturedDoors[0]?.turn?.senderIsOwner,
+          ownerAuthoritySource: capturedDoors[0]?.turn?.senderIsOwner ? "session-stamp" : "none",
+          origin: readHarnessTurnOrigin(ordinarySessionKey).origin,
+        }),
+      ).toBe(false);
+
+      // Ordinary inside tools work in the notice turn.
+      const teammateRes = await callTool(noticeTools, "teammate", { note: "resume coder" }, ordinaryActor);
+      expect(JSON.stringify(teammateRes)).toContain("teammate ran");
+    } finally {
+      releaseNotice();
+    }
+
+    // 2. Next ordinary turn on the SAME session: ownerAuthority stayed true and owner rights return.
+    capturedDoors.length = 0;
+    const releaseOrdinary = holdHarnessTurnOrigin({
+      sessionKey: ordinarySessionKey,
+      runId: "run-ordinary-next",
+      origin: { origin: "operator", passedOn: false },
+    });
+    try {
+      const ordinaryTools = buildSessionAgentTools(ordinaryActor, new Set(["journal"]), doorDeps);
+      expect(capturedDoors).toHaveLength(1);
+      expect(capturedDoors[0]?.turn?.senderIsOwner).toBe(true);
+      const listedNames = ordinaryTools.map((tool) => tool.name);
+      expect(listedNames).toContain("cron");
+      expect(listedNames).toContain("gateway");
+      expect(listedNames).toContain("nodes");
+    } finally {
+      releaseOrdinary();
+    }
+    resetHarnessTurnOriginsForTests();
   });
 });

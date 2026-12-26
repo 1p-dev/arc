@@ -349,7 +349,8 @@ export async function followArcMove(
     to: plan.to,
     below: below.length,
     running: Boolean(
-      (entry?.sessionId && isEmbeddedPiRunActive(entry.sessionId)) || isSubagentSessionRunActive(sessionKey),
+      (entry?.sessionId && isEmbeddedPiRunActive(entry.sessionId, { orWaiting: true })) ||
+      isSubagentSessionRunActive(sessionKey),
     ),
   };
 }

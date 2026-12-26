@@ -2,9 +2,11 @@ import * as fs from "fs/promises";
 import * as path from "path";
 import { resolveAvatarAssetsDir } from "../../canon/avatar-assets.js";
 import { resolvePlayerOneConfigPath } from "../../canon/paths.js";
+import { agentFilesEnabled, listAgentEntryFiles } from "../../config/agent-files.js";
 import { composeAgentsIntoConfig, mutateConfigFile, SKIP_WRITE } from "../../config/mutate.js";
 import { syncBuiltinAgentCardPicture } from "../../flowdown/runtime/agent-card-picture.js";
-import { ensureAgentCard } from "../../flowdown/runtime/agent-card.js";
+import { ensureAgentCard, unnamedAgentCardName } from "../../flowdown/runtime/agent-card.js";
+import { DEFAULT_AGENT_ID } from "../../routing/session-key.js";
 /**
  * Agent provisioning -- ensures core agents exist on plugin startup.
  *
@@ -35,6 +37,7 @@ import {
 } from "../agent-harness/seed.js";
 import { SEEDED_HARNESS_AGENTS, type SeededHarnessAgent } from "../agent-harness/seeded.js";
 import { settleNewAgentRecord } from "../agent-record/settle.js";
+import { isBootstrapAgentRegistration } from "../agent-scope.js";
 import { ensureAuthProfileSymlink, isAuthSingleStore } from "../auth-profiles/symlinks.js";
 import { ENGRAM_AGENT_ID } from "../policy/system-agents.js";
 import {
@@ -342,6 +345,14 @@ export async function ensureDebuggerAgent(log: ProvisionLogger, deps: ProvisionD
   }
 }
 
+/**
+ * Whether the platform still answers as its implicit `main`: nothing is registered, and no registration file
+ * is there unread (that agent is registered, and only looks absent).
+ */
+function isMainImplicit(config: Record<string, any>): boolean {
+  return isBootstrapAgentRegistration(config) && (!agentFilesEnabled() || listAgentEntryFiles().issues.length === 0);
+}
+
 export async function ensureCoreAgents(log: ProvisionLogger, deps: ProvisionDeps = {}): Promise<void> {
   const avatarAssetsDir = deps.avatarAssetsDir ?? resolveAvatarAssetsDir();
   // Read config
@@ -371,6 +382,21 @@ export async function ensureCoreAgents(log: ProvisionLogger, deps: ProvisionDeps
   let configChanged = false;
   const createdCoreAgentIds: string[] = [];
   let engramCanonicalParams: { workspace: string; agentDir: string; tools: ResolvedToolConfig } | undefined;
+  // With nothing registered the platform answers as its bootstrap `main`. The first registration below ends
+  // that, so `main` is registered in the same write, in the workspace it already resolves to.
+  const addingMain = isMainImplicit(config);
+  let mainLeftOut = false;
+  if (addingMain) {
+    config.agents.list.push({
+      id: DEFAULT_AGENT_ID,
+      default: true,
+      workspace: resolveAgentWorkspaceDirSync(DEFAULT_AGENT_ID, { config }),
+      subagents: { allowAgents: ["*"] },
+    });
+    createdCoreAgentIds.push(DEFAULT_AGENT_ID);
+    configChanged = true;
+  }
+
   for (const def of CORE_AGENTS) {
     deps.signal?.throwIfAborted();
     const existing = findAgent(config, def.id);
@@ -721,14 +747,21 @@ export async function ensureCoreAgents(log: ProvisionLogger, deps: ProvisionDeps
     // whose disk-only write left the runtime's pinned snapshot stale -- the
     // #137 clobber class: the runtime's next own config write reverted the
     // sweep's tool/identity sync until the following restart.
+    // The ids this write registers, refilled by each attempt.
+    const registeredIds: string[] = [];
     try {
       const outcome = await mutateConfigFile(
         (fresh) => {
           const before = stableStringify(fresh);
+          // Asked again of the locked read: an agent registered while this pass was working keeps the default,
+          // and one registered as `main` keeps its own tools.
+          mainLeftOut = addingMain && !isMainImplicit(fresh);
+          registeredIds.length = 0;
+          registeredIds.push(...createdCoreAgentIds.filter((id) => !(mainLeftOut && id === DEFAULT_AGENT_ID)));
           if (Array.isArray(fresh.agents?.list)) {
             for (const agent of fresh.agents.list) {
               const ours = config.agents.list.find((a: any) => a.id === agent.id);
-              if (!ours) {
+              if (!ours || (addingMain && agent.id === DEFAULT_AGENT_ID)) {
                 continue;
               }
               // Only where it DIFFERS. Assigning unconditionally replaced a
@@ -745,7 +778,7 @@ export async function ensureCoreAgents(log: ProvisionLogger, deps: ProvisionDeps
             }
             // Append only the core registrations this pass intentionally created.
             // Never copy unrelated entries from the pre-lock snapshot into fresh.
-            for (const agentId of createdCoreAgentIds) {
+            for (const agentId of registeredIds) {
               const ours = config.agents.list.find((a: any) => a.id === agentId);
               if (ours && !fresh.agents.list.find((a: any) => a.id === agentId)) {
                 fresh.agents.list.push(ours);
@@ -784,7 +817,7 @@ export async function ensureCoreAgents(log: ProvisionLogger, deps: ProvisionDeps
             }
           } else {
             fresh.agents ??= {};
-            fresh.agents.list = createdCoreAgentIds
+            fresh.agents.list = registeredIds
               .map((agentId) => config.agents.list.find((a: any) => a.id === agentId))
               .filter(Boolean);
           }
@@ -803,7 +836,7 @@ export async function ensureCoreAgents(log: ProvisionLogger, deps: ProvisionDeps
         },
         {
           lockTimeoutMs: 60_000,
-          agentFileReviveIds: createdCoreAgentIds,
+          agentFileReviveIds: registeredIds,
           label: "core-agents-provision",
           signal: deps.signal,
         },
@@ -814,12 +847,17 @@ export async function ensureCoreAgents(log: ProvisionLogger, deps: ProvisionDeps
         // id, coming back when its registration was missing: it keeps what is
         // stored under that id, the operator's tool override above all, and
         // has its profile row now (agent-record/settle.ts).
-        for (const agentId of createdCoreAgentIds) {
+        for (const agentId of registeredIds) {
           const seed = createdHarnessSeeds.find((candidate) => candidate.agentId === agentId);
           if (seed) {
             await settleSeededHarnessAgent(seed, agentWorkspaceDir(agentId), log);
             await syncSeededHarnessAgentPicture(seed, log, avatarAssetsDir);
             continue;
+          }
+          // Only once `main` is really registered here: a card made earlier would give its name to whoever
+          // registered `main` in between.
+          if (agentId === DEFAULT_AGENT_ID) {
+            ensureAgentCard({ agentId, name: unnamedAgentCardName(agentId) });
           }
           await settleNewAgentRecord(agentId, { keepsStoredRecord: true });
         }
@@ -838,6 +876,12 @@ export async function ensureCoreAgents(log: ProvisionLogger, deps: ProvisionDeps
         await syncSeededHarnessAgentPicture(seed, log, avatarAssetsDir);
       }
     }
+  }
+
+  // Who the default is was read before the lock, and an agent registered since has changed it. The next boot
+  // seeds that one.
+  if (mainLeftOut) {
+    return;
   }
 
   // Seed the main/default agent workspace with our templates.

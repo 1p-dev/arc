@@ -10,6 +10,7 @@ import {
   PROJECT_SKILL_BUNDLE_LIMITS,
   ProjectSkillNotesLimitError,
   appendProjectSkillNote,
+  appendProjectSkillOverlayNote,
   copyProjectSkill,
   createProjectSkill,
   deleteProjectSkillPermanently,
@@ -658,5 +659,40 @@ describe("project skill store", () => {
     await rm(unknownRoot, { recursive: true, force: true });
     deleteProject(unknownProject.id);
     expect(getProject(unknownProject.id)).toBeNull();
+  });
+
+  it("refuses to add a lesson to, or rename, a file that is not UTF-8, and leaves it as it was", async () => {
+    const project = createProject({ name: "Latin" });
+    const ref = { projectId: project.id, library: "skills", name: "old-notes" } as const;
+    await createProjectSkill(writeInput(ref));
+    const directory = resolveProjectSkillDirectory(ref);
+    const notes = Buffer.from("- caf\u00e9\n", "latin1");
+    await writeFile(path.join(directory, "NOTES.md"), notes);
+
+    await expect(appendProjectSkillNote({ ...ref, entry: "- A new lesson" })).rejects.toMatchObject({
+      code: "file_not_utf8",
+    });
+    expect((await readFile(path.join(directory, "NOTES.md"))).equals(notes)).toBe(true);
+
+    const body = Buffer.from(skillMarkdown(ref.name, "caf\u00e9"), "latin1");
+    await writeFile(path.join(directory, "SKILL.md"), body);
+    await expect(moveProjectSkill({ source: ref, destination: { ...ref, name: "new-name" } })).rejects.toMatchObject({
+      code: "file_not_utf8",
+    });
+    expect((await readFile(path.join(directory, "SKILL.md"))).equals(body)).toBe(true);
+  });
+
+  it("refuses to add a lesson to a project note overlay that is not UTF-8", async () => {
+    const project = createProject({ name: "Overlay" });
+    const ref = { projectId: project.id, library: "skills", name: "shared-skill" } as const;
+    const file = path.join(resolveProjectSkillDirectory(ref), "NOTES.md");
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    const notes = Buffer.from("- caf\u00e9\n", "latin1");
+    await writeFile(file, notes);
+
+    await expect(appendProjectSkillOverlayNote({ ...ref, entry: "- A new lesson" })).rejects.toMatchObject({
+      code: "file_not_utf8",
+    });
+    expect((await readFile(file)).equals(notes)).toBe(true);
   });
 });

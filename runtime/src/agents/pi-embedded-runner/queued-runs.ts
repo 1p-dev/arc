@@ -28,6 +28,8 @@ export type QueuedRunState = {
 type QueuedRunRecord = QueuedRunState & {
   sessionKey?: string;
   sessionId?: string;
+  /** The run's own stop: once it aborts, the run does no work, though its record stays until it ends. */
+  stopSignal?: AbortSignal;
   current: LaneQueuedInfo["current"];
 };
 
@@ -43,6 +45,7 @@ export function noteRunQueued(params: {
   sessionId?: string;
   lane: string;
   info: LaneQueuedInfo;
+  stopSignal?: AbortSignal;
   now?: number;
 }): void {
   const queuedAt = params.now ?? Date.now();
@@ -56,6 +59,7 @@ export function noteRunQueued(params: {
     current: params.info.current,
     ...(sessionKey ? { sessionKey } : {}),
     ...(sessionId ? { sessionId } : {}),
+    ...(params.stopSignal ? { stopSignal: params.stopSignal } : {}),
   });
   emitAgentEvent({
     runId: params.runId,
@@ -98,13 +102,27 @@ export function readQueuedRun(runId: string): QueuedRunState | undefined {
 
 /** Is a run for this session waiting in a lane? Matched by session key or by session id. */
 export function isSessionRunQueued(params: { sessionKey?: string; sessionId?: string }): boolean {
+  return hasQueuedRun(params, () => true);
+}
+
+/** Is a run for this session waiting in a lane that was not stopped: one that works once its lane is free? */
+export function hasUncutRunQueued(params: { sessionKey?: string; sessionId?: string }): boolean {
+  return hasQueuedRun(params, (record) => record.stopSignal?.aborted !== true);
+}
+
+function hasQueuedRun(
+  params: { sessionKey?: string; sessionId?: string },
+  counts: (record: QueuedRunRecord) => boolean,
+): boolean {
   const sessionKey = params.sessionKey?.trim();
   const sessionId = params.sessionId?.trim();
   if (!sessionKey && !sessionId) {
     return false;
   }
   for (const record of QUEUED_RUNS.values()) {
-    if ((sessionKey && record.sessionKey === sessionKey) || (sessionId && record.sessionId === sessionId)) {
+    const isSessions =
+      (sessionKey && record.sessionKey === sessionKey) || (sessionId && record.sessionId === sessionId);
+    if (isSessions && counts(record)) {
       return true;
     }
   }

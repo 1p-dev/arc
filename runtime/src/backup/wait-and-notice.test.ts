@@ -614,14 +614,14 @@ describe("end-of-job system notices (once per job, starting chat only, survives 
     expect(delivered).toHaveLength(2);
     if (delivered[1]?.input.kind === "system") {
       expect(delivered[1].input.text).toContain(
-        "failed — parts 2 of 2, 8.0 MB; blocked: This backup is from a newer version of Player One. Update this instance first.",
+        "failed — parts 2 of 2, 8.0 MB; blocked: This backup is from a newer version of Arc. Update this instance first.",
       );
     }
     const schemaStatus = parseToolResult(
       (await tool.execute("call-schema-new", { importId: "impSchemaNew1" })) as never,
     );
     expect(schemaStatus.imports[0]?.progress).toBe(
-      "failed — parts 2 of 2, 8.0 MB; blocked: This backup is from a newer version of Player One. Update this instance first.",
+      "failed — parts 2 of 2, 8.0 MB; blocked: This backup is from a newer version of Arc. Update this instance first.",
     );
 
     // 3. Still-previewed full-restore import with real blockers (`not_fresh` + `wont_fit`) -> names blocker in words.

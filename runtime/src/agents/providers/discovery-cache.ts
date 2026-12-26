@@ -680,6 +680,17 @@ function discoverableProviders(): ProviderRecord[] {
   }
 }
 
+/**
+ * Every model id in a provider's own live list, whatever spelling of the provider's id is asked. The rows in
+ * `discovered-model-metadata.ts` are fewer: a model that reports its limits and its price itself needs none there.
+ */
+export function listLiveModelIds(provider: string): string[] {
+  const wanted = normalizeProviderId(provider);
+  return discoverableProviders()
+    .filter((rec) => normalizeProviderId(rec.id) === wanted)
+    .flatMap((rec) => getDiscoveredModels(rec.id).map((model) => model.id));
+}
+
 function isOllama(rec: ProviderRecord): boolean {
   return rec.api === "ollama" || rec.type === "ollama";
 }
@@ -855,7 +866,11 @@ async function syncViaVirtualAccountAdapter(params: {
       if (unnamedSnapshotAccountRefs(snapshots).length > 0) {
         const named = await autoNameAdapterAccountsAfterRead(params.providerId, undefined, undefined, snapshots);
         if (named.snapshots) {
-          const renamed = await syncAdapterAccounts({ provider: params.providerId, snapshots: named.snapshots });
+          const renamed = await syncAdapterAccounts({
+            provider: params.providerId,
+            snapshots: named.snapshots,
+            ...(named.listing ? { listing: named.listing } : {}),
+          });
           accountsChanged ||= renamed !== undefined && adapterSyncChangedAccounts(renamed);
         }
       }

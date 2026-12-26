@@ -19,7 +19,7 @@ let home: string;
 let workspace: string;
 const saved: Record<string, string | undefined> = {};
 
-function tool() {
+function tool(extra: Partial<Parameters<typeof createSkillsLoadTool>[0]> = {}, sessionKey?: string) {
   return createSkillsLoadTool(
     {
       resolveEffectiveHintedSkills: async () => new Set<string>(),
@@ -33,9 +33,11 @@ function tool() {
         limitBytes: 4096,
       }),
       bundledRoots: () => [],
+      ...extra,
     },
     workspace,
     "analyst",
+    sessionKey,
   );
 }
 
@@ -66,10 +68,25 @@ afterEach(() => {
   resetSearchIndexForTest();
   clearWorkspaceSkillScanCache();
   for (const [key, value] of Object.entries(saved)) {
-    if (value === undefined) delete process.env[key];
-    else process.env[key] = value;
+    if (value === undefined) {
+      delete process.env[key];
+    } else {
+      process.env[key] = value;
+    }
   }
   rmSync(home, { recursive: true, force: true });
+});
+
+describe("skills_load of a renamed skill this chat already holds", () => {
+  it("names the rename beside the skip", async () => {
+    writeSkill("voice-router", "# voice router body");
+    const out = (await tool({ hydratedSkills: async () => new Set(["voice-router"]) }, "agent:analyst:main").execute(
+      "call",
+      { skill: "voice-setup" },
+    )) as string;
+    expect(out).toContain("voice-setup is now called voice-router.");
+    expect(out).toContain("already in this chat in full");
+  });
 });
 
 describe("skills_load with a shipped skill's pre-rename id", () => {
@@ -82,6 +99,9 @@ describe("skills_load with a shipped skill's pre-rename id", () => {
     expect(out).toContain("# Skill: player-one-workspaces");
     expect(out).toContain("# current workspaces body");
     expect(out).toContain("# Skill: sidekick-router");
+    expect(out).toContain(
+      "easy-workspaces is now called player-one-workspaces; rider-router is now called sidekick-router.",
+    );
     expect(out).not.toContain("missed:");
   });
 
@@ -92,6 +112,7 @@ describe("skills_load with a shipped skill's pre-rename id", () => {
     const out = (await tool().execute("call", { skill: "easy-workspaces" })) as string;
 
     expect(out).toContain("# the operator's own copy");
+    expect(out).not.toContain("is now called");
     expect(out).not.toContain("# current workspaces body");
   });
 
@@ -102,6 +123,7 @@ describe("skills_load with a shipped skill's pre-rename id", () => {
     const out = (await tool().execute("call", { skill: "voice-setup" })) as string;
 
     expect(out).toContain("# Skill: voice-router");
+    expect(out).toContain("voice-setup is now called voice-router.");
     expect(out).toContain("# voice router body");
     expect(out).not.toContain("missed:");
   });

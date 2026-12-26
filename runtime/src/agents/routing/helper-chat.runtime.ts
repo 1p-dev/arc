@@ -16,6 +16,7 @@ import { resolveEffectiveEffortSpec } from "../providers/delegated-effort.js";
 import { completeSimpleText } from "../simple-completion.js";
 import { type HelperAttempt, type HelperChoice, type HelperEntry, helperEntryName } from "./helper-model.js";
 import { resolveHelperPoolScope, type HelperModelContext } from "./helper-model.runtime.js";
+import { pickedAccountForHelper } from "./helper-picked-account.js";
 
 export function reasonOf(error: unknown, fallback: string): string {
   const message = error instanceof Error ? error.message : String(error);
@@ -83,6 +84,10 @@ export type HelperChatRun<T> =
  * answer; the last entry gets whatever remains, and an entry the reserve leaves
  * no time for is passed over (#841). Each entry gets the token budget its level
  * needs. Every entry that failed is returned with its reason, for the log.
+ *
+ * An entry that names no account is asked on the one a person picked for the
+ * chat first (`helper-picked-account.ts`), then, when that call fails with time
+ * left, as without a pick. A routing rule for the job chooses its own account.
  */
 export async function runHelperChatChain<T>(
   ctx: HelperModelContext,
@@ -117,21 +122,21 @@ export async function runHelperChatChain<T>(
     let usage: { input: number; output: number } | undefined;
     let reason: string;
     const entryStarted = now();
-    try {
-      const text = await answerWithin(
+    const send = (account: Pick<HelperEntry, "profileId" | "allowedProfileIds">, timeoutMs: number) =>
+      answerWithin(
         completeSimpleText({
           message: opts.message,
           cfg: ctx.config ?? loadConfig(),
           agentId: ctx.agentId,
           agentDir: ctx.agentDir,
           modelRef: { provider: entry.provider, model: entry.model },
-          ...(entry.profileId ? { profileId: entry.profileId } : {}),
-          ...(entry.allowedProfileIds ? { allowedProfileIds: entry.allowedProfileIds } : {}),
+          ...(account.profileId ? { profileId: account.profileId } : {}),
+          ...(account.allowedProfileIds ? { allowedProfileIds: account.allowedProfileIds } : {}),
           ...(poolScope.poolId ? { poolId: poolScope.poolId } : {}),
           ...(poolScope.projectId ? { projectId: poolScope.projectId } : {}),
           ...(level && isChainEntryThinkingLevel(level) ? { thinking: level } : {}),
           maxTokens: opts.maxTokens(level), // secret-scan-ok: a token budget
-          timeoutMs: budgetMs,
+          timeoutMs,
           throwOnProviderError: true,
           logLabel: opts.logLabel,
           onUsage: (reported) => {
@@ -141,9 +146,23 @@ export async function runHelperChatChain<T>(
         // A hard stop in case the transport ignores its abort signal: a little
         // past the budget for the last entry, and on it for an entry with a
         // next one, whose reserve is the next entry's.
-        isLast ? budgetMs + 500 : budgetMs,
+        isLast ? timeoutMs + 500 : timeoutMs,
         opts.noun,
       );
+    const picked =
+      choice.step === "rule" || entry.profileId ? undefined : pickedAccountForHelper(ctx, entry, poolScope.poolId);
+    try {
+      let text: string | null;
+      try {
+        text = await send(picked ? { profileId: picked, allowedProfileIds: [picked] } : entry, budgetMs);
+      } catch (error) {
+        const leftMs = budgetMs - (now() - entryStarted);
+        if (!picked || leftMs <= 0) {
+          throw error;
+        }
+        attempts.push({ ...tried, reason: reasonOf(error, `${opts.noun} failed`) });
+        text = await send(entry, leftMs);
+      }
       const value = text ? opts.read(text) : null;
       if (value !== null) {
         return {

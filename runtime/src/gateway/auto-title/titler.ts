@@ -41,7 +41,7 @@ import { runInTurnUseScope, runOutsideAnyTurn } from "../../agents/turn-use-scop
 import { loadConfig } from "../../config/config.js";
 import { logVerbose } from "../../globals.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
-import { readSessionProjectId } from "../../projects/pool-read.js";
+import { readSessionProjectIdStrict } from "../../projects/pool-read.js";
 import { setAuthoritativeSessionTitle } from "../../sessions/session-title-authority.js";
 import {
   AUTO_TITLE_PROMPT,
@@ -410,13 +410,19 @@ async function titleSession(sessionKey: string, state: SessionAttemptState): Pro
   // title at all is a failed attempt.
   const message = `${AUTO_TITLE_PROMPT}\n\n${conversation.prompt}`;
   const agentDir = resolveAgentDir(cfg, agentId);
-  const projectId = readSessionProjectId(sessionKey);
+  // Strict: a chat whose project cannot be read must not pass for one in the Default Project, paid from its pool.
+  const projectId = readSessionProjectIdStrict(sessionKey);
   const resolvedPool = resolveActivePoolForContext({
     // The chat's row as stored, so the title's pool is the chat's own.
     ...sessionRowPoolInput(row.poolRow ?? row),
     agentId,
     ...(projectId ? { projectId } : {}),
   });
+  // Pool settings that cannot be read end the attempt: the Default Pool resolved then only stands in for the chat's
+  // own, and must not pay for its title.
+  if (resolvedPool.storeUnavailableFenced) {
+    throw new Error("the chat's account pool settings could not be read");
+  }
   const activePoolId = resolvedPool.source === "default" ? undefined : resolvedPool.poolId;
   const resolvedPoolRef = { poolId: resolvedPool.poolId, source: resolvedPool.source };
   const poolScope = {

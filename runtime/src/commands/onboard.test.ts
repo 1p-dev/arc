@@ -67,7 +67,7 @@ describe("setupWizardCommand", () => {
 
       expect(runtime.log).toHaveBeenCalledWith(
         [
-          "Windows detected - Player One runs great on WSL2!",
+          "Windows detected - Arc runs great on WSL2!",
           "Native Windows might be trickier.",
           "Quick setup: wsl --install (one command, one reboot)",
         ].join("\n"),

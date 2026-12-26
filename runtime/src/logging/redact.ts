@@ -1,9 +1,21 @@
-import { CONTEXT_REDACT_PATTERNS, TOKEN_SHAPE_SPECS } from "../canon/token-shapes.js";
+import {
+  CONTEXT_REDACT_PATTERNS,
+  CREDENTIAL_ENV_NAME_BODY,
+  isNonCredentialSourceContext,
+  isSharedNonSecretValue,
+  isWordLikeFilePath,
+  NON_SECRET_LITERAL_WORDS,
+  PASSWORD_NON_SECRET_WORDS,
+  TOKEN_SHAPE_SPECS,
+  VAULT_REF_VALUE_RE,
+} from "../canon/token-shapes.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { RUN_NOTICE_ENDPOINT_PREFIX } from "../run-notice/redact.js";
 import { compileConfigRegex } from "../security/config-regex.js";
 import { parseAgentSessionKey } from "../sessions/session-key-utils.js";
+import { BRACED_VALUE_RE, saysCredential } from "./braced-credential.js";
 import { resolveNodeRequireFromMeta } from "./node-require.js";
+import { isCredentialReference, isPlainKeyFieldValue } from "./plain-key-value.js";
 import { replacePatternBounded } from "./redact-bounded.js";
 
 const requireConfig = resolveNodeRequireFromMeta(import.meta.url);
@@ -225,129 +237,37 @@ function isSessionKeyValue(token: string): boolean {
   return SESSION_KEY_CHARS.test(key) && parseAgentSessionKey(key) !== null;
 }
 
-const VAULT_REF_RE = /^vault:(?:\{[^{}\r\n]{1,200}\}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/iu;
 const PLACEHOLDER_VALUE_RE = /^(?:\$\{?[A-Za-z_][A-Za-z0-9_]*\}?|<[^<>\s]+>|\{\{[^{}\s]+\}\}|\.{2,}|…|-+)$/u;
 const SMALL_NUMBER_RE = /^[+-]?\d{1,5}(?:\.\d{1,4})?$/u;
-const DURATION_OR_SIZE_RE = /^\d{1,5}(?:\.\d{1,3})?(?:%|ms|s|m|h|d|w|kb|mb|gb|kib|mib|gib)$/iu;
-const VERSION_RE =
-  /^v?\d{1,4}\.\d{1,4}(?:\.\d{1,4})?(?:-(?:alpha|beta|rc|dev|canary|nightly|pre|next|snapshot)(?:\.\d{1,4})?)?$/iu;
-const ISO_TIMESTAMP_RE = /^\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?)?$/u;
-const FILE_EXTENSION_RE =
-  /\.(?:ts|tsx|js|jsx|mjs|cjs|json|jsonc|md|mdx|yml|yaml|toml|ini|conf|cfg|env|sh|bash|zsh|py|rb|rs|go|java|kt|c|h|cpp|hpp|cs|php|swift|sql|db|sqlite|css|scss|less|html|htm|xml|svg|png|jpg|jpeg|gif|webp|pdf|txt|log|csv|lock|pem|key|crt|cer|pub|p12)(?::\d+(?::\d+)?)?$/iu;
 const PLAIN_URL_RE = /^https?:\/\/[^@\s/]+(?:\/[^\s]*)?$/iu;
 const PLAIN_WORD_RE = /^[A-Za-z]{1,12}$/u;
 const ENV_KEY_SEP_RE = /^([A-Za-z0-9_]+)(\s*[=:]\s*)/u;
-const QUERY_PARAM_ASSIGN_RE = /^([A-Za-z0-9_.-]*(?:key|token|secret|password|passwd|credentials?))=(.+)$/iu;
+const QUERY_PARAM_ASSIGN_RE = new RegExp(String.raw`^([A-Za-z0-9_.-]*${CREDENTIAL_ENV_NAME_BODY})=(.+)$`, "iu");
 const GENERIC_QUERY_PARAM_RE = /^([A-Za-z0-9_.-]+)=(.+)$/u;
 const SIGNATURE_PARAM_NAME_RE = /(?:^|[_-])(?:sig|signature|hmac|auth)$/iu;
+const PREFIXED_SHORT_PASS_KEY_RE = /^(?:[A-Za-z0-9_]+_(?:pass|pwd|pw)|(?:pg|db|mysql|redis|smtp|ssh|ftp)pass)$/iu;
 
-/** Narrow literal words exempted even after a `password|passwd` label (weak dev passwords like `test`/`default`/`dummy` stay masked). */
-const PASSWORD_NON_SECRET_WORDS: ReadonlySet<string> = new Set([
-  "true",
-  "false",
-  "null",
-  "nil",
-  "undefined",
-  "required",
-  "optional",
-  "missing",
-  "unset",
-  "empty",
-  "unknown",
-  "redacted",
-  "masked",
-  "hidden",
-]);
+/** Words that go on with a sentence after "password:"; none of them is a password. */
+const SENTENCE_WORDS: ReadonlySet<string> = new Set(
+  "a an and are as at be but by can do does for from has have if in is it its must no not of on or our set should so that the their then there they this to use was we when which will with you your".split(
+    " ",
+  ),
+);
 
-const NON_SECRET_LITERAL_WORDS: ReadonlySet<string> = new Set([
-  ...PASSWORD_NON_SECRET_WORDS,
-  "none",
-  "nan",
-  "yes",
-  "no",
-  "on",
-  "off",
-  "enabled",
-  "disabled",
-  "default",
-  "auto",
-  "manual",
-  "inherited",
-  "omit",
-  "include",
-  "same-origin",
-  "string",
-  "number",
-  "boolean",
-  "object",
-  "array",
-  "any",
-  "void",
-  "never",
-  "value",
-  "placeholder",
-  "example",
-  "sample",
-  "dummy",
-  "test",
-  "todo",
-  "tbd",
-  "n/a",
-  "na",
-]);
+/** Lower-case words joined by hyphens, as credentials are named: `models-signing-key`. */
+const HYPHENATED_NAME_RE = /^[a-z]{1,16}(?:-[a-z]{1,16})+$/u;
+
+/** The `&` between URL parameters as HTML writes it. */
+const ESCAPED_AMPERSAND_BEFORE = /&(?:amp|#38|#x26);$/iu;
+
+/**
+ * A placeholder with spaces in it: `<your key>`, `<…, not shown>`. It needs the space and has to end the value: a tag
+ * is followed by its content (`<b>…</b>`), which can be the credential.
+ */
+const SPACED_PLACEHOLDER_RE = /^<(?=[^<>]* )[A-Za-z…][A-Za-z…,.'_ -]{0,63}>(?=$|[\s"'`,;.)\]}])/u;
 
 function isVaultRefValue(token: string): boolean {
-  return VAULT_REF_RE.test(token);
-}
-
-/**
- * Does a single path segment read like a human path/filename rather than a random token?
- * Rejects base64 symbols (`+`, `=`), long mixed letter+digit runs (`<20 alnum>.key`,
- * `~/<30 alnum>`), and long unbroken random-looking alpha runs.
- */
-function isWordLikePathSegment(segment: string): boolean {
-  if (!segment || segment === "." || segment === ".." || segment === "~") {
-    return true;
-  }
-  const stem = segment.replace(FILE_EXTENSION_RE, "");
-  const check = stem || segment;
-  if (!/^[A-Za-z0-9@._-]+$/u.test(check)) {
-    return false;
-  }
-  const hasLetter = /[A-Za-z]/u.test(check);
-  const hasDigit = /[0-9]/u.test(check);
-  if (check.length >= 12 && hasLetter && hasDigit) {
-    return false;
-  }
-  if (check.length >= 16 && /[A-Z]/u.test(check) && /[a-z]/u.test(check) && !/[-_.]/u.test(check)) {
-    return false;
-  }
-  if (check.length >= 20 && !/[-_.]/u.test(check)) {
-    return false;
-  }
-  return true;
-}
-
-/**
- * Exempts only values with a recognised file extension or an explicit path root
- * (`/`, `./`, `../`, `~/`, or Windows drive) whose segments all read as words.
- * Never exempts bare-slash strings (e.g. AWS base64 secret keys containing `/`).
- */
-function isFilePathOrFilename(token: string): boolean {
-  if (token.includes("://")) {
-    return false;
-  }
-  const hasRoot = /^(?:\/|\.\.?\/|~\/|[A-Za-z]:\\)/u.test(token);
-  const hasExtension = FILE_EXTENSION_RE.test(token);
-  if (!hasRoot && !hasExtension) {
-    return false;
-  }
-  const body = token.replace(/^[A-Za-z]:\\/u, "");
-  const segments = body.split(/[/\\]/u).filter(Boolean);
-  if (segments.length === 0) {
-    return false;
-  }
-  return segments.every(isWordLikePathSegment);
+  return VAULT_REF_VALUE_RE.test(token);
 }
 
 /** True when a URL path segment looks like an embedded webhook/bearer credential. */
@@ -435,18 +355,19 @@ function isAlwaysNonSecretValue(value: string, isPasswordKey = false): boolean {
  * a single plain word (letters only, <= 12 chars) outside strict ALL-CAPS `ENV=`.
  * Anything else stays masked by default.
  */
-function isNonSecretKeyValue(keyName: string, rawSep: string, value: string, isQueryParam: boolean): boolean {
-  if (SMALL_NUMBER_RE.test(value) || DURATION_OR_SIZE_RE.test(value)) {
-    return true;
-  }
-  if (VERSION_RE.test(value) || ISO_TIMESTAMP_RE.test(value)) {
-    return true;
-  }
-  if (isFilePathOrFilename(value)) {
+function isNonSecretKeyValue(
+  keyName: string,
+  rawSep: string,
+  quote: string,
+  value: string,
+  isQueryParam: boolean,
+): boolean {
+  if (isSharedNonSecretValue({ quote, value, isPasswordKey: false })) {
     return true;
   }
   const isStrictUpperEnv = !isQueryParam && rawSep === "=" && /^[A-Z][A-Z0-9_]*$/u.test(keyName);
-  if (!isStrictUpperEnv && PLAIN_WORD_RE.test(value)) {
+  const isStrictPrefixedShortPass = !isQueryParam && rawSep === "=" && PREFIXED_SHORT_PASS_KEY_RE.test(keyName);
+  if (!isStrictUpperEnv && !isStrictPrefixedShortPass && PLAIN_WORD_RE.test(value)) {
     return true;
   }
   return false;
@@ -454,7 +375,7 @@ function isNonSecretKeyValue(keyName: string, rawSep: string, value: string, isQ
 
 /** True when a non-key-named sibling query param value (e.g. `sig=<hex64>`) is secret-shaped. */
 function isSecretShapedTailParamValue(name: string, value: string): boolean {
-  if (!value || isAlwaysNonSecretValue(value) || isFilePathOrFilename(value)) {
+  if (!value || isAlwaysNonSecretValue(value) || isWordLikeFilePath(value)) {
     return false;
   }
   const hasLetter = /[A-Za-z]/u.test(value);
@@ -509,15 +430,44 @@ function maybeMaskEnvToken(
   rawToken: string,
   isQueryParam: boolean,
   fullMask: boolean,
+  neverPlain = false,
+  offset = 0,
+  matchLength = 0,
+  source = "",
 ): string {
   const { lead, inner, trail } = quote ? { lead: "", inner: rawToken, trail: "" } : splitUnquotedWrappers(rawToken);
   if (isAlreadyMaskedValue(inner, fullMask)) {
     return rawToken;
   }
+  if (
+    source &&
+    isNonCredentialSourceContext({
+      rawSep,
+      quote,
+      rawToken,
+      inner,
+      offset,
+      matchLength,
+      source,
+    })
+  ) {
+    return rawToken;
+  }
   // Keep `!` in `inner` when masking passwords like `P@ssw0rd!`, while ignoring trailing `!` for plain prose ("key: Vault!").
   const classify = inner.replace(/!+$/u, "");
-  const isPasswordKey = /(?:password|passwd)$/iu.test(keyName);
+  const isPasswordKey = /(?:password|passwd|passphrase)(?:_|$)/iu.test(keyName);
   if (isAlwaysNonSecretValue(classify, isPasswordKey)) {
+    return rawToken;
+  }
+  // A bare "key" here may be the end of a longer name (`x-api-key`), so it gets no exemption.
+  if (!isQueryParam && !neverPlain && keyName !== "key" && isPlainKeyFieldValue(keyName, classify, Boolean(quote))) {
+    return rawToken;
+  }
+  // Source code: `apiKey: settings.apiKey,`.
+  if (/^[,;]/u.test(trail) && isCredentialReference(classify)) {
+    return rawToken;
+  }
+  if (isPasswordKey && !quote && /^:\s+$/u.test(rawSep) && SENTENCE_WORDS.has(classify)) {
     return rawToken;
   }
   if (!isPasswordKey) {
@@ -531,12 +481,45 @@ function maybeMaskEnvToken(
         const rest = redactQueryStringTail(inner.slice(qIdx + 1), fullMask);
         return `${lead}${base}${rest}${trail}`;
       }
-    } else if (isNonSecretKeyValue(keyName, rawSep, classify, isQueryParam)) {
+    } else if (isNonSecretKeyValue(keyName, rawSep, quote, classify, isQueryParam)) {
       return rawToken;
     }
   }
   const masked = fullMask ? FULL_MASK : maskToken(inner);
   return `${lead}${masked}${trail}`;
+}
+
+/**
+ * `${NAME:-default}` in a shell script: the operator and the braces stay, so the
+ * text never turns into another expression, and only the default is masked. It
+ * is judged as `NAME=default`, by the strict rule for environment variables,
+ * whatever the case of the name.
+ */
+function redactShellDefault(keyName: string, rawToken: string, fullMask: boolean): string {
+  const close = rawToken.indexOf("}");
+  const end = close < 0 ? rawToken.length : close;
+  const mask = (part: string) => (part ? maybeMaskEnvToken(keyName.toUpperCase(), "=", "", part, false, fullMask) : "");
+  const rest = close < 0 ? "" : `}${mask(rawToken.slice(close + 1))}`;
+  return `${rawToken[0]}${mask(rawToken.slice(1, end))}${rest}`;
+}
+
+/**
+ * A sentence that names a credential: `the signing key: models-signing-key`. The name has to repeat the words before
+ * the colon. Any other hyphenated value stays masked, in a sentence as in a setting, a header or a URL parameter.
+ */
+function namesCredentialInSentence(
+  keyName: string,
+  rawSep: string,
+  rawToken: string,
+  offset: number,
+  source: string,
+): boolean {
+  if (!/^(?:key|token|secret|credentials?)$/u.test(keyName) || !/^: +$/u.test(rawSep)) {
+    return false;
+  }
+  const wordBefore = /(?:^|\s)([a-z]{3,16}) $/u.exec(source.slice(Math.max(0, offset - 18), offset))?.[1];
+  const value = splitUnquotedWrappers(rawToken).inner;
+  return wordBefore !== undefined && HYPHENATED_NAME_RE.test(value) && value.endsWith(`-${wordBefore}-${keyName}`);
 }
 
 function redactEnvAssignmentMatch(
@@ -552,20 +535,68 @@ function redactEnvAssignmentMatch(
     return match;
   }
   const [, keyName, rawSep] = sepMatch;
+  // The opening brace of an expression or an object is no value; what it holds was judged by `redactBracedValues`.
+  if (quote === "" && rawToken === "{") {
+    return match;
+  }
   const prefix = match.slice(0, match.length - rawToken.length - quote.length);
   const suffix = quote;
+  const tokenStart = offset + prefix.length;
+  if (
+    quote === "" &&
+    (SPACED_PLACEHOLDER_RE.test(source.slice(tokenStart, tokenStart + 80)) ||
+      namesCredentialInSentence(keyName, rawSep, rawToken, offset, source))
+  ) {
+    return match;
+  }
+  if (
+    quote === "" &&
+    rawSep === ":" &&
+    offset >= 2 &&
+    source.startsWith("${", offset - 2) &&
+    /^[-+?=]/u.test(rawToken)
+  ) {
+    return `${prefix}${redactShellDefault(keyName, rawToken, fullMask)}`;
+  }
   const isQueryParam = quote === "" && offset > 0 && (source[offset - 1] === "?" || source[offset - 1] === "&");
+  // A command's flag, or a URL parameter after an escaped `&`: never taken for a plain value. It isn't a query parameter
+  // here, whose looser rule would show a short word after an upper-case name (`&amp;API_KEY=`).
+  const neverPlain =
+    offset > 0 &&
+    (source[offset - 1] === "-" || ESCAPED_AMPERSAND_BEFORE.test(source.slice(Math.max(0, offset - 6), offset)));
 
   if (isQueryParam && /[&#]/u.test(rawToken)) {
     const splitIdx = rawToken.search(/[&#]/u);
     const firstVal = rawToken.slice(0, splitIdx);
     const tail = rawToken.slice(splitIdx);
-    const maskedFirst = maybeMaskEnvToken(keyName, rawSep, "", firstVal, true, fullMask);
+    const maskedFirst = maybeMaskEnvToken(
+      keyName,
+      rawSep,
+      "",
+      firstVal,
+      true,
+      fullMask,
+      neverPlain,
+      offset,
+      match.length,
+      source,
+    );
     const maskedTail = tail.startsWith("&") ? `&${redactQueryStringTail(tail.slice(1), fullMask)}` : tail;
     return `${prefix}${maskedFirst}${maskedTail}${suffix}`;
   }
 
-  const maskedToken = maybeMaskEnvToken(keyName, rawSep, quote, rawToken, isQueryParam, fullMask);
+  const maskedToken = maybeMaskEnvToken(
+    keyName,
+    rawSep,
+    quote,
+    rawToken,
+    isQueryParam,
+    fullMask,
+    neverPlain,
+    offset,
+    match.length,
+    source,
+  );
   return `${prefix}${maskedToken}${suffix}`;
 }
 
@@ -604,9 +635,25 @@ function redactMatch(match: string, groups: string[], fullMask = false, bodyChec
   return replaceLastOccurrence(match, token, masked);
 }
 
+/** `apiKey={"..."}`: the value is judged as in `apiKey="..."`. */
+function redactBracedValues(text: string, fullMask: boolean): string {
+  if (!text.includes("{")) {
+    return text;
+  }
+  return replacePatternBounded(text, BRACED_VALUE_RE, (...args: unknown[]) => {
+    const [match, name, separator, opening, quote, value] = args.map(String);
+    return saysCredential(name)
+      ? `${name}${separator}${opening}${quote}${maybeMaskEnvToken(name, separator, quote, value, false, fullMask, true)}${quote}`
+      : match;
+  });
+}
+
 function redactText(text: string, rules: CompiledRedactRule[], fullMask = false): string {
   let next = text;
   for (const rule of rules) {
+    if (rule.kind === "env-assignment") {
+      next = redactBracedValues(next, fullMask);
+    }
     next = replacePatternBounded(next, rule.regex, (...args: unknown[]) => {
       const match = String(args[0]);
       let end = args.length;

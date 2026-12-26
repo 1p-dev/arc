@@ -6,10 +6,11 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import { findHarnessCli } from "../../agents/harnesses/cli-install.js";
+import { findHarnessCli, outdatedHarnessCliRefusal } from "../../agents/harnesses/cli-install.js";
 import type { HarnessDefinition } from "../../canon/harnesses/index.js";
 import { buildAgentRuntimeBaseEnv } from "../../infra/agent-runtime-env.js";
 import { splitShellArgs } from "../../utils/shell-argv.js";
+import { AcpRuntimeError } from "../runtime/errors.js";
 import type { AcpLaunch } from "./transport.js";
 
 /** The CLI overrides an adapter is known to read as unset when empty; Codex's `CODEX_PATH` is not yet known. */
@@ -150,6 +151,9 @@ function withUserLocalBinOnPath(base: Record<string, string>): Record<string, st
  * none, so an install into the state dir's tools is off the PATH there, and a bare name would fail ENOENT while the
  * check said ready; security review of lane R, L5). On a paired computer the name is that computer's to resolve,
  * except for a harness whose CLI Arc found there (`computer-cli.ts`), started by the absolute path found.
+ *
+ * A copy here below the definition's minimum version is refused before it starts: it would fail its first session with
+ * an error that names something else (Kimi Code answers "Authentication required").
  */
 function localCliCommand(
   params: {
@@ -166,5 +170,10 @@ function localCliCommand(
   if (params.onComputer) {
     return params.computerCli ?? command;
   }
-  return findHarnessCli(params.definition, params.sourceEnv ?? process.env) ?? command;
+  const found = findHarnessCli(params.definition, params.sourceEnv ?? process.env);
+  const refusal = found ? outdatedHarnessCliRefusal(params.definition, found) : undefined;
+  if (refusal) {
+    throw new AcpRuntimeError("ACP_SESSION_INIT_FAILED", refusal);
+  }
+  return found ?? command;
 }

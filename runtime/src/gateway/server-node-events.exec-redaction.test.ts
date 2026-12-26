@@ -49,6 +49,7 @@ const buildSessionLookup = (
   },
   canonicalKey: sessionKey,
   legacyKey: undefined,
+  requestedKey: sessionKey,
 });
 
 vi.mock("../agents/session-input/system-delivery.js", async (importOriginal) => ({

@@ -383,7 +383,7 @@ describe("isCompactionIdleOnByDefault", () => {
   });
 });
 
-describe("isArcOperatorChat and the 60% arc operator idle default", () => {
+describe("isArcOperatorChat and an arc operator chat's defaults: 65%, and idle at 30%", () => {
   const ARC_CHAT = "agent:main:aa:2fc3bbe1-d0af-4d1f-a577-9d9ebdaf2a96";
   const ARC_SKILL_PIN = {
     id: "pin-arc",
@@ -393,7 +393,7 @@ describe("isArcOperatorChat and the 60% arc operator idle default", () => {
     at: 1_795_850_000_000,
   };
 
-  it("defaults to 60% from built-in default when the top chat carries an active arc-operator-chat skill pin", () => {
+  it("takes both from the built-in defaults when the top chat carries an active arc-operator-chat skill pin", () => {
     const entry = lastTurnBy(OPERATOR_IN_WEB_CHAT, {
       ...OPERATOR_WROTE,
       pins: [ARC_SKILL_PIN],
@@ -401,46 +401,65 @@ describe("isArcOperatorChat and the 60% arc operator idle default", () => {
     });
     expect(isArcOperatorChat(ARC_CHAT, entry)).toBe(true);
     const resolved = resolveCompactionSettings({ config: undefined, sessionKey: ARC_CHAT, entry });
-    expect(resolved.idle).toEqual({ enabled: true, percent: 60 });
-    expect(resolved.source).toMatchObject({ idleEnabled: "default", idlePercent: "default" });
+    expect(resolved).toEqual({
+      trigger: { percent: 65 },
+      summary: { tokens: 10_000 },
+      idle: { enabled: true, percent: 30 },
+      source: { trigger: "default", summary: "default", idleEnabled: "default", idlePercent: "default" },
+    });
   });
 
-  it("defaults to 60% from built-in default for an approved arc top chat or pre-17 Nov top chat with arcTeamsLed", () => {
+  it("takes them for an approved arc top chat or pre-17 Nov top chat with arcTeamsLed", () => {
     const approved = lastTurnBy(OPERATOR_IN_WEB_CHAT, { ...OPERATOR_WROTE, arcApprovedAt: 1_795_850_000_000 });
     expect(resolveCompactionSettings({ config: undefined, sessionKey: ARC_CHAT, entry: approved })).toMatchObject({
-      idle: { enabled: true, percent: 60 },
-      source: { idleEnabled: "default", idlePercent: "default" },
+      trigger: { percent: 65 },
+      idle: { enabled: true, percent: 30 },
+      source: { trigger: "default", idleEnabled: "default", idlePercent: "default" },
     });
 
     const pre17NovTop = lastTurnBy(OPERATOR_IN_WEB_CHAT, { ...OPERATOR_WROTE, arcTeamsLed: ["arc-1"] });
     expect(isArcOperatorChat(ARC_CHAT, pre17NovTop)).toBe(true);
-    expect(resolveCompactionSettings({ config: undefined, sessionKey: ARC_CHAT, entry: pre17NovTop }).idle).toEqual({
-      enabled: true,
-      percent: 60,
+    expect(resolveCompactionSettings({ config: undefined, sessionKey: ARC_CHAT, entry: pre17NovTop })).toMatchObject({
+      trigger: { percent: 65 },
+      idle: { enabled: true, percent: 30 },
     });
   });
 
-  it("lets config and session overrides win over the 60% arc operator default", () => {
+  it("lets config and session overrides win over the arc operator defaults", () => {
     const entry = lastTurnBy(OPERATOR_IN_WEB_CHAT, {
       ...OPERATOR_WROTE,
       pins: [ARC_SKILL_PIN],
       loadedSkills: [ARC_OPERATOR_CHAT_SKILL],
     });
     const fromConfig = resolveCompactionSettings({
-      config: configWith({ idle: { percent: 45 } }),
+      config: configWith({ trigger: { percent: 85 }, idle: { percent: 45 } }),
       sessionKey: ARC_CHAT,
       entry,
     });
     expect(fromConfig.idle).toEqual({ enabled: true, percent: 45 });
-    expect(fromConfig.source).toMatchObject({ idleEnabled: "default", idlePercent: "config" });
+    expect(fromConfig.trigger).toEqual({ percent: 85 });
+    expect(fromConfig.source).toMatchObject({ trigger: "config", idleEnabled: "default", idlePercent: "config" });
 
     const fromSession = resolveCompactionSettings({
-      config: configWith({ idle: { percent: 45 } }),
+      config: configWith({ trigger: { percent: 85 }, idle: { percent: 45 } }),
       sessionKey: ARC_CHAT,
-      entry: { ...entry, compaction: { idle: { percent: 75 } } },
+      entry: { ...entry, compaction: { trigger: { percent: 50 }, idle: { percent: 75 } } },
     });
     expect(fromSession.idle).toEqual({ enabled: true, percent: 75 });
-    expect(fromSession.source.idlePercent).toBe("session");
+    expect(fromSession.trigger).toEqual({ percent: 50 });
+    expect(fromSession.source).toMatchObject({ trigger: "session", idlePercent: "session" });
+  });
+
+  it("keeps a lead at the settings its arc started it with", () => {
+    const lead = lastTurnBy(OPERATOR_IN_WEB_CHAT, {
+      reportsTo: ARC_CHAT,
+      arcTeam: "arc-1",
+      role: "manager",
+      compaction: { trigger: { percent: 90 }, idle: { enabled: true, percent: 60 } },
+    });
+    expect(
+      resolveCompactionSettings({ config: undefined, sessionKey: "agent:arc-lead:subagent:lead-1", entry: lead }),
+    ).toMatchObject({ trigger: { percent: 90 }, idle: { enabled: true, percent: 60 } });
   });
 
   it.each([
@@ -496,6 +515,6 @@ describe("isArcOperatorChat and the 60% arc operator idle default", () => {
     },
   ])("does not misfire on $name", ({ key, entry }) => {
     expect(isArcOperatorChat(key, entry)).toBe(false);
-    expect(resolveCompactionSettings({ config: undefined, sessionKey: key, entry }).idle.percent).toBe(30);
+    expect(resolveCompactionSettings({ config: undefined, sessionKey: key, entry }).trigger).toEqual({ percent: 95 });
   });
 });

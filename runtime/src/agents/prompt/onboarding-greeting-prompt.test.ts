@@ -1,16 +1,17 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { playerOneWorkspaceStatePath } from "../../canon/paths.js";
 import { setOnboardingDone } from "../../infra/boot-state.js";
-import {
-  ONBOARDING_KICKOFF_TYPE,
-  ONBOARDING_OPENING_LINE,
-  ONBOARDING_SESSION_KEY,
-} from "../../platform/onboarding-constants.js";
+import { ONBOARDING_KICKOFF_TYPE, ONBOARDING_SESSION_KEY } from "../../platform/onboarding-constants.js";
 import { promptFileRun } from "./file-blocks.js";
-import { buildOnboardingGreetingPrompt, isOnboardingGreetingPromptTurn } from "./onboarding-greeting-prompt.js";
+import {
+  buildOnboardingGreetingPrompt,
+  isOnboardingGreetingPromptTurn,
+  ONBOARDING_GREETING_FALLBACK,
+} from "./onboarding-greeting-prompt.js";
+import { FIRST_RUN_GREETING_SKILL, renderOnboardingSkill, resetOnboardingSkillsForTest } from "./onboarding-skills.js";
 
 describe("slim onboarding greeting prompt (T-1208)", () => {
   const tempDirs: string[] = [];
@@ -23,6 +24,8 @@ describe("slim onboarding greeting prompt (T-1208)", () => {
 
   afterEach(() => {
     setOnboardingDone(false);
+    vi.unstubAllEnvs();
+    resetOnboardingSkillsForTest();
     for (const dir of tempDirs.splice(0)) {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -90,25 +93,43 @@ describe("slim onboarding greeting prompt (T-1208)", () => {
     ).toBe(false);
   });
 
-  it("builds a slim greeting prompt carrying host rules, opening line, and runtime footer without warm-up or full-agent bloat", () => {
-    const result = buildOnboardingGreetingPrompt({
+  const build = () =>
+    buildOnboardingGreetingPrompt({
       hostRulesRun: promptFileRun("## nano-guard/SKILL.md\n\nGuard rules."),
-      agentFriendlyName: "Ready",
       agentId: "main",
       promptSource: "webchat",
       channel: "webchat",
       operatorTimeZoneLine: "Please use local times for the operator: Europe/Rome (hint)",
     });
 
+  it("carries the host rules, the shipped greeting skill and the runtime footer, and stays small", () => {
+    const result = build();
+    const skill = renderOnboardingSkill(FIRST_RUN_GREETING_SKILL);
+
+    expect(skill).toContain("## first-run-greeting/SKILL.md");
     expect(result.systemPrompt).toContain("## nano-guard/SKILL.md");
-    expect(result.systemPrompt).toContain(ONBOARDING_OPENING_LINE);
-    expect(result.systemPrompt).toContain("Do not attempt any tool calls or warm-up steps on this turn.");
-    expect(result.systemPrompt).not.toContain("web-ui-pages");
+    expect(result.systemPrompt).toContain(skill);
+    // The skill's frontmatter is for the skill lists, not for the model.
+    expect(result.systemPrompt).not.toContain("disable-model-invocation");
+    expect(result.systemPrompt).not.toContain(ONBOARDING_GREETING_FALLBACK);
     expect(result.systemPrompt).not.toContain("tools_load");
     expect(result.systemPrompt.length).toBeLessThan(2048);
 
     expect(result.appendFinalSystemContext).toContain("## Runtime");
-    expect(result.appendFinalSystemContext).toContain("name=`Ready`");
+    expect(result.appendFinalSystemContext).toContain("agent=`main`");
+    // It has no name yet, and the placeholder must not pass for one.
+    expect(result.systemPrompt + result.appendFinalSystemContext).not.toContain("Ready");
     expect(result.appendFinalSystemContext).toContain("Europe/Rome");
+  });
+
+  it("still asks for a greeting when the image's skill cannot be read", () => {
+    const empty = makeWorkspace();
+    vi.stubEnv("PLAYER_ONE_BUNDLED_SKILLS_DIR", join(empty, "skills"));
+    resetOnboardingSkillsForTest();
+
+    const result = build();
+    expect(result.systemPrompt).toContain("## nano-guard/SKILL.md");
+    expect(result.systemPrompt).toContain(ONBOARDING_GREETING_FALLBACK);
+    expect(result.systemPrompt).not.toContain("first-run-greeting/SKILL.md");
   });
 });

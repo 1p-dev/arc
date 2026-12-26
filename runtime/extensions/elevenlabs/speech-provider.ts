@@ -48,7 +48,7 @@ function requireConnection(
   connection: { apiKey: string; baseUrl?: string; wireModelId?: string; fetch?: typeof fetch } | undefined,
 ) {
   if (!connection?.apiKey) {
-    throw new Error("ElevenLabs is not connected. Connect ElevenLabs on the Accounts page (Admin → Accounts).");
+    throw new Error("ElevenLabs is not connected. Connect ElevenLabs on the Accounts page (Admin → Accounts & Pools).");
   }
   return connection;
 }

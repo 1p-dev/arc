@@ -19,7 +19,7 @@ import { hasForwardingHeaders } from "./net.js";
 
 export type GatewayBearerAuthorization =
   /** `method` is how the caller signed in (`GatewayAuthResult.method`): the gateway's own token or password, an API key and so on. */
-  | Readonly<{ kind: "gateway"; method?: GatewayAuthResult["method"] }>
+  | Readonly<{ kind: "gateway"; method?: GatewayAuthResult["method"]; apiKey?: ApiKeyRecord }>
   | Readonly<{ kind: "platform-caller"; actor: string }>;
 
 export type GatewayRouteBearerAuthorization =
@@ -64,7 +64,11 @@ export async function authorizeGatewayBearerRequestResultOrReply(params: {
   if (authResult.method === "platform-caller") {
     return Object.freeze({ kind: "platform-caller", actor: authResult.user ?? "" } as const);
   }
-  return Object.freeze({ kind: "gateway", method: authResult.method } as const);
+  return Object.freeze({
+    kind: "gateway",
+    method: authResult.method,
+    ...(authResult.apiKey ? { apiKey: authResult.apiKey } : {}), // secret-scan-ok -- typed runtime value, not a literal secret
+  } as const);
 }
 
 export async function authorizeGatewayBearerRequestOrReply(params: {

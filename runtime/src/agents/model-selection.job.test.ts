@@ -173,9 +173,28 @@ describe("resolveModelForJob", () => {
         jobAccount({
           cfg: NO_CONFIG,
           agentId: "main",
-          session: { modelProvider: PLAN, model: "plan-quick", authProfileOverride: "plan:me" },
+          session: { modelProvider: PLAN, model: "plan-quick", authProfileOverride: `${PLAN}:me` },
         }),
-      ).toEqual({ account: { provider: PLAN, model: "plan-quick", profileId: "plan:me" }, attended: true });
+      ).toEqual({ account: { provider: PLAN, model: "plan-quick", profileId: `${PLAN}:me` }, attended: true });
+    });
+
+    it("leaves out the chat's account when the model is another provider's, as after a fallback answered", () => {
+      connect(API, PLAN);
+      expect(
+        jobAccount({
+          cfg: NO_CONFIG,
+          agentId: "main",
+          session: { modelProvider: API, model: "l7-mini", authProfileOverride: `${PLAN}:me` },
+        }),
+      ).toEqual({ account: { provider: API, model: "l7-mini" }, attended: true });
+    });
+
+    it("goes by the default route's provider for a chat that hasn't run yet", () => {
+      connect(API, PLAN);
+      const of = (authProfileOverride: string) =>
+        jobAccount({ cfg: NO_CONFIG, agentId: "main", session: { authProfileOverride } })?.account;
+      expect(of(`${API}:me`)).toEqual({ provider: API, model: "l7-flagship", profileId: `${API}:me` });
+      expect(of(`${PLAN}:me`)).toEqual({ provider: API, model: "l7-flagship" });
     });
 
     it("is the agent's own route with no chat behind the job, and unattended", () => {

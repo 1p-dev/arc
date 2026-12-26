@@ -8,6 +8,7 @@ import { sessionAccountSource, settleSessionAccount } from "../../agents/auth-pr
 import type { SessionPlacementDeps } from "../../agents/auth-profiles/place-session-account.js";
 import { RecentPlacements } from "../../agents/auth-profiles/placement-recent.js";
 import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
+import { resolveRunFastMode } from "../../agents/pi-embedded-runner/run/chat-fast-mode.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
 
@@ -128,6 +129,32 @@ describe("a new cron run's account", () => {
     expect(sessionEntry.authProfileOverride).toBeUndefined();
     expect(sessionEntry.authProfileOverrideSource).toBeUndefined();
     expect(sessionEntry.authProfileMove).toBeUndefined();
+  });
+
+  it("remembers the account a job with fast mode on starts over from, so it doesn't follow onto a key", () => {
+    const FAST = { fastMode: true, fastModeCostShown: true as const };
+    const asked = (run: SessionEntry) =>
+      resolveRunFastMode({
+        chatFastMode: true,
+        row: run,
+        onHandedModel: true,
+        handedAccount: run.authProfileOverride,
+        startedOn: run.authProfileOverride,
+        account: run.authProfileOverride,
+        // a8 is the plan the job was on; the others bill per use.
+        kindOf: (id) => (id === "openai:a8" ? "subscription" : "api"),
+      });
+    const first = placeNewRun({ ...AUTO_ON_A8, ...FAST }, "fill");
+    expect(first.authProfileOverride).toBe("openai:a2");
+    expect(first.fastModeFor?.accounts).toEqual(["openai:a8"]);
+    expect(asked(first)).toBeUndefined();
+    // Nor on the run after it, whose row was on that key.
+    const second = placeNewRun({ ...first }, "fill");
+    expect(second.authProfileOverride).toBe("openai:a2");
+    expect(asked(second)).toBeUndefined();
+    // One that was on the key when fast mode was turned on there keeps it.
+    const onKey = placeNewRun({ ...AUTO_ON_A8, authProfileOverride: "openai:a2", ...FAST }, "fill");
+    expect(asked(onKey)).toBe(true);
   });
 
   it("keeps the placed account of a reused (warm) cron session", () => {

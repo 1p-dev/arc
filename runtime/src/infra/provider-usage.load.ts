@@ -19,6 +19,13 @@ import { resolveProviderUsageMetadataFromManifests } from "../plugins/providers.
 import { resolveFetch } from "./fetch.js";
 import { type ProviderAuth, resolveProviderAuths } from "./provider-usage.auth.js";
 import {
+  refreshLimitResets,
+  requestLimitResetsRead,
+  rereadLimitResets,
+  resetHeldLimitResetsForTests,
+  withHeldLimitResets,
+} from "./provider-usage.limit-reset-reads.js";
+import {
   ProviderUsageOrchestrator,
   type ProviderUsageInvalidationTarget,
   type UsageRefreshContext,
@@ -38,6 +45,8 @@ type UsageSummaryOptions = {
   now?: number;
   timeoutMs?: number;
   providers?: UsageProviderId[];
+  /** Read this account alone. A provider whose usage is read as a whole, for no account in particular, still is. */
+  profileId?: string;
   auth?: ProviderAuth[];
   agentDir?: string;
   workspaceDir?: string;
@@ -268,7 +277,7 @@ export async function loadProviderUsageSummary(opts: UsageSummaryOptions = {}): 
     throw new Error("fetch is not available");
   }
 
-  const resolvedAuths = await resolveProviderAuths({
+  const providerAuths = await resolveProviderAuths({
     providers:
       opts.providers ??
       listUsageProviders({
@@ -281,6 +290,9 @@ export async function loadProviderUsageSummary(opts: UsageSummaryOptions = {}): 
     config,
     env,
   });
+  const resolvedAuths = opts.profileId
+    ? providerAuths.filter((auth) => !auth.profileId || auth.profileId === opts.profileId)
+    : providerAuths;
   if (resolvedAuths.length === 0) {
     return { updatedAt: now, providers: [] };
   }
@@ -425,7 +437,9 @@ export async function loadProviderUsageSummary(opts: UsageSummaryOptions = {}): 
     return !ignoredErrors.has(entry.error);
   });
 
-  return { updatedAt: summary.updatedAt, providers };
+  // Apart from the usage read above and after it, so nothing about resets can delay or change it.
+  await refreshLimitResets({ auths, fetchFn, now });
+  return { updatedAt: summary.updatedAt, providers: providers.map(withHeldLimitResets) };
 }
 
 /**
@@ -437,7 +451,8 @@ export function peekProviderUsageSummary(now = Date.now()): {
   warmProviders: UsageProviderId[];
   providers: ProviderUsageSnapshot[];
 } {
-  return providerUsageOrchestrator.peek(now);
+  const { warmProviders, providers } = providerUsageOrchestrator.peek(now);
+  return { warmProviders, providers: providers.map(withHeldLimitResets) };
 }
 
 /** Mark matching usage state stale without bypassing its request floor or backoff. */
@@ -445,15 +460,22 @@ export function invalidateProviderUsageSummaryCache(target?: ProviderUsageInvali
   providerUsageOrchestrator.invalidate(target);
 }
 
+/** Make the next load read this account's usage and resets anew, past Arc's own floors: a reset was tried on it. */
+export function rereadUsageAfterLimitReset(profileId: string, used: boolean): void {
+  providerUsageOrchestrator.requestReread({ profileId });
+  rereadLimitResets(profileId, used);
+}
+
 /** The latest held snapshot of every account read so far, starting no read (`ProviderUsageOrchestrator.peekSnapshots`). */
 export function peekProviderUsageSnapshots(now = Date.now()): ProviderUsageSnapshot[] {
-  return providerUsageOrchestrator.peekSnapshots(now);
+  return providerUsageOrchestrator.peekSnapshots(now).map(withHeldLimitResets);
 }
 
 /** Test isolation only. Production invalidation deliberately retains request deadlines. */
 export function resetProviderUsageSummaryCacheForTests(): void {
   providerUsageOrchestrator.reset();
   recentVirtualPlanBackstopAttempts.clear();
+  resetHeldLimitResetsForTests();
   resetDirectAccountPlanRefreshStateForTests();
 }
 
@@ -467,5 +489,8 @@ export async function loadProviderUsageSummaryCached(
 ): Promise<UsageSummary> {
   const now = opts.now ?? Date.now();
   const load = opts.load ?? loadProviderUsageSummary;
+  if (opts.force) {
+    requestLimitResetsRead();
+  }
   return await load({ now, force: opts.force });
 }

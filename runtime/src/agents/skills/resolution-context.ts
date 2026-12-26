@@ -34,9 +34,15 @@ export interface SkillResolutionContext {
  * moving an existing chat takes effect on its next tool call or prompt build.
  */
 export function resolveActiveProjectId(context: SkillResolutionContext): string | undefined {
-  if (context.sandbox || context.agentId === PASSTHROUGH_AGENT_ID) return undefined;
-  if (context.projectId?.trim()) return context.projectId.trim();
-  if (!context.sessionKey?.trim()) return undefined;
+  if (context.sandbox || context.agentId === PASSTHROUGH_AGENT_ID) {
+    return undefined;
+  }
+  if (context.projectId?.trim()) {
+    return context.projectId.trim();
+  }
+  if (!context.sessionKey?.trim()) {
+    return undefined;
+  }
   try {
     return getSessionProjectId(context.sessionKey.trim());
   } catch {

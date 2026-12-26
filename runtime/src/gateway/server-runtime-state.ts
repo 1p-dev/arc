@@ -22,6 +22,7 @@ import type { AuthRateLimiter } from "./auth-rate-limit.js";
 import { authorizeHttpGatewayConnect, type ResolvedGatewayAuth } from "./auth.js";
 import type { ChatAbortControllerEntry } from "./chat-abort.js";
 import type { ControlUiRootState } from "./control-ui.js";
+import { endDeviceAccess } from "./device-access-endings.js";
 import type { HooksConfigResolved } from "./hooks.js";
 import { getBearerToken } from "./http-utils.js";
 import { isLoopbackHost, resolveGatewayListenHosts } from "./net.js";
@@ -254,6 +255,9 @@ export async function createGatewayRuntimeState(params: {
         }
       },
     );
+    const unsubscribeDeviceAccessEnded = playerOneAuthService.onDeviceAccessEnded((event) =>
+      endDeviceAccess(event, { clients, log: params.log }),
+    );
     const platformSessionRefresh = playerOneOidc
       ? playerOneAuthService.startPlatformSessionRefresh({ refresh: (token) => playerOneOidc.refresh(token) })
       : null;
@@ -381,6 +385,7 @@ export async function createGatewayRuntimeState(params: {
       platformSessionRefresh?.stop();
       setProcessPlatformTokenVerifier(null);
       unsubscribePlatformSessionEnded();
+      unsubscribeDeviceAccessEnded();
       // App credentials live in memory for this gateway's life only; an in-process restart ends them too.
       getAppCredentialStore().revokeAll();
       unsubscribeAppSessions();

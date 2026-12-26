@@ -13,9 +13,14 @@
 
 import fs from "node:fs";
 import path from "node:path";
+import { isHarnessSessionRow } from "../acp/runtime/session-meta.js";
 import { resolveOwnAgentName } from "../agents/agent-name.js";
+import { harnessTurnOutsideRefusal } from "../agents/harness-permissions/index.js";
 import { isAuthorizedSessionAgent } from "../agents/session-agent-authority.js";
+import { systemInputProvenance } from "../agents/session-input/system-input-provenance.js";
 import type { DeliverSessionInputParams, DeliverSessionInputResult } from "../agents/session-input/types.js";
+import { readTurnOrigin } from "../agents/turn-origin.js";
+import { harnessDefinitionOf } from "../canon/harnesses/index.js";
 import type { InboxBodyCardSnapshot } from "../channels/operator/card-lifting.js";
 import type {
   InboxThreadMessage,
@@ -37,13 +42,14 @@ import { isEngramAgentId } from "../engram/runtime-policy.js";
 import { getProject } from "../projects/store.js";
 import { isValidAgentId, normalizeAgentId } from "../routing/session-key.js";
 import { buildDashboardSessionKey } from "../sessions/dashboard-session-key.js";
-import { turnProvenanceStamp } from "../sessions/message-origin.js";
+import { type MessageOrigin, turnProvenanceStamp } from "../sessions/message-origin.js";
 import { parseAgentSessionKey } from "../sessions/session-key-utils.js";
 import { projectSessionLineage } from "../sessions/session-lineage-stamp.js";
 import { assignInitialSessionProject } from "../sessions/session-project-change.js";
 import { isSessionAncestor } from "../sessions/session-subtree.js";
 import { getUiCardById, recordInboxCardResponse } from "../ui-cards/index.js";
 import { readHistoryPageAsync } from "./chat-history-index.js";
+import { preflightInboxReplyFiles, prepareInboxReplyFiles } from "./inbox-reply-files.js";
 import {
   readPointedInboxTurn,
   readPointedInboxTurnShared,
@@ -238,6 +244,58 @@ async function createFreshAgentSessionForInbox(params: {
   };
 }
 
+function checkCodingAppReplyRefusal(params: {
+  cfg: ReturnType<typeof loadSessionEntry>["cfg"];
+  sessionKey: string;
+  entry: ReturnType<typeof loadSessionEntry>["entry"];
+  deliveryParams: DeliverSessionInputParams;
+  hasAttachments: boolean;
+  sameAsAsker?: boolean;
+  via?: string;
+  origin?: MessageOrigin;
+}): string | null {
+  if (!isHarnessSessionRow(params.sessionKey, params.entry)) {
+    return null;
+  }
+  const input = params.deliveryParams.input;
+  const { inputProvenance } =
+    input.kind === "user" ? { inputProvenance: input.inputProvenance } : systemInputProvenance(input);
+  const turnOrigin = readTurnOrigin({
+    sessionKey: params.sessionKey,
+    ...(inputProvenance ? { inputProvenance } : {}),
+    ...(input.kind === "system"
+      ? {
+          inputSystemEntries: [
+            {
+              type: input.type,
+              text: input.text,
+              data: input.data,
+            },
+          ],
+        }
+      : {}),
+    trigger: "user",
+    senderIsOwner: false,
+    ownerAuthoritySource: "none",
+  });
+  if (!harnessTurnOutsideRefusal(params.sessionKey, turnOrigin, inputProvenance)) {
+    return null;
+  }
+  const agentId = parseAgentSessionKey(params.sessionKey)?.agentId ?? "main";
+  const agentName = resolveOwnAgentName(params.cfg, agentId) ?? agentId;
+  const harnessName = harnessDefinitionOf(params.entry?.acp?.agent)?.displayName ?? "a coding app";
+  if (params.sameAsAsker === false) {
+    return `${agentName} runs on ${harnessName}, which doesn't take Inbox replies sent to another chat. Your reply wasn't sent. Open the chat in Arc and write there instead.`;
+  }
+  if (params.via === "arc-app" && params.hasAttachments) {
+    return `${agentName} runs on ${harnessName}, which takes replies with files only from Arc's own page. Your reply wasn't sent. Open this entry in Arc to answer.`;
+  }
+  if (params.origin !== "operator") {
+    return `${agentName} runs on ${harnessName}, which takes replies only from Arc's own page. Your reply wasn't sent. Open this entry in Arc to answer.`;
+  }
+  return `${agentName} runs on ${harnessName}, which can't take replies in this chat from the Inbox. Your reply wasn't sent. Open the chat in Arc to check it.`;
+}
+
 /**
  * Build the step 2b bridge methods wired into `installOperatorChatBridge`.
  */
@@ -256,7 +314,17 @@ export function createInboxReplyBridge(
     deliverReplyTurn: async (params: OperatorReplyTurnDeliveryParams): Promise<OperatorReplyTurnDeliveryResult> => {
       const loaded = loadSessionEntry(params.sessionKey);
       const sessionId = loaded.entry?.sessionId?.trim() || "";
-      const hasAttachments = Boolean(params.attachments && params.attachments.length > 0);
+      const files = await prepareInboxReplyFiles({
+        cfg: loaded.cfg,
+        sessionKey: loaded.canonicalKey,
+        text: params.operatorText,
+        attachments: params.attachments ?? [],
+        ...(deps.warn ? { warn: deps.warn } : {}),
+      });
+      if (!files.ok) {
+        return { delivered: false, refusal: files.message };
+      }
+      const hasAttachments = files.hasFiles;
 
       // Always force `steerMode: "defer"` (follow-up turn only, NEVER steer).
       // Delivered via plain `deliver` (no run authority / no owner-turn auth) so
@@ -272,12 +340,16 @@ export function createInboxReplyBridge(
             steerMode: "defer",
             input: {
               kind: "user",
-              text: params.operatorText || "[Attachment]",
-              attachments: params.attachments,
+              text: files.text,
+              ...(files.attachments.length > 0 ? { attachments: files.attachments } : {}),
+              ...(files.readGrants.length > 0 ? { inboundReadGrants: files.readGrants } : {}),
               extraSystemPrompt: params.entryContextText,
+              ...(params.threadSection ? { inboxThread: params.threadSection } : {}),
               inputProvenance: {
                 kind: "external_user",
-                sourceChannel: params.data.via === "arc-app" ? "arc-app" : "in-app",
+                // The operator's reply, from their page or their own app alike: only they may reply to an entry
+                // (`isOperatorDismissCaller` + `isOwnerOperatorCaller` for files).
+                sourceChannel: "in-app",
                 ...turnProvenanceStamp({
                   origin: userAttachmentOrigin,
                   passedOn: true,
@@ -292,7 +364,8 @@ export function createInboxReplyBridge(
             input: {
               kind: "system",
               type: OPERATOR_REQUEST_ENTRY_TYPE,
-              text: [params.entryContextText, `Operator reply: ${params.operatorText}`].join("\n"),
+              text: [params.entryContextText, `Operator reply: ${files.text}`].join("\n"),
+              ...(params.threadSection ? { inboxThread: params.threadSection } : {}),
               severity: "info",
               rollupKey: `${OPERATOR_REQUEST_ENTRY_TYPE}:${params.data.requestId}:reply:${params.idempotencyKey}`,
               modelContextLimit: 1,
@@ -300,6 +373,20 @@ export function createInboxReplyBridge(
               data: params.data as unknown as Record<string, unknown>,
             },
           };
+
+      const codingAppRefusal = checkCodingAppReplyRefusal({
+        cfg: loaded.cfg,
+        sessionKey: loaded.canonicalKey,
+        entry: loaded.entry,
+        deliveryParams,
+        hasAttachments,
+        sameAsAsker: params.sameAsAsker,
+        via: params.data.via,
+        origin: params.origin,
+      });
+      if (codingAppRefusal) {
+        return { delivered: false, refusal: codingAppRefusal, refusalError: "harness_reply_refused" };
+      }
 
       const receipt = await deps.deliverSessionInput(deliveryParams);
       if (receipt.status === "dropped") {
@@ -377,8 +464,25 @@ export function createInboxReplyBridge(
         }
       }
 
-      // 3. No live same-agent session found (or flow owner's first reply): create
-      //    a fresh session of this exact same agent in the entry's project.
+      // 3. No live same-agent session found (or flow owner's first reply): verify
+      //    any attached files BEFORE creating a fresh session so a refused reply
+      //    never leaves an empty chat behind.
+      if (params.attachments?.length || params.operatorText?.includes("<chat-attachments>")) {
+        const preflight = await preflightInboxReplyFiles({
+          agentId: expectedAgentId,
+          ...(params.projectId ? { projectId: params.projectId } : {}),
+          text: params.operatorText ?? "",
+          attachments: params.attachments ?? [],
+          ...(deps.warn ? { warn: deps.warn } : {}),
+        });
+        if (!preflight.ok) {
+          return {
+            ok: false,
+            error: "attachment_refused",
+            message: preflight.message,
+          };
+        }
+      }
       return await createFreshAgentSessionForInbox({
         agentId: expectedAgentId,
         projectId: params.projectId,

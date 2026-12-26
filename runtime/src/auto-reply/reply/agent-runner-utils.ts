@@ -1,4 +1,5 @@
 import { resolveNextRecommendedModel, resolveRunModelFallbacksOverride } from "../../agents/agent-scope.js";
+import { fastModeOfAttempt } from "../../agents/fast-mode.js";
 import type { ThinkLevel } from "../../agents/model-selection.js";
 import { resolveAttemptThinking } from "../../agents/thinking-resolution.js";
 import type { TraceStep } from "../../canon/displacement.js";
@@ -12,6 +13,7 @@ import { resolveProviderScopedAuthProfile, resolveRunAuthProfile } from "./agent
 export { resolveProviderScopedAuthProfile, resolveRunAuthProfile };
 import { resolveOriginMessageProvider, resolveOriginMessageTo } from "./origin-routing.js";
 import type { FollowupRun } from "./queue.js";
+import { resolveRunAccounts, routedAsNow, ruleOfRun } from "./run-route-accounts.js";
 
 const BUN_FETCH_SOCKET_ERROR_RE = /socket connection was closed unexpectedly/i;
 
@@ -100,7 +102,24 @@ export function resolveRunPriorTrace(run: FollowupRun["run"]): ReadonlyArray<Tra
   return run.priorTrace && run.priorTrace.length > 0 ? run.priorTrace : undefined;
 }
 
-export function resolveModelFallbackOptions(run: FollowupRun["run"]) {
+/** The account the walk is told a person named, and the one picked for the chat, which it holds the turn to while that can't run. */
+export function resolveRunNamedAccount(run: FollowupRun["run"]): {
+  namedProfileId?: string;
+  pickedProfileId?: string;
+} {
+  // An account the user named for this chat (authProfileOverride or `model@<profileId>`) is a choice on purpose.
+  const named = run.authProfileId && run.authProfileIdSource === "user" ? run.authProfileId : run.pinnedProfileId;
+  return {
+    ...(named ? { namedProfileId: named } : {}),
+    ...(run.pickedAccountId ? { pickedProfileId: run.pickedAccountId } : {}),
+  };
+}
+
+export function resolveModelFallbackOptions(
+  run: FollowupRun["run"],
+  /** The run's chosen first model runs as a program here and this turn may not start it (`agents/cli-owner-turn.ts`). */
+  opts: { primaryRefusedForTurn?: boolean } = {},
+) {
   // Disable failover for passthrough provider tests so only the target
   // provider is tried. Without this, the runtime falls back to configured
   // defaults and reports confusing errors from unrelated providers.
@@ -114,38 +133,45 @@ export function resolveModelFallbackOptions(run: FollowupRun["run"]) {
     };
   }
   const priorTrace = resolveRunPriorTrace(run);
-  const nextRecommendedModel = run.pickedModel
-    ? undefined
-    : resolveNextRecommendedModel({
-        cfg: run.config,
-        agentId: run.agentId,
-        sessionKey: run.sessionKey,
-        provider: run.provider,
-        model: run.model,
-        ...(run.resolvedPool ? { resolvedPool: run.resolvedPool } : run.poolId ? { poolId: run.poolId } : {}),
-      });
+  const { fallbacks, ...allowed } = resolveRunAccounts(run);
+  const nextRecommendedModel = resolveNextRecommendedModel({
+    cfg: run.config,
+    agentId: run.agentId,
+    sessionKey: run.sessionKey,
+    provider: run.provider,
+    model: run.model,
+    ...(run.pickedModel ? { pickedModel: true, pickedByAuto: run.pickedByAuto } : {}),
+    ...(run.configuredModel ? { configuredModel: run.configuredModel } : {}),
+    ...(run.routedAs ? { routedAs: routedAsNow(run) } : {}),
+    ...(run.resolvedPool ? { resolvedPool: run.resolvedPool } : run.poolId ? { poolId: run.poolId } : {}),
+  });
   return {
     cfg: run.config,
     provider: run.provider,
     model: run.model,
     ...(run.pickedModel ? { pickedModel: true } : {}),
     ...(run.operatorPickedModel ? { operatorPickedModel: true } : {}),
-    ...(run.primaryAllowedProfileIds ? { primaryAllowedProfileIds: run.primaryAllowedProfileIds } : {}),
+    ...allowed,
+    ruleId: ruleOfRun(run),
     ...(run.poolId ? { poolId: run.poolId } : {}),
     agentDir: run.agentDir,
-    fallbacksOverride: resolveRunModelFallbacksOverride({
-      cfg: run.config,
-      agentId: run.agentId,
-      sessionKey: run.sessionKey,
-      provider: run.provider,
-      model: run.model,
-      ...(run.primaryAllowedProfileIds ? { primaryAllowedProfileIds: run.primaryAllowedProfileIds } : {}),
-      ...(run.resolvedPool ? { resolvedPool: run.resolvedPool } : run.poolId ? { poolId: run.poolId } : {}),
-    }),
+    fallbacksOverride:
+      fallbacks ??
+      resolveRunModelFallbacksOverride({
+        cfg: run.config,
+        agentId: run.agentId,
+        sessionKey: run.sessionKey,
+        provider: run.provider,
+        model: run.model,
+        ...(allowed.primaryAllowedProfileIds ? { primaryAllowedProfileIds: allowed.primaryAllowedProfileIds } : {}),
+        ...(run.pickedByAuto ? { pickedByAuto: run.pickedByAuto } : {}),
+        ...(run.routedAs ? { routedAs: routedAsNow(run) } : {}),
+        ...(run.resolvedPool ? { resolvedPool: run.resolvedPool } : run.poolId ? { poolId: run.poolId } : {}),
+        ...(opts.primaryRefusedForTurn === true ? { primaryRefusedForTurn: true } : {}),
+      }),
     ...(nextRecommendedModel ? { nextRecommendedModel } : {}),
     ...(priorTrace ? { priorTrace } : {}),
-    // An account the user named for this chat is a choice on purpose.
-    ...(run.authProfileId && run.authProfileIdSource === "user" ? { namedProfileId: run.authProfileId } : {}),
+    ...resolveRunNamedAccount(run),
   };
 }
 
@@ -159,11 +185,13 @@ export function resolveRunAttemptThinkLevel(
   run: FollowupRun["run"],
   provider: string,
   model: string,
+  /** The walk's word that this model stands in for the refused one. */
+  standIn = false,
 ): ThinkLevel | undefined {
   if (!run.attemptThinking) {
     return run.thinkLevel;
   }
-  return resolveAttemptThinking({ cfg: run.config, provider, model, ...run.attemptThinking }).level;
+  return resolveAttemptThinking({ cfg: run.config, provider, model, ...run.attemptThinking, standIn }).level;
 }
 
 export function buildEmbeddedRunBaseParams(params: {
@@ -174,6 +202,9 @@ export function buildEmbeddedRunBaseParams(params: {
   authProfile: ReturnType<typeof resolveProviderScopedAuthProfile>;
   allowTransientCooldownProbe?: boolean;
   onModelRefusal?: "leave" | "leave-after-accounts";
+  standIn?: true;
+  /** The walk went on to this model after another. */
+  fallback?: true;
 }) {
   return {
     sessionFile: params.run.sessionFile,
@@ -199,7 +230,15 @@ export function buildEmbeddedRunBaseParams(params: {
     model: params.model,
     ...params.authProfile,
     ...(params.run.poolId ? { poolId: params.run.poolId } : {}),
-    thinkLevel: resolveRunAttemptThinkLevel(params.run, params.provider, params.model),
+    ...(params.run.resolvedPool?.storeUnavailableFenced ? { poolStoreUnavailableFenced: true as const } : {}),
+    thinkLevel: resolveRunAttemptThinkLevel(params.run, params.provider, params.model, params.standIn),
+    ...fastModeOfAttempt({
+      chat: params.run.fastMode,
+      turn: params.run,
+      provider: params.provider,
+      model: params.model,
+      fallback: params.fallback === true || params.standIn === true,
+    }),
     verboseLevel: params.run.verboseLevel,
     reasoningLevel: params.run.reasoningLevel,
     execOverrides: params.run.execOverrides,
@@ -279,6 +318,9 @@ export function buildEmbeddedRunExecutionParams(params: {
   runId: string;
   allowTransientCooldownProbe?: boolean;
   onModelRefusal?: "leave" | "leave-after-accounts";
+  standIn?: true;
+  /** The walk went on to this model after another. */
+  fallback?: true;
 }) {
   const { authProfile, embeddedContext, senderContext } = buildEmbeddedRunContexts(params);
   const runBaseParams = buildEmbeddedRunBaseParams({
@@ -289,6 +331,8 @@ export function buildEmbeddedRunExecutionParams(params: {
     authProfile,
     allowTransientCooldownProbe: params.allowTransientCooldownProbe,
     ...(params.onModelRefusal ? { onModelRefusal: params.onModelRefusal } : {}),
+    ...(params.standIn ? { standIn: true as const } : {}),
+    ...(params.fallback ? { fallback: true as const } : {}),
   });
   return {
     embeddedContext,

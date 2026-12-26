@@ -39,6 +39,8 @@ import { curatedDispatchModelId } from "../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { resolveAgentIdFromSessionKey } from "../routing/session-key.js";
 import type { AgentModelChoiceCaller } from "./agent-model-choice.js";
+import { modelOwnYesWait } from "./auth-profiles/allowed-model-account.js";
+import { knownCanBill } from "./availability/known-can-bill.js";
 import { buildModelAliasIndex, resolveModelRefFromString } from "./model-selection.js";
 import { oneCallGrantHolders, oneCallGrantKey } from "./one-call-grant.js";
 import {
@@ -52,8 +54,11 @@ import {
   turnedOffRefusal,
 } from "./routing/kind-resolver.js";
 import { kindAccountFacts } from "./routing/kind-sources.js";
-import { isRoutingStoreReadable, redeemModelPinGrant } from "./routing/store.js";
-import { outsideRoutingSwitchOffRefusal, outsideRoutingWarning } from "./tools/routing-row-words.js";
+import { isRoutingStoreReadable, readAgentsMayAskOutsideRouting, redeemModelPinGrant } from "./routing/store.js";
+import { sessionSandboxedOrUnknown } from "./sandbox/runtime-status.js";
+import { outsideRoutingSwitchOffRefusal, outsideRoutingWarning, ownYesWay } from "./tools/routing-row-words.js";
+import { sandboxedAccountRef } from "./tools/sandboxed-profile-ids.js";
+import { type TurnContextInput, isSandboxedReader } from "./turn-use-scope.js";
 
 /** The gate's answer: the call goes (with the billing warning when it is outside routing), or it is refused. */
 export type OneCallAnswer = { go: true; warning?: string } | { go: false; message: string };
@@ -64,9 +69,30 @@ function useWords(kind: ListedKind): string {
   return label.charAt(0).toLowerCase() + label.slice(1);
 }
 
-/** The refusal for a row whose account bills and is not allowed for the kind: the way is the account's yes. */
-export function oneCallBillingRefusal(kind: ListedKind, state: KindRowState): string {
-  return needsOkRefusal(kind, state.row.key, state.needsOkAccount ?? state.billingAccount, {
+/**
+ * The refusal for a row whose account bills and is not allowed for the kind: the way is the account's yes, or the
+ * model's own where it waits for one.
+ */
+export function oneCallBillingRefusal(kind: ListedKind, state: KindRowState, opts?: { sandboxed?: boolean }): string {
+  if (modelOwnYesWait(state.row.provider, kind, state.row.key)) {
+    const page = LISTED_KIND_PAGES[kind];
+    return (
+      `${state.row.key} waits for the operator's OK for ${useWords(kind)}: it can add to their bill and needs a yes of ` +
+      `its own, and an agent naming it is not that yes. Nothing was called. ` +
+      ownYesWay({
+        key: state.row.key,
+        kind,
+        onPage:
+          state.needsOk === true
+            ? `press Allow on its row on ${page}`
+            : `move its row up on ${page}, which asks them once`,
+        agentsMayAsk: readAgentsMayAskOutsideRouting(),
+      })
+    );
+  }
+  const account = state.needsOkAccount ?? state.billingAccount;
+  const shownAccount = opts?.sandboxed && account ? sandboxedAccountRef(account) : account;
+  return needsOkRefusal(kind, state.row.key, shownAccount, {
     held: state.needsOk === true,
     provider: state.row.provider,
   });
@@ -80,10 +106,14 @@ export function oneCallNextTime(kind: ListedKind, key: string): string {
   );
 }
 
-/** The refusal while the operator has not answered: what to ask with, and the way to the list. */
-export function oneCallAskRefusal(kind: ListedKind, key: string): string {
+/**
+ * The refusal while the operator has not answered: what to ask with, and the way to the list. `canBill` is
+ * `knownCanBill`'s answer: only a known no leaves the bill out.
+ */
+export function oneCallAskRefusal(kind: ListedKind, key: string, canBill?: boolean): string {
+  const bill = canBill === false ? "" : " and may bill per use";
   return (
-    `${key} is used only when picked for ${useWords(kind)} and may bill per use, so naming it for one call needs the ` +
+    `${key} is used only when picked for ${useWords(kind)}${bill}, so naming it for one call needs the ` +
     `operator's yes. Ask with models(action=ask_pin, model="${key}", kind="${kind}", reason="<one sentence the ` +
     `operator reads on the card>"); their yes covers one call within 30 minutes, and you are told the answer. ` +
     `Nothing was called. ${oneCallNextTime(kind, key)}`
@@ -147,11 +177,15 @@ export async function decideOneCallModel(params: {
   caller: AgentModelChoiceCaller;
   /** Other names the row goes by, which the operator's words may use: the model's name. */
   names?: readonly string[];
-  /** The kind's account level, as its order read it; absent, the main agent's accounts for the kind. */
+  /** The turn the call is for, when the caller is not in its scope (a reply spoken after its run). */
+  turnContext?: TurnContextInput;
+  /** The kind's account level, as its order read it; absent, the main agent's accounts for the kind, in the turn's pool. */
   account?: KindAccountLevel & { storeReadable?: () => boolean };
+  /** The calling session is sandboxed: a refusal names the account by its stand-in. */
+  sandboxed?: boolean;
 }): Promise<OneCallAnswer> {
   const { kind } = params;
-  const account = params.account ?? kindAccountFacts({ kind });
+  const account = params.account ?? kindAccountFacts({ kind, turnContext: params.turnContext });
   if (!isRoutingStoreReadable() || account.storeReadable?.() === false) {
     return { go: false, message: oneCallUncheckedRefusal(kind, params.named) };
   }
@@ -167,7 +201,13 @@ export async function decideOneCallModel(params: {
     return { go: false, message: turnedOffRefusal(kind, key) };
   }
   if (found.state === "bills") {
-    return { go: false, message: oneCallBillingRefusal(kind, found.row) };
+    const sandboxed =
+      params.sandboxed === true ||
+      isSandboxedReader() ||
+      (params.caller.sessionKey
+        ? sessionSandboxedOrUnknown({ cfg: params.caller.cfg, sessionKey: params.caller.sessionKey })
+        : false);
+    return { go: false, message: oneCallBillingRefusal(kind, found.row, { sandboxed }) };
   }
   const slash = key.indexOf("/");
   const provider = slash > 0 ? key.slice(0, slash) : found.row.row.provider;
@@ -185,10 +225,12 @@ export async function decideOneCallModel(params: {
     caller: params.caller,
     honourExplicitPickWhenSwitchOff: true,
   });
+  const canBill = knownCanBill(kind, { provider, model: model ?? "" });
   const warning = outsideRoutingWarning({
     subject: key,
     agentsMayAsk: choice.agentsMayAsk,
     ...(choice.toldBy ? { toldBy: choice.toldBy } : {}),
+    canBill,
   });
   if (choice.outcome === "told") {
     return { go: true, warning };
@@ -196,7 +238,7 @@ export async function decideOneCallModel(params: {
   if (choice.outcome === "refused") {
     return {
       go: false,
-      message: `${outsideRoutingSwitchOffRefusal(`${key} for ${useWords(kind)}`, { page: LISTED_KIND_PAGES[kind] })} ${oneCallNextTime(kind, key)}`,
+      message: `${outsideRoutingSwitchOffRefusal(`${key} for ${useWords(kind)}`, { canBill, page: LISTED_KIND_PAGES[kind] })} ${oneCallNextTime(kind, key)}`,
     };
   }
   // The operator's yes on the one-call card, raised from this chat (or by this agent), if it waits: this call spends it.
@@ -205,5 +247,5 @@ export async function decideOneCallModel(params: {
   if (holders.some((holder) => redeemModelPinGrant(oneCallGrantKey(kind, key, holder)))) {
     return { go: true, warning };
   }
-  return { go: false, message: oneCallAskRefusal(kind, key) };
+  return { go: false, message: oneCallAskRefusal(kind, key, canBill) };
 }

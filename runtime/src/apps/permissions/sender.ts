@@ -10,12 +10,13 @@
  * anything the app sends: an app may not state its own provenance (`param-rules.ts`).
  */
 import type { InputProvenance } from "../../sessions/input-provenance.js";
+import { ARC_APP_SOURCE_CHANNEL } from "../../sessions/remote-author.js";
 import type { AppConnectionMark } from "../app-credential.js";
 import { appActsAsOwner } from "./access.js";
 import { appCallerKey, appConnectionOf, type AppMarkedClient } from "./identity.js";
 
 /** The channel an Arc app's own message is filed under: not the person's web chat, and never the owner's. */
-export const ARC_APP_SOURCE_CHANNEL = "arc-app";
+export { ARC_APP_SOURCE_CHANNEL };
 
 /**
  * The origin every turn an Arc app starts carries (`sessions/message-origin.ts`), stamped by the runtime from the

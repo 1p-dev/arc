@@ -1,10 +1,17 @@
 import type { RoutableKind } from "../../canon/account-routability.js";
+import type { AvailabilityContext } from "../../canon/availability-verdict.js";
 import { isOperatorDisableActive } from "../../canon/availability.js";
 import { hasTerminalOAuthRefreshEvidence } from "../../canon/availability.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { normalizeProviderIdForAuth } from "../model-selection.js";
+import {
+  isNamedAccountPinSource,
+  removedDirectAccountRecordIfSingleStore,
+} from "../routing/removed-account-refusal.js";
+import { awakeOrAll } from "./account-rest.js";
 import { isAbsentDirectSubscriptionProfile } from "./extension-ready.js";
 import { isProfileUnavailableForModel, resolveAuthProfileOrder } from "./order.js";
+import type { AccountUse } from "./routability.js";
 import type { AuthProfileStore } from "./types.js";
 
 /**
@@ -78,6 +85,8 @@ export interface SelectAuthProfileParams {
   listed?: readonly string[];
   /** Hard payer-affinity allowlist (`AuthProfileOrderParams.allowedProfiles`). */
   allowedProfiles?: readonly string[];
+  /** `AuthProfileOrderParams.allowedInOrder`: the next in that order takes over, whatever `chooseMove` would say. */
+  allowedInOrder?: boolean;
   /**
    * Where a session goes when it must leave its preferred account (account placement, part 6): given the healthy
    * accounts left, in order, it returns the one to take (the placer, counting recent placements), so the sessions one
@@ -87,6 +96,11 @@ export interface SelectAuthProfileParams {
   chooseMove?: (available: readonly string[]) => string | undefined;
   /** Optional model id for per-model cooldown and virtual-account servedModels filtering (D-1203). */
   modelId?: string;
+  /**
+   * The model the call is for, for a caller that leaves `modelId` out and checks the model itself: read only for an
+   * account its router rests (`account-rest.ts`). Defaults to `modelId`.
+   */
+  restingModelId?: string;
   /** Optional active pool id for active-pool flat `accountOrder` ordering (D-1203). */
   poolId?: string;
   /**
@@ -95,6 +109,10 @@ export interface SelectAuthProfileParams {
    * exhausted (tier 2), while a healthy `preferredProfile` is still honoured first.
    */
   isPastPlanStop?: (profileId: string) => boolean;
+  /** The turn that is choosing (`AuthProfileOrderParams.turnContext`): an account switched off for it is never chosen. */
+  turnContext?: AvailabilityContext;
+  /** Who chose the provider (`AuthProfileOrderParams.use`), forwarded to `resolveAuthProfileOrder`. */
+  use?: AccountUse;
   now?: number;
 }
 
@@ -124,8 +142,11 @@ export function selectAuthProfile(params: SelectAuthProfileParams): AccountSelec
     allowedProfiles,
     chooseMove,
     modelId,
+    restingModelId = modelId,
     poolId,
     isPastPlanStop,
+    turnContext,
+    use,
     now,
   } = params;
   const ts = now ?? Date.now();
@@ -152,6 +173,16 @@ export function selectAuthProfile(params: SelectAuthProfileParams): AccountSelec
   ) {
     return { profileId: undefined, allInCooldown: false, isProbe: false, order: [] };
   }
+  if (
+    preferredProfile &&
+    isNamedAccountPinSource(preferredSource) &&
+    !exclude?.has(preferredProfile) &&
+    (allowedProfiles === undefined || allowedProfiles.includes(preferredProfile)) &&
+    !store.profiles?.[preferredProfile] &&
+    removedDirectAccountRecordIfSingleStore(preferredProfile, (id) => Boolean(store.profiles?.[id]))
+  ) {
+    return { profileId: undefined, allInCooldown: false, isProbe: false, order: [] };
+  }
 
   // Cooldown-aware order: available accounts first, cooled ones last. We do NOT
   // pass `preferredProfile` to the ordering primitive -- preference is applied
@@ -165,8 +196,11 @@ export function selectAuthProfile(params: SelectAuthProfileParams): AccountSelec
     ...(checkPastPlanStop ? { isPastPlanStop: checkPastPlanStop } : {}),
     ...(listed ? { listed } : {}),
     ...(allowedProfiles !== undefined ? { allowedProfiles } : {}),
+    ...(params.allowedInOrder ? { allowedInOrder: true } : {}),
     ...(modelId ? { modelId } : {}),
     ...(poolId ? { poolId } : {}),
+    ...(turnContext ? { turnContext } : {}),
+    ...(use ? { use } : {}),
     ...(routableFor
       ? { routableFor, ...(preferredProfile && preferredSource === "user" ? { named: [preferredProfile] } : {}) }
       : {}),
@@ -177,7 +211,13 @@ export function selectAuthProfile(params: SelectAuthProfileParams): AccountSelec
     return { profileId: undefined, allInCooldown: false, isProbe: false, order };
   }
 
-  const available = order.filter((id) => !isProfileUnavailableForModel(store, id, modelId, ts));
+  // An account its router rests after a provider overload is passed over like a cooled one, but only while another
+  // here can answer: these are the call's own accounts, so passing one over never widens who may serve or pay.
+  const available = awakeOrAll(
+    order.filter((id) => !isProfileUnavailableForModel(store, id, modelId, ts)),
+    restingModelId,
+    ts,
+  );
   const preferredEligible = Boolean(preferredProfile && order.includes(preferredProfile));
 
   // 1. Preferred account is healthy -> honour the preference.
@@ -191,7 +231,7 @@ export function selectAuthProfile(params: SelectAuthProfileParams): AccountSelec
   if (available.length > 0) {
     const openAvailable = checkPastPlanStop ? available.filter((id) => !checkPastPlanStop(id)) : available;
     const pool = openAvailable.length > 0 ? openAvailable : available;
-    const moved = preferredProfile && chooseMove ? chooseMove(pool) : undefined;
+    const moved = preferredProfile && chooseMove && !params.allowedInOrder ? chooseMove(pool) : undefined;
     const chosen = moved && pool.includes(moved) ? moved : pool[0];
     const yieldedFromPin =
       preferredEligible && preferredSource === "user" && preferredProfile !== chosen ? preferredProfile : undefined;

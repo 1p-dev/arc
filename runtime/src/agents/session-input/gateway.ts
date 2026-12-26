@@ -17,6 +17,7 @@ import {
   INLINE_USER_TURN_LIMIT_BYTES,
   InlineUserTurnRejectedError,
 } from "../../gateway/inline-user-turn-limit.js";
+import { ownRunFailureReason } from "../../gateway/run-failure-reason.js";
 import { ensureSessionInputTarget } from "../../gateway/session-input-target.js";
 import {
   isSessionHalted,
@@ -26,6 +27,7 @@ import {
 } from "../../gateway/session-lifecycle-state.js";
 import { loadSessionEntry } from "../../gateway/session-utils.js";
 import { appendSystemEntryInSessionLane } from "../../gateway/system-entry.js";
+import { onAgentEvent } from "../../infra/agent-events.js";
 import { holdLoopForMethods, recordLoopHolderAround } from "../../infra/loop-holders.js";
 import { getJournalDb, runJournalDbWrite } from "../../journal/database.js";
 import {
@@ -54,30 +56,44 @@ import {
   extractAttachmentManifestFromText,
 } from "../../sessions/chat-attachment-manifest-codec.js";
 import { readClientMessageId } from "../../sessions/client-message-id.js";
+import {
+  prepareQueuedAttachmentsForTurn,
+  resolveInboundFileReadGrantsWithStatus,
+} from "../../sessions/inbound-read-grants-resolve.js";
+import type { VerifiedInboundFileReadGrant } from "../../sessions/inbound-read-grants.js";
 import { isToolsLoadContinuationInputProvenance, type InputProvenance } from "../../sessions/input-provenance.js";
 import { buildTeamChatGuidanceSystemEntry } from "../../sessions/team-chat.js";
 import { openTranscriptSync } from "../../sessions/transcript-file.js";
 import { readMidTurnClientMessageId } from "../../sessions/transcript-records.js";
 import { resolveSessionAgentId } from "../agent-scope.js";
-import { onHaltFenceLifted } from "../halt-fence.js";
+import { isSessionFencedForRestart, onHaltFenceLifted } from "../halt-fence.js";
 import { openWaitNoticeMeta, type OpenWaitNoticeMeta } from "../open-wait-check.js";
-import { beginPendingSessionTurn } from "../pi-embedded-runner/runs.js";
+import { stopTurnForOperatorMessage } from "../operator-stops-turn.js";
+import { handOverSessionTurn } from "../pi-embedded-runner/handed-over-turns.js";
+import { beginPendingSessionTurn, findActiveEmbeddedRunForChat } from "../pi-embedded-runner/runs.js";
 import { isAuthorizedSessionAgent } from "../session-agent-authority.js";
-import type { SessionEndRow } from "../session-end-notice.js";
+import { sessionEndIdempotencyKey, type SessionEndRow } from "../session-end-notice.js";
 import { cancelArmedSteer } from "../steering-armed.js";
 import type { MidTurnSteerLostReason } from "../steering-pending.js";
 import { steerIntoActiveRun, steerSystemEntryIntoActiveRun, withdrawMidTurnSteer } from "../steering.js";
 import { giveTeamChatReplyTool, teamChatReplyTool } from "../team-chat/reply-tool.js";
 import { checkQueuedSteerUserPromptAnswer } from "../tools/user-prompt-answer-check.js";
-import { readTurnUseContextOfRun } from "../turn-use-context-of-run.js";
 import { runInTurnUseScope } from "../turn-use-scope.js";
+import { computerWaitNoticeFor, noteComputerWaitTold } from "./computer-wait.js";
 import { createHarnessPromptMark } from "./drain-hold.js";
+import { inboxFailureNoticeOf } from "./inbox-failure-notice.js";
 import { leadToTell } from "./lead-to-tell.js";
 import { passedOnLockChatText, passedOnLockLeadNotice, passedOnLockOf } from "./lock-grant-notice.js";
 import { SessionInputTurnFailedError } from "./outage-retry.js";
 import { createGatewayPreHaltGuard } from "./pre-halt.js";
 import { applyQueuedMessageLateness, logQueuedMessageLate, queuedMessageSenderKey } from "./queued-message-lateness.js";
-import { runNoticeFailureLeadNotice, senderNoticeFor } from "./sender-notice.js";
+import { readRecordingTurnUseContext } from "./recording-turn.js";
+import {
+  type OverloadedTurnEnd,
+  runNoticeFailureLeadNotice,
+  senderNoticeFor,
+  unansweredNoticeFor,
+} from "./sender-notice.js";
 import {
   createSessionInputDeliveryService,
   SessionInputHeldByHaltError,
@@ -99,13 +115,16 @@ import {
   type SessionInputStreamGate,
   hasTrustedOwnerTurnAuthorization,
   hasTrustedSteerProvenance,
+  acceptedCardPressUiId,
   isOperatorQueuedMessage,
   resolveSessionInputRunDispatchId,
+  SessionInputCardPressRefusedError,
   SessionInputTargetNotFoundError,
   toInputSystemEntry,
   type DeliverSessionInputParams,
   type EnsureSessionInputTargetParams,
   type QueuedSessionInput,
+  type SessionInput,
   type SessionInputDeliveryStatusParams,
   type SessionInputRunAuthority,
 } from "./types.js";
@@ -144,7 +163,57 @@ type RunSessionInputTurnFromStoredAuthority = (
   poolOverrideAuthorized?: true,
   /** The operator's own connection queued this message (`isOperatorQueuedMessage`): its turn's origin is the operator's. */
   operatorQueuedMessage?: true,
+  /** Re-verified workspace files this queued turn may read on an outside turn, gateway-internal and turn-scoped. */
+  inboundReadGrants?: readonly VerifiedInboundFileReadGrant[],
+  /** Runtime-authored Inbox entry context and missing/unavailable attachment lines for an ACP coding-app turn. */
+  harnessReplyNote?: string,
+  /** The card's door accepted this row's `uiResponse` when it was queued (`cardPressAccepted`), under this key. */
+  queuedCardPress?: { uiId: string; pressKey: string },
 ) => ReturnType<RunSessionInputTurn>;
+
+function sanitizeAttachmentNoticeName(name: string): string {
+  return name.replace(/[\r\n<>]+/g, " ").trim();
+}
+
+function formatAttachmentStatusNotice(params: {
+  missingFileNames: readonly string[];
+  unavailableFileNames: readonly string[];
+}): string {
+  const missing = Array.from(new Set(params.missingFileNames.map(sanitizeAttachmentNoticeName).filter(Boolean)));
+  const missingSet = new Set(missing);
+  const unavailable = Array.from(
+    new Set(
+      params.unavailableFileNames
+        .map(sanitizeAttachmentNoticeName)
+        .filter((name) => Boolean(name) && !missingSet.has(name)),
+    ),
+  );
+  const lines: string[] = [];
+  if (missing.length === 1) {
+    lines.push(`The attached file "${missing[0]}" is no longer there.`);
+  } else if (missing.length > 1) {
+    lines.push(`These attached files are no longer there: ${missing.map((name) => `"${name}"`).join(", ")}.`);
+  }
+  if (unavailable.length === 1) {
+    lines.push(`The attached file "${unavailable[0]}" could not be passed on.`);
+  } else if (unavailable.length > 1) {
+    lines.push(`These attached files could not be passed on: ${unavailable.map((name) => `"${name}"`).join(", ")}.`);
+  }
+  return lines.join("\n");
+}
+
+/** The card's own refusal of the press this row carried (`acceptUiResponseAtDoor`); undefined for any other failure. */
+function cardPressRefusalOf(error: unknown): SessionInputCardPressRefusedError | undefined {
+  if (!(error instanceof Error)) {
+    return undefined;
+  }
+  const details = (error as Error & { gatewayDetails?: unknown }).gatewayDetails;
+  const undelivered = (details as { undelivered?: { text?: unknown; answer?: unknown } } | null | undefined)
+    ?.undelivered;
+  return typeof undelivered?.text === "string" && typeof undelivered.answer === "string"
+    ? new SessionInputCardPressRefusedError(error.message, { text: undelivered.text, answer: undelivered.answer })
+    : undefined;
+}
 
 type Logger = {
   debug?: (message: string) => void;
@@ -580,7 +649,7 @@ function assertNotHaltedSince(preHalt: SessionInputPreHaltGuard, item: QueuedSes
     return;
   }
   if (preHalt.heldSessions().includes(item.sessionKey.toLowerCase())) {
-    throw new SessionInputHeldByHaltError();
+    throw new SessionInputHeldByHaltError(isSessionFencedForRestart(item.sessionKey));
   }
   if (preHalt.shouldDrop(item)) {
     throw new SessionInputHeldByHaltError();
@@ -611,6 +680,8 @@ function steerQueuedSessionInputIntoHarnessTurn(params: {
   nowMs?: number;
   processStartedAtMs?: number;
   supersededByAtMs?: number;
+  /** The armed steer was let go: its message was taken back, or delivered another way. */
+  withdrawn: () => boolean;
   logger?: Logger;
 }): boolean {
   const { item, callbacks } = params;
@@ -618,7 +689,7 @@ function steerQueuedSessionInputIntoHarnessTurn(params: {
   const isRunResult = input.kind === "system" && input.type === RUN_RESULT_SYSTEM_ENTRY_TYPE;
   if (
     (!isRunResult && input.kind !== "user") ||
-    (input.kind === "user" && input.attachments?.length) ||
+    (input.kind === "user" && (input.attachments?.length || input.inboundReadGrants?.length)) ||
     item.payload.origin ||
     !callbacks.onArmed
   ) {
@@ -645,6 +716,7 @@ function steerQueuedSessionInputIntoHarnessTurn(params: {
       sessionKey: params.sessionKey,
       text: deliveredText,
       clientMessageId: item.idempotencyKey,
+      withdrawn: params.withdrawn,
       ...(systemEntry ? { systemEntry } : {}),
       ...(input.kind === "user" && input.inputProvenance ? { inputProvenance: input.inputProvenance } : {}),
       ...(input.kind === "system" ? systemInputProvenance(input) : {}),
@@ -698,6 +770,11 @@ function steeredDisplayText(text: string, displayText: string | undefined, deliv
   return appendAttachmentManifestToText(displayText, extractAttachmentManifestFromText(text).attachments);
 }
 
+/** The operator's own connection queued this message, and it acts for the owner: only such a message stops a turn. */
+function isOwnersQueuedMessage(item: QueuedSessionInput): boolean {
+  return isOperatorQueuedMessage(item) && item.payload.composerAuthor?.ownerAuthority === true;
+}
+
 function steerQueuedSessionInputIntoActiveRun(params: {
   sessionId: string;
   sessionKey: string;
@@ -741,7 +818,8 @@ function steerQueuedSessionInputIntoActiveRun(params: {
     const deliveredText = queued.input.kind === "user" ? queued.input.text : input.text;
     // The provenance this steer carries: the input's own, else the one `chat.queue.enqueue` stamped from the
     // operator's connection for a composer row, which is what `chat.send` gives the same message steered live
-    // (`steerProvenance`). A queued command's turn reads the stamp too; any other row's turn runs on `input`.
+    // (`steerProvenance`). A queued command's turn and the turn a recording is transcribed in read the stamp too; any
+    // other row's turn runs on `input`.
     const steerProvenance =
       input.inputProvenance ??
       (item.composerItem === true && hasTrustedSteerProvenance(item.payload)
@@ -858,6 +936,43 @@ async function abortable<T>(promise: Promise<T>, signal: AbortSignal): Promise<T
   }
 }
 
+/**
+ * Follows a run until released, for how an overloaded provider ended it, if one did: after it waited the overload out,
+ * or with no wait, as the run marks it (`overloadedEnd`). Read from its events, since a run that ends with an error
+ * reply answers its waiter as finished. None for a turn that ended on accounts cooling down until a known time, when its
+ * session waits for that time: it goes on by itself then (`gateway/session-cooldown-wake.ts`).
+ */
+function watchOverloadedTurn(
+  runId: string,
+  sessionKey: string,
+): { end: () => OverloadedTurnEnd | undefined; release: () => void } {
+  let waited = false;
+  let failed = false;
+  let endedWithNoWait: OverloadedTurnEnd | undefined;
+  let resetAhead = false;
+  const release = onAgentEvent((event) => {
+    if (event.runId !== runId || event.stream !== "lifecycle") {
+      return;
+    }
+    const { phase, fallbackPending, stopReason, overloadedEnd, cooldownResetAt } = event.data;
+    if (phase === "provider_wait") {
+      waited = true;
+    } else if ((phase === "error" && fallbackPending !== true) || (phase === "end" && stopReason === "timeout")) {
+      failed = true;
+      // Ahead as the run ends, which is when its session is marked as waiting.
+      resetAhead = typeof cooldownResetAt === "number" && cooldownResetAt > Date.now();
+      endedWithNoWait = overloadedEnd === "partway" || overloadedEnd === "at-once" ? overloadedEnd : undefined;
+    }
+  });
+  const end = (): OverloadedTurnEnd | undefined => {
+    if (!failed || (resetAhead && sessionKeyWaitsForReset(sessionKey))) {
+      return undefined;
+    }
+    return waited ? "after-wait" : endedWithNoWait;
+  };
+  return { end, release };
+}
+
 export function createGatewaySessionInputDeliveryService(params: {
   subagent: SessionInputSubagentRuntime;
   /** Gateway-internal row-authority dispatch. Never exposed through PluginRuntime. */
@@ -882,6 +997,8 @@ export function createGatewaySessionInputDeliveryService(params: {
   ) => Promise<"applied" | "busy" | { failed: string }>;
   /** Gateway-owned command dispatcher for queued composer `/commands` (`CommandAuthorized: true`). */
   runComposerCommand?: (item: QueuedSessionInput, signal: AbortSignal, onDispatchStart: () => void) => Promise<void>;
+  /** Reads an inbox reply's recent thread again just before its turn (`gateway/inbox-reply-thread-refresh.ts`). */
+  refreshInboxThread?: (item: QueuedSessionInput) => Promise<SessionInput>;
   /** Optional listener override for live `"chat.queue"` snapshot pushes. */
   onComposerQueueSnapshot?: (snapshot: QueueSnapshot) => void;
   /** Test seam for checking whether a queued `lock` `granted` notice's claim is still held. */
@@ -890,7 +1007,7 @@ export function createGatewaySessionInputDeliveryService(params: {
   filterStillOpenWaits?: (entryIds: readonly number[]) => readonly number[];
   /** Test seam for clearing journal marks after a queued `open-wait` notice is dropped before delivery. */
   clearDroppedOpenWaitMarks?: (meta: OpenWaitNoticeMeta, stillOpenIds: readonly number[]) => Promise<void> | void;
-  /** Pre-claim stream-slot gate for paired-computer harnesses (`AcpSessionManager.createSessionInputStreamGate`). */
+  /** Pre-claim gate for paired-computer harnesses (`AcpSessionManager.createSessionInputStreamGate`). */
   streamGate?: SessionInputStreamGate;
   /** Test seam for re-running open-wait checks after a superseded `open-wait` notice is dropped from the queue. */
   recheckOpenWaits?: (params: { sessionKey: string; row: SessionEndRow; runStartedAt?: number }) => Promise<void>;
@@ -915,6 +1032,7 @@ export function createGatewaySessionInputDeliveryService(params: {
       "claimReadyHeads",
       "peekReadyHeads",
       "countReadyHeads",
+      "isFirstWaiting",
       "claimExpiredLeases",
       "claimForInterrupt",
       "releaseClaim",
@@ -945,10 +1063,68 @@ export function createGatewaySessionInputDeliveryService(params: {
   // Last refusal reason logged per delivery, so the retry's every-two-seconds
   // refusals during one long model turn do not each cost an info line.
   const steerRefusalsLogged = new Map<string, string>();
+  // The harness steers armed now, by delivery: one let go stops waiting for its turn.
+  const armedHarnessSteers = new Map<string, { withdrawn: boolean }>();
   const releaseEngramAdmission = (deliveryId: string) => {
     const admission = engramAdmissions.get(deliveryId);
     engramAdmissions.delete(deliveryId);
     releaseReservedEngramSessionInputAdmission(admission);
+  };
+  // A teammate whose message was read but got no answer hears it once. Best effort: the turn is over either way.
+  const tellSenderUnanswered = async (
+    item: QueuedSessionInput,
+    runId: string,
+    end: OverloadedTurnEnd,
+  ): Promise<void> => {
+    try {
+      const key = sessionEndIdempotencyKey({ sessionKey: item.sessionKey, runId, outcome: "died", at: now() });
+      const notice = unansweredNoticeFor(item, key, end);
+      if (!notice) {
+        return;
+      }
+      // A halted sender is not woken for it: the line waits in its chat for the turn that resumes it.
+      if (isSessionHalted(notice.sessionKey) && notice.input.kind === "system") {
+        const { type, text, severity, data } = notice.input;
+        const written = await appendSystemEntryInSessionLane({
+          sessionKey: notice.sessionKey,
+          type,
+          text,
+          ...(severity ? { severity } : {}),
+          ...(data ? { data } : {}),
+          idempotencyKey: notice.idempotencyKey,
+        });
+        if (!written.ok) {
+          throw new Error(written.error ?? "the line was not written");
+        }
+        return;
+      }
+      const queued = await deliver(notice);
+      params.logger.info?.(
+        `evt=session-input-unanswered-notice deliveryId=${item.deliveryId} sessionKey=${item.sessionKey} ` +
+          `sender=${notice.sessionKey} end=${end} status=${queued.status}`,
+      );
+    } catch (error) {
+      params.logger.warn(
+        `session input unanswered notice could not be queued: deliveryId=${item.deliveryId} ` +
+          (error instanceof Error ? error.message : String(error)),
+      );
+    }
+  };
+  /** The last turn stopped in each chat for the operator's message, by run id: it is still there while it ends. */
+  const stoppedForOperator = new Map<string, string>();
+  /** The operator's queued message never waits behind a turn it may not join, as when it is sent live (`agent-runner.ts`). */
+  const stopTurnThatRefused = (item: QueuedSessionInput, sessionId: string, sessionKey: string): void => {
+    const runId = findActiveEmbeddedRunForChat([sessionKey])?.runId;
+    if (!runId || stoppedForOperator.get(sessionKey) === runId || !stopTurnForOperatorMessage(sessionId, sessionKey)) {
+      return;
+    }
+    if (stoppedForOperator.size > 1_000) {
+      stoppedForOperator.clear();
+    }
+    stoppedForOperator.set(sessionKey, runId);
+    params.logger.info?.(
+      `evt=session-input-stopped-turn deliveryId=${item.deliveryId} sessionKey=${sessionKey} runId=${runId}`,
+    );
   };
   const service = createSessionInputDeliveryService({
     store,
@@ -977,23 +1153,25 @@ export function createGatewaySessionInputDeliveryService(params: {
         return undefined;
       }
       const loaded = loadSessionEntry(item.sessionKey);
-      const prepared = await runInTurnUseScope(
-        readTurnUseContextOfRun({
+      const normalizedAudio = await prepareQueuedAttachmentsForTurn({
+        cfg: loaded.cfg,
+        sessionKey: loaded.canonicalKey,
+        text: item.payload.input.text,
+        attachments: audioRefs,
+        hasCustomPreprocessor: Boolean(params.prepareAttachments),
+      });
+      if (normalizedAudio.attachments.length === 0) {
+        return undefined;
+      }
+      const prepared = await runInTurnUseScope(readRecordingTurnUseContext(item), () =>
+        (params.prepareAttachments ?? prepareWorkspaceAttachmentInput)({
+          deliveryId: item.deliveryId,
           sessionKey: item.sessionKey,
-          ...(item.payload.input.inputProvenance ? { inputProvenance: item.payload.input.inputProvenance } : {}),
-          senderIsOwner: hasTrustedOwnerTurnAuthorization(item.payload),
-          ...(item.payload.delivery?.channel ? { messageChannel: item.payload.delivery.channel } : {}),
-          trigger: "user",
+          message: normalizedAudio.text,
+          attachments: normalizedAudio.attachments,
+          cfg: loaded.cfg,
+          signal,
         }),
-        () =>
-          (params.prepareAttachments ?? prepareWorkspaceAttachmentInput)({
-            deliveryId: item.deliveryId,
-            sessionKey: item.sessionKey,
-            message: item.payload.input.text,
-            attachments: audioRefs,
-            cfg: loaded.cfg,
-            signal,
-          }),
       );
       await (params.completeAttachmentPreparation ?? completeWorkspaceAttachmentPreparation)({
         deliveryId: item.deliveryId,
@@ -1180,7 +1358,8 @@ export function createGatewaySessionInputDeliveryService(params: {
       // (`acp/harness-steer.ts`), never cut. Held as an armed steer while the harness answers, so it stays cancellable
       // and dispatches nothing; anything but `injected` falls back exactly as a refused steer does.
       if (loaded.entry?.acp) {
-        return steerQueuedSessionInputIntoHarnessTurn({
+        const steer = { withdrawn: false };
+        const armed = steerQueuedSessionInputIntoHarnessTurn({
           cfg: loaded.cfg,
           store,
           sessionKey: loaded.canonicalKey,
@@ -1189,6 +1368,7 @@ export function createGatewaySessionInputDeliveryService(params: {
           nowMs,
           processStartedAtMs: processStartedAt,
           ...(supersededByAtMs !== undefined ? { supersededByAtMs } : {}),
+          withdrawn: () => steer.withdrawn,
           logger: params.logger,
           onHarnessRefused: (outcome) => {
             const line =
@@ -1205,6 +1385,10 @@ export function createGatewaySessionInputDeliveryService(params: {
             params.logger.info?.(line);
           },
         });
+        if (armed) {
+          armedHarnessSteers.set(item.deliveryId, steer);
+        }
+        return armed;
       }
       const guardedCallbacks = admission
         ? {
@@ -1219,11 +1403,18 @@ export function createGatewaySessionInputDeliveryService(params: {
             },
           }
         : callbacks;
-      return steerQueuedSessionInputIntoActiveRun({
+      let refusal: string | undefined;
+      const steered = steerQueuedSessionInputIntoActiveRun({
         sessionId,
         sessionKey: loaded.canonicalKey,
         item,
-        callbacks: guardedCallbacks,
+        callbacks: {
+          ...guardedCallbacks,
+          onRefused: (reason) => {
+            refusal = reason;
+            guardedCallbacks.onRefused?.(reason);
+          },
+        },
         now,
         nowMs,
         processStartedAtMs: processStartedAt,
@@ -1254,6 +1445,10 @@ export function createGatewaySessionInputDeliveryService(params: {
             }
           : {}),
       });
+      if (!steered && refusal === "origin_mismatch" && isOwnersQueuedMessage(item)) {
+        stopTurnThatRefused(item, sessionId, loaded.canonicalKey);
+      }
+      return steered;
     },
     // Rows queued behind a turn join it as steers only where that turn is an embedded run with a steering queue. A
     // coding harness's turn is reached over ACP, and whether it takes a message mid-turn depends on the harness, so
@@ -1264,6 +1459,11 @@ export function createGatewaySessionInputDeliveryService(params: {
     },
     releaseArmedSteer: (item) => {
       cancelArmedSteer(item.deliveryId);
+      const harnessSteer = armedHarnessSteers.get(item.deliveryId);
+      if (harnessSteer) {
+        harnessSteer.withdrawn = true;
+        armedHarnessSteers.delete(item.deliveryId);
+      }
     },
     // A person's own words (#20), or a `lock` `granted` notice cancelled when
     // its claim ends (T-1210): every other typed system input steered into a
@@ -1298,9 +1498,21 @@ export function createGatewaySessionInputDeliveryService(params: {
       if (!loaded.entry?.sessionId) {
         throw new SessionInputTargetNotFoundError("target chat no longer exists", "session_missing");
       }
+      // First, while the row's text is as it was queued: the thread's place in it is an offset. A read that fails
+      // leaves the thread as it was queued and never holds back the operator's reply.
+      let rowInput = item.payload.input;
+      if (rowInput.inboxThread && params.refreshInboxThread) {
+        try {
+          rowInput = await params.refreshInboxThread(item);
+        } catch (error) {
+          params.logger.warn(
+            `inbox reply thread not refreshed: deliveryId=${item.deliveryId} ${error instanceof Error ? error.name : typeof error}`,
+          );
+        }
+      }
       // A timer callback that reaches its chat late says so (T-aadc9215833d).
       const nowMs = now();
-      const timed = applyTimerCallbackLateness(item.payload.input, nowMs);
+      const timed = applyTimerCallbackLateness(rowInput, nowMs);
       if (timed.late) {
         logTimerCallbackLate(item.sessionKey, timed.late);
       }
@@ -1333,6 +1545,9 @@ export function createGatewaySessionInputDeliveryService(params: {
       }
       const finishRunRegistration = params.beforeRunTurn?.(item);
       let releasePendingTurn: (() => void) | undefined;
+      let handedOver: ReturnType<typeof handOverSessionTurn> | undefined;
+      const runDispatchId = resolveSessionInputRunDispatchId(item);
+      const overloadedTurn = watchOverloadedTurn(runDispatchId, item.sessionKey);
       try {
         // A teammate's message wakes this session: it holds the tool the reply
         // route will name before its run reads the row (reply-tool.ts). A
@@ -1341,30 +1556,90 @@ export function createGatewaySessionInputDeliveryService(params: {
         if (requiredTeamChatGuidanceKey(item) && input.kind === "user") {
           await giveTeamChatReplyTool(input.teamChat?.record);
         }
-        // Its recordings are transcribed before its run, in the turn that run will read, from the facts a steer of this
-        // delivery is judged by (T-1207).
-        const prepared =
+        // Normalize any pre-update queued attachments (such as jailed web uploads still naming `attachments/` or
+        // pre-update Inbox pictures) before transcription/preparation, so rows queued before an update still go through.
+        const normalizedQueuedAttachments =
           input.kind === "user" && input.attachments?.length
-            ? await runInTurnUseScope(
-                readTurnUseContextOfRun({
+            ? await prepareQueuedAttachmentsForTurn({
+                cfg: loaded.cfg,
+                sessionKey: loaded.canonicalKey,
+                text: input.text,
+                attachments: input.attachments,
+                hasCustomPreprocessor: Boolean(params.prepareAttachments),
+              })
+            : undefined;
+        // Its recordings are transcribed before its run, in the turn `readRecordingTurnUseContext` reads from the row:
+        // whose message it is, and the account pool picked with it.
+        const prepared =
+          input.kind === "user" && normalizedQueuedAttachments?.attachments.length
+            ? await runInTurnUseScope(readRecordingTurnUseContext(item), () =>
+                (params.prepareAttachments ?? prepareWorkspaceAttachmentInput)({
+                  deliveryId: item.deliveryId,
                   sessionKey: item.sessionKey,
-                  ...(input.inputProvenance ? { inputProvenance: input.inputProvenance } : {}),
-                  senderIsOwner: hasTrustedOwnerTurnAuthorization(item.payload),
-                  ...(item.payload.delivery?.channel ? { messageChannel: item.payload.delivery.channel } : {}),
-                  trigger: "user",
+                  message: normalizedQueuedAttachments.text,
+                  attachments: normalizedQueuedAttachments.attachments,
+                  cfg: loaded.cfg,
+                  signal,
                 }),
-                () =>
-                  (params.prepareAttachments ?? prepareWorkspaceAttachmentInput)({
-                    deliveryId: item.deliveryId,
-                    sessionKey: item.sessionKey,
-                    message: input.text,
-                    attachments: input.attachments ?? [],
-                    cfg: loaded.cfg,
-                    signal,
-                  }),
               )
             : undefined;
-        const runDispatchId = resolveSessionInputRunDispatchId(item);
+        const resolvedReadGrants =
+          input.kind === "user" && input.inboundReadGrants?.length
+            ? await resolveInboundFileReadGrantsWithStatus({
+                sessionKey: loaded.canonicalKey,
+                grants: input.inboundReadGrants,
+              })
+            : { grants: [], missing: [], unavailable: [] };
+        const verifiedReadGrants: VerifiedInboundFileReadGrant[] = [];
+        const seenVerifiedGrants = new Set<string>();
+        for (const grant of [
+          ...resolvedReadGrants.grants,
+          ...(normalizedQueuedAttachments?.verifiedNonRecordings ?? []),
+        ]) {
+          const key = `${grant.workspaceId}:${grant.realPath}`;
+          if (!seenVerifiedGrants.has(key)) {
+            seenVerifiedGrants.add(key);
+            verifiedReadGrants.push(grant);
+          }
+        }
+        const turnMessage = prepared?.message ?? normalizedQueuedAttachments?.text ?? input.text;
+        const manifestNamesByKey = new Map<string, string>();
+        if (
+          input.kind === "user" &&
+          (resolvedReadGrants.missing.length > 0 || resolvedReadGrants.unavailable.length > 0)
+        ) {
+          for (const ref of extractAttachmentManifestFromText(turnMessage).attachments) {
+            manifestNamesByKey.set(`${ref.workspaceId}:${ref.path}`, ref.fileName);
+          }
+        }
+        const attachmentNotice = formatAttachmentStatusNotice({
+          missingFileNames: [
+            ...(normalizedQueuedAttachments?.missingFileNames ?? []),
+            ...resolvedReadGrants.missing.map(
+              (entry) =>
+                manifestNamesByKey.get(`${entry.workspaceId}:${entry.path}`) ?? path.posix.basename(entry.path),
+            ),
+          ],
+          unavailableFileNames: [
+            ...(normalizedQueuedAttachments?.unavailableFileNames ?? []),
+            ...resolvedReadGrants.unavailable.map(
+              (entry) =>
+                manifestNamesByKey.get(`${entry.workspaceId}:${entry.path}`) ?? path.posix.basename(entry.path),
+            ),
+          ],
+        });
+        const baseExtraSystemPrompt = input.kind === "user" ? input.extraSystemPrompt?.trim() : undefined;
+        const turnExtraSystemPrompt =
+          [baseExtraSystemPrompt, attachmentNotice].filter((part): part is string => Boolean(part)).join("\n\n") ||
+          undefined;
+        const isInboxUserReply =
+          input.kind === "user" &&
+          input.inputProvenance?.kind === "external_user" &&
+          input.inputProvenance.sourceChannel === "in-app";
+        const harnessReplyNote =
+          [isInboxUserReply ? baseExtraSystemPrompt : undefined, attachmentNotice]
+            .filter((part): part is string => Boolean(part))
+            .join("\n\n") || undefined;
         const turnLane = resolveSessionInputTurnLane({
           sessionKey: loaded.canonicalKey,
           entry: loaded.entry,
@@ -1406,7 +1681,7 @@ export function createGatewaySessionInputDeliveryService(params: {
         ];
         const runParams: Parameters<RunSessionInputTurn>[0] = {
           sessionKey: item.sessionKey,
-          message: prepared?.message ?? input.text,
+          message: turnMessage,
           ...(mergedAttachments.length > 0 ? { attachments: mergedAttachments } : {}),
           deliver: delivery?.deliver ?? false,
           ...(delivery?.channel ? { channel: delivery.channel } : {}),
@@ -1427,7 +1702,7 @@ export function createGatewaySessionInputDeliveryService(params: {
           // it reports on starts its turn with that stamp, on the provenance the runtime's own entries have.
           ...systemInputProvenance(input),
           ...(input.kind === "user" && input.sessionOverrides ? { sessionOverrides: input.sessionOverrides } : {}),
-          ...(input.kind === "user" && input.extraSystemPrompt ? { extraSystemPrompt: input.extraSystemPrompt } : {}),
+          ...(turnExtraSystemPrompt ? { extraSystemPrompt: turnExtraSystemPrompt } : {}),
           ...(input.kind === "user" && input.teamChat ? { teamChat: input.teamChat } : {}),
           ...(preparedSystemEntry
             ? { inputSystemEntry: preparedSystemEntry }
@@ -1455,15 +1730,29 @@ export function createGatewaySessionInputDeliveryService(params: {
         // row would read a quiet lane, refuse to arm and race a competing turn
         // onto the lane.
         releasePendingTurn = beginPendingSessionTurn(item.sessionKey);
+        handedOver = handOverSessionTurn({ sessionKey: item.sessionKey, runId: runDispatchId });
         onDispatchStart();
         const uiResponse = input.kind === "user" ? input.uiResponse : undefined;
-        // The composer stamps are passed only when the row carries one, so every other row's dispatch is called as before.
+        // The composer stamps, turn-scoped read grants, Inbox note and card answer are passed only when the row carries
+        // one, so every other row's dispatch is called as before.
         const operatorQueuedMessage = isOperatorQueuedMessage(item);
-        const composerStamps: [poolOverrideAuthorized?: true, operatorQueuedMessage?: true] = operatorQueuedMessage
-          ? [item.payload.poolOverrideAuthorized, true]
-          : item.payload.poolOverrideAuthorized
-            ? [true]
-            : [];
+        const cardUiId = acceptedCardPressUiId(item.payload);
+        const trailingAuthArgs: [
+          poolOverrideAuthorized?: true,
+          operatorQueuedMessage?: true,
+          inboundReadGrants?: readonly VerifiedInboundFileReadGrant[],
+          harnessReplyNote?: string,
+          queuedCardPress?: { uiId: string; pressKey: string },
+        ] = [
+          item.payload.poolOverrideAuthorized,
+          operatorQueuedMessage ? true : undefined,
+          verifiedReadGrants.length > 0 ? verifiedReadGrants : undefined,
+          harnessReplyNote,
+          cardUiId ? { uiId: cardUiId, pressKey: item.idempotencyKey } : undefined,
+        ];
+        while (trailingAuthArgs.length > 0 && trailingAuthArgs.at(-1) === undefined) {
+          trailingAuthArgs.pop();
+        }
         const startedPromise = params.runFromStoredAuthority(
           runParams,
           item.payload.runAuthority,
@@ -1471,9 +1760,11 @@ export function createGatewaySessionInputDeliveryService(params: {
           item.payload.ownerTurnAuthorized,
           item.createdAt,
           uiResponse,
-          ...composerStamps,
+          ...trailingAuthArgs,
         );
         const started = await abortable(startedPromise, signal);
+        // Accepted: from here a stop finds the run and cuts it.
+        handedOver.accepted();
         if (prepared) {
           await (params.completeAttachmentPreparation ?? completeWorkspaceAttachmentPreparation)({
             deliveryId: item.deliveryId,
@@ -1500,6 +1791,12 @@ export function createGatewaySessionInputDeliveryService(params: {
             params.subagent.waitForRun({ runId: started.runId, timeoutMs: WAIT_SLICE_MS }),
             signal,
           );
+          const ended = result.status !== "timeout" || result.waitExpired !== true;
+          const overloadedEnd = ended ? overloadedTurn.end() : undefined;
+          if (overloadedEnd) {
+            // Not awaited: a halted sender's line may wait behind its chat's turn, and this chat's next message must not.
+            void tellSenderUnanswered(item, runDispatchId, overloadedEnd);
+          }
           if (result.status === "timeout") {
             if (result.waitExpired !== true) {
               throw new Error(result.error || "queued session input turn timed out");
@@ -1511,7 +1808,7 @@ export function createGatewaySessionInputDeliveryService(params: {
             // The reason every model failed, when that ended the turn, decides how long the row waits (T-1206),
             // and a known cooldown reset puts the session into `waiting` until reset (T-1210).
             throw new SessionInputTurnFailedError(
-              result.error || "queued session input turn failed",
+              ownRunFailureReason(started.runId, result.error) || "queued session input turn failed",
               result.failoverReason,
               // Held to the reset only for a session that waits for it (one with a lead, #1211 review P2-2).
               sessionKeyWaitsForReset(item.sessionKey) ? result.cooldownResetAt : undefined,
@@ -1523,14 +1820,22 @@ export function createGatewaySessionInputDeliveryService(params: {
         }
         throw new Error("session input service stopped");
       } catch (error) {
-        // The halt drops the row, so nothing would come back for the files prepared for its turn.
-        if (error instanceof SessionInputHeldByHaltError && input.kind === "user" && input.attachments?.length) {
+        // The halt drops the row, so nothing would come back for the files prepared for its turn. A row a steer's
+        // restart holds does come back, and needs them: a recording is not transcribed twice.
+        if (
+          error instanceof SessionInputHeldByHaltError &&
+          !error.comesBack &&
+          input.kind === "user" &&
+          input.attachments?.length
+        ) {
           await (params.failAttachmentPreparation ?? failWorkspaceAttachmentPreparation)({
             deliveryId: item.deliveryId,
           }).catch(() => undefined);
         }
-        throw error;
+        throw cardPressRefusalOf(error) ?? error;
       } finally {
+        overloadedTurn.release();
+        handedOver?.end();
         releasePendingTurn?.();
         finishRunRegistration?.();
       }
@@ -1600,21 +1905,57 @@ export function createGatewaySessionInputDeliveryService(params: {
           `sender=${notice.sessionKey} status=${queued.status}`,
       );
     },
+    tellComputerWait: async (item, computerName) => {
+      const { lead, label } = leadToTell(item.sessionKey);
+      const notice = computerWaitNoticeFor({
+        item,
+        computerName,
+        leadSessionKey: lead,
+        ...(label ? { sessionLabel: label } : {}),
+      });
+      if (!notice) {
+        return;
+      }
+      const queued = await deliver(notice);
+      noteComputerWaitTold(item.deliveryId);
+      params.logger.info?.(
+        `evt=session-input-computer-wait-notice deliveryId=${item.deliveryId} sessionKey=${item.sessionKey} ` +
+          `to=${notice.sessionKey} status=${queued.status}`,
+      );
+    },
+    tellCardPressRefused: async (item, undelivered) => {
+      const result = await appendSystemEntryInSessionLane({
+        sessionKey: item.sessionKey,
+        type: "system-notice",
+        severity: "warn",
+        text: undelivered.text,
+        // For the person alone: the agent's history has the entry's text and never its data.
+        data: { source: "card-answer", event: "refused", answer: undelivered.answer },
+        idempotencyKey: `${item.deliveryId}:card-answer-refused`,
+      });
+      if (!result.ok) {
+        throw new Error(result.error || "card answer notice was not appended");
+      }
+    },
     appendFailureNotice: async (item, attempts) => {
       try {
         const passedOnLock = passedOnLockOf(item);
+        const inboxNotice = passedOnLock ? undefined : inboxFailureNoticeOf(item);
         const result = await appendSystemEntryInSessionLane({
           sessionKey: item.sessionKey,
           type: "session-input-failed",
           severity: "warn",
           text: passedOnLock
             ? passedOnLockChatText(passedOnLock)
-            : "An automatic update could not be processed and was skipped so later updates can continue.",
+            : inboxNotice
+              ? inboxNotice.text
+              : "An automatic update could not be processed and was skipped so later updates can continue.",
           data: {
             source: "session-input",
             deliveryId: item.deliveryId,
             inputKind: item.inputKind,
             attempts,
+            ...(inboxNotice ? { inboxKind: inboxNotice.kind, cardOnly: true } : {}),
           },
           idempotencyKey: `${item.deliveryId}:delivery-failed`,
         });
@@ -1709,6 +2050,8 @@ export function createGatewaySessionInputDeliveryService(params: {
       ownerTurnAuthorized?: true;
       steerProvenance?: InputProvenance;
       operatorConnection?: true;
+      gatewayClientScopes?: string[];
+      cardPressAccepted?: true;
       composerAuthor?: ComposerRowAuthor;
     }) {
       const canonicalKey = loadSessionEntry(enqueueParams.delivery.sessionKey).canonicalKey;
@@ -1741,6 +2084,7 @@ export function createGatewaySessionInputDeliveryService(params: {
       steerProvenance?: InputProvenance;
       /** The editor is the operator's own connection, so the new text is the operator's. */
       operatorConnection?: true;
+      gatewayClientScopes?: string[];
       /** The editor would mint the row's pool stamp itself (`pool-override-caller.ts`); only then does it stay. */
       keepsPoolStamp?: true;
       /** The editor would mint the row's model stamp itself (`canClientAuthorizeModelOverride`); only then does it stay. */
@@ -1780,17 +2124,22 @@ export function createGatewaySessionInputDeliveryService(params: {
       sessionKey: string;
       pauseReason?: ComposerQueuePauseReason;
       revertUnread?: boolean;
+      unannounced?: boolean;
     }) {
       const canonicalKey = loadSessionEntry(pauseParams.sessionKey).canonicalKey;
       return service.pauseComposerQueue({
         sessionKey: canonicalKey,
         ...(pauseParams.pauseReason ? { pauseReason: pauseParams.pauseReason } : {}),
         ...(pauseParams.revertUnread !== undefined ? { revertUnread: pauseParams.revertUnread } : {}),
+        ...(pauseParams.unannounced ? { unannounced: true } : {}),
       });
     },
-    resumeComposerQueue(resumeParams: { sessionKey: string }) {
+    resumeComposerQueue(resumeParams: { sessionKey: string; keepFailed?: boolean }) {
       const canonicalKey = loadSessionEntry(resumeParams.sessionKey).canonicalKey;
-      return service.resumeComposerQueue({ sessionKey: canonicalKey });
+      return service.resumeComposerQueue({
+        sessionKey: canonicalKey,
+        ...(resumeParams.keepFailed ? { keepFailed: true } : {}),
+      });
     },
     reorderComposerQueue(reorderParams: {
       sessionKey: string;

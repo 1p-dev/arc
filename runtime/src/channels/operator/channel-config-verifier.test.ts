@@ -177,6 +177,24 @@ describe("operator channel config verifiedBy attribution (T-2fc70f194207)", () =
     ]);
   });
 
+  it("operator_channel_config names a target's account inside the target, as its channels parameter says", async () => {
+    const tool = createOperatorChannelConfigTool("main", "agent:main:main");
+    expect(tool.parameters.properties.channels.description).toContain("account: 'work'");
+    await tool.execute("call-account", {
+      action: "set",
+      channels: {
+        slack: [
+          { user_id: "U_ONE", account: "work" },
+          { user_id: "U_TWO", accountId: "home" },
+        ],
+      },
+    });
+
+    const card = getContact(ensureOperatorCard().id)!;
+    expect(card.channels.find((c) => c.address === "U_ONE")).toMatchObject({ channel: "slack", account: "work" });
+    expect(card.channels.find((c) => c.address === "U_TWO")).toMatchObject({ channel: "slack", account: "home" });
+  });
+
   it("operator_channel_config tool falls back to 'agent:unknown' when agentId is omitted", async () => {
     const tool = createOperatorChannelConfigTool();
     await tool.execute("call-unknown", {

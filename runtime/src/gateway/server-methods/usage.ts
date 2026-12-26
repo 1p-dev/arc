@@ -35,6 +35,8 @@ import type { SessionUsageEntry, SessionsUsageAggregates, SessionsUsageResult } 
 import { listApiKeys } from "../api-keys-store.js";
 import { getClientUsageStats } from "../client-usage-store.js";
 import { createMachineQuotaRunnerDeps, refreshAllOwnSignInMachineQuotas } from "../harness-pool/machine-quota.js";
+import { readOpenLimitResetAttempts, withUnconfirmedLimitReset } from "../limit-resets/attempts.js";
+import { isOwnerVisibilityClient } from "../owner-failure-visibility.js";
 import { ErrorCodes, errorShape, formatValidationErrors, validateSessionsUsageParams } from "../protocol/index.js";
 import { isAuthoritativeRouterOperator } from "../router-panel/rpc.js";
 import {
@@ -181,6 +183,15 @@ function resolveUsageStatusAccountStatus(
   return "active";
 }
 
+/** The accounts with an unconfirmed use of a limit reset; none when the store can't be read. */
+function openLimitResets(now: number): ReturnType<typeof readOpenLimitResetAttempts> {
+  try {
+    return readOpenLimitResetAttempts(now);
+  } catch {
+    return new Map();
+  }
+}
+
 function enrichUsageStatusProviders(
   rows: readonly UsageStatusRow[],
   now: number,
@@ -195,13 +206,15 @@ function enrichUsageStatusProviders(
   } catch {
     store = undefined;
   }
+  const attempts = openLimitResets(now);
   return rows.map((row) => {
     const accountLabel = resolveUsageStatusAccountLabel(row, store, allowEmail);
     const status = resolveUsageStatusAccountStatus(row, store, now);
-    if (row.accountLabel === accountLabel && row.status === status) {
-      return row;
+    const withAttempt = withUnconfirmedLimitReset(row, row.profileId ? attempts.get(row.profileId) : undefined, now);
+    if (withAttempt.accountLabel === accountLabel && withAttempt.status === status) {
+      return withAttempt;
     }
-    const { accountLabel: _prevLabel, ...rest } = row;
+    const { accountLabel: _prevLabel, ...rest } = withAttempt;
     return {
       ...rest,
       ...(accountLabel !== undefined ? { accountLabel } : {}),
@@ -243,8 +256,9 @@ function attachOwnSignInProjectIds(
 }
 
 /**
- * A harness's own sign-in on a computer carries the email the person told (`signIn.email`). Only the operator's own
- * client keeps it; every other caller gets the entry without raw email PII or the told-email marker.
+ * A harness's own sign-in on a computer carries the email the person told (`signIn.email`), and while a probe saw
+ * another account, both emails (`signIn.identityDrift`). Only the operator's own client keeps them; every other caller
+ * gets the entry without raw email PII, the told-email marker or the drift.
  */
 function withSignInEmailsFor<T extends OwnSignInUsageEntry>(
   entries: readonly T[],
@@ -254,10 +268,15 @@ function withSignInEmailsFor<T extends OwnSignInUsageEntry>(
     return [...entries];
   }
   return entries.map((entry) => {
-    if (entry.signIn.email === undefined && entry.signIn.emailTold === undefined) {
+    if (
+      entry.signIn.email === undefined &&
+      entry.signIn.emailTold === undefined &&
+      entry.signIn.identityDrift === undefined
+    ) {
       return entry;
     }
-    const { email: _email, emailTold: _emailTold, ...signIn } = entry.signIn;
+    // The drift names two emails: off for everyone but the operator, like the email itself.
+    const { email: _email, emailTold: _emailTold, identityDrift: _identityDrift, ...signIn } = entry.signIn;
     return { ...entry, signIn };
   });
 }
@@ -481,7 +500,10 @@ function pickNewest(
   let best: { key: string; entry: SessionEntry } | null = null;
   for (const match of matches) {
     if (!best || (best.entry.updatedAt ?? 0) <= (match.entry.updatedAt ?? 0)) {
-      best = { key: canonicalizeSessionKeyForAgent(match.agentId, match.sessionKey), entry: match.entry };
+      best = {
+        key: canonicalizeSessionKeyForAgent(match.agentId, match.sessionKey),
+        entry: match.entry,
+      };
     }
   }
   return best;
@@ -1310,7 +1332,7 @@ export const usageHandlers: GatewayRequestHandlers = {
 
     respond(true, timeseries, undefined);
   },
-  "sessions.usage.logs": async ({ respond, params }) => {
+  "sessions.usage.logs": async ({ respond, params, client }) => {
     const key = typeof params?.key === "string" ? params.key.trim() : null;
     if (!key) {
       respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, "key is required for logs"));
@@ -1334,6 +1356,7 @@ export const usageHandlers: GatewayRequestHandlers = {
       config,
       agentId,
       limit,
+      includeOwnerOnlyFailures: isOwnerVisibilityClient(client),
     });
 
     respond(true, { logs: logs ?? [] }, undefined);

@@ -29,10 +29,6 @@ flow). That cross-shape composition IS the unification payoff.
   - composition/control: `flow_describe`, `flow_runs_start` (run ANY flow of ANY
     shape; the `RUN FLOW:` keyword resolves here), `flow_runs_get` / `_list`,
     `ask_flow`;
-  - run identity: `flow_response` — report a result back INTO a run, quoting its
-    short `code` and authenticating with its private `key` (see
-    `private-repo/1p/plans/flowdown-v6/sections/02-platform.md` → Run identity). The code references; the
-    key authorises;
   - runtime verbs: `ask_human`, `ask_agent`, `notify_human`, `state.*`, `log`,
     `emitEvent`, `saveResult`, `heartbeat`, `await`;
   - platform: `channel_send`, `injectIntoSession`, contacts, webhooks, trigger /
@@ -40,10 +36,10 @@ flow). That cross-shape composition IS the unification payoff.
 - **Layer 1 — shape-private:**
   - state-machine: build-time `flow_build` + the compile tooling; run-time the
     `rt.*` artifact SDK (below).
-  - llm-stepped: `flow_step` (the StepBriefing pull loop) — see
-    `flowdown-executor`. It can still call every Layer-0 tool from a step.
+  - llm-stepped: `flow_step`, which agents don't have by default — see
+    `llm-stepped-flow-router`.
   - agent: the concierge actions, driven via `flow_runs_start({action: …})` on
-    the backbone (start / send / status / close); plus `flow_response`. See
+    the backbone (start / send / status / close). See
     `agent-flow-router` / `concierge`.
 
 The rest of this file documents the Layer-0 runtime verbs + the state-machine
@@ -352,7 +348,6 @@ The `flow-runs` toolset.
 | `flow_runs_get` | One run's full record: status, terminalReason, output, waitState, timestamps. `runId` is from `flow_runs_start` / `flow_runs_list` / `flow_build.acceptance.smokeRunId` — **never a `flow_build_*` id** (that's a build id, not a run id). |
 | `flow_runs_events` | Event timeline for a single run. Optional `since` (ms), `kinds` filter, `limit` (default 1000, max 10000). For `runtime_log`, level is in `payload.level`. |
 | `flow_runs_tree` | Walk parent + child runs from a root id. |
-| `flow_runs_clear` | **Delete terminal run history** (+ their events/waits) to reclaim space / cut noise. `workspaceId` required; optional `flowName` / `status` / `olderThanMs`. NEVER deletes running/suspended/awaiting_child runs (returned as `skipped`). Returns `{deleted, skipped, eventsDeleted, waitsDeleted}`. |
 | `flow_runs_start` | **Invoke a compiled direct-callable flow.** Requires `## Entry Point` — others return `not_direct_callable`. Always run `flow_describe` first; this tool validates before spawning. Hand-written artifacts skip the gate: pass `artifact:{command,args,cwd}`. |
 | `flow_describe` | **Discover-before-call.** Returns `{flow: {name, description, triggers, entryPoint?, directCallable, howToInvoke}}`. Check `directCallable` FIRST. If true, `entryPoint.inputSchema` is the contract and `exampleCall` is a natural-language model. See `flowdown-invoke`. |
 

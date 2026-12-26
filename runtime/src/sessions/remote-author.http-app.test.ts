@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { localSourceModelMarker, normalizeInputProvenance, readHttpApiApp } from "./input-provenance.js";
 import {
+  ARC_APP_MODEL_MARKER,
   buildHttpApiModelMarker,
   HTTP_API_APP_NAME_MAX_CHARS,
   HTTP_API_MODEL_MARKER,
+  PLATFORM_CALLER_MODEL_MARKER,
   REMOTE_AUTHOR_MARKER_LINE,
   sanitizeHttpApiAppName,
 } from "./remote-author.js";
@@ -60,6 +62,8 @@ describe("the model's tag for a named app", () => {
   it("is recognised as a tag, named or not, so it is never written twice", () => {
     expect(REMOTE_AUTHOR_MARKER_LINE.test(buildHttpApiModelMarker({ name: "Raycast" }))).toBe(true);
     expect(REMOTE_AUTHOR_MARKER_LINE.test(HTTP_API_MODEL_MARKER)).toBe(true);
+    expect(REMOTE_AUTHOR_MARKER_LINE.test(ARC_APP_MODEL_MARKER)).toBe(true);
+    expect(REMOTE_AUTHOR_MARKER_LINE.test(PLATFORM_CALLER_MODEL_MARKER)).toBe(true);
   });
 });
 

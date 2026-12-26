@@ -32,11 +32,19 @@ import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { agentNameFrom } from "../agents/agent-name.js";
-import { placeAccountForAllowedModel } from "../agents/auth-profiles/account-place.js";
-import { billingPhraseServingKind } from "../agents/model-billing.js";
+import {
+  AllowedModelCardStaleError,
+  allowModelOnAccounts,
+  ModelBillingChangedError,
+  NamedAccountsChangedError,
+  placeAccountForAllowedModel,
+} from "../agents/auth-profiles/account-place.js";
+import { allowedModelOfRow } from "../agents/auth-profiles/allowed-model-account.js";
+import { AccountsNotSavedError } from "../agents/auth-profiles/save-accounts.js";
 import { modelKey } from "../agents/model-key.js";
 import { MODEL_PIN_GRANT_TTL_MS } from "../agents/model-pin-approval.js";
 import { oneCallGrantKey } from "../agents/one-call-grant.js";
+import { emitCatalogChanged } from "../agents/providers/events.js";
 import { readChatRowJudge } from "../agents/routing/chat-row-routability.js";
 import { isListedKind, turnedOffRefusal } from "../agents/routing/kind-resolver.js";
 import { isTurnedOffForKind } from "../agents/routing/kind-sources.js";
@@ -48,13 +56,24 @@ import { applyWorkspaceShares } from "../agents/sandbox/workspace-shares.js";
 import { applyModelDefaultChange, resolveModelDefaultChange } from "../agents/tools/model-defaults.js";
 import { readToolGroup } from "../agents/tools/policy/agent-groups.js";
 import { AGENTS_MAY_ASK_SWITCH_NAME } from "../agents/tools/routing-row-words.js";
-import { applyAgentToolRequest, isKnownToolName, readAgentEntryWithDefaults } from "../agents/tools/rpc.js";
+import {
+  agentTypeRequestRefusal,
+  applyAgentToolRequest,
+  applyAgentTypeRequest,
+  isKnownToolName,
+  readAgentEntryWithDefaults,
+} from "../agents/tools/rpc.js";
 import { narrowNoticeOriginForSession, runtimeNoticeOriginForSession } from "../agents/turn-origin.js";
-import { CHAT_ROUTE_SETTING, type PermissionRequestChange } from "../canon/permission-requests.js";
+import {
+  CHAT_ROUTE_SETTING,
+  type ModelAllowAccount,
+  type PermissionRequestChange,
+} from "../canon/permission-requests.js";
 import { isRoutingKind } from "../canon/routing-kinds.js";
 import { askOperator, cancelOperatorRequestByDedupeKey } from "../channels/operator/registry.js";
 import { resolveStateDir } from "../config/paths.js";
 import { readAgentCardName } from "../flowdown/runtime/agent-card-names.js";
+import { forgetProviderOrders } from "../gateway/server-methods/kind-positions.js";
 import { loadExecApprovals, saveExecApprovals } from "../infra/exec-approvals.js";
 import { applyShareRequest, checkShareRequestChange } from "../sharing/files/share-request-apply.js";
 import { workspaceGet } from "../workspaces/manager.js";
@@ -162,6 +181,9 @@ async function checkChange(
   context?: PermissionRequestCheckContext,
 ): Promise<string | null> {
   if (change.kind === "tools") {
+    if (change.profile) {
+      return await agentTypeRequestRefusal(target.id, change.profile);
+    }
     const unknown = [...change.allow, ...change.deny].find((tool) => !isKnownToolName(tool));
     if (unknown) {
       return `there is no tool "${unknown}"; find the right one with context_search (attach: ["tools"])`;
@@ -200,6 +222,10 @@ async function checkChange(
     const off = turnedOffRow(change.routingKind, change.rowKey);
     if (off) {
       return off;
+    }
+    // The operator's yes to a model that bills, asked by the runtime, as the account-place card is.
+    if (change.accounts && !change.modelSwitch) {
+      return null;
     }
     return readAgentsMayAskOutsideRouting() ? null : outsideRoutingClosed();
   }
@@ -289,6 +315,36 @@ function turnedOffRow(routingKind: string, rowKey: string): string | undefined {
     : undefined;
 }
 
+/** The yes to one Pay per use model on the accounts its card named that still hold, or nothing when none does. */
+async function allowModelOnCardAccounts(
+  change: Extract<PermissionRequestChange, { kind: "model-allow" }>,
+  accounts: readonly ModelAllowAccount[],
+): Promise<void> {
+  const { routingKind, rowKey, provider, label } = change;
+  if (!isRoutingKind(routingKind)) {
+    throw new Error(`Nothing was changed: there is no routing kind "${routingKind}".`);
+  }
+  const written = await allowModelOnAccounts({
+    accounts,
+    provider,
+    modelId: rowKey.slice(rowKey.indexOf("/") + 1),
+    kind: routingKind,
+    via: "model-allow",
+  });
+  if (written === "gone") {
+    throw new PermissionRequestStaleError(
+      `Nothing was changed. This model would no longer run on the ${accounts.length > 1 ? "accounts" : "account"} this card names. Try again in the chat: a new card will ask if it still needs your OK.`,
+      "uses",
+    );
+  }
+  if (written === "billing") {
+    throw new PermissionRequestStaleError(
+      `Nothing was changed: ${label}'s billing changed since this was asked. Try again in the chat: a new card will ask if it still needs your OK.`,
+      "billing",
+    );
+  }
+}
+
 /** Why no card asks while the switch is off: it is the operator's, and a card is no way round it. */
 function outsideRoutingClosed(): string {
   return `the operator has not allowed agents to ask to use models outside routing (${AGENTS_MAY_ASK_SWITCH_NAME} is off)`;
@@ -311,13 +367,17 @@ export function createPermissionRequestHost(deps: PermissionRequestHostDeps): Pe
       };
     },
     checkChange,
-    apply: async (record) => {
+    apply: async (record, approval) => {
       const change = record.change;
       switch (change.kind) {
         case "mode":
           setAgentMode(record.targetId, change.mode);
           return;
         case "tools":
+          if (change.profile) {
+            await applyAgentTypeRequest(record.targetId, change.profile, deps.log);
+            return;
+          }
           await applyAgentToolRequest(
             record.targetId,
             { ...(change.group ? { group: change.group } : {}), allow: change.allow, deny: change.deny },
@@ -356,45 +416,94 @@ export function createPermissionRequestHost(deps: PermissionRequestHostDeps): Pe
           if (off) {
             throw new Error(`Nothing was changed. ${off}`);
           }
-          // Place the matching account before writing the allow switch so a refusal leaves both unchanged.
           const routingKind = change.routingKind;
+          if (change.accounts && !change.modelSwitch) {
+            await allowModelOnCardAccounts(change, change.accounts);
+            return;
+          }
+          // Place the matching account before writing the allow switch so a refusal leaves both unchanged.
           if (isRoutingKind(routingKind)) {
-            const slash = change.rowKey.indexOf("/");
-            const rowModelId = slash >= 0 ? change.rowKey.slice(slash + 1) : undefined;
-            await placeAccountForAllowedModel({
-              provider: change.provider,
-              kind: routingKind,
-              ...(rowModelId ? { modelId: rowModelId } : {}),
-              rowPhrase: billingPhraseServingKind(change.provider, routingKind, rowModelId),
+            // The account's window and card read their places again, as after the page's own allow.
+            const readPlacesAgain = () => {
+              forgetProviderOrders();
+              emitCatalogChanged("permission.model-allow");
+            };
+            const placedAccount = await placeAccountForAllowedModel({
+              ...allowedModelOfRow(change.provider, routingKind, change.rowKey),
               via: "model-allow",
+              card: { accountGoesOn: change.accountGoesOn },
+              ...(change.accounts ? { named: change.accounts } : {}),
               commit: () => {
                 setModelSwitch(routingKind, change.rowKey, "always");
               },
+            }).catch((error: unknown) => {
+              if (error instanceof AccountsNotSavedError) {
+                // The account may have stayed on: an open page has to show that, since the message sends the person there.
+                readPlacesAgain();
+              }
+              if (error instanceof AllowedModelCardStaleError) {
+                throw new PermissionRequestStaleError(error.message, "uses");
+              }
+              if (error instanceof NamedAccountsChangedError) {
+                throw new PermissionRequestStaleError(
+                  `Nothing was changed. This model would no longer run on the ${error.several ? "accounts" : "account"} this card names. Tell the agent to ask again.`,
+                  "uses",
+                );
+              }
+              throw error instanceof ModelBillingChangedError
+                ? new PermissionRequestStaleError(
+                    `Nothing was changed: ${change.label}'s billing changed since this was asked. Tell the agent to ask again.`,
+                    "billing",
+                  )
+                : error;
             });
+            if (placedAccount) {
+              readPlacesAgain();
+            }
           }
           return;
         }
         case "account-place": {
           // As the last step of adding the account writes it, or its Used for switches once that step is closed.
           const kinds = (change.routingKinds ?? [change.routingKind]).filter(isRoutingKind);
+          const accountPlan = change.planQuestion ? approval?.accountPlan : undefined;
+          if (change.planQuestion && accountPlan === undefined) {
+            throw new Error(
+              `Nothing was changed: first say whether this account ${change.planQuestion.words?.asks ?? "is on a plan"}. If the card doesn't ask, reload the page.`,
+            );
+          }
+          // Only the uses the card names for the answer given go on, which can be none.
+          const answered = accountPlan ? change.planQuestion?.onKinds : change.planQuestion?.offKinds;
+          const switching = answered ? kinds.filter((kind) => answered.includes(kind)) : kinds;
           const { switchOnAccountUses } = await import("../gateway/server-methods/providers-places.js");
-          const written = await switchOnAccountUses(change.profileId, kinds, { phrase: change.phrase });
+          const written = await switchOnAccountUses(change.profileId, switching, {
+            phrase: change.phrase,
+            ...(accountPlan !== undefined ? { accountPlan } : {}),
+            ...(change.endsTrial ? { endsTrial: true } : {}),
+          });
           if (written === "gone") {
             throw new Error(`Nothing was changed: the account ${change.label} is no longer connected.`);
           }
           if (written === "billing") {
             throw new PermissionRequestStaleError(
-              `Nothing was changed: ${change.label}'s billing changed since this was asked. Ask again.`,
+              `Nothing was changed: ${change.label}'s billing changed since this was asked. Tell the agent to ask again.`,
               "billing",
             );
           }
           if (written === "uses") {
             throw new PermissionRequestStaleError(
-              `Nothing was changed: what ${change.label} can be used for changed since this was asked. Ask again.`,
+              `Nothing was changed: what ${change.label} can be used for changed since this was asked. Tell the agent to ask again.`,
               "uses",
             );
           }
-          return;
+          if (written === "trial") {
+            throw new PermissionRequestStaleError(
+              `Nothing was changed: using ${change.label} for chat would now end your Player One free trial, which this card didn't say. Tell the agent to ask again.`,
+              "uses",
+            );
+          }
+          // The settled card says what was answered.
+          return accountPlan !== undefined ? { outcomeData: { accountPlan } } : undefined;
         }
         case "account-billing": {
           // Through the one shared path, as the agent's change the operator allowed; a setting that changed since the
@@ -429,7 +538,7 @@ export function createPermissionRequestHost(deps: PermissionRequestHostDeps): Pe
         }
         case "share":
           // The sharing service applies it under this decision's authority (D7, D8).
-          return await applyShareRequest(record, change);
+          return await applyShareRequest(record, change, approval);
         case "mcp-server": {
           // Into the agent's own list, checked again as it is now, with the card beside it; never mcp.servers.
           const { applyMcpServerRequest } = await import("../agents/harness-mcp-own.js");

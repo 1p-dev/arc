@@ -38,7 +38,9 @@
  * A USE THAT CAN BILL STARTS OFF until the last step of adding the account
  * confirms it ({@link placementsForNewAccount} with `holdBillingUses`): it is
  * stored not routable and the account is marked as awaiting that step, so no
- * path, an agent's connect included, makes a use that bills automatic.
+ * path, an agent's connect included, makes a use that bills automatic. A router
+ * connection added that way always waits for that step, also where a plan covers
+ * the kind and the default is off ({@link lastStepIsOpen}).
  *
  * When nothing routable can serve, routing does not fall back to a not-routable
  * account: the chat's model control reads "Select a model" and the person picks
@@ -221,6 +223,23 @@ export function placementsForNewAccount(facts: {
     const held = facts.holdBillingUses && canBill && proposed === "routable";
     return { kind, proposed, place: held ? "not_routable" : proposed, held, phrase };
   });
+}
+
+/**
+ * Whether the last step of adding an account stays open for the operator: a use is held until they confirm it, or the
+ * account is a router connection with a use that can bill. A router is asked about every time it is added, whatever
+ * else is connected, so a plan that covers the kind decides only how the step's switch starts. Without
+ * `holdBillingUses` the add has no last step.
+ */
+export function lastStepIsOpen(facts: {
+  placements: readonly Pick<NewAccountPlacement, "held" | "phrase">[];
+  holdBillingUses: boolean;
+  routerConnection: boolean;
+}): boolean {
+  return (
+    facts.holdBillingUses &&
+    facts.placements.some((placement) => placement.held || (facts.routerConnection && phraseCanBill(placement.phrase)))
+  );
 }
 
 /** The same rule at the upgrade, for a key already connected: a provider an operator-written chain names stays routable. */

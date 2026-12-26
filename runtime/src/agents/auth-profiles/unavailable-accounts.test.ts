@@ -97,13 +97,48 @@ describe("describeUnavailableAccounts", () => {
     });
     expect(result.message).toBe(
       "CLIProxyAPI rejected Arc's key (401), so 2 Claude accounts (Studio · via CLIProxyAPI, Home · via CLIProxyAPI) " +
-        "fail auth through it until the key is fixed under Admin → Accounts; waiting will not help. " +
+        "fail auth through it until the key is fixed under Admin → Accounts & Pools; waiting will not help. " +
         "Your Claude account (D1 · via CLIProxyAPI) hit its weekly usage limit; it is usable again in about 2 hours (00:13 UTC). " +
         "Your Claude account (Work) is cooling down after failed requests until 22:18 UTC.",
     );
     expect(result.keyRejectedRouters).toEqual(["CLIProxyAPI"]);
     // No ids reach the person, and the limited account is not "All" of them.
     expect(result.message).not.toMatch(/anthropic:|\ba[357]\b|All /);
+  });
+
+  it("names every account by its stand-in, and a router by its kind, for a sandboxed reader", () => {
+    health = {
+      healthy: false,
+      reason: "connection_unreachable",
+      until: NOW + 20_000,
+      detail: "router_client_key_rejected",
+      clientKeyRejected: { status: 401 },
+    };
+    const store = outageStore();
+    // An old account named by its email only, on its usage limit.
+    store.profiles["anthropic:jane.doe@example.com"] = { type: "api_key", provider: "anthropic", key: "k" }; // secret-scan-ok: inert fixture
+    store.usageStats = {
+      ...store.usageStats,
+      "anthropic:jane.doe@example.com": { usageCooldownUntil: NOW + HOUR, usageCooldownReason: "weekly-limit" },
+    };
+    const standIn = (profileId: string) =>
+      `stand-in-${ALL.concat("anthropic:jane.doe@example.com").indexOf(profileId)}`;
+    const result = describeUnavailableAccounts({
+      store,
+      profileIds: [...ALL, "anthropic:jane.doe@example.com"],
+      providerLabel: "Claude",
+      modelId: "claude-opus-5-5",
+      now: NOW,
+      standIn,
+    });
+    for (const name of ["D1", "Studio", "Home", "Work", "jane", "CLIProxyAPI"]) {
+      expect(result.message).not.toContain(name);
+    }
+    for (const ref of ["stand-in-0", "stand-in-1", "stand-in-2", "stand-in-3", "stand-in-4"]) {
+      expect(result.message).toContain(ref);
+    }
+    expect(result.message).toContain("cliproxy rejected Arc's key (401)");
+    expect(result.keyRejectedRouters).toEqual(["cliproxy"]);
   });
 
   // T-1207 Done Gate: these sentences name the operator's accounts, routers and Admin → Accounts, so an outsider's turn

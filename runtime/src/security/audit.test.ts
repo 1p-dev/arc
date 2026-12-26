@@ -2183,6 +2183,27 @@ description: test skill
         expectFinding: true,
       },
       {
+        name: "does not flag when top-level allowFrom includes a Discord snowflake id",
+        cfg: {
+          channels: {
+            discord: {
+              enabled: true,
+              token: "t",
+              allowFrom: ["387380367612706819"],
+              groupPolicy: "allowlist",
+              guilds: {
+                "123": {
+                  channels: {
+                    general: { allow: true },
+                  },
+                },
+              },
+            },
+          },
+        } as PlayerOneConfig,
+        expectFinding: false,
+      },
+      {
         name: "does not flag when dm.allowFrom includes a Discord snowflake id",
         cfg: {
           channels: {

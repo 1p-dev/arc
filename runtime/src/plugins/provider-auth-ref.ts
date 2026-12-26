@@ -131,7 +131,7 @@ async function promptEnvSecretRefForSetup(params: {
   };
   await params.prompter.note(
     params.copy?.envValidatedMessage?.(envVar) ??
-      `Validated environment variable ${envVar}. Player One will store a reference, not the key value.`,
+      `Validated environment variable ${envVar}. Arc will store a reference, not the key value.`,
     "Reference validated",
   );
   return { ref, resolvedValue };
@@ -225,7 +225,7 @@ async function promptProviderSecretRefForSetup(params: {
     });
     await params.prompter.note(
       params.copy?.providerValidatedMessage?.(selectedProvider, id, providerEntry.source) ??
-        `Validated ${providerEntry.source} reference ${selectedProvider}:${id}. Player One will store a reference, not the key value.`,
+        `Validated ${providerEntry.source} reference ${selectedProvider}:${id}. Arc will store a reference, not the key value.`,
       "Reference validated",
     );
     return { ref, resolvedValue };

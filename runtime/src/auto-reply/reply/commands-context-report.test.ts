@@ -89,4 +89,29 @@ describe("buildContextReply", () => {
     expect(result.text).toContain("Bootstrap max/total: 150,000 chars");
     expect(result.text).not.toContain("Bootstrap max/file: ? chars");
   });
+
+  it("returns a summary without host paths, sandbox state, or file/skill/tool names outside owner DMs", async () => {
+    const contactList = makeParams("/context list", false);
+    contactList.command.senderIsOwner = false;
+    const listReply = await buildContextReply(contactList);
+    expect(listReply.text).toContain("Context summary");
+    expect(listReply.text).not.toContain("/tmp/workspace");
+    expect(listReply.text).not.toContain("Sandbox:");
+    expect(listReply.text).not.toContain("AGENTS.md");
+    expect(listReply.text).not.toContain("Skills: checks");
+    expect(listReply.text).not.toContain("Tools: read");
+
+    const groupJson = makeParams("/context json", false);
+    groupJson.isGroup = true;
+    const jsonReply = await buildContextReply(groupJson);
+    const parsed = JSON.parse(jsonReply.text ?? "{}") as {
+      summary?: { skillCount?: number; toolCount?: number };
+      report?: unknown;
+    };
+    expect(parsed.report).toBeUndefined();
+    expect(parsed.summary?.skillCount).toBe(1);
+    expect(parsed.summary?.toolCount).toBe(1);
+    expect(jsonReply.text).not.toContain("/tmp/workspace");
+    expect(jsonReply.text).not.toContain("AGENTS.md");
+  });
 });

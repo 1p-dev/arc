@@ -10,6 +10,7 @@
 
 import { buildCronChatPost, type CronChatPostOutcome, type CronChatPostRun } from "../chat-delivery.js";
 import type { CronJob, CronRunOutcome } from "../types.js";
+import { isSettingsRefusal, settingsRefusalCount } from "./settings-retry.js";
 import type { CronServiceState } from "./state.js";
 
 type PostableRun = CronChatPostRun &
@@ -32,6 +33,10 @@ export function postRunToChat<T extends PostableRun>(state: CronServiceState, jo
       deliveryOutcome: "suppressed-other",
       deliveryError: "not posted: the task has no chat recorded",
     };
+  }
+  if (isSettingsRefusal(run) && settingsRefusalCount(job) > 0) {
+    // The chat was told at the first refusal in a row; the tries after it say nothing until one runs.
+    return { ...run, deliveryOutcome: "suppressed-other" };
   }
   const runAtMs = job.state.runningAtMs ?? state.deps.nowMs();
   const chatPost = buildCronChatPost({ job, run, runAtMs });

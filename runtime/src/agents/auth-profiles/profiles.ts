@@ -1,4 +1,5 @@
 import { carryForwardOperatorMetadata } from "../../canon/account-name.js";
+import { isOperatorDisableActive } from "../../canon/availability.js";
 import { type Deadline, deadlineSignal } from "../../infra/timeout.js";
 import { normalizeStringEntries } from "../../shared/string-normalization.js";
 import { normalizeSecretInput } from "../../utils/normalize-secret-input.js";
@@ -9,6 +10,7 @@ import {
   storeOAuthCredential,
 } from "../../vault/oauth-credentials.js";
 import { storeProviderVaultCredential } from "../../vault/provider-credentials.js";
+import { isLocalStandInApiKey } from "../model-auth-markers.js";
 import { normalizeProviderId, normalizeProviderIdForAuth } from "../provider-id.js";
 import type { RemovedAccountCause } from "../routing/removed-accounts.js";
 import type { YesSource } from "./account-yes.js";
@@ -198,7 +200,10 @@ function profileLabel(profileId: string, provider: string): string {
   return normalized.toLowerCase().startsWith(prefix) ? normalized.slice(prefix.length) : normalized;
 }
 
-/** Persist newly supplied provider material in the vault before writing its auth profile. */
+/**
+ * Persist newly supplied provider material in the vault before writing its auth profile. A local server's stand-in key
+ * is no secret and stays in the profile, where billing and routing recognize it as free.
+ */
 export async function upsertAuthProfileVaultBacked(params: {
   profileId: string;
   credential: AuthProfileCredential; // secret-scan-ok
@@ -220,7 +225,7 @@ export async function upsertAuthProfileVaultBacked(params: {
         },
       })
     ).credential;
-  } else if (credential.type === "api_key" && credential.key?.trim()) {
+  } else if (credential.type === "api_key" && credential.key?.trim() && !isLocalStandInApiKey(credential.key)) {
     const stored = await storeProviderVaultCredential({
       provider: credential.provider,
       label: profileLabel(params.profileId, credential.provider),
@@ -282,6 +287,8 @@ export type UpsertOAuthAccountProfileResult = {
    * that is already connected, not that the origin was replaced.
    */
   created: boolean;
+  /** True when a standing operator disable on this account was preserved. */
+  accountStayedOff?: boolean;
 };
 
 function optionalCredentialString(value: unknown): string | undefined {
@@ -335,6 +342,10 @@ export async function upsertOAuthAccountProfileVaultBacked(params: {
    * rebind an existing one -- and an existing account must keep its own name.
    */
   newProfileMetadata?: Record<string, string>;
+  /** Settles a row this write CREATES, its places say, inside the write: nothing reads the account before it is settled. */
+  settleCreated?: (store: AuthProfileStore, profileId: string) => void;
+  /** Preserve a standing operator disable on this account (used for non-operator sign-ins). */
+  preserveOperatorDisable?: boolean;
   agentDir?: string;
 }): Promise<UpsertOAuthAccountProfileResult> {
   const runtimeCredential = resolveInlineOAuthCredential(params.credential);
@@ -350,6 +361,7 @@ export async function upsertOAuthAccountProfileVaultBacked(params: {
   let selectedProfileId: string | undefined;
   let persistedCredential: OAuthCredential | undefined;
   let created = false;
+  let accountStayedOff = false;
 
   const updated = await updateAuthProfileStoreWithLock({
     agentDir: params.agentDir,
@@ -389,7 +401,15 @@ export async function upsertOAuthAccountProfileVaultBacked(params: {
         ).credential;
       }
 
-      applyAuthProfileUpdate(store, selectedProfileId, persistedCredential);
+      applyAuthProfileUpdate(
+        store,
+        selectedProfileId,
+        persistedCredential,
+        params.preserveOperatorDisable ? { preserveOperatorDisable: true } : undefined,
+      );
+      accountStayedOff =
+        params.preserveOperatorDisable === true &&
+        isOperatorDisableActive(store.operatorDisabled?.[selectedProfileId], Date.now());
       if (accountUpdate) {
         const accounts = readStoredAccounts(store);
         const currentAccount = params.replaceAccountMetadata
@@ -399,6 +419,9 @@ export async function upsertOAuthAccountProfileVaultBacked(params: {
           ...accounts,
           [selectedProfileId]: mergeStoredProviderAccount(currentAccount, accountUpdate),
         };
+      }
+      if (created) {
+        params.settleCreated?.(store, selectedProfileId);
       }
       return true;
     },
@@ -439,6 +462,7 @@ export async function upsertOAuthAccountProfileVaultBacked(params: {
     credential: persistedCredential,
     store: updated,
     created,
+    ...(accountStayedOff ? { accountStayedOff: true } : {}),
   };
 }
 
@@ -448,10 +472,16 @@ export async function upsertAuthProfileWithLock(params: {
   agentDir?: string;
   /** A NEW key's uses that can bill start off until the last step of adding confirms them (section 05). */
   holdBillingUses?: boolean;
+  /** Every use of a NEW key waits for the operator's answer, one that cannot bill included. */
+  holdEveryUse?: boolean;
   /** The add is the operator's own: a new key's uses it switches on carry their yes (account-yes.ts). */
   yes?: YesSource;
   /** Clear any operator-set ownerBilling on this profile (used when a non-operator replaces a key, A-1129-01). */
   clearOwnerBilling?: boolean;
+  /** Called on the locked store before the write; what it returns is called after it, before the save. */
+  aroundWrite?: (store: AuthProfileStore) => () => void;
+  /** Preserve a standing operator disable on this account (used for non-operator connects). */
+  preserveOperatorDisable?: boolean;
 }): Promise<AuthProfileStore | null> {
   return await upsertAuthProfileWithLockInternal(params);
 }
@@ -575,8 +605,11 @@ async function upsertAuthProfileWithLockInternal(params: {
   runtimeCredential?: ResolvedOAuthCredential; // secret-scan-ok: in-process runtime value
   agentDir?: string;
   holdBillingUses?: boolean;
+  holdEveryUse?: boolean;
   yes?: YesSource;
   clearOwnerBilling?: boolean;
+  aroundWrite?: (store: AuthProfileStore) => () => void;
+  preserveOperatorDisable?: boolean;
 }): Promise<AuthProfileStore | null> {
   const runtimeCredential = params.runtimeCredential ?? resolveInlineOAuthCredential(params.credential);
   return await updateAuthProfileStoreWithLock({
@@ -584,11 +617,15 @@ async function upsertAuthProfileWithLockInternal(params: {
     // Every upsert sets a credential, a rotation under the same Vault item included: the running gateway re-reads it.
     accountWrite: true,
     updater: (store) => {
+      const afterWrite = params.aroundWrite?.(store);
       applyAuthProfileUpdate(store, params.profileId, params.credential, {
         holdBillingUses: params.holdBillingUses,
+        ...(params.holdEveryUse ? { holdEveryUse: true } : {}),
         ...(params.yes ? { yes: params.yes } : {}),
         ...(params.clearOwnerBilling ? { clearOwnerBilling: true } : {}),
+        ...(params.preserveOperatorDisable ? { preserveOperatorDisable: true } : {}),
       });
+      afterWrite?.();
       return true;
     },
     onSavedSync: (savedStore) => {
@@ -630,7 +667,7 @@ async function upsertAuthProfileWithLockInternal(params: {
 function placeNewApiKey(
   store: AuthProfileStore,
   profileId: string,
-  options?: { holdBillingUses?: boolean; yes?: YesSource },
+  options?: { holdBillingUses?: boolean; holdEveryUse?: boolean; yes?: YesSource },
 ): void {
   const credential = store.profiles[profileId]; // secret-scan-ok: credential shape only
   if (credential?.type !== "api_key") {
@@ -640,6 +677,7 @@ function placeNewApiKey(
     store,
     profileId,
     holdBillingUses: options?.holdBillingUses,
+    ...(options?.holdEveryUse ? { holdEveryUse: true } : {}),
     ...(options?.yes ? { yes: options.yes } : {}),
   });
 }
@@ -682,7 +720,13 @@ function applyAuthProfileUpdate(
   store: AuthProfileStore,
   profileId: string,
   credential: AuthProfileCredential, // secret-scan-ok: credential shape only
-  options?: { holdBillingUses?: boolean; yes?: YesSource; clearOwnerBilling?: boolean },
+  options?: {
+    holdBillingUses?: boolean;
+    holdEveryUse?: boolean;
+    yes?: YesSource;
+    clearOwnerBilling?: boolean;
+    preserveOperatorDisable?: boolean;
+  },
 ): void {
   const isNew = !(profileId in store.profiles);
   store.profiles[profileId] = carryForwardOperatorMetadata(
@@ -705,11 +749,10 @@ function applyAuthProfileUpdate(
   }
   // A deliberate reconnect lifts the operator's removal of this slot.
   delete store.externalCliRemoved?.[profileId];
-  // ...and their disable of it (ruling 21: "explicitly reconnecting a
-  // disabled account will lift the disable"). The automatic paths -- refresh
-  // bootstrap and external CLI sync -- write profiles directly and never
-  // reach this seam, so only a deliberate reconnect lifts either.
-  delete store.operatorDisabled?.[profileId];
+  // An operator reconnect lifts a standing disable (ruling 21); when preserveOperatorDisable is set, it stays in place.
+  if (!options?.preserveOperatorDisable) {
+    delete store.operatorDisabled?.[profileId];
+  }
   clearTransientProfileFailureState(store, profileId);
 }
 
@@ -1308,12 +1351,13 @@ export async function deleteAuthProfile(params: {
    */
   withDerivedCount?: number;
   /**
-   * What happens after the delete to the routing chains, harness agents' models and pools' account order that name
-   * the account: `clean` (the default) takes the entries out, as every removal does; `report` leaves them in place and
-   * only logs a warning naming what would have changed. `report` is for a caller that refused while anything named the
-   * account (`forgetSignInHome`, D-1221: never move anything silently), so a reference that appeared after its check
-   * stays visible, and dangling: an `@account` entry whose account is gone is dropped at compile (`account_removed`)
-   * and pins an empty account list at a harness start, never another account.
+   * What happens after the delete to what still names the account. Either way routing rules, lists and the default
+   * chain keep their entries: a route that starts with the account stops and says so, and a later entry is skipped.
+   * `clean` (the default) takes the account out of the pools, the harnesses' own account lists and the migration
+   * redirects, and out of a harness agent's allowed models while another entry stays; the agent's chosen model is
+   * kept. `report` changes none of these and only logs a warning naming each place. It is for a caller that refused
+   * while anything named the account (`forgetSignInHome`, D-1221: never move anything silently), so a reference that
+   * appeared after its check stays visible.
    */
   afterwards?: "clean" | "report";
   /**
@@ -1326,6 +1370,7 @@ export async function deleteAuthProfile(params: {
   let deleted: DeletedAuthProfile | null = null;
   let unconfirmed: string[] | undefined;
   let derivedRemoved: string[] = [];
+  const removedVirtualRefs: Record<string, { adapter: string; connectionProfileId: string; ref: string }> = {};
   const updated = await updateAuthProfileStoreWithLock({
     agentDir: params.agentDir,
     updater: (store) => {
@@ -1339,7 +1384,22 @@ export async function deleteAuthProfile(params: {
         unconfirmed = derived;
         return false;
       }
+      if (isVirtualAccountCredential(credential)) {
+        removedVirtualRefs[params.profileId] = {
+          adapter: credential.via.adapter,
+          connectionProfileId: credential.via.connectionProfileId,
+          ref: credential.via.ref,
+        };
+      }
       for (const profileId of derived) {
+        const derivedCred = store.profiles[profileId];
+        if (isVirtualAccountCredential(derivedCred)) {
+          removedVirtualRefs[profileId] = {
+            adapter: derivedCred.via.adapter,
+            connectionProfileId: derivedCred.via.connectionProfileId,
+            ref: derivedCred.via.ref,
+          };
+        }
         delete store.profiles[profileId];
       }
       derivedRemoved = derived;
@@ -1384,8 +1444,8 @@ export async function deleteAuthProfile(params: {
   if (!deleted) {
     return { status: "not_found" };
   }
-  // Outside the store's lock: routing entries naming the removed accounts go too (Use in Arc, T-1206). Never throws.
-  await recordRemoval([params.profileId, ...derivedRemoved], params.removedBy ?? "operator");
+  // Outside the store's lock: the record, then what names the removed accounts (`afterwards`). Never throws.
+  await recordRemoval([params.profileId, ...derivedRemoved], params.removedBy ?? "operator", removedVirtualRefs);
   if (params.afterwards === "report") {
     await reportReferencesAfterRemoval([params.profileId, ...derivedRemoved]);
   } else {
@@ -1393,6 +1453,8 @@ export async function deleteAuthProfile(params: {
   }
   return { status: "deleted", profile: deleted };
 }
+
+type RemovedVirtualRefInfo = { adapter: string; connectionProfileId: string; ref: string };
 
 /**
  * The `report` side of a removal: nothing is rewritten; a warning names each place that still names a removed account
@@ -1420,19 +1482,54 @@ async function reportReferencesAfterRemoval(profileIds: readonly string[]): Prom
  * whatever a caller chooses instead), so every later step and every turn sees them as removed, not just missing. Never
  * throws: an unrecorded removal reads as "not known to be removed", today's behaviour.
  */
-async function recordRemoval(profileIds: readonly string[], removedBy: RemovedAccountCause | false): Promise<void> {
+async function recordRemoval(
+  profileIds: readonly string[],
+  removedBy: RemovedAccountCause | false,
+  removedVirtualRefs?: Readonly<Record<string, RemovedVirtualRefInfo>>,
+): Promise<void> {
   if (!removedBy || profileIds.length === 0) {
     return;
   }
   try {
-    const { recordRemovedAccounts } = await import("../routing/removed-accounts.js");
-    recordRemovedAccounts(profileIds, removedBy);
+    const { promotePendingRouterDropsForConnection, recordRemovedAccounts, routerAccountIdentityHash } =
+      await import("../routing/removed-accounts.js");
+    let identities: Record<string, string> | undefined;
+    if (removedVirtualRefs && Object.keys(removedVirtualRefs).length > 0) {
+      try {
+        const [{ getProvider }, { normalizeRouterUpstreamRootUrl }] = await Promise.all([
+          import("../providers/store.js"),
+          import("../../gateway/router-panel/config.js"),
+        ]);
+        const built: Record<string, string> = {};
+        for (const [profileId, info] of Object.entries(removedVirtualRefs)) {
+          const colon = info.connectionProfileId.indexOf(":");
+          const connProviderId = colon > 0 ? info.connectionProfileId.slice(0, colon) : info.adapter;
+          const providerRow = getProvider(connProviderId) ?? getProvider(info.adapter);
+          const routerRoot = normalizeRouterUpstreamRootUrl(providerRow?.baseUrl);
+          const hash = routerAccountIdentityHash(routerRoot, info.ref);
+          if (hash) {
+            built[profileId] = hash;
+          }
+        }
+        if (Object.keys(built).length > 0) {
+          identities = built;
+        }
+      } catch {
+        // Without a readable provider root, the removal is recorded without an identity and fails closed on reconnect.
+      }
+    }
+    recordRemovedAccounts(profileIds, removedBy, undefined, identities);
+    // Whoever removed it, a router connection among these takes the accounts still waiting on it along. Removing one
+    // account behind a router settles nothing: that router still answers.
+    for (const profileId of profileIds) {
+      promotePendingRouterDropsForConnection(profileId);
+    }
   } catch {
     // See above.
   }
 }
 
-/** Routing rules, lists and the default chain lose their `@profile` entries for removed accounts (T-1206). */
+/** The `clean` side of a removal (`afterwards`): routing rules, lists and the default chain keep their entries. */
 async function cleanRoutingAfterRemoval(profileIds: readonly string[]): Promise<void> {
   if (profileIds.length === 0) {
     return;
@@ -1443,7 +1540,7 @@ async function cleanRoutingAfterRemoval(profileIds: readonly string[]): Promise<
   } catch {
     // The cleanup logs its own failures; compile already drops the dead entries as `account_removed`.
   }
-  // Harness agents' allowed and chosen models lose their entries for the removed accounts too.
+  // Harness agents' allowed models lose their entries for the removed accounts while another entry stays.
   try {
     const { cleanHarnessModelsAfterAccountsRemoved } = await import("../routing/removed-account-harness-models.js");
     await cleanHarnessModelsAfterAccountsRemoved(profileIds);
@@ -1486,6 +1583,7 @@ export async function deleteAuthProfilesForProvider(params: {
   const removed: string[] = [];
   // Router-derived accounts share the connection's key: no Vault item of their own (router full integration, S3).
   const derived: string[] = [];
+  const removedVirtualRefs: Record<string, RemovedVirtualRefInfo> = {};
   const updated = await updateAuthProfileStoreWithLock({
     agentDir: params.agentDir,
     updater: (store) => {
@@ -1535,6 +1633,11 @@ export async function deleteAuthProfilesForProvider(params: {
       if (removedConnectionIds.size > 0) {
         for (const [profileId, cred] of Object.entries(store.profiles)) {
           if (isVirtualAccountCredential(cred) && removedConnectionIds.has(cred.via.connectionProfileId)) {
+            removedVirtualRefs[profileId] = {
+              adapter: cred.via.adapter,
+              connectionProfileId: cred.via.connectionProfileId,
+              ref: cred.via.ref,
+            };
             derived.push(profileId);
             delete store.profiles[profileId];
             removed.push(profileId);
@@ -1593,7 +1696,7 @@ export async function deleteAuthProfilesForProvider(params: {
   if (!updated) {
     return { status: "store_unavailable" };
   }
-  await recordRemoval(removed, "provider-disconnect");
+  await recordRemoval(removed, "provider-disconnect", removedVirtualRefs);
   await cleanRoutingAfterRemoval(removed);
   return { status: "updated", removedProfiles: removed, derivedProfiles: derived };
 }

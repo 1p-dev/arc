@@ -37,6 +37,18 @@ describe("the owner-list audit", () => {
     ]);
   });
 
+  it("warns about entries for a channel no owner can write from", () => {
+    const cfg = { commands: { ownerAllowFrom: ["telegram:1000001", "irc:someone"] } } as PlayerOneConfig;
+    const findings = collectOwnerAllowFromFindings({
+      cfg,
+      enabledChannels: ["telegram", "irc"],
+      channelOf: (prefix) => prefix,
+      env: quietEnv(),
+    });
+    expect(findings.map((f) => f.checkId)).toEqual(["commands.ownerAllowFrom.channelHasNoOwner"]);
+    expect(findings[0]?.detail).toContain("irc");
+  });
+
   it("warns about unprefixed entries when more than one messaging channel is configured", () => {
     const cfg = { channels: { telegram: TELEGRAM, discord: DISCORD }, commands: { ownerAllowFrom: ["1000001"] } };
     expect(ids(cfg, ["telegram", "discord"])).toEqual(["commands.ownerAllowFrom.unprefixed"]);

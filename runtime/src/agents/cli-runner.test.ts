@@ -16,6 +16,9 @@ import { makeAbortReason } from "./abort-reason.js";
 import type { EmbeddedContextFile } from "./pi-embedded-helpers.js";
 import type { WorkspaceBootstrapFile } from "./workspace.js";
 
+/** The owner's own turn: a command-line model may run for it. */
+const OWNER_TURN = { origin: { origin: "operator" as const, passedOn: false } };
+
 let runCliAgent: typeof import("./cli-runner.js").runCliAgent;
 let resolveCliNoOutputTimeoutMs: typeof import("./cli-runner/helpers.js").resolveCliNoOutputTimeoutMs;
 
@@ -122,6 +125,7 @@ describe("runCliAgent with process supervisor", () => {
     );
 
     const result = await runCliAgent({
+      turn: OWNER_TURN,
       sessionId: "s1",
       sessionFile: "/tmp/session.jsonl",
       workspaceDir: "/tmp",
@@ -171,6 +175,7 @@ describe("runCliAgent with process supervisor", () => {
       );
       try {
         await runCliAgent({
+          turn: OWNER_TURN,
           sessionId: "s1",
           sessionFile: "/tmp/session.jsonl",
           workspaceDir: "/tmp",
@@ -232,6 +237,7 @@ describe("runCliAgent with process supervisor", () => {
       supervisorSpawnMock.mockResolvedValueOnce(exitOk());
       await withPackages([acmePackage], async () => {
         await runCliAgent({
+          turn: OWNER_TURN,
           sessionId: "s1",
           sessionFile: "/tmp/session.jsonl",
           workspaceDir: "/tmp",
@@ -254,6 +260,7 @@ describe("runCliAgent with process supervisor", () => {
       supervisorSpawnMock.mockResolvedValueOnce(exitOk());
       await withPackages([acmePackage], async () => {
         await runCliAgent({
+          turn: OWNER_TURN,
           sessionId: "s1",
           sessionFile: "/tmp/session.jsonl",
           workspaceDir: "/tmp",
@@ -276,6 +283,7 @@ describe("runCliAgent with process supervisor", () => {
       supervisorSpawnMock.mockResolvedValueOnce(exitOk());
       await withPackages([], async () => {
         await runCliAgent({
+          turn: OWNER_TURN,
           sessionId: "s1",
           sessionFile: "/tmp/session.jsonl",
           workspaceDir: "/tmp",
@@ -308,6 +316,7 @@ describe("runCliAgent with process supervisor", () => {
       supervisorSpawnMock.mockResolvedValueOnce(exitOk());
       await withPackages([acmePackage], async () => {
         await runCliAgent({
+          turn: OWNER_TURN,
           sessionId: "s1",
           sessionKey: "agent:main:subagent:operator-retry",
           sessionFile: "/tmp/session.jsonl",
@@ -331,6 +340,7 @@ describe("runCliAgent with process supervisor", () => {
       supervisorSpawnMock.mockResolvedValueOnce(exitOk());
       await withPackages([acmePackage], async () => {
         await runCliAgent({
+          turn: OWNER_TURN,
           sessionId: "s1",
           sessionFile: "/tmp/session.jsonl",
           workspaceDir: "/tmp",
@@ -376,6 +386,7 @@ describe("runCliAgent with process supervisor", () => {
     });
 
     await runCliAgent({
+      turn: OWNER_TURN,
       sessionId: "s1",
       sessionFile: "/tmp/session.jsonl",
       workspaceDir: "/tmp",
@@ -422,6 +433,7 @@ describe("runCliAgent with process supervisor", () => {
 
     await expect(
       runCliAgent({
+        turn: OWNER_TURN,
         sessionId: "s1",
         sessionFile: "/tmp/session.jsonl",
         workspaceDir: "/tmp",
@@ -451,6 +463,7 @@ describe("runCliAgent with process supervisor", () => {
 
     await expect(
       runCliAgent({
+        turn: OWNER_TURN,
         sessionId: "s1",
         sessionKey: "agent:main:main",
         sessionFile: "/tmp/session.jsonl",
@@ -492,6 +505,7 @@ describe("runCliAgent with process supervisor", () => {
 
     await expect(
       runCliAgent({
+        turn: OWNER_TURN,
         sessionId: "s1",
         sessionFile: "/tmp/session.jsonl",
         workspaceDir: "/tmp",
@@ -537,6 +551,7 @@ describe("runCliAgent with process supervisor", () => {
     const reason = makeAbortReason("candidate_timeout", "test candidate bound");
 
     const run = runCliAgent({
+      turn: OWNER_TURN,
       sessionId: "s1",
       sessionFile: "/tmp/session.jsonl",
       workspaceDir: "/tmp",
@@ -571,6 +586,7 @@ describe("runCliAgent with process supervisor", () => {
       wait: vi.fn(async () => await firstExit.promise),
     });
     const firstRun = runCliAgent({
+      turn: OWNER_TURN,
       sessionId: "s1",
       sessionFile: "/tmp/session.jsonl",
       workspaceDir: "/tmp",
@@ -585,6 +601,7 @@ describe("runCliAgent with process supervisor", () => {
     const controller = new AbortController();
     const reason = makeAbortReason("candidate_timeout", "queued candidate bound");
     const secondRun = runCliAgent({
+      turn: OWNER_TURN,
       sessionId: "s2",
       sessionFile: "/tmp/session.jsonl",
       workspaceDir: "/tmp",
@@ -658,6 +675,7 @@ describe("runCliAgent with process supervisor", () => {
 
     await expect(
       runCliAgent({
+        turn: OWNER_TURN,
         sessionId: "s1",
         sessionKey: "agent:main:subagent:retry",
         sessionFile: "/tmp/session.jsonl",
@@ -701,6 +719,7 @@ describe("runCliAgent with process supervisor", () => {
 
     try {
       await runCliAgent({
+        turn: OWNER_TURN,
         sessionId: "s1",
         sessionKey: "agent:main:subagent:missing-workspace",
         sessionFile: "/tmp/session.jsonl",

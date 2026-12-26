@@ -1,6 +1,9 @@
 // Public usage fetch helpers for provider plugins.
 
 export type {
+  ProviderLimitReset,
+  ProviderLimitResetOutcome,
+  ProviderLimitResets,
   ProviderUsageAccountStatus,
   ProviderUsageBalance,
   ProviderUsageExternalCooldown,
@@ -27,6 +30,23 @@ export {
   parseFiniteNumber,
   resolveUsageRetryAt,
 } from "../infra/provider-usage.fetch.shared.js";
+export {
+  fillLimitResetCall,
+  getProviderLimitResets,
+  limitResetOutcomeReader,
+  type FilledLimitResetCall,
+  type ProviderLimitResetCall,
+  type ProviderLimitResetSupport,
+} from "../infra/provider-usage.limit-reset-support.js";
+export {
+  addCodexResetDetails,
+  MAX_LISTED_RESETS,
+  readLimitResetCount,
+  readLimitResetId,
+  readLimitResetLabel,
+  readLimitResetTime,
+  soonestExpiryFirst,
+} from "../infra/provider-usage.limit-resets.js";
 export {
   parseClaudeUsagePayload,
   parseCodexUsagePayload,

@@ -58,7 +58,9 @@ async function callNotes(
       result = { ok, data };
     },
   });
-  if (!result) throw new Error("skills.notes did not respond");
+  if (!result) {
+    throw new Error("skills.notes did not respond");
+  }
   return result;
 }
 
@@ -72,8 +74,11 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  if (previousHome === undefined) delete process.env.PLAYER_ONE_HOME;
-  else process.env.PLAYER_ONE_HOME = previousHome;
+  if (previousHome === undefined) {
+    delete process.env.PLAYER_ONE_HOME;
+  } else {
+    process.env.PLAYER_ONE_HOME = previousHome;
+  }
   rmSync(home, { recursive: true, force: true });
 });
 

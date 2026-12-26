@@ -191,7 +191,7 @@ describe("session_operator_last: per-person participation, fallback adoption, an
       respond: softwareMarkRead,
       client: softwareClient,
     } as never);
-    expect(softwareMarkRead).toHaveBeenCalledWith(true, { count: 0 });
+    expect(softwareMarkRead).toHaveBeenCalledWith(false, expect.objectContaining({ error: "owner_only" }));
 
     // Remove the __owner__ row so Alice's list reflects only her explicit writes below.
     getPlayerOneDb().prepare("DELETE FROM session_operator_last WHERE operator_id = ?").run(OWNER_FALLBACK_OPERATOR_ID);

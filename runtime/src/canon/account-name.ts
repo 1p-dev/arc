@@ -98,6 +98,12 @@ export function withAuthProfileDisplayName(
  */
 export const OPERATOR_AUTHORED_METADATA_KEYS = ["displayName", ACCOUNT_PLAN_METADATA_KEY] as const;
 
+/** A print of the address a router connection addressed by the config had last (`agents/auth-profiles/router-moved.ts`). */
+export const ROUTER_CONFIG_ADDRESS_PRINT_KEY = "routerConfigAddressPrint";
+
+/** What a credential replacement carries over: a new key says nothing of the operator's fields or the noted address. */
+const CARRIED_METADATA_KEYS = [...OPERATOR_AUTHORED_METADATA_KEYS, ROUTER_CONFIG_ADDRESS_PRINT_KEY] as const;
+
 export function carryForwardOperatorMetadata(
   previous: AuthProfileCredential | undefined, // secret-scan-ok: credential shape only
   next: AuthProfileCredential, // secret-scan-ok: credential shape only
@@ -106,7 +112,7 @@ export function carryForwardOperatorMetadata(
     return next;
   }
   const carried: Record<string, string> = {};
-  for (const key of OPERATOR_AUTHORED_METADATA_KEYS) {
+  for (const key of CARRIED_METADATA_KEYS) {
     const value = previous.metadata?.[key];
     // A writer that states the key wins; only an absent one is filled in.
     if (typeof value === "string" && value.trim() && next.metadata?.[key] === undefined) {

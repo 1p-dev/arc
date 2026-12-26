@@ -1,5 +1,12 @@
-import { eligibleHarnessesForEntry } from "../../agents/agent-harness/session-target-decision.js";
+import { withOwnSignInCheck } from "../../acp/control-plane/own-sign-in-check.js";
+import { isHarnessAgent } from "../../agents/agent-harness/execution-kind.js";
+import { withPlainStart } from "../../agents/agent-harness/plain-start.js";
+import {
+  eligibleHarnessesForEntry,
+  startRuleNamingHarness,
+} from "../../agents/agent-harness/session-target-decision.js";
 import { withAuthProfileStoreReadScope } from "../../agents/auth-profiles/store.js";
+import type { ModelCatalogEntry } from "../../agents/model-catalog.js";
 import { modelKey } from "../../agents/model-key.js";
 import { splitTrailingAuthProfile } from "../../agents/model-ref-profile.js";
 import { jobAccount, modelRefFor, parseModelRef, resolveDefaultModelForAgent } from "../../agents/model-selection.js";
@@ -11,6 +18,7 @@ import { describeDefaultRules } from "../../agents/routing/needs.js";
 import { ROUTING_PREDICATE_PROVIDERS, type RoutingContext } from "../../agents/routing/providers.js";
 import { MODEL_ROLES } from "../../agents/routing/roles.js";
 import { buildRouteDecisionFromRoute } from "../../agents/routing/route-decision.js";
+import { readRouterNameCheck } from "../../agents/routing/router-name-entries.js";
 import {
   formatRoutePrimaryEntry,
   primeRouterCatalog,
@@ -34,12 +42,16 @@ import {
 } from "../../agents/routing/store.js";
 import { commitRoutingTable } from "../../agents/routing/table-commit.js";
 import { resolveAttemptThinking } from "../../agents/thinking-resolution.js";
+import { resolveOperatorDeviceDenial } from "../../agents/tools/policy/operator-devices.js";
+import { isHeldRunOwnerTurn } from "../../agents/turn-origin.js";
 import { splitTrailingThinkingLevel } from "../../canon/chain-entry.js";
 import { describeTraceReason } from "../../canon/displacement.js";
 import { type PlayerOneConfig, loadConfig } from "../../config/config.js";
 import { SessionRoutingOverrideSchema } from "../../config/zod-schema.model-routing.js";
 import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
+import { chatRowHasStarted } from "../../sessions/chat-started.js";
 import { previewSessionModelPin } from "../../sessions/reconcile-model-pin.js";
+import { damagedChatOf } from "../damaged-chat-refusal.js";
 import { isPlatformCallerOwnedSessionKey } from "../platform-caller-session.js";
 import { PLATFORM_CALLER_OWN_SESSION_READ_REFUSAL_MESSAGE, platformCallerManageWsError } from "../platform-caller.js";
 import {
@@ -61,7 +73,7 @@ import {
   validateRoutingTestParams,
 } from "../protocol/index.js";
 import { loadSessionEntry } from "../session-utils.lookup.js";
-import { isOperatorCaller } from "./agent-config-writer.js";
+import { isInternalLoopbackToolCaller, isOperatorCaller, isOwnerOperatorCaller } from "./agent-config-writer.js";
 import {
   describeRoutingTestPools,
   withNamedProject,
@@ -166,6 +178,70 @@ export function jobSimulationContext(params: {
   return chat ? { ...job, account: chat.account, attended: job.attended ?? chat.attended } : job;
 }
 
+/** What `routing.test` says of the route one context gets: the route itself, what chose it, its levels and its skips. */
+function simulateRoute(cfg: PlayerOneConfig, routingContext: RoutingContext, catalog: ModelCatalogEntry[] | undefined) {
+  const route = resolveRoute({ cfg, context: routingContext });
+  // The effective thinking level of every chain entry, primary first,
+  // from the same ladder every attempt runs (agents/thinking-resolution.ts)
+  // with no chat-level input: a chat's own level would win over each row.
+  // Simulation therefore proves effort, not only the chain.
+  // One accounts store for every row's effort, however long the chain (whole-scan audit, row 3).
+  const primaryEntry = formatRoutePrimaryEntry(route);
+  const effort = withAuthProfileStoreReadScope(() =>
+    [...(primaryEntry ? [primaryEntry] : []), ...route.fallbacks].flatMap((raw) => {
+      const bareRaw = splitTrailingAuthProfile(splitTrailingThinkingLevel(raw).ref).model;
+      const ref = parseModelRef(bareRaw, undefined, cfg);
+      if (!ref) {
+        return [];
+      }
+      const resolved = resolveAttemptThinking({
+        cfg,
+        provider: ref.provider,
+        model: ref.model,
+        catalog,
+        route,
+        agentId: routingContext.agentId,
+      });
+      return [
+        {
+          model: raw,
+          level: resolved.level,
+          source: resolved.source,
+          ...(resolved.ruleId ? { ruleId: resolved.ruleId } : {}),
+          ...(resolved.requested ? { requested: resolved.requested } : {}),
+        },
+      ];
+    }),
+  );
+  // What was passed over and why, in words: a row the router left out of
+  // the chain (ignored, not connected, kept out of automatic use...), so a
+  // simulation says what a call would skip, not only what it would use.
+  const passedOver = (route.dropped ?? []).map((row) => ({
+    ref: row.ref,
+    reason: row.reason,
+    why: describeTraceReason(row.reason),
+  }));
+  const primaryEffort = effort[0]?.level;
+  const primaryCatalogLabel =
+    route.source !== "none"
+      ? catalog?.find((item) => item.provider === route.primary.provider && item.id === route.primary.model)?.name
+      : undefined;
+  const routeDecision = buildRouteDecisionFromRoute({
+    route,
+    rules: readRoutingTable().rules,
+    modelLabel: primaryCatalogLabel,
+    effort: primaryEffort,
+  });
+  return {
+    route,
+    // What chose the route's model, for the chat's model chip (agents/routing/chosen-by.ts).
+    chosenBy: routeModelChosenBy(route, readRoutingTable().rules) ?? null,
+    ...(routeDecision ? { routeDecision } : {}),
+    effort,
+    passedOver,
+  };
+}
+
 export const routingHandlers: GatewayRequestHandlers = {
   "routing.get": async ({ params, respond }) => {
     if (!validateRoutingGetParams(params)) {
@@ -195,7 +271,7 @@ export const routingHandlers: GatewayRequestHandlers = {
         notRoutableModels: [...notRoutableModels].toSorted(),
         // The chat models the operator allowed one by one: used automatically although their account is kept out.
         allowedModels: [...readAllowedModelKeys("chat")].toSorted(),
-        diagnostics: diagnoseRoutingTable(table, notRoutableModels),
+        diagnostics: diagnoseRoutingTable(table, notRoutableModels, readRouterNameCheck()),
         // The valid role vocabulary, inline. Callers that cannot reach
         // `routing.providers` (the agent-facing `routing` tool exposes no such
         // action) still need to know what a role may be before writing one.
@@ -231,7 +307,7 @@ export const routingHandlers: GatewayRequestHandlers = {
         undefined,
         errorShape(
           ErrorCodes.INVALID_REQUEST,
-          "only the operator turns on letting agents ask to use models outside routing, on Agent Models; an agent can only turn it off",
+          "only the operator turns on letting agents ask to use models outside routing, on Routing & Models → Chat & Rules; an agent can only turn it off",
           { details: { reason: "operator_only" } },
         ),
       );
@@ -245,7 +321,7 @@ export const routingHandlers: GatewayRequestHandlers = {
     }
   },
 
-  "routing.set": async ({ params, respond }) => {
+  "routing.set": async ({ params, respond, client }) => {
     if (!validateRoutingSetParams(params)) {
       respond(
         false,
@@ -258,7 +334,9 @@ export const routingHandlers: GatewayRequestHandlers = {
       return;
     }
     try {
-      const committed = commitRoutingTable((params as { table: unknown }).table);
+      const committed = commitRoutingTable((params as { table: unknown }).table, {
+        byOperator: isOperatorCaller(client),
+      });
       if (committed.ok) {
         respond(true, { ok: true, diagnostics: committed.diagnostics }, undefined);
       } else if (committed.reason === "invalid") {
@@ -266,6 +344,12 @@ export const routingHandlers: GatewayRequestHandlers = {
           false,
           undefined,
           errorShape(ErrorCodes.INVALID_REQUEST, `invalid routing table: ${committed.message}`),
+        );
+      } else if (committed.reason === "agent-named-account") {
+        respond(
+          false,
+          undefined,
+          errorShape(ErrorCodes.INVALID_REQUEST, committed.message, { details: { reason: "operator_only" } }),
         );
       } else {
         respond(
@@ -416,6 +500,7 @@ export const routingHandlers: GatewayRequestHandlers = {
       const chatSessionKey = typeof rawContext?.chatSessionKey === "string" ? rawContext.chatSessionKey.trim() : "";
       // The canonical key, as the turn reads it; its agent is the chat's, whatever the caller names.
       const chat = chatSessionKey ? loadSessionEntry(chatSessionKey) : undefined;
+      const settingsDamaged = chat ? damagedChatOf(chat) : undefined;
       const simulated = sanitizeContext(rawContext);
       // The chat's own project wins; the project the caller names serves only a chat with no stored row (a blank
       // new chat), which the runtime cannot read a project from.
@@ -441,49 +526,16 @@ export const routingHandlers: GatewayRequestHandlers = {
         respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, simulatedPool.error));
         return;
       }
-      const routingContext = simulatedPool.context;
-      const route = resolveRoute({ cfg, context: routingContext });
-      // The effective thinking level of every chain entry, primary first,
-      // from the same ladder every attempt runs (agents/thinking-resolution.ts)
-      // with no chat-level input: a chat's own level would win over each row.
-      // Simulation therefore proves effort, not only the chain.
+      // A chat that hasn't started is answered with the model it will start on, which can be one set to a harness.
+      const { agentId, projectId } = simulatedPool.context;
+      const placeOpenRuleId =
+        chatSessionKey && agentId && !chatRowHasStarted(chat?.entry) && !isHarnessAgent(agentId)
+          ? startRuleNamingHarness({ agentId, ...(projectId ? { projectId } : {}), table: readRoutingTable() })
+          : undefined;
+      const routingContext = { ...simulatedPool.context, ...(placeOpenRuleId ? { placeOpenRuleId } : {}) };
       const catalog = await context?.loadGatewayModelCatalog?.();
-      // One accounts store for every row's effort, however long the chain (whole-scan audit, row 3).
-      const primaryEntry = formatRoutePrimaryEntry(route);
-      const effort = withAuthProfileStoreReadScope(() =>
-        [...(primaryEntry ? [primaryEntry] : []), ...route.fallbacks].flatMap((raw) => {
-          const bareRaw = splitTrailingAuthProfile(splitTrailingThinkingLevel(raw).ref).model;
-          const ref = parseModelRef(bareRaw, undefined, cfg);
-          if (!ref) {
-            return [];
-          }
-          const resolved = resolveAttemptThinking({
-            cfg,
-            provider: ref.provider,
-            model: ref.model,
-            catalog,
-            route,
-            agentId: routingContext.agentId,
-          });
-          return [
-            {
-              model: raw,
-              level: resolved.level,
-              source: resolved.source,
-              ...(resolved.ruleId ? { ruleId: resolved.ruleId } : {}),
-              ...(resolved.requested ? { requested: resolved.requested } : {}),
-            },
-          ];
-        }),
-      );
-      // What was passed over and why, in words: a row the router left out of
-      // the chain (ignored, not connected, kept out of automatic use...), so a
-      // simulation says what a call would skip, not only what it would use.
-      const passedOver = (route.dropped ?? []).map((row) => ({
-        ref: row.ref,
-        reason: row.reason,
-        why: describeTraceReason(row.reason),
-      }));
+      const simulation = simulateRoute(cfg, routingContext, catalog);
+      const { route } = simulation;
       // A chat with a stored pin runs that pin, not the route: what its next turn would run it as, after the same
       // migrated and superseded redirects the turn applies first, read from a copy (nothing is written). `route`
       // above stays the router's own answer.
@@ -496,25 +548,15 @@ export const routingHandlers: GatewayRequestHandlers = {
             chosenBy: sessionModelChosenBy(pinPreview.entry) ?? null,
           }
         : undefined;
-      const primaryEffort = effort[0]?.level;
-      const primaryCatalogLabel =
-        route.source !== "none"
-          ? catalog?.find((item) => item.provider === route.primary.provider && item.id === route.primary.model)?.name
-          : undefined;
-      const routeDecision = buildRouteDecisionFromRoute({
-        route,
-        rules: readRoutingTable().rules,
-        modelLabel: primaryCatalogLabel,
-        effort: primaryEffort,
-      });
       respond(
         true,
         {
-          route,
-          // What chose the route's model, for the chat's model chip (agents/routing/chosen-by.ts).
-          chosenBy: routeModelChosenBy(route, readRoutingTable().rules) ?? null,
+          ...simulation,
+          // The same with Arc picked for the new chat: its models set to a coding harness are left out there.
+          ...(placeOpenRuleId ? { onArc: simulateRoute(cfg, simulatedPool.context, catalog) } : {}),
+          // The chat doesn't run while its stored settings can't be read, so no route here is what it would get.
+          ...(settingsDamaged ? { settingsDamaged } : {}),
           ...(pin ? { pin } : {}),
-          ...(routeDecision ? { routeDecision } : {}),
           // The pool in force and why, the chat's own pool, and its project's policy, from the one resolution above
           // (agents/routing/active-pool.ts) so the chooser never recomputes the hierarchy.
           ...describeRoutingTestPools({
@@ -523,8 +565,6 @@ export const routingHandlers: GatewayRequestHandlers = {
             chatEntry: chat?.entry,
             ...(simulatedPool.applied ? { simulatedPoolApplied: true } : {}),
           }),
-          effort,
-          passedOver,
           // A job by need: where its model came from, as resolveModelForJob names it (`session-model` when the
           // account had nothing for the need, which `fellBack` says), and why there is none when there is none.
           ...(route.needPick ? { needSource: route.needPick.source } : {}),
@@ -691,13 +731,31 @@ export const routingHandlers: GatewayRequestHandlers = {
       );
       return;
     }
-    if (!isOperatorCaller(client)) {
+    const p = params as {
+      entry?: string;
+      agentId?: string;
+      projectId?: string;
+      poolId?: string;
+      requestedFrom?: string;
+      requestedRunId?: string;
+    };
+    const isAuthorizedLoopbackOwner =
+      isInternalLoopbackToolCaller(client) &&
+      typeof p.requestedFrom === "string" &&
+      typeof p.requestedRunId === "string" &&
+      isHeldRunOwnerTurn(p.requestedRunId, p.requestedFrom) &&
+      resolveOperatorDeviceDenial({
+        sessionKey: p.requestedFrom,
+        runId: p.requestedRunId,
+        turnAct: true,
+      }) === undefined;
+    if (!isOperatorCaller(client) && !isAuthorizedLoopbackOwner) {
       respond(
         false,
         undefined,
         errorShape(
           ErrorCodes.INVALID_REQUEST,
-          "routing.eligibleHarnesses is available on the operator's connection only.",
+          "routing.eligibleHarnesses is available only on the operator's connection or an owner's inside agent turn.",
           {
             details: { reason: "operator_only" },
           },
@@ -706,14 +764,25 @@ export const routingHandlers: GatewayRequestHandlers = {
       return;
     }
     try {
-      const p = params as { entry?: string; agentId?: string; projectId?: string; poolId?: string };
-      const result = eligibleHarnessesForEntry({
+      const answer = eligibleHarnessesForEntry({
         cfg: loadConfig(),
         ...(p.entry ? { entry: p.entry } : {}),
         ...(p.agentId ? { agentId: p.agentId } : {}),
         ...(p.projectId ? { projectId: p.projectId } : {}),
         ...(p.poolId ? { poolId: p.poolId } : {}),
+        ...(isOperatorCaller(client) ? { nameModels: true } : { redactSignInLocations: true }),
       });
+      // The sign-in's own refusal names the computer and the account, and a plain start's can too: the operator's
+      // connection only, never an agent asking through its tools.
+      const { agentId, projectId, poolId } = p;
+      const forOperator = isOwnerOperatorCaller(client);
+      const result =
+        agentId && isOperatorCaller(client)
+          ? await withOwnSignInCheck(
+              await withPlainStart(answer, { cfg: loadConfig(), agentId, projectId, poolId, forOperator }),
+              { agentId, forOperator },
+            )
+          : answer;
       respond(true, result, undefined);
     } catch (err) {
       respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, String(err)));

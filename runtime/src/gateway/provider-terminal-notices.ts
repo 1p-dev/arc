@@ -44,7 +44,7 @@ export function formatProviderTerminalNotice(event: OAuthTerminalCredentialEvent
     `${describeTerminalAccount(event)} can no longer sign in: ${describeOAuthRefreshFailure(event.code, "refused")}. ` +
     "Automatic retries have stopped; the account keeps working until its " +
     "current session expires, then shows Signed out. Reconnect it under " +
-    "Admin → Accounts."
+    "Admin → Accounts & Pools."
   );
 }
 
@@ -62,7 +62,7 @@ export function formatProviderTransientStreakNotice(event: OAuthTransientStreakE
     `${describeTerminalAccount(event)} has not been able to refresh its sign-in for ` +
     `${describeFailingFor(event.atMs - event.failingSinceMs)}. The provider has not said the sign-in ` +
     "is dead, so Arc keeps retrying every hour. If it does not recover, reconnect it under " +
-    "Admin → Accounts."
+    "Admin → Accounts & Pools."
   );
 }
 

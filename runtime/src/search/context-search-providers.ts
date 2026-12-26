@@ -17,8 +17,9 @@ import {
 import { type AgentProfile } from "../agents/registry/builtin-profiles.js";
 import { getAllAgentProfiles } from "../agents/registry/profiles.js";
 import { resolveAgentSkillRole } from "../agents/skills/agent-skill-role.js";
+import { skillsNotForChat } from "../agents/skills/harness-chat.js";
 import { formatSearchableSkillLocation } from "../agents/skills/output.js";
-import { resolvePrefixHeldSkills } from "../agents/skills/prefix-held.js";
+import { resolveSkillsLeftOutOfSearch } from "../agents/skills/prefix-held.js";
 import { resolveSkillWithContext, type SkillResolutionContext } from "../agents/skills/resolution.js";
 import { skillSearchFacts, type SkillSearchFacts } from "../agents/skills/skill-search-facts.js";
 import { searchSkills, type SearchableSkill } from "../agents/skills/sync.js";
@@ -203,7 +204,8 @@ export async function searchFts5(
  * path but `skills_load`), so a skill written since the catalog's last sweep
  * may be missing from this strand for a few minutes. The skills catalogue
  * strand walks the workspace live and still lists it, and a missing row is
- * the safe way round: a listed name that will not load is the defect.
+ * the safe way round: a listed name that will not load is the defect. A skill
+ * the caller's kind of chat is not given (`skillsNotForChat`) is left out too.
  *
  * It also returns what the body the loader read says about itself (description
  * and size), keyed by name, so the rows that survive can carry them.
@@ -229,7 +231,10 @@ async function filterLoadableSkillHits(
       facts.set(name, skillSearchFacts(skill.content));
     }
   }
-  const loadable = new Set(resolved.filter(({ skill }) => skill !== null).map(({ name }) => name));
+  const notForChat = skillsNotForChat(caller.sessionKey);
+  const loadable = new Set(
+    resolved.filter(({ name, skill }) => skill !== null && !notForChat.has(name)).map(({ name }) => name),
+  );
   return { hits: hits.filter((hit) => hit.type !== "skill" || loadable.has(skillName(hit))), facts };
 }
 
@@ -252,6 +257,8 @@ export async function searchSkillsProvider(
   agentId?: string,
   /** Raw mode's ceiling is MAX_SKILLS_LIMIT; ranked mode passes its own. */
   ceiling: number = MAX_SKILLS_LIMIT,
+  /** The chat searching: one on a coding harness holds none of the agent's skills in its prompt. */
+  sessionKey?: string,
 ): Promise<UnifiedResult[]> {
   const results = await searchSkills(
     keywords,
@@ -264,8 +271,8 @@ export async function searchSkillsProvider(
       workspaceDir,
       agentId,
     },
-    // The caller's prefix already holds these, so a row for one is noise.
-    await resolvePrefixHeldSkills(agentId, workspaceDir),
+    // The caller's prefix already holds these, or its kind of chat is not given them, so a row for one is noise.
+    await resolveSkillsLeftOutOfSearch(agentId, workspaceDir, sessionKey),
   );
   return results.map(skillSearchResult);
 }
@@ -692,9 +699,9 @@ export function describeUnavailableFoldSource(source: ContextSource, now: number
   if (source.availability === "missing") {
     return (
       `its Fold project no longer exists on its Fold endpoint${reason}${since}. ` +
-      "Re-create or re-index it in Fold; a standalone source can be cleared with " +
-      "context_connections(action: remove_stale, kind: sources), and one backing a Memory Space or " +
-      "Workspace is repaired through that resource"
+      "If it is a Workspace's index, nothing needs doing: its files just aren't in semantic search. " +
+      "A Memory Space gets a new index with memory_system_attach_fold. Any other source can be cleared " +
+      "with context_connections(action: remove_stale, kind: sources), or its project re-created in Fold"
     );
   }
   if (source.availability !== "unreachable") {

@@ -336,7 +336,7 @@ export class ArcMcpRelay {
         })
         .catch(() => {
           if (!controller.signal.aborted) {
-            refuse(id, ARC_MCP_RELAY_ERROR.internal, "Player One's MCP failed to answer.");
+            refuse(id, ARC_MCP_RELAY_ERROR.internal, "Arc's MCP failed to answer.");
           }
         })
         .finally(() => {
@@ -402,7 +402,7 @@ async function discover(
       return undefined;
     }
     if (!answer.message) {
-      throw new Error("Player One's MCP gave no answer");
+      throw new Error("Arc's MCP gave no answer");
     }
     return answer.message as Fields;
   });

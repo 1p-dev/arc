@@ -29,6 +29,8 @@ export type AgentRunSnapshot = {
   cooldownResetAt?: number;
   /** The code of the error that ended the run, when a waiter acts on it (`infra/run-error-code.ts`). */
   errorCode?: string;
+  /** True when the terminal lifecycle event carried structured owner-only `modelFailure` detail. */
+  ownerFailure?: boolean;
   ts: number;
 };
 
@@ -96,6 +98,8 @@ function createSnapshotFromLifecycleEvent(params: {
   const endedAt = typeof data?.endedAt === "number" ? data.endedAt : undefined;
   const error = typeof data?.error === "string" ? data.error : undefined;
   const modelFailure = data?.modelFailure as { reason?: unknown } | undefined;
+  const ownerFailure =
+    phase === "error" && Boolean(modelFailure && typeof modelFailure === "object" && !Array.isArray(modelFailure));
   const failoverReason =
     phase === "error" && typeof modelFailure?.reason === "string" ? modelFailure.reason : undefined;
   const cooldownResetAt =
@@ -115,6 +119,7 @@ function createSnapshotFromLifecycleEvent(params: {
     ...(failoverReason ? { failoverReason } : {}),
     ...(cooldownResetAt !== undefined ? { cooldownResetAt } : {}),
     ...(errorCode ? { errorCode } : {}),
+    ...(ownerFailure ? { ownerFailure: true } : {}),
     ts: Date.now(),
   };
 }

@@ -1,7 +1,7 @@
 /**
  * Clear stored per-session idle compaction overrides on the `main` agent's
- * operator chats once, so they follow the built-in defaults (30% for operator
- * chats and the Admin Help chat, 60% for an arc's operator chat).
+ * operator chats once, so they follow the built-in default (30%; an arc's
+ * operator chat had 60% of its own until 23 Dec 2026).
  *
  * WHY. Before idle compaction became the built-in default for the operator's
  * own chats, existing chats had `compaction.idle` written onto their session
@@ -28,8 +28,8 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import { defaultCompactionIdlePercent, isCompactionIdleOnByDefault } from "../agents/compaction-settings.js";
-import { applyCompactionSettingsPatch } from "../config/compaction-settings.js";
+import { isCompactionIdleOnByDefault } from "../agents/compaction-settings.js";
+import { applyCompactionSettingsPatch, DEFAULT_COMPACTION_IDLE_PERCENT } from "../config/compaction-settings.js";
 import { loadConfig } from "../config/io.js";
 import { resolveStorePath } from "../config/sessions/paths.js";
 import {
@@ -203,9 +203,8 @@ export function createMainIdleCompactionDefaultsMigration(
         if (!dbUpsertEntry(storePath, sessionKey, updated)) {
           throw new Error(`failed to write migrated session row: ${sessionKey}`);
         }
-        const defaultIdlePercent = defaultCompactionIdlePercent(sessionKey, updated);
         context.log.info(
-          `evt=compaction_idle_defaults_migrated session=${sessionKey} hadIdleEnabled=${String(hadIdleEnabled ?? "unset")} hadIdlePercent=${String(hadIdlePercent ?? "unset")} defaultIdlePercent=${defaultIdlePercent}`,
+          `evt=compaction_idle_defaults_migrated session=${sessionKey} hadIdleEnabled=${String(hadIdleEnabled ?? "unset")} hadIdlePercent=${String(hadIdlePercent ?? "unset")} defaultIdlePercent=${DEFAULT_COMPACTION_IDLE_PERCENT}`,
         );
       }
       context.log.info(

@@ -126,6 +126,24 @@ export function evaluateMissingDeviceIdentity(params: {
   return { kind: "reject-device-required" };
 }
 
+export function shouldClearUnboundDeviceScopes(params: {
+  hasDeviceIdentity: boolean;
+  decisionKind: MissingDeviceIdentityDecision["kind"];
+  allowControlUiBypass: boolean;
+  preserveInsecureLocalControlUiScopes: boolean;
+  authMethod: string | undefined;
+}): boolean {
+  if (params.hasDeviceIdentity) {
+    return false;
+  }
+  return (
+    params.decisionKind !== "allow" ||
+    (!params.allowControlUiBypass &&
+      !params.preserveInsecureLocalControlUiScopes &&
+      (params.authMethod === "token" || params.authMethod === "password" || params.authMethod === "trusted-proxy"))
+  );
+}
+
 /**
  * Whether a connect asks only to add the node role to a Sidekick phone that is
  * already paired as a chat client (Sidekick Mobile phase 8). Such a phone holds

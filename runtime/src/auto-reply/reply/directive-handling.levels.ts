@@ -1,9 +1,11 @@
+import { countedChatFastMode } from "../../config/sessions/chat-fast-mode.js";
 import type { ElevatedLevel, ReasoningLevel, ThinkLevel, VerboseLevel } from "../thinking.js";
 
 export async function resolveCurrentDirectiveLevels(params: {
   sessionEntry?: {
     thinkingLevel?: unknown;
     fastMode?: unknown;
+    fastModeCostShown?: unknown;
     verboseLevel?: unknown;
     reasoningLevel?: unknown;
     elevatedLevel?: unknown;
@@ -31,11 +33,8 @@ export async function resolveCurrentDirectiveLevels(params: {
     (params.agentCfg?.thinkingDefault as ThinkLevel | undefined);
   const currentThinkLevel = resolvedDefaultThinkLevel;
   const currentFastMode =
-    typeof params.sessionEntry?.fastMode === "boolean"
-      ? params.sessionEntry.fastMode
-      : typeof params.agentEntry?.fastModeDefault === "boolean"
-        ? params.agentEntry.fastModeDefault
-        : undefined;
+    countedChatFastMode(params.sessionEntry) ??
+    (typeof params.agentEntry?.fastModeDefault === "boolean" ? params.agentEntry.fastModeDefault : undefined);
   const currentVerboseLevel =
     (params.sessionEntry?.verboseLevel as VerboseLevel | undefined) ??
     (params.agentCfg?.verboseDefault as VerboseLevel | undefined);

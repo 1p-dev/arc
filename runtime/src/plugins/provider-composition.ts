@@ -147,6 +147,7 @@ function applyAttachment(base: ProviderPlugin, attachment: ProviderConnectionAtt
     ...(attachment.usage !== undefined ? { usage: attachment.usage } : {}),
     ...(attachment.resolveUsageAuth !== undefined ? { resolveUsageAuth: attachment.resolveUsageAuth } : {}),
     ...(attachment.fetchUsageSnapshot !== undefined ? { fetchUsageSnapshot: attachment.fetchUsageSnapshot } : {}),
+    ...(attachment.limitResets !== undefined ? { limitResets: attachment.limitResets } : {}),
     ...(attachment.buildMissingAuthMessage !== undefined
       ? { buildMissingAuthMessage: attachment.buildMissingAuthMessage }
       : {}),

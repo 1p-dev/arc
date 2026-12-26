@@ -108,7 +108,7 @@ describe("resolveEmbeddingModel, on the fixture", () => {
     onFixture(() => {
       expect(resolveEmbeddingModel({ provider: FIXTURE, model: "  ", prefixes: [] })).toBe("embed-text");
       expect(() => resolveEmbeddingModel({ provider: "ollama", model: "", prefixes: ["ollama/"] })).toThrow(
-        /No ollama embedding model: .* Admin > Embedding Models/,
+        /No ollama embedding model: .* Admin > Routing & Models > Other Uses > Memory search/,
       );
     });
   });

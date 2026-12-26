@@ -169,5 +169,26 @@ describe("sessions.create on a key that already has a row", () => {
     const opKey = "agent:main:dashboard:operator-own-chat";
     expect((await create({ key: opKey, agentId: "main" }, ["operator.admin", "operator.write"])).ok).toBe(true);
     expect(loadSessionEntry(opKey).entry?.messageOrigin).toBeUndefined();
+
+    const writeOnlyKey = "agent:main:dashboard:write-only-device-chat";
+    let writeOnlyAnswer: Answer | undefined;
+    await sessionsHandlers["sessions.create"]({
+      params: { key: writeOnlyKey, agentId: "main" },
+      respond: ((ok: boolean, payload?: Record<string, unknown>, error?: Answer["error"]) => {
+        writeOnlyAnswer = { ok, payload, error };
+      }) as never,
+      req: { type: "req", id: "3", method: "sessions.create" },
+      client: {
+        connect: {
+          role: "operator",
+          scopes: ["operator.read", "operator.write"],
+          client: { id: "player-one-control-ui", mode: "webchat", version: "1", platform: "web" },
+        },
+      } as never,
+      isWebchatConnect: () => false,
+      context: createContext(),
+    });
+    expect(writeOnlyAnswer?.ok).toBe(true);
+    expect(loadSessionEntry(writeOnlyKey).entry?.messageOrigin).toBe("api");
   });
 });

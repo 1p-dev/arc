@@ -37,6 +37,7 @@ import { randomUUID } from "node:crypto";
 import { visibleOnCard } from "../../../agents/tools/policy/card-text.js";
 import { raiseTakeOnCardPending, type TakeOnCardPendingDeps } from "../../../agents/tools/policy/take-on-card.js";
 import { MCP_CHANNEL_ID } from "../../../canon/channel-ids.js";
+import { AGENT_CARD_CHANNEL } from "../../../flowdown/runtime/agent-card-names.js";
 import {
   addChannel,
   agentVerifier,
@@ -71,6 +72,7 @@ import {
 import type { Contact, ContactChannel, ContactKind } from "../../../flowdown/runtime/types.js";
 import { resolveCreationProjectIds } from "../../../projects/store.js";
 import { textFromUnknown } from "../../../shared/unknown-text.js";
+import { isDirectOwnerDoorInvoke } from "../../agent-tool-door-invoke.js";
 
 type ToolResult = { status: "ok"; [k: string]: unknown } | { status: "error"; error: string; message: string };
 
@@ -133,13 +135,25 @@ function validateAddressForChannel(channel: string, address: string): string | n
     : `Channel '${channel}' does not support persistent addresses. Use 'new' or 'session:<id>'.`;
 }
 
-/** Who is asking, so a change to the operator's own verified alert rows can be put to the operator on a card. */
+/** Who is asking, so confirmed contact changes can be put to the operator on a card. */
 export type ContactsManageAsker = {
   sessionKey?: string;
   runId?: string;
+  spawnedBy?: string;
   /** The card's dependencies; the operator's exec approval card by default. */
   card?: TakeOnCardPendingDeps;
+  /** Direct owner-authenticated invocation without an interactive confirmation card on non-operator contacts. */
+  directOperatorInvoke?: boolean;
 };
+
+type ContactListsManageAsker = ContactsManageAsker & {
+  agentId?: string;
+  sandboxed?: boolean;
+};
+
+function isDirectOperatorCall(asker: ContactsManageAsker): boolean {
+  return asker.directOperatorInvoke === true || isDirectOwnerDoorInvoke();
+}
 
 export function createContactsManageTool(
   workspaceId: string | undefined,
@@ -294,31 +308,36 @@ export function createContactsManageTool(
       }
       const action = textFromUnknown(params.action ?? "");
       const listId = optString(params.listId) || MAIN_LIST_ID;
+      const fullAsker = { agentId, sandboxed, ...asker };
       switch (action) {
         case "contact.create":
-          return doContactCreate(workspaceId, listId, params);
+          return maybeConfirmContactCreate(workspaceId, listId, params, fullAsker);
         case "contact.get":
           return doContactGet(params);
         case "contact.update":
-          return doContactUpdate(params);
+          return maybeConfirmContactUpdate(params, fullAsker);
         case "contact.delete":
-          return doContactDelete(params);
+          return maybeConfirmContactDelete(params, fullAsker);
         case "contact.merge":
-          return doContactMerge(params, agentVerifier(agentId), sandboxed);
+          return maybeConfirmContactMerge(params, agentVerifier(agentId), fullAsker);
         case "channel.add":
-          return doChannelAdd(params, agentVerifier(agentId));
+          return maybeConfirmChannelAdd(params, agentVerifier(agentId), fullAsker);
         case "channel.update":
         case "channel.delete": {
-          const held = await askBeforeChangingOperatorRow(action, params, { agentId, sandboxed, ...asker });
+          const held = await askBeforeChangingOperatorRow(action, params, fullAsker);
           if (held) {
             return held;
+          }
+          const confirmed = await maybeConfirmChannelChange(action, params, agentVerifier(agentId), fullAsker);
+          if (confirmed) {
+            return confirmed;
           }
           return action === "channel.update"
             ? doChannelUpdate(params, agentVerifier(agentId))
             : doChannelDelete(params);
         }
         case "channel.reorder":
-          return doChannelReorder(params);
+          return maybeConfirmChannelReorder(params, fullAsker);
         case "list":
           return doList(listId, params);
         default:
@@ -332,7 +351,11 @@ export function createContactsManageTool(
 // Contact lists tool — separate surface for list CRUD
 // ---------------------------------------------------------------------------
 
-export function createContactListsManageTool(_workspaceId: string | undefined, sessionKey?: string) {
+export function createContactListsManageTool(
+  _workspaceId: string | undefined,
+  sessionKey?: string,
+  asker: ContactListsManageAsker = {},
+) {
   return {
     name: "contact_lists_manage",
     label: "Contact Lists",
@@ -406,6 +429,44 @@ export function createContactListsManageTool(_workspaceId: string | undefined, s
             const id = optString(params.id);
             if (!id) {
               return err("missing_field", "id is required");
+            }
+            if (id === MAIN_LIST_ID) {
+              deleteContactList(id);
+            }
+            const list = getContactList(id);
+            if (!list) {
+              return err("not_found", `Contact list '${id}' not found`);
+            }
+            if (countContacts({ listId: id }) > 0) {
+              deleteContactList(id);
+            }
+            if (!isDirectOperatorCall(asker)) {
+              const label = `contact list "${visibleOnCard(list.name)}" (${visibleOnCard(list.id)})`;
+              return confirmContactChange({
+                asker: {
+                  agentId: asker.agentId,
+                  sandboxed: asker.sandboxed === true,
+                  sessionKey: asker.sessionKey ?? sessionKey,
+                  runId: asker.runId,
+                  spawnedBy: asker.spawnedBy,
+                  card: asker.card,
+                },
+                sandboxedMessage: `A sandboxed agent cannot delete ${label}. Nothing was changed.`,
+                line: `Let agent "${visibleOnCard(asker.agentId ?? "unknown")}" delete ${label}?`,
+                what: label,
+                snapshot: () => {
+                  const cur = getContactList(id);
+                  return cur
+                    ? JSON.stringify({ id: cur.id, name: cur.name, count: countContacts({ listId: id }) })
+                    : null;
+                },
+                apply: () => {
+                  const removed = deleteContactList(id);
+                  return removed ? ok({ deletedId: id }) : err("not_found", `Contact list '${id}' not found`);
+                },
+                pendingExtra: { id },
+                pendingSummary: `I asked the operator on a card before deleting ${label}`,
+              });
             }
             const removed = deleteContactList(id);
             return removed ? ok({ deletedId: id }) : err("not_found", `Contact list '${id}' not found`);
@@ -815,6 +876,7 @@ async function askBeforeChangingOperatorRow(
         sessionKey: asker.sessionKey ?? null,
         agentId: asker.agentId ?? null,
         ...(asker.runId ? { runId: asker.runId } : {}),
+        ...(asker.spawnedBy ? { spawnedBy: asker.spawnedBy } : {}),
       },
       ...(asker.agentId ? { agentId: asker.agentId } : {}),
     },
@@ -859,6 +921,440 @@ async function askBeforeChangingOperatorRow(
     message:
       `${what} is the operator's own, so I asked the operator on a card to ${change}; nothing is changed until they ` +
       "say yes. Carry on with the rest of your work: you will be told in this chat when they answer. Do not ask again meanwhile.",
+  });
+}
+
+type FullContactsManageAsker = ContactsManageAsker & { agentId?: string; sandboxed: boolean };
+
+async function confirmContactChange(params: {
+  asker: FullContactsManageAsker;
+  sandboxedCode?: string;
+  sandboxedMessage: string;
+  line: string;
+  what: string;
+  snapshot: () => string | null;
+  apply: () => ToolResult | Promise<ToolResult>;
+  pendingExtra?: Record<string, unknown>;
+  pendingSummary: string;
+}): Promise<ToolResult> {
+  if (params.asker.sandboxed) {
+    return err(params.sandboxedCode ?? "access_denied", params.sandboxedMessage);
+  }
+  const asked = params.snapshot();
+  const raised = await raiseTakeOnCardPending(
+    {
+      line: params.line,
+      turn: {
+        sessionKey: params.asker.sessionKey ?? null,
+        agentId: params.asker.agentId ?? null,
+        ...(params.asker.runId ? { runId: params.asker.runId } : {}),
+        ...(params.asker.spawnedBy ? { spawnedBy: params.asker.spawnedBy } : {}),
+      },
+      ...(params.asker.agentId ? { agentId: params.asker.agentId } : {}),
+    },
+    async (answer) => {
+      if (answer !== "yes") {
+        return {
+          event: answer === "expired" ? "expired" : "denied",
+          text:
+            answer === "expired"
+              ? `The operator did not answer the card in time. Nothing was changed on ${params.what}.`
+              : `The operator said no on the card. Nothing was changed on ${params.what}.`,
+        };
+      }
+      if (params.snapshot() !== asked) {
+        return {
+          event: "denied",
+          text: `The operator said yes on the card, but ${params.what} changed since you asked, so nothing was changed. Check it with contact.get before asking again.`,
+        };
+      }
+      const result = await params.apply();
+      return result.status === "error"
+        ? {
+            event: "denied",
+            text: `The operator said yes on the card, but ${params.what} could not be changed (${result.error}).`,
+          }
+        : {
+            event: "completed",
+            text: `The operator said yes on the card, and ${params.what} is changed as you asked. Continue the task.`,
+          };
+    },
+    params.asker.card,
+  );
+  if (!raised.ok) {
+    return err(raised.error === "busy" ? "operator_busy" : "operator_unavailable", raised.message);
+  }
+  return ok({
+    ...params.pendingExtra,
+    pending: true,
+    approvalId: raised.approvalId,
+    message:
+      `${params.pendingSummary}; nothing is changed until they say yes. Carry on with the rest of your work: ` +
+      "you will be told in this chat when they answer. Do not ask again meanwhile.",
+  });
+}
+
+function contactLabel(contact: Contact): string {
+  return `contact "${visibleOnCard(contact.displayName)}" (${visibleOnCard(contact.handle)})`;
+}
+
+function channelDestinationChanges(row: ContactChannel, params: Record<string, unknown>): string | null {
+  const changes: string[] = [];
+  let changesDestination = false;
+  if (typeof params.address === "string" && params.address !== row.address) {
+    changes.push(`change its address to ${visibleOnCard(params.address)}`);
+    changesDestination = true;
+  }
+  if ((typeof params.account === "string" || params.account === null) && (params.account ?? null) !== row.account) {
+    changes.push(
+      params.account === null ? "clear its account" : `change its account to ${visibleOnCard(params.account)}`,
+    );
+    changesDestination = true;
+  }
+  if (
+    (typeof params.notifyVia === "string" || params.notifyVia === null) &&
+    (params.notifyVia ?? null) !== row.notifyVia
+  ) {
+    changes.push(
+      params.notifyVia === null ? "clear its notifyVia" : `set its notifyVia to ${visibleOnCard(params.notifyVia)}`,
+    );
+    changesDestination = true;
+  }
+  if ((typeof params.label === "string" || params.label === null) && (params.label ?? null) !== row.label) {
+    changes.push(params.label === null ? "clear its label" : `change its label to ${visibleOnCard(params.label)}`);
+  }
+  if (typeof params.verified === "boolean" && params.verified !== row.verified) {
+    changes.push(params.verified ? "mark it verified" : "mark it unverified");
+  }
+  return changesDestination ? changes.join(", ") : null;
+}
+
+async function maybeConfirmContactCreate(
+  workspaceId: string,
+  listId: string,
+  params: Record<string, unknown>,
+  asker: FullContactsManageAsker,
+): Promise<ToolResult> {
+  if (params.isPrimary !== true || isDirectOperatorCall(asker)) {
+    return doContactCreate(workspaceId, listId, params);
+  }
+  const displayName = optString(params.displayName);
+  const kind = optString(params.kind) as ContactKind | "";
+  if (!displayName || !kind || !["operator", "team", "customer", "external"].includes(kind)) {
+    return doContactCreate(workspaceId, listId, params);
+  }
+  const list = getContactList(listId);
+  if (!list) {
+    return doContactCreate(workspaceId, listId, params);
+  }
+  const what = `primary ${visibleOnCard(kind)} contact "${visibleOnCard(displayName)}" in list "${visibleOnCard(list.name)}"`;
+  return confirmContactChange({
+    asker,
+    sandboxedMessage: `A sandboxed agent cannot create ${what}. Nothing was changed.`,
+    line: `Let agent "${visibleOnCard(asker.agentId ?? "unknown")}" create ${what}?`,
+    what,
+    snapshot: () => JSON.stringify({ listId, primaryId: getPrimaryContact({ listId }, kind)?.id ?? null }),
+    apply: () => doContactCreate(workspaceId, listId, params),
+    pendingSummary: `I asked the operator on a card before creating ${what}`,
+  });
+}
+
+async function maybeConfirmContactUpdate(
+  params: Record<string, unknown>,
+  asker: FullContactsManageAsker,
+): Promise<ToolResult> {
+  const raw = optString(params.id);
+  if (!raw) {
+    return doContactUpdate(params);
+  }
+  const resolved = resolveContactArg(raw);
+  if (resolved.refusal !== null) {
+    return resolved.refusal;
+  }
+  const contact = getContact(resolved.id);
+  if (!contact) {
+    return doContactUpdate(params);
+  }
+  const changes: string[] = [];
+  let structural = false;
+  if (typeof params.kind === "string" && params.kind !== contact.kind) {
+    changes.push(`change kind to ${visibleOnCard(params.kind)}`);
+    structural = true;
+  }
+  if (typeof params.isPrimary === "boolean" && params.isPrimary !== contact.isPrimary) {
+    changes.push(params.isPrimary ? "mark as primary" : "clear primary");
+    structural = true;
+  }
+  if (typeof params.listId === "string" && params.listId !== contact.listId) {
+    changes.push(`move to list ${visibleOnCard(params.listId)}`);
+    structural = true;
+  }
+  if (!structural || isDirectOperatorCall(asker)) {
+    return doContactUpdate(params);
+  }
+  if (
+    contact.operatorCard ||
+    (contact.agentId && typeof params.listId === "string" && params.listId !== contact.listId)
+  ) {
+    return doContactUpdate(params);
+  }
+  if (typeof params.displayName === "string" && params.displayName !== contact.displayName) {
+    changes.push(`rename to ${visibleOnCard(params.displayName)}`);
+  }
+  if (typeof params.description === "string" && params.description !== (contact.description ?? "")) {
+    changes.push(`update description to ${visibleOnCard(params.description)}`);
+  }
+  if (typeof params.emoji === "string" && params.emoji !== (contact.emoji ?? "")) {
+    changes.push(`update emoji to ${visibleOnCard(params.emoji)}`);
+  }
+  if (typeof params.isAgent === "boolean" && params.isAgent !== contact.isAgent) {
+    changes.push(params.isAgent ? "mark as agent" : "mark as person");
+  }
+  if (Array.isArray(params.tags)) {
+    changes.push("update tags");
+  }
+  if (params.metadata !== undefined) {
+    changes.push("update metadata");
+  }
+  const what = contactLabel(contact);
+  const summary = changes.join(", ");
+  return confirmContactChange({
+    asker,
+    sandboxedMessage: `A sandboxed agent cannot update ${what} (${summary}). Nothing was changed.`,
+    line: `Let agent "${visibleOnCard(asker.agentId ?? "unknown")}" update ${what}: ${summary}?`,
+    what,
+    snapshot: () => {
+      const cur = getContact(contact.id);
+      return cur
+        ? JSON.stringify({ kind: cur.kind, isPrimary: cur.isPrimary, listId: cur.listId, updatedAt: cur.updatedAt })
+        : null;
+    },
+    apply: () => doContactUpdate(params),
+    pendingExtra: { id: contact.id },
+    pendingSummary: `I asked the operator on a card before updating ${what}`,
+  });
+}
+
+async function maybeConfirmContactDelete(
+  params: Record<string, unknown>,
+  asker: FullContactsManageAsker,
+): Promise<ToolResult> {
+  const raw = optString(params.id);
+  if (!raw) {
+    return doContactDelete(params);
+  }
+  const resolved = resolveContactArg(raw);
+  if (resolved.refusal !== null) {
+    return resolved.refusal;
+  }
+  const contact = getContact(resolved.id);
+  if (!contact || contact.operatorCard || contact.agentId || isDirectOperatorCall(asker)) {
+    return doContactDelete(params);
+  }
+  const what = contactLabel(contact);
+  return confirmContactChange({
+    asker,
+    sandboxedMessage: `A sandboxed agent cannot delete ${what}. Nothing was changed.`,
+    line: `Let agent "${visibleOnCard(asker.agentId ?? "unknown")}" delete ${what}?`,
+    what,
+    snapshot: () => {
+      const cur = getContact(contact.id);
+      return cur
+        ? JSON.stringify({ id: cur.id, updatedAt: cur.updatedAt, channels: cur.channels.map((c) => c.id) })
+        : null;
+    },
+    apply: () => doContactDelete(params),
+    pendingExtra: { id: contact.id },
+    pendingSummary: `I asked the operator on a card before deleting ${what}`,
+  });
+}
+
+async function maybeConfirmContactMerge(
+  params: Record<string, unknown>,
+  by: string,
+  asker: FullContactsManageAsker,
+): Promise<ToolResult> {
+  if (asker.sandboxed || isDirectOperatorCall(asker)) {
+    return doContactMerge(params, by, asker.sandboxed);
+  }
+  const fromArg = optString(params.id);
+  const intoArg = optString(params.into);
+  if (!fromArg || !intoArg) {
+    return doContactMerge(params, by, asker.sandboxed);
+  }
+  const fromId = resolveContactRef(fromArg);
+  const intoId = resolveContactRef(intoArg);
+  const fromContact = fromId ? getContact(fromId) : null;
+  const intoContact = intoId ? getContact(intoId) : null;
+  if (
+    !fromContact ||
+    !intoContact ||
+    fromContact.id === intoContact.id ||
+    fromContact.operatorCard ||
+    intoContact.operatorCard
+  ) {
+    return doContactMerge(params, by, asker.sandboxed);
+  }
+  const what = `${contactLabel(fromContact)} into ${contactLabel(intoContact)}`;
+  return confirmContactChange({
+    asker,
+    sandboxedMessage: "A sandboxed agent cannot merge contacts.",
+    line: `Let agent "${visibleOnCard(asker.agentId ?? "unknown")}" merge ${what}?`,
+    what,
+    snapshot: () => {
+      const f = getContact(fromContact.id);
+      const t = getContact(intoContact.id);
+      return f && t
+        ? JSON.stringify({
+            f: [f.id, f.updatedAt, f.channels.map((c) => c.id)],
+            t: [t.id, t.updatedAt, t.channels.map((c) => c.id)],
+          })
+        : null;
+    },
+    apply: () => doContactMerge(params, by, asker.sandboxed),
+    pendingExtra: { id: fromContact.id, into: intoContact.id },
+    pendingSummary: `I asked the operator on a card before merging ${what}`,
+  });
+}
+
+async function maybeConfirmChannelAdd(
+  params: Record<string, unknown>,
+  verifiedBy: string,
+  asker: FullContactsManageAsker,
+): Promise<ToolResult> {
+  if (isDirectOperatorCall(asker)) {
+    return doChannelAdd(params, verifiedBy);
+  }
+  const contactArg = optString(params.contactId);
+  const channel = optString(params.channel);
+  const address = optString(params.address);
+  if (!contactArg || !channel || !address) {
+    return doChannelAdd(params, verifiedBy);
+  }
+  if (channel.trim() === AGENT_CARD_CHANNEL || validateAddressForChannel(channel, address)) {
+    return doChannelAdd(params, verifiedBy);
+  }
+  const notifyVia = optString(params.notifyVia) || null;
+  if ((address === "new" && !notifyVia) || (address !== "new" && notifyVia) || (notifyVia && !getChannel(notifyVia))) {
+    return doChannelAdd(params, verifiedBy);
+  }
+  const resolved = resolveContactArg(contactArg);
+  if (resolved.refusal !== null) {
+    return resolved.refusal;
+  }
+  const contact = getContact(resolved.id);
+  if (!contact) {
+    return doChannelAdd(params, verifiedBy);
+  }
+  const account = optString(params.account);
+  const rowText = `${visibleOnCard(channel)} (${visibleOnCard(address)}${account ? `, account ${visibleOnCard(account)}` : ""})`;
+  const what = `${rowText} on ${contactLabel(contact)}`;
+  return confirmContactChange({
+    asker,
+    sandboxedMessage: `A sandboxed agent cannot add ${what}. Nothing was changed.`,
+    line: `Let agent "${visibleOnCard(asker.agentId ?? "unknown")}" add ${rowText} to ${contactLabel(contact)}?`,
+    what,
+    snapshot: () => {
+      const cur = getContact(contact.id);
+      return cur ? JSON.stringify({ id: cur.id, channels: cur.channels.map((c) => c.id) }) : null;
+    },
+    apply: () => doChannelAdd(params, verifiedBy),
+    pendingExtra: { contactId: contact.id },
+    pendingSummary: `I asked the operator on a card before adding ${what}`,
+  });
+}
+
+async function maybeConfirmChannelChange(
+  action: "channel.update" | "channel.delete",
+  params: Record<string, unknown>,
+  verifiedBy: string,
+  asker: FullContactsManageAsker,
+): Promise<ToolResult | null> {
+  if (isDirectOperatorCall(asker)) {
+    return null;
+  }
+  const id = optString(params.id);
+  const row = id ? getChannel(id) : null;
+  if (!id || !row || row.channel === AGENT_CARD_CHANNEL) {
+    return null;
+  }
+  if (action === "channel.update") {
+    const newAddress = typeof params.address === "string" ? params.address : row.address;
+    if (validateAddressForChannel(row.channel, newAddress)) {
+      return null;
+    }
+  }
+  const change = action === "channel.delete" ? "delete it" : channelDestinationChanges(row, params);
+  if (!change) {
+    return null;
+  }
+  const contact = getContact(row.contactId);
+  const ownerText = contact ? contactLabel(contact) : `contact ${visibleOnCard(row.contactId)}`;
+  const rowText = `${visibleOnCard(row.channel)} row ${id} (${visibleOnCard(row.address)})`;
+  const what = `${rowText} on ${ownerText}`;
+  return confirmContactChange({
+    asker,
+    sandboxedMessage: `A sandboxed agent cannot ${change}: ${what}. Nothing was changed.`,
+    line:
+      `Let agent "${visibleOnCard(asker.agentId ?? "unknown")}" ` +
+      (action === "channel.delete" ? "delete" : "update") +
+      ` ${visibleOnCard(row.channel)} (${visibleOnCard(row.address)}) on ${ownerText}` +
+      (action === "channel.delete" ? "" : `: ${change}`) +
+      "?",
+    what,
+    snapshot: () => {
+      const cur = getChannel(id);
+      return cur ? JSON.stringify(cur) : null;
+    },
+    apply: () => (action === "channel.delete" ? doChannelDelete(params) : doChannelUpdate(params, verifiedBy)),
+    pendingExtra: { id },
+    pendingSummary: `I asked the operator on a card to ${change} on ${what}`,
+  });
+}
+
+async function maybeConfirmChannelReorder(
+  params: Record<string, unknown>,
+  asker: FullContactsManageAsker,
+): Promise<ToolResult> {
+  if (isDirectOperatorCall(asker)) {
+    return doChannelReorder(params);
+  }
+  const contactArg = optString(params.contactId) || optString(params.id);
+  if (!contactArg || !Array.isArray(params.orderedRowIds)) {
+    return doChannelReorder(params);
+  }
+  const requested = params.orderedRowIds as unknown[];
+  if (requested.some((item) => typeof item !== "string" || !item.trim())) {
+    return doChannelReorder(params);
+  }
+  const resolved = resolveContactArg(contactArg);
+  if (resolved.refusal !== null) {
+    return resolved.refusal;
+  }
+  const contact = getContact(resolved.id);
+  if (!contact) {
+    return doChannelReorder(params);
+  }
+  const cleaned = requested.map((item) => (item as string).trim());
+  const currentIds = contact.channels.map((c) => c.id);
+  if (cleaned.length === currentIds.length && cleaned.every((id, index) => id === currentIds[index])) {
+    return doChannelReorder(params);
+  }
+  const byId = new Map(contact.channels.map((c) => [c.id, `${c.channel}:${c.address}`]));
+  const preview = cleaned.map((id) => visibleOnCard(byId.get(id) ?? id)).join(", ");
+  const what = `channel order on ${contactLabel(contact)}`;
+  return confirmContactChange({
+    asker,
+    sandboxedMessage: `A sandboxed agent cannot reorder channels on ${contactLabel(contact)}. Nothing was changed.`,
+    line: `Let agent "${visibleOnCard(asker.agentId ?? "unknown")}" reorder channels on ${contactLabel(contact)} to [${preview}]?`,
+    what,
+    snapshot: () => {
+      const cur = getContact(contact.id);
+      return cur ? JSON.stringify(cur.channels.map((c) => c.id)) : null;
+    },
+    apply: () => doChannelReorder(params),
+    pendingExtra: { contactId: contact.id },
+    pendingSummary: `I asked the operator on a card before updating ${what}`,
   });
 }
 

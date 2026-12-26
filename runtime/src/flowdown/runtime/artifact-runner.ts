@@ -324,6 +324,7 @@ export function formatFlowVaultSetupFailure(
   principalId: string,
   cause: unknown,
   runProject?: { projectId: string; flowProjectIds: readonly string[] },
+  credential?: Pick<FlowVaultBindingDefinition, "name" | "connectionRef" | "bindingId">,
 ): string {
   const denial = cause as { name?: unknown; reason?: unknown; detail?: unknown } | null;
   const reason =
@@ -331,7 +332,14 @@ export function formatFlowVaultSetupFailure(
   const specifics = denial && typeof denial.detail === "string" && denial.detail.trim() ? denial.detail : undefined;
   const raw = cause instanceof Error ? cause.message : String(cause);
   const detail = (specifics ?? raw).replace(/\s+/gu, " ").trim().slice(0, 500);
-  const head = `Flowdown vault session setup failed for ${principalId}`;
+  const credentialTag = credential
+    ? credential.connectionRef?.id
+      ? ` for credential '${credential.name}' (item ${credential.connectionRef.id})`
+      : credential.bindingId
+        ? ` for credential '${credential.name}' (binding ${credential.bindingId})`
+        : ` for credential '${credential.name}'`
+    : "";
+  const head = `Flowdown vault session setup failed for ${principalId}${credentialTag}`;
   // A manual start runs in the CALLER's Project by design -- flow membership is
   // visibility, not execution authority (2026-07-30, dc44819b9). That is
   // correct and stays. But the run's Project is also the vault authorisation
@@ -344,10 +352,20 @@ export function formatFlowVaultSetupFailure(
       ? ` This run is in Project ${runProject.projectId}, which is not one of the flow's (${runProject.flowProjectIds.join(", ")});` +
         " a manual start runs in the caller's Project, and a binding granted in the flow's own Project will not open here."
       : "";
+  const recoveryNote =
+    !projectNote && credential && reason
+      ? credential.connectionRef?.id && (reason === "not_visible" || reason === "policy_denied")
+        ? ` To restore access to item ${credential.connectionRef.id}, open Vault → the item → Share → Projects → add this flow's project (note: all agents in that project will also get access to it).`
+        : !credential.connectionRef && credential.bindingId && reason === "binding_unavailable"
+          ? ` Binding ${credential.bindingId} is revoked or unavailable; there is currently no Vault screen or tool to restore or re-mint a revoked flow binding.`
+          : !credential.connectionRef && credential.bindingId && reason === "policy_denied"
+            ? ` This flow does not hold a Vault grant for binding ${credential.bindingId}; if the binding is still active, open Vault → the item → Share → Projects → add this flow's project (note: all agents in that project will also get access to it).`
+            : ""
+      : "";
   if (reason) {
-    return `${head}: ${reason}${detail ? ` -- ${detail}` : ""}${projectNote}`;
+    return `${head}: ${reason}${detail ? ` -- ${detail}` : ""}${projectNote}${recoveryNote}`;
   }
-  return `${head}${detail ? `: ${detail}` : ": unknown error"}${projectNote}`;
+  return `${head}${detail ? `: ${detail}` : ": unknown error"}${projectNote}${recoveryNote}`;
 }
 
 /** Returns a trusted binding only for its owning run. Do not serialise it. */
@@ -1084,8 +1102,10 @@ async function openFlowVaultInvocation(params: {
       }
     })());
 
+  let activeDefinition: FlowVaultBindingDefinition | undefined;
   try {
     for (const definition of params.definitions) {
+      activeDefinition = definition;
       const resolved = await resolveFlowVaultBindingDefinition({
         definition,
         principalId,
@@ -1140,13 +1160,18 @@ async function openFlowVaultInvocation(params: {
   } catch (cause) {
     await cleanup();
     throw new Error(
-      formatFlowVaultSetupFailure(principalId, cause, {
-        projectId: params.run.projectId,
-        flowProjectIds: listProjectsForEntity(
-          "flow",
-          flowProjectEntityId(params.run.workspaceId, params.run.flowName),
-        ).map((project) => project.id),
-      }),
+      formatFlowVaultSetupFailure(
+        principalId,
+        cause,
+        {
+          projectId: params.run.projectId,
+          flowProjectIds: listProjectsForEntity(
+            "flow",
+            flowProjectEntityId(params.run.workspaceId, params.run.flowName),
+          ).map((project) => project.id),
+        },
+        activeDefinition,
+      ),
       { cause },
     );
   }

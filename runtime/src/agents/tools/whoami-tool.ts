@@ -20,6 +20,7 @@ import { ownerBillingToPhrase, resolveOwnerBilling } from "../../canon/owner-bil
 import { resolvePlayerOneStateDir } from "../../canon/paths.js";
 import { providerConsumerLabel } from "../../canon/provider-account-subject.js";
 import { getSessionContextUsage, readSessionModelCompactionPolicy } from "../../sessions/context-usage.js";
+import { harnessContextWords } from "../../sessions/harness-context-report.js";
 import { resolveSessionAccount } from "../../sessions/session-account.js";
 import { loadSessionMeta } from "../../sessions/session-files.js";
 import { backfillAccountProfiles } from "../auth-profiles/account-identity.js";
@@ -37,8 +38,13 @@ import {
   findRoutingUnavailable,
   readRoutingUnavailableModels,
 } from "./model-routing-status.js";
-import { stripSandboxedAccountProfile, stripSandboxedRouterAccount } from "./providers-sandbox-emails.js";
+import {
+  stripSandboxedAccountProfile,
+  stripSandboxedAccountRow,
+  stripSandboxedRouterAccount,
+} from "./providers-sandbox-emails.js";
 import { billingWords } from "./routing-row-words.js";
+import { unknownSandboxedAccount, withSandboxedProfileIds } from "./sandboxed-profile-ids.js";
 import { getResolvedSessionEffort } from "./session-effort.js";
 import { readWhoamiServedBy } from "./whoami-served-by.js";
 
@@ -184,7 +190,10 @@ export function createWhoamiTool(registrationCtx?: WhoamiRegistrationContext) {
         if (usageOnPreviousModel) {
           contextPct = null;
           contextBucket = "unknown";
-          if (
+          if (usage?.harnessContext) {
+            // The window is the harness's to report, and it has not reported one on this model yet.
+            contextWindow = null;
+          } else if (
             typeof usage?.dispatchContextWindow === "number" &&
             usage.dispatchContextWindow > 0 &&
             sameModelIdentity(provider, model, selectedProvider, selectedModel)
@@ -300,6 +309,9 @@ export function createWhoamiTool(registrationCtx?: WhoamiRegistrationContext) {
               : `Model was just switched to ${model}; no turn has completed on it yet, so context usage is not yet measured on ${model} (previous model: ${measuredModel ?? "unknown"}).`,
           );
         }
+        if (usage?.harnessContext && !usageOnPreviousModel) {
+          notes.push(harnessContextWords(usage.harnessContext));
+        }
         if (contextWindowEstimated) {
           notes.push("Context window is an estimated default because the model/provider did not report one.");
         }
@@ -363,12 +375,13 @@ export function createWhoamiTool(registrationCtx?: WhoamiRegistrationContext) {
           // Withheld for sandboxed callers and outside turns: a profile id is an internal handle.
           accountId: sandboxed ? null : (match?.id ?? null),
           // The account's name the one way every surface says it: the operator's name, else the email, else the provider's.
+          // A sandboxed session or an outside turn reads neither of the first two.
           accountLabel: match
-            ? match.routerAccount && (outsideTurn || !match.customName)
+            ? match.routerAccount && (sandboxed || !match.customName)
               ? // An account derived from one behind a router (cliproxy:a1) is named as the router names it.
-                `${(sandboxed ? undefined : match.routerAccount.label) ?? `${providerConsumerLabel(match.provider)} ${match.routerAccount.prefix}`} (via ${providerConsumerLabel(match.provider)})`
+                `${(sandboxed ? undefined : match.routerAccount.label) ?? [providerConsumerLabel(match.provider), routerAccount?.prefix].filter(Boolean).join(" ")} (via ${providerConsumerLabel(match.provider)})`
               : accountDisplayName({
-                  accountName: outsideTurn ? undefined : match.customName,
+                  accountName: sandboxed ? undefined : match.customName,
                   email: account?.email,
                   providerName: providerConsumerLabel(match.provider),
                 })
@@ -395,8 +408,9 @@ export function createWhoamiTool(registrationCtx?: WhoamiRegistrationContext) {
   };
 }
 
-export function createProvidersInfoTool() {
-  return {
+export function createProvidersInfoTool(ctx?: { sandboxed?: unknown }) {
+  const sandboxed = ctx?.sandboxed === true;
+  const tool = {
     name: "providers_info",
     label: "Providers + accounts",
     description:
@@ -415,7 +429,8 @@ export function createProvidersInfoTool() {
           // so a multi-account provider shows WHICH account is live, not just the list.
           const current = status.lastGood?.[p.provider.toLowerCase()] === p.id;
           return {
-            ...p,
+            // A sandboxed caller reads the row as `providers` action=list gives it: no name, email or provider id.
+            ...(sandboxed ? stripSandboxedAccountRow({ ...p }) : p),
             name: d.name, // brand, e.g. "Claude"
             vendor: d.vendor ?? null, // company, e.g. "Anthropic"
             productTitle: d.productTitle ?? null, // product, e.g. "Claude Code"
@@ -426,12 +441,13 @@ export function createProvidersInfoTool() {
         return ok({
           hasCredentials: status.hasCredentials,
           providers,
-          note: "`current: true` marks the account that most recently served a request for its provider (the live one for a multi-account provider). `accountOrder` is the failover order.",
-          accountOrder: status.accountOrder ?? {},
+          note: "`current: true` marks the account that most recently served a request for its provider (the live one for a multi-account provider). The order accounts are tried in is their account pool's: `routing` action=pools.",
         });
       } catch (e) {
         return err("providers_info_failed", e instanceof Error ? e.message : String(e));
       }
     },
   };
+  // Its account ids that may name the person are stood in; it takes none.
+  return withSandboxedProfileIds(tool, sandboxed, {}, unknownSandboxedAccount);
 }

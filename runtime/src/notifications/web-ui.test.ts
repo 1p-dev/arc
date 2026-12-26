@@ -59,7 +59,7 @@ function browserConn(connId: string, overrides?: Partial<WebUiBrowserConnection>
     connId,
     connect: {
       role: "operator",
-      scopes: ["operator.write"],
+      scopes: ["operator.admin"],
       client: { id: "player-one-control-ui", mode: "ui" },
     },
     ...overrides,
@@ -129,6 +129,9 @@ describe("web UI browser client detection", () => {
     const readOnlyBrowser = browserConn("c-ro", {
       connect: { role: "operator", scopes: ["operator.read"], client: { id: "player-one-control-ui", mode: "ui" } },
     });
+    const writeOnlyBrowser = browserConn("c-wo", {
+      connect: { role: "operator", scopes: ["operator.write"], client: { id: "player-one-control-ui", mode: "ui" } },
+    });
     const internalRuntime = browserConn("c-internal", {
       internal: { localRuntimeCapability: { capabilityId: "cap-1" } },
     });
@@ -154,6 +157,7 @@ describe("web UI browser client detection", () => {
     expect(isConnectedWebUiBrowser(arcApp)).toBe(false);
     expect(isConnectedWebUiBrowser(arcAppWebchatMode)).toBe(false);
     expect(isConnectedWebUiBrowser(readOnlyBrowser)).toBe(false);
+    expect(isConnectedWebUiBrowser(writeOnlyBrowser)).toBe(false);
     expect(isConnectedWebUiBrowser(internalRuntime)).toBe(false);
     expect(isConnectedWebUiBrowser(internalArcApp)).toBe(false);
 

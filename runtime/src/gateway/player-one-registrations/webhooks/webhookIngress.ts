@@ -420,7 +420,9 @@ export async function tryFireTriggerSubscription(
 
   for (const sub of subscriptions) {
     const hasSigningConfig = Boolean(webhookSigningVaultRef(sub.declaration?.signingSecretRef));
-    const verify = await (dependencies.verifyHmac ?? verifyHmacIfConfigured)(sub, body, headers);
+    const verify = dependencies.verifyHmac
+      ? await dependencies.verifyHmac(sub, body, headers)
+      : await verifyHmacIfConfigured(sub, body, headers, resolveWebhookSigningSecret, api.logger);
     if (!verify.ok) {
       if (!firstAuthFailure) {
         firstAuthFailure = { reason: verify.reason, subscriptionId: sub.id };
@@ -512,6 +514,7 @@ export async function verifyHmacIfConfigured(
   body: Buffer,
   headers: Record<string, string>,
   resolveSecret: ResolveWebhookSigningSecret = resolveWebhookSigningSecret,
+  logger?: { warn?: (message: string) => void },
 ): Promise<{ ok: true } | { ok: false; reason: string }> {
   const decl = sub.declaration ?? {};
   const configuredRef = decl.signingSecretRef;
@@ -545,7 +548,23 @@ export async function verifyHmacIfConfigured(
   try {
     secret = await resolveSecret(sub, secretRef);
     expectedHex = createHmac(algorithm, secret).update(body).digest("hex");
-  } catch {
+  } catch (error) {
+    const denial = error as { name?: unknown; reason?: unknown } | null;
+    const reason =
+      denial && denial.name === "VaultAccessDeniedError" && typeof denial.reason === "string"
+        ? denial.reason
+        : undefined;
+    const webhookPrincipal = flowWebhookPrincipalOf(sub);
+    const approvalHint =
+      reason === "policy_denied"
+        ? ": ask an agent in this workspace to request access for that webhook and approve it in Vault requests or the Inbox."
+        : ".";
+    logger?.warn?.(
+      `[runtime webhook] Vault signing secret unavailable for flow ${sub.flowName}` +
+        ` (workspace ${sub.workspaceId}, item ${secretRef.id}` +
+        (webhookPrincipal ? `, principal ${webhookPrincipal}` : "") +
+        `${reason ? `, reason ${reason}` : ""})${approvalHint}`,
+    );
     return { ok: false, reason: `hmac_verification_unavailable_${algorithm}` };
   } finally {
     secret?.fill(0);

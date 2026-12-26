@@ -134,7 +134,15 @@ export function automaticKindsOf(store: AuthProfileStore, provider: string, now:
       continue;
     }
     for (const row of accountUsedFor({ store, profileId, now }) ?? []) {
-      if (row.routable && !kinds.has(row.kind)) {
+      if (kinds.has(row.kind)) {
+        continue;
+      }
+      if (row.planInUse) {
+        // The key is on for this plan's models only, which it does not bill for.
+        if (row.planInUse.provider === provider.trim().toLowerCase()) {
+          kinds.set(row.kind, "in_your_plan");
+        }
+      } else if (row.routable) {
         kinds.set(row.kind, row.phrase);
       }
     }
@@ -155,7 +163,7 @@ export function newModelsMessage(models: readonly NewAutomaticModel[]): string {
   return (
     `New ${one ? "model" : "models"} arrived on accounts Arc uses by itself: ${list}. ` +
     `Arc may now pick ${one ? "it" : "them"} like the account's other models. ` +
-    `To keep ${one ? "it" : "one"} out, switch it off on its kind's page, such as Agent Models for chat.`
+    `To keep ${one ? "it" : "one"} out, switch it off on its kind's page, such as Routing & Models → Chat & Rules for chat.`
   );
 }
 

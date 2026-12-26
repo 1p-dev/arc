@@ -167,7 +167,7 @@ const OPENAI_API_BASE = "https://api.openai.com/v1";
 
 /** What the plugin says while its OpenAI account waits for the operator's OK for Memory search. */
 export const MEMORY_EMBEDDING_NEEDS_OK =
-  "Needs your OK: memory search embeds with OpenAI, and no OpenAI account is allowed for Memory search. Switch Memory search on in the OpenAI account's Used for panel on the Accounts page (Admin → Accounts). Nothing was embedded.";
+  "Needs your OK: memory search embeds with OpenAI, and no OpenAI account is allowed for Memory search. Switch Memory search on in the OpenAI account's Used for panel on the Accounts page (Admin → Accounts & Pools). Nothing was embedded.";
 
 class Embeddings {
   constructor(

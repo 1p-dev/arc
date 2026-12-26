@@ -7,6 +7,7 @@ import type {
 } from "./backend.js";
 import { resolveSandboxConfigForAgent } from "./config.js";
 import { dockerContainerState, ensureSandboxContainer, execDocker, execDockerRaw } from "./docker.js";
+import { sanitizeSandboxContainerEnv } from "./sanitize-env-vars.js";
 
 export async function createDockerSandboxBackend(params: CreateSandboxBackendParams): Promise<SandboxBackendHandle> {
   const containerName = await ensureSandboxContainer({
@@ -29,12 +30,13 @@ export function createDockerSandboxBackendHandle(params: {
   env?: Record<string, string>;
   image: string;
 }): SandboxBackendHandle {
+  const sanitizedEnv = params.env ? sanitizeSandboxContainerEnv(params.env).allowed : undefined;
   return {
     id: "docker",
     runtimeId: params.containerName,
     runtimeLabel: params.containerName,
     workdir: params.workdir,
-    env: params.env,
+    env: sanitizedEnv,
     configLabel: params.image,
     configLabelKind: "Image",
     capabilities: {

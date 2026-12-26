@@ -78,6 +78,16 @@ type DeliveredDestination = {
   displayName?: string;
 };
 
+export function flowReplyFrom(
+  from: OperatorRequest["answeredFrom"],
+): Omit<NonNullable<OperatorRequest["answeredFrom"]>, "person"> | undefined {
+  if (!from) {
+    return undefined;
+  }
+  const { person: _ignored, ...rest } = from;
+  return Object.keys(rest).length > 0 ? rest : undefined;
+}
+
 async function handleFlowOperatorAnswer(
   source: OperatorRequestSource,
   request: OperatorRequest,
@@ -90,6 +100,7 @@ async function handleFlowOperatorAnswer(
     return { handled: false };
   }
   const via = request.answeredVia ?? WEB_UI_NOTIFICATION_CHANNEL_ID;
+  const from = flowReplyFrom(request.answeredFrom);
   await completeAskWithReply(
     ask,
     request.answer ?? "",
@@ -97,8 +108,8 @@ async function handleFlowOperatorAnswer(
       via,
       channel: via,
       requestId: request.id,
-      ...(request.answeredFrom ? { from: request.answeredFrom } : {}),
-      ...(request.answeredFrom?.senderId ? { senderId: request.answeredFrom.senderId } : {}),
+      ...(from ? { from } : {}),
+      ...(from?.senderId ? { senderId: from.senderId } : {}),
       ...(request.answeredAt ? { receivedAt: request.answeredAt } : {}),
     },
     `operator:${via}`,

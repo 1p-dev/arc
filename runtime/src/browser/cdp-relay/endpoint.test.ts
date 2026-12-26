@@ -458,6 +458,67 @@ describe("the CDP relay endpoint's pump", () => {
     expect(second.frames.map((frame) => frame.id)).toEqual([3]);
   });
 
+  it("turns Runtime off and on for a later client, so the browser lists the page's contexts to it too", async () => {
+    const node = createScriptedNode();
+    const endpoint = await startRelay(node);
+    const enable = { method: "Runtime.enable", params: {}, sessionId: "TAB-SESSION-1" };
+    const first = await connectClient(endpoint);
+    first.send({ id: 1, ...enable });
+    await settle();
+    expect(node.forwarded.map((frame) => frame.method)).toEqual(["Runtime.enable"]);
+    node.reply(1, { id: 1, result: {} });
+    first.socket.close();
+    await expect.poll(() => endpoint.clientConnected).toBe(false);
+
+    const second = await connectClient(endpoint);
+    second.send({ id: 5, ...enable });
+    await settle();
+    expect(node.forwarded.slice(1)).toEqual([{ id: 5, method: "Runtime.disable", sessionId: "TAB-SESSION-1" }]);
+
+    // Refused or not, the "on" still goes, and only its answer reaches the client.
+    node.refuse(5, "UNAVAILABLE", "no");
+    await settle();
+    expect(node.forwarded.slice(2)).toEqual([{ id: 5, ...enable }]);
+    node.reply(5, { id: 5, result: {} });
+    await second.waitFor((frame) => frame.id === 5, "the answer to Runtime.enable");
+    await settle();
+    expect(second.frames).toEqual([{ id: 5, result: {}, sessionId: "TAB-SESSION-1" }]);
+  });
+
+  it("forwards a child session's Runtime.enable once and in order, for a later client too", async () => {
+    const node = createScriptedNode();
+    const endpoint = await startRelay(node);
+    const first = await connectClient(endpoint);
+    first.socket.close();
+    await expect.poll(() => endpoint.clientConnected).toBe(false);
+
+    const second = await connectClient(endpoint);
+    const frames = [
+      { id: 5, method: "Runtime.enable", params: {}, sessionId: "CHILD-SESSION-1" },
+      { id: 6, method: "Runtime.runIfWaitingForDebugger", sessionId: "CHILD-SESSION-1" },
+    ];
+    frames.forEach((frame) => second.send(frame));
+    await settle();
+    expect(node.forwarded).toEqual(frames);
+  });
+
+  it("takes a refusal of the Runtime off as the answer, and sends no on", async () => {
+    const node = createScriptedNode();
+    const endpoint = await startRelay(node);
+    const first = await connectClient(endpoint);
+    first.socket.close();
+    await expect.poll(() => endpoint.clientConnected).toBe(false);
+
+    const second = await connectClient(endpoint);
+    second.send({ id: 5, method: "Runtime.enable", params: {}, sessionId: "TAB-SESSION-1" });
+    await settle();
+    node.refuse(5, "SIDEKICK_PAUSED_BY_USER", "You took control of the browser.");
+    const reply = await second.waitFor((frame) => frame.id === 5, "the refusal");
+    expect(reply.error?.message).toContain("SIDEKICK_PAUSED_BY_USER");
+    await expect.poll(() => endpoint.closed).toBe(true);
+    expect(node.forwarded.map((frame) => frame.method)).toEqual(["Runtime.disable"]);
+  });
+
   it("writes an event that arrives while a reply is outstanding before that reply", async () => {
     const node = createScriptedNode();
     const endpoint = await startRelay(node);

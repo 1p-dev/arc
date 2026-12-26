@@ -32,6 +32,8 @@ import {
   seedDefaultAccountPoolFromLegacy,
   writeAccountPool,
 } from "../../agents/routing/pools-store.js";
+import { removedAccountRecordIfSingleStore } from "../../agents/routing/removed-account-refusal.js";
+import { wasRemovedInArc } from "../../agents/routing/removed-accounts.js";
 import { readRoutingTable } from "../../agents/routing/store.js";
 import { harnessDisplayName, isEndpointRoutedHarness } from "../../canon/harnesses/index.js";
 import type { PlayerOneConfig } from "../../config/config.js";
@@ -47,14 +49,18 @@ import {
 import { harnessPoolList, type HarnessFamilyReader, type HarnessPoolRecord } from "./list.js";
 import { normalizeQuotaHoldPercent } from "./machine-quota-store.js";
 import { type BelongsElsewhere, readAccountsOfOtherPools } from "./other-pools.js";
+import { harnessSettingsFaultOf, harnessSettingsFaultWords } from "./settings-fault.js";
 
 const log = createSubsystemLogger("gateway/harness-pool-binding");
 const UNREADABLE_HARNESS_POOL_ID = "__unreadable__";
+export const REMOVED_ACCOUNT_HARNESS_POOL_ID = "__removed_account__";
 
 export type HarnessBoundPoolResult = {
   poolId: string;
   poolName: string;
   pool: AccountPool;
+  /** The bound pool has no row; `pool` is an empty stand-in. */
+  poolMissing?: true;
   migrated: boolean;
   routingProfile?: string;
 };
@@ -110,6 +116,34 @@ function fallbackDefaultPool(store: AuthProfileStore | undefined): AccountPool {
 }
 
 /**
+ * True when an unbound `harnessPool:<name>` record's `accounts` or `out` names an account recorded
+ * in `removed_accounts` (still missing from `store.profiles`, in single-store mode).
+ * Keyed strictly on the removal record: ids merely missing from `store` without a record behave as before.
+ */
+export function harnessRecordNamesRemovedAccount(
+  record: HarnessPoolRecord | undefined,
+  store: AuthProfileStore | undefined,
+): boolean {
+  if (!record || !store) {
+    return false;
+  }
+  const hasProfile = (id: string) => Object.hasOwn(store.profiles, id);
+  for (const entry of record.accounts) {
+    if (wasRemovedInArc(removedAccountRecordIfSingleStore(entry.profileId, hasProfile))) {
+      return true;
+    }
+  }
+  if (record.out) {
+    for (const id of record.out) {
+      if (wasRemovedInArc(removedAccountRecordIfSingleStore(id, hasProfile))) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+/**
  * Whether a legacy `harnessPool:<name>` record reflects operator
  * customization rather than an untouched default family list. Both sides leave
  * out accounts of another pool (`other-pools.ts`, D-1214): a clean list is not
@@ -128,6 +162,9 @@ export function isLegacyHarnessListCustomized(params: {
   const { record } = params;
   if (!record) {
     return false;
+  }
+  if (harnessRecordNamesRemovedAccount(record, params.store)) {
+    return true;
   }
   if (record.out && record.out.length > 0) {
     return true;
@@ -243,6 +280,7 @@ export function resolveHarnessBoundPool(
       poolId: boundId,
       poolName: boundId,
       pool: emptyMissingPool,
+      poolMissing: true,
       migrated: false,
       ...(routingProfile ? { routingProfile } : {}),
     };
@@ -251,16 +289,19 @@ export function resolveHarnessBoundPool(
   // First read / upgrade for an endpoint-routed harness without `poolId`. Another pool's accounts never count, and are
   // never carried into the pool a migration makes (D-1214).
   const belongsElsewhere = deps.belongsElsewhere ?? readAccountsOfOtherPools(undefined);
+  const namesRemovedAccount =
+    isEndpointRoutedHarness(params.harness) && harnessRecordNamesRemovedAccount(record, params.store);
   const customized =
     isEndpointRoutedHarness(params.harness) &&
-    isLegacyHarnessListCustomized({
-      harness: params.harness,
-      record,
-      store: params.store,
-      cfg: params.cfg,
-      familyHarnessesOf: deps.familyHarnessesOf,
-      belongsElsewhere,
-    });
+    (namesRemovedAccount ||
+      isLegacyHarnessListCustomized({
+        harness: params.harness,
+        record,
+        store: params.store,
+        cfg: params.cfg,
+        familyHarnessesOf: deps.familyHarnessesOf,
+        belongsElsewhere,
+      }));
 
   if (!customized) {
     const def = readPool(DEFAULT_ACCOUNT_POOL_ID) ?? fallbackDefaultPool(params.store);
@@ -291,7 +332,8 @@ export function resolveHarnessBoundPool(
     };
   }
 
-  // Customized legacy list -> create a named pool (e.g. "Claude Code Pool") with the exact legacy order.
+  // Customized legacy list -> evaluate surviving listed accounts normally (missing ids drop out, empty fails closed).
+  // When the unbound record names an account recorded as removed, never migrate it to Default or a new named pool.
   const poolName = `${harnessDisplayName(params.harness)} Pool`;
   const accountOrder = params.store
     ? harnessPoolList({
@@ -305,6 +347,23 @@ export function resolveHarnessBoundPool(
         .filter((account) => !account.needsOk && !belongsElsewhere(account.profileId))
         .map((account) => account.profileId)
     : (record?.accounts ?? []).map((entry) => entry.profileId).filter((id) => !belongsElsewhere(id));
+
+  if (namesRemovedAccount) {
+    const unmigratedPool: AccountPool = {
+      id: REMOVED_ACCOUNT_HARNESS_POOL_ID,
+      name: poolName,
+      isDefault: false,
+      accountOrder,
+      strategy: { kind: "inherit" },
+    };
+    return {
+      poolId: unmigratedPool.id,
+      poolName: unmigratedPool.name,
+      pool: unmigratedPool,
+      migrated: false,
+      ...(routingProfile ? { routingProfile } : {}),
+    };
+  }
 
   const existingPools = listPools();
   const existingIds = new Set(existingPools.map((pool) => pool.id));
@@ -378,7 +437,7 @@ export function writeHarnessBinding(
     const strict = (deps.readRecordStrict ?? readHarnessPoolRecordStrict)(harness);
     if (strict.status === "unavailable" || strict.status === "malformed") {
       throw new Error(
-        `Cannot update ${harness}'s binding: stored record is ${strict.status}${strict.error ? ` (${strict.error})` : ""}.`,
+        `Cannot update ${harness}'s binding: stored record is ${strict.status}${strict.error ? ` (${strict.error})` : ""}. ${harnessSettingsFaultWords(harness, harnessSettingsFaultOf(strict.status)).fix}`,
       );
     }
     current = strict.status === "present" ? strict.record : undefined;

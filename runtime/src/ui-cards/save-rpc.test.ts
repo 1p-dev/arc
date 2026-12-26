@@ -73,10 +73,17 @@ describe("ui.cards.saveValues", () => {
     const claimedUi = {
       connect: {
         role: "operator",
+        scopes: ["operator.admin", "operator.write"],
         client: { id: "player-one-control-ui", mode: "ui", version: "1", platform: "web" },
       },
     };
     expect(isOperatorChatConnection(claimedUi as unknown as GatewayClient)).toBe(true);
+    expect(
+      isOperatorChatConnection({
+        ...claimedUi,
+        connect: { ...claimedUi.connect, scopes: ["operator.read", "operator.write"] },
+      } as unknown as GatewayClient),
+    ).toBe(false);
     expect(
       isOperatorChatConnection({
         ...claimedUi,

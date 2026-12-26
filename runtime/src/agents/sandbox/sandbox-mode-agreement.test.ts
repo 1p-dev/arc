@@ -6,15 +6,21 @@ import { isA2aOpenEligible } from "../../a2a/open/eligibility.js";
 import { resolvePlayerOneConfigPath } from "../../canon/paths.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { clearConfigCache } from "../../config/io.js";
+import { isRecordedPublicChat, publicChatGround } from "../../sessions/public-chat.js";
 import { resolveAgentProfileId } from "../agent-profiles/resolve.js";
 import { loadAgentRegistry } from "../agent-registry.js";
 import {
+  agentPrincipalOnRegistration,
   invalidateAgentLocalResourcePrincipalCache,
   isAgentJailed,
+  isAgentJailedByItsOwnBlock,
+  readAgentJailStatus,
   resolveAgentLocalResourcePrincipal,
 } from "../policy/local-resource-principal.js";
 import { requiredRuntimeToolNames } from "../required-runtime-tools.js";
+import { checkOperatorCardToolAccess } from "../tools/operator/card-tool-access.js";
 import { allowlistFromConfig } from "../tools/policy/allowlist.js";
+import { resolveOperatorDeviceDenial } from "../tools/policy/operator-devices.js";
 import { isToolReachableBySandboxAgent } from "./reachability.js";
 import { resolveSandboxRuntimeStatus } from "./runtime-status.js";
 import { isEffectiveSandboxActive } from "./sandboxed-agents.js";
@@ -153,5 +159,139 @@ describe("sandbox mode classifier agrees with runtime across every reader", () =
       expect(resolveSandboxRuntimeStatus({ cfg, sessionKey: "agent:optout:main" }).sandboxed, mode).toBe(false);
       expect(isToolReachableBySandboxAgent(cfg, "optout", "exec"), mode).toBe(true);
     }
+  });
+
+  it("handles implicit main across off, non-main, and all default sandbox modes", () => {
+    const mainChat = "agent:main:main";
+    const otherChat = "agent:main:aa:chat-1";
+    const operatorTurn = (sessionKey: string) => ({
+      sessionKey,
+      origin: { origin: "operator" as const, passedOn: false },
+      turnAct: true,
+    });
+
+    const inactiveSandboxCases: Array<{ sandbox?: Record<string, unknown>; schemaValid: boolean }> = [
+      { sandbox: undefined, schemaValid: true },
+      { sandbox: {}, schemaValid: true },
+      { sandbox: { uploadQuotaMb: 512 }, schemaValid: true },
+      { sandbox: { mode: "off" }, schemaValid: true },
+      { sandbox: { mode: "none" }, schemaValid: false },
+      { sandbox: { mode: "disabled" }, schemaValid: false },
+    ];
+    for (const { sandbox, schemaValid } of inactiveSandboxCases) {
+      const cfg = (sandbox ? { agents: { defaults: { sandbox } } } : {}) as unknown as PlayerOneConfig;
+      writeConfig(cfg);
+      for (const sessionKey of [mainChat, otherChat]) {
+        expect(resolveAgentLocalResourcePrincipal("main", { sessionKey })).toBe("local");
+        expect(readAgentJailStatus("main", { sessionKey })).toBe("not_jailed");
+        expect(isAgentJailed("main", { sessionKey })).toBe(false);
+        // "none" and "disabled" are outside AgentSandboxSchema, so loadConfig() rejects the file and
+        // resolveOperatorDeviceDenial fails closed with "passed-on" (not "not-local-agent").
+        expect(resolveOperatorDeviceDenial(operatorTurn(sessionKey))).toBe(schemaValid ? undefined : "passed-on");
+      }
+    }
+
+    const nonMainCfg = { agents: { defaults: { sandbox: { mode: "non-main" } } } } as unknown as PlayerOneConfig;
+    writeConfig(nonMainCfg);
+    expect(resolveSandboxRuntimeStatus({ cfg: nonMainCfg, sessionKey: mainChat }).sandboxed).toBe(false);
+    expect(resolveAgentLocalResourcePrincipal("main")).toBe("local");
+    expect(resolveAgentLocalResourcePrincipal("main", { sessionKey: mainChat })).toBe("local");
+    expect(resolveAgentLocalResourcePrincipal("main", { sessionKey: "main" })).toBe("local");
+    expect(readAgentJailStatus("main", { sessionKey: mainChat })).toBe("not_jailed");
+    expect(isAgentJailed("main", { sessionKey: mainChat })).toBe(false);
+    expect(resolveOperatorDeviceDenial(operatorTurn(mainChat))).toBeUndefined();
+
+    expect(resolveSandboxRuntimeStatus({ cfg: nonMainCfg, sessionKey: otherChat }).sandboxed).toBe(true);
+    expect(resolveAgentLocalResourcePrincipal("main", { sessionKey: otherChat })).toBe("sandboxed");
+    expect(readAgentJailStatus("main", { sessionKey: otherChat })).toBe("jailed");
+    expect(isAgentJailed("main", { sessionKey: otherChat })).toBe(true);
+    expect(resolveOperatorDeviceDenial(operatorTurn(otherChat))).toBe("not-local-agent");
+
+    const allCfg = { agents: { defaults: { sandbox: { mode: "all" } } } } as unknown as PlayerOneConfig;
+    writeConfig(allCfg);
+    for (const sessionKey of [mainChat, otherChat]) {
+      expect(resolveSandboxRuntimeStatus({ cfg: allCfg, sessionKey }).sandboxed, sessionKey).toBe(true);
+      expect(resolveAgentLocalResourcePrincipal("main", { sessionKey }), sessionKey).toBe("sandboxed");
+      expect(readAgentJailStatus("main", { sessionKey }), sessionKey).toBe("jailed");
+      expect(isAgentJailed("main", { sessionKey }), sessionKey).toBe(true);
+      expect(resolveOperatorDeviceDenial(operatorTurn(sessionKey)), sessionKey).toBe("not-local-agent");
+    }
+    expect(resolveAgentLocalResourcePrincipal("main")).toBe("sandboxed");
+    expect(isAgentJailedByItsOwnBlock("main")).toBe(false);
+    expect(agentPrincipalOnRegistration("main")).toBeNull();
+    // Unregistered or deleted ids are never open-A2A eligible, even when default sandbox mode is "all".
+    expect(isA2aOpenEligible("main")).toBe(false);
+    expect(isA2aOpenEligible("ghost")).toBe(false);
+
+    // Preserves the last-good default sandbox principal if the config becomes unreadable.
+    fs.writeFileSync(resolvePlayerOneConfigPath(), "{", "utf8");
+    expect(resolveAgentLocalResourcePrincipal("main")).toBe("sandboxed");
+    expect(isAgentJailed("main")).toBe(true);
+  });
+
+  it("keeps an explicit main opt-out local under every default sandbox mode", () => {
+    const mainChat = "agent:main:main";
+    const otherChat = "agent:main:aa:chat-1";
+    const operatorTurn = (sessionKey: string) => ({
+      sessionKey,
+      origin: { origin: "operator" as const, passedOn: false },
+      turnAct: true,
+    });
+
+    for (const mode of ["off", "non-main", "all"] as const) {
+      const cfg = {
+        agents: {
+          defaults: { sandbox: { mode } },
+          list: [{ id: "main", default: true, sandbox: { mode: "off" } }],
+        },
+      } as unknown as PlayerOneConfig;
+      writeConfig(cfg);
+      for (const sessionKey of [mainChat, otherChat]) {
+        expect(resolveSandboxRuntimeStatus({ cfg, sessionKey }).sandboxed, `${mode}:${sessionKey}`).toBe(false);
+        expect(resolveAgentLocalResourcePrincipal("main", { sessionKey }), `${mode}:${sessionKey}`).toBe("local");
+        expect(readAgentJailStatus("main", { sessionKey }), `${mode}:${sessionKey}`).toBe("not_jailed");
+        expect(isAgentJailed("main", { sessionKey }), `${mode}:${sessionKey}`).toBe(false);
+        expect(resolveOperatorDeviceDenial(operatorTurn(sessionKey)), `${mode}:${sessionKey}`).toBeUndefined();
+      }
+    }
+  });
+
+  it("keeps registered main's main chat local under default mode='non-main' while sandboxing non-main chats", () => {
+    const mainChat = "agent:main:main";
+    const otherChat = "agent:main:aa:chat-1";
+    const operatorTurn = (sessionKey: string) => ({
+      sessionKey,
+      origin: { origin: "operator" as const, passedOn: false },
+      turnAct: true,
+    });
+    const cfg = {
+      agents: {
+        defaults: { sandbox: { mode: "non-main" } },
+        list: [{ id: "main", default: true }],
+      },
+    } as unknown as PlayerOneConfig;
+    writeConfig(cfg);
+
+    expect(resolveSandboxRuntimeStatus({ cfg, sessionKey: mainChat }).sandboxed).toBe(false);
+    expect(resolveAgentLocalResourcePrincipal("main", { sessionKey: mainChat })).toBe("local");
+    expect(readAgentJailStatus("main", { sessionKey: mainChat })).toBe("not_jailed");
+    expect(isAgentJailed("main", { sessionKey: mainChat })).toBe(false);
+    expect(resolveOperatorDeviceDenial(operatorTurn(mainChat))).toBeUndefined();
+    expect(checkOperatorCardToolAccess({ agentId: "main", sessionKey: mainChat, subject: "Operator notes" }).ok).toBe(
+      true,
+    );
+    expect(publicChatGround(mainChat)).toBeUndefined();
+    expect(isRecordedPublicChat(mainChat)).toBe(false);
+
+    expect(resolveSandboxRuntimeStatus({ cfg, sessionKey: otherChat }).sandboxed).toBe(true);
+    expect(resolveAgentLocalResourcePrincipal("main", { sessionKey: otherChat })).toBe("sandboxed");
+    expect(readAgentJailStatus("main", { sessionKey: otherChat })).toBe("jailed");
+    expect(isAgentJailed("main", { sessionKey: otherChat })).toBe(true);
+    expect(resolveOperatorDeviceDenial(operatorTurn(otherChat))).toBe("not-local-agent");
+    expect(checkOperatorCardToolAccess({ agentId: "main", sessionKey: otherChat, subject: "Operator notes" }).ok).toBe(
+      false,
+    );
+    expect(publicChatGround(otherChat)).toBe("public");
+    expect(isRecordedPublicChat(otherChat)).toBe(true);
   });
 });

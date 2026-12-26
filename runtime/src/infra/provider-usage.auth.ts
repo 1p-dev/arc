@@ -9,6 +9,7 @@ import {
   readStoredAccounts,
   resolveApiKeyForProfile,
   resolveAuthProfileOrder,
+  storedAccountIdentityForProfile,
   type StoredProviderAccount,
 } from "../agents/auth-profiles.js";
 import { accountUsableInArc } from "../agents/auth-profiles/account-use-refusal.js";
@@ -307,8 +308,10 @@ async function resolveOAuthTokens(params: {
     }
     const account = accounts[profileId];
     const displayName = authProfileDisplayName(cred);
-    const headerAccountId =
-      cred.type === "oauth" && "accountId" in cred ? (cred as { accountId?: string }).accountId : undefined;
+    // The credential's own id wins: a refresh takes it from the new token, while the `accounts` map can still hold an
+    // earlier one. A fresh sign-in has it only in the map, until its first refresh.
+    const ownAccountId = cred.type === "oauth" && typeof cred.accountId === "string" ? cred.accountId.trim() : "";
+    const headerAccountId = ownAccountId || storedAccountIdentityForProfile(params.state.store, profileId)?.accountId;
 
     // Use in Arc 03 row 5: an account Arc may not read is not asked for its token either, since resolving one may
     // refresh the sign-in at the vendor. It stays listed, and the orchestrator shows why it is not read.

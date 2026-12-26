@@ -2,6 +2,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { realCatalogue } from "../../../test/helpers/models.js";
 import {
   clearRuntimeAuthProfileStoreSnapshots,
   replaceRuntimeAuthProfileStoreSnapshots,
@@ -12,11 +13,13 @@ import { setProvidersDbPathForTests, upsertProvider } from "../../agents/provide
 import { flagModelUnavailable, setRoutingDbPathForTests } from "../../agents/routing/store.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import type { SessionEntry } from "../../config/sessions.js";
+import { FAST_MODE_HARNESS_TEXT } from "../../config/sessions/chat-fast-mode.js";
 import { appendModelFitRefusalSystemEntry } from "../../gateway/system-entry.js";
 import { enqueueSystemEvent } from "../../infra/system-events.js";
 import { handleDirectiveOnly } from "./directive-handling.impl.js";
 import { parseInlineDirectives } from "./directive-handling.js";
-import { maybeHandleModelDirectiveInfo, resolveModelSelectionFromDirective } from "./directive-handling.model.js";
+import { resolveModelSelectionFromDirective } from "./directive-handling.model-selection.js";
+import { maybeHandleModelDirectiveInfo } from "./directive-handling.model.js";
 import { persistInlineDirectives } from "./directive-handling.persist.js";
 import { applyInlineDirectiveOverrides } from "./get-reply-directives-apply.js";
 
@@ -201,9 +204,7 @@ describe("/model chat UX", () => {
       });
 
       expect(resolved.modelSelection).toBeUndefined();
-      expect(resolved.errorText).toBe(
-        'Model "anthropic/claude-opus-4-5" is ignored. Unignore it from the model\'s info panel to use it.',
-      );
+      expect(resolved.refusal).toMatchObject({ kind: "MODEL_IGNORED", candidate: "anthropic/claude-opus-4-5" });
     } finally {
       setRoutingDbPathForTests(null);
       fs.rmSync(dbDir, { recursive: true, force: true });
@@ -222,9 +223,11 @@ describe("/model chat UX", () => {
       });
 
       expect(resolved.modelSelection).toBeUndefined();
-      expect(resolved.errorText).toBe(
-        'Provider "anthropic" is switched off. Re-enable it under Admin → Accounts to use "anthropic/claude-opus-4-5".',
-      );
+      expect(resolved.refusal).toMatchObject({
+        kind: "PROVIDER_SWITCHED_OFF",
+        message:
+          'Provider "anthropic" is switched off. Re-enable it under Admin → Accounts & Pools to use "anthropic/claude-opus-4-5".',
+      });
     } finally {
       setProvidersDbPathForTests(null);
       fs.rmSync(dbDir, { recursive: true, force: true });
@@ -239,8 +242,8 @@ describe("/model chat UX", () => {
     });
 
     expect(resolved.modelSelection).toBeUndefined();
-    expect(resolved.errorText).toContain("specialist");
-    expect(resolved.errorText).toContain("google/gemini-3-pro-image");
+    expect(resolved.refusal?.message).toContain("specialist");
+    expect(resolved.refusal?.candidate).toBe("google/gemini-3-pro-image");
   });
 
   it("refuses the OpenAI image model for chat selection, superseded id included", () => {
@@ -252,7 +255,7 @@ describe("/model chat UX", () => {
       });
 
       expect(resolved.modelSelection, id).toBeUndefined();
-      expect(resolved.errorText, id).toContain("can't run chats or agents");
+      expect(resolved.refusal?.message, id).toContain("can't run chats or agents");
     }
   });
 
@@ -445,6 +448,7 @@ describe("/model chat UX", () => {
       initialModelLabel: "anthropic/claude-opus-4-5",
       formatModelSwitchEvent: (label) => label,
       agentCfg: baseConfig().agents?.defaults,
+      surface: "webchat",
     });
 
     expect(sessionEntry.providerOverride).toBe("openai");
@@ -492,6 +496,7 @@ describe("/model chat UX", () => {
       initialModelLabel: "anthropic/claude-opus-4-5",
       formatModelSwitchEvent: (label) => label,
       agentCfg: baseConfig().agents?.defaults,
+      surface: "webchat",
     });
 
     expect(sessionEntry.providerOverride).toBe("openai");
@@ -535,6 +540,7 @@ describe("/model chat UX", () => {
       initialModelLabel: "anthropic/claude-opus-4-5",
       formatModelSwitchEvent: (label) => label,
       agentCfg: baseConfig().agents?.defaults,
+      surface: "webchat",
     });
 
     expect(sessionEntry.providerOverride).toBe("openai");
@@ -578,6 +584,7 @@ describe("/model chat UX", () => {
       initialModelLabel: "anthropic/claude-opus-4-5",
       formatModelSwitchEvent: (label) => label,
       agentCfg: baseConfig().agents?.defaults,
+      surface: "webchat",
     });
 
     expect(sessionEntry.providerOverride).toBe("custom");
@@ -682,6 +689,7 @@ describe("persistInlineDirectives /model context-window guard (old tracker #67)"
       initialModelLabel: "anthropic/claude-sonnet-4-6",
       formatModelSwitchEvent: (label) => label,
       agentCfg: baseConfig().agents?.defaults,
+      surface: "webchat",
     });
 
     // Override must NOT be applied.
@@ -734,6 +742,7 @@ describe("persistInlineDirectives /model context-window guard (old tracker #67)"
       initialModelLabel: "anthropic/claude-sonnet-4-6",
       formatModelSwitchEvent: (label) => label,
       agentCfg: baseConfig().agents?.defaults,
+      surface: "webchat",
     });
 
     expect(sessionEntry.providerOverride).toBe("anthropic");
@@ -769,6 +778,7 @@ describe("persistInlineDirectives /model context-window guard (old tracker #67)"
       initialModelLabel: "anthropic/claude-sonnet-4-6",
       formatModelSwitchEvent: (label) => label,
       agentCfg: baseConfig().agents?.defaults,
+      surface: "webchat",
     });
 
     expect(sessionEntry.providerOverride).toBe("openai-codex");
@@ -807,6 +817,7 @@ describe("persistInlineDirectives /model context-window guard (old tracker #67)"
       initialModelLabel: "anthropic/claude-sonnet-4-6",
       formatModelSwitchEvent: (label) => label,
       agentCfg: baseConfig().agents?.defaults,
+      surface: "webchat",
     });
 
     expect(sessionEntry.providerOverride).toBe("openai-codex");
@@ -870,12 +881,200 @@ describe("handleDirectiveOnly model persist behavior (fixes #1435)", () => {
       createHandleParams({
         directives,
         sessionEntry,
+        surface: "webchat",
       }),
     );
 
     expect(result?.text).toContain("Model set to");
     expect(result?.text).toContain("openai/gpt-4o");
     expect(result?.text).not.toContain("failed");
+  });
+
+  describe("a model the operator ignored, or whose provider is off", () => {
+    const PICK = "anthropic/claude-opus-4-5";
+    const OWN_CHAT = { forOwner: true, sessionKey };
+    const kept = {
+      providerOverride: "openai",
+      modelOverride: "gpt-4o",
+      authProfileOverride: "openai:work",
+      authProfileOverrideSource: "user",
+    } as const;
+    let dbDir: string;
+
+    beforeEach(() => {
+      dbDir = fs.mkdtempSync(path.join(os.tmpdir(), "directive-refused-"));
+      setRoutingDbPathForTests(path.join(dbDir, "routing.db"));
+      setProvidersDbPathForTests(path.join(dbDir, "providers.db"));
+    });
+
+    afterEach(() => {
+      setRoutingDbPathForTests(null);
+      setProvidersDbPathForTests(null);
+      fs.rmSync(dbDir, { recursive: true, force: true });
+    });
+
+    const ignore = (modelKey: string) =>
+      flagModelUnavailable({ modelKey, reason: "operator_ignored", catalogSignature: "" });
+
+    /** `/model <pick>` in a chat with a pick of its own: the answer, and that the chat kept its model and account. */
+    const refused = async (pick: string, overrides: Partial<HandleParams> = {}) => {
+      const sessionEntry = createSessionEntry(kept);
+      const result = await handleDirectiveOnly(
+        createHandleParams({
+          directives: parseInlineDirectives(`/model ${pick}`),
+          sessionEntry,
+          surface: "telegram",
+          accountChat: OWN_CHAT,
+          ...overrides,
+        }),
+      );
+      expect(sessionEntry).toMatchObject(kept);
+      return result?.text;
+    };
+
+    it("tells the owner an ignored model is ignored, with a way back that works in a channel", async () => {
+      ignore(PICK);
+      expect(await refused(PICK)).toBe(
+        `Can't switch to \`${PICK}\`: you're ignoring it. To use it, ask your main assistant to stop ignoring it. The chat stays on its current model.`,
+      );
+    });
+
+    it("tells the owner a provider is switched off, and where to switch it on", async () => {
+      upsertProvider({ id: "anthropic", type: "anthropic", enabled: false, discovery: false }, "operator");
+      const text = await refused(PICK);
+      expect(text).toContain('Provider "anthropic" is switched off.');
+      expect(text).toContain("The chat stays on its current model.");
+    });
+
+    it("refuses an image model, and says it can't run a chat", async () => {
+      const text = await refused("google/gemini-3-pro-image", { allowedModelKeys: new Set(), allowedModelCatalog: [] });
+      expect(text).toContain("can't run chats or agents");
+    });
+
+    it.each([
+      ["someone else", { forOwner: false, sessionKey }],
+      ["a group", { forOwner: true, sessionKey, isGroup: true }],
+      ["a chat nothing is known about", undefined],
+    ])("tells %s only that it can't be used, and the chat's agent too", async (_who, accountChat) => {
+      ignore(PICK);
+      const plain = `Can't switch to \`${PICK}\`: it can't be used in this chat. Pick another model.`;
+      expect(await refused(PICK, { accountChat })).toBe(`${plain} The chat stays on its current model.`);
+      expect(appendModelFitRefusalSystemEntry).toHaveBeenCalledWith(
+        expect.objectContaining({
+          refusal: expect.objectContaining({
+            message: plain,
+            operatorMessage: expect.stringContaining("is ignored"),
+          }),
+        }),
+      );
+    });
+
+    it("answers in the web chat with the card alone", async () => {
+      ignore(PICK);
+      expect(await refused(PICK, { surface: "webchat", modelRefusalRequestId: "request-2" })).toBeUndefined();
+      expect(appendModelFitRefusalSystemEntry).toHaveBeenCalledWith(
+        expect.objectContaining({
+          idempotencyKey: `request-2:model-refused:${PICK}`,
+          refusal: expect.objectContaining({ kind: "MODEL_IGNORED", candidate: PICK }),
+        }),
+      );
+    });
+
+    // The allowed list as production fills it: the catalogue's current ids, no older one among them.
+    const CURRENT = ["claude-opus-5-5", "claude-opus-5-6", "claude-sonnet-5-5"].map((id) => ({
+      provider: "anthropic",
+      id,
+      name: id,
+    }));
+    const filled = {
+      allowedModelKeys: new Set(CURRENT.map((row) => `${row.provider}/${row.id}`)),
+      allowedModelCatalog: CURRENT,
+    };
+
+    it.each(["claude-opus-4-5", "claude-opus-4-6", "claude-opus-4-7"])(
+      "refuses the older id %s that is sent as the ignored model, naming the ignored one",
+      async (id) => {
+        const successor = realCatalogue.successorOf(`anthropic/${id}`);
+        if (!successor) {
+          throw new Error(`${id} is no longer a superseded id`);
+        }
+        ignore(successor.ref);
+        const text = await refused(`anthropic/${id}`, filled);
+        expect(text).toContain(`Can't switch to \`${successor.ref}\`: you're ignoring it.`);
+      },
+    );
+
+    it("sets an older id's own successor, never a model that only looks like it", async () => {
+      const successor = realCatalogue.successorOf("anthropic/claude-opus-4-6");
+      const sessionEntry = createSessionEntry(kept);
+      await handleDirectiveOnly(
+        createHandleParams({
+          directives: parseInlineDirectives("/model anthropic/claude-opus-4-6"),
+          sessionEntry,
+          surface: "telegram",
+          accountChat: OWN_CHAT,
+          defaultModel: "claude-sonnet-5-5",
+          ...filled,
+        }),
+      );
+      expect(sessionEntry).toMatchObject({ providerOverride: "anthropic", modelOverride: successor?.id });
+    });
+
+    it.each(["telegram", "webchat"])(
+      "says so on %s when the /model is applied beside other text, and the rest goes on",
+      async (surface) => {
+        ignore(PICK);
+        const directives = parseInlineDirectives(`/model ${PICK} Continue here`);
+        const sessionEntry = createSessionEntry(kept);
+        const result = await applyInlineDirectiveOverrides({
+          ctx: { Surface: surface },
+          cfg: baseConfig(),
+          agentId: "main",
+          agentDir: TEST_AGENT_DIR,
+          agentCfg: baseConfig().agents?.defaults ?? {},
+          sessionEntry,
+          sessionStore: { [sessionKey]: sessionEntry },
+          sessionKey,
+          storePath: undefined,
+          sessionScope: undefined,
+          isGroup: false,
+          allowTextCommands: true,
+          command: { isAuthorizedSender: true, senderIsOwner: true } as never,
+          directives,
+          messageProviderKey: surface,
+          elevatedEnabled: false,
+          elevatedAllowed: false,
+          elevatedFailures: [],
+          defaultProvider: "openai",
+          defaultModel: "gpt-4o",
+          aliasIndex: baseAliasIndex(),
+          provider: "openai",
+          model: "gpt-4o",
+          modelState: {
+            allowedModelKeys,
+            allowedModelCatalog,
+            resetModelOverride: false,
+            resolveDefaultThinkingLevel: async () => undefined,
+          } as never,
+          initialModelLabel: "openai/gpt-4o",
+          formatModelSwitchEvent: (label) => `Switched to ${label}`,
+          resolvedElevatedLevel: "off",
+          defaultActivation: () => "always",
+          contextTokens: 1_000_000,
+          effectiveModelDirective: directives.rawModelDirective,
+          typing: { cleanup: vi.fn() } as never,
+        });
+        expect(result).toMatchObject({ kind: "continue", provider: "openai", model: "gpt-4o" });
+        const ack = result.kind === "continue" ? result.directiveAck?.text : undefined;
+        if (surface === "webchat") {
+          expect(ack).toBeUndefined();
+        } else {
+          expect(ack).toContain("you're ignoring it");
+        }
+        expect(appendModelFitRefusalSystemEntry).toHaveBeenCalledTimes(1);
+        expect(sessionEntry).toMatchObject(kept);
+      },
+    );
   });
 
   it("persists a typed fit refusal before a webchat directive-only reply", async () => {
@@ -996,6 +1195,55 @@ describe("handleDirectiveOnly model persist behavior (fixes #1435)", () => {
     expect(appendModelFitRefusalSystemEntry).toHaveBeenCalledTimes(1);
   });
 
+  it.each([
+    ["the operator's own message on", "connection", "has no session store"],
+    ["a turn that only runs in the operator's session off", "session-stamp", "only the operator can name the account"],
+  ])("passes %s to a harness chat's /model with an account", async (_label, ownerAuthoritySource, answer) => {
+    const directives = parseInlineDirectives("/model anthropic/claude-opus-4-5@anthropic:work");
+    const sessionEntry = createSessionEntry({ acp: { agent: "claude" } as never });
+    const result = await applyInlineDirectiveOverrides({
+      ctx: { Surface: "webchat" },
+      cfg: baseConfig(),
+      agentId: "main",
+      agentDir: TEST_AGENT_DIR,
+      agentCfg: baseConfig().agents?.defaults ?? {},
+      sessionEntry,
+      sessionStore: { [sessionKey]: sessionEntry },
+      sessionKey,
+      storePath: undefined,
+      sessionScope: undefined,
+      isGroup: false,
+      allowTextCommands: true,
+      command: { isAuthorizedSender: true, senderIsOwner: true, ownerAuthoritySource } as never,
+      directives,
+      messageProviderKey: "webchat",
+      elevatedEnabled: false,
+      elevatedAllowed: false,
+      elevatedFailures: [],
+      defaultProvider: "anthropic",
+      defaultModel: "claude-opus-4-5",
+      aliasIndex: baseAliasIndex(),
+      provider: "anthropic",
+      model: "claude-opus-4-5",
+      modelState: {
+        allowedModelKeys,
+        allowedModelCatalog,
+        resetModelOverride: false,
+        resolveDefaultThinkingLevel: async () => undefined,
+      } as never,
+      initialModelLabel: "anthropic/claude-opus-4-5",
+      formatModelSwitchEvent: (label) => `Switched to ${label}`,
+      resolvedElevatedLevel: "off",
+      defaultActivation: () => "always",
+      contextTokens: 1_000_000,
+      effectiveModelDirective: directives.rawModelDirective,
+      typing: { cleanup: vi.fn() } as never,
+    });
+
+    expect(result).toMatchObject({ kind: "reply", reply: { text: expect.stringContaining(answer) } });
+    expect(sessionEntry.authProfileOverride).toBeUndefined();
+  });
+
   it("shows no model message when no /model directive", async () => {
     const directives = parseInlineDirectives("hello world");
     const sessionEntry = createSessionEntry();
@@ -1025,6 +1273,23 @@ describe("handleDirectiveOnly model persist behavior (fixes #1435)", () => {
     expect(result?.text ?? "").not.toContain("failed");
     expect(sessionEntry.thinkingLevel).toBe("off");
     expect(sessionStore["agent:main:dm:1"]?.thinkingLevel).toBe("off");
+  });
+
+  it("says /fast on has no effect in a chat on a coding harness, and saves no switch", async () => {
+    const directives = parseInlineDirectives("/fast on");
+    const sessionEntry = createSessionEntry({ acp: {} as NonNullable<SessionEntry["acp"]> });
+    const sessionStore = { [sessionKey]: sessionEntry };
+    const result = await handleDirectiveOnly(
+      createHandleParams({
+        directives,
+        sessionEntry,
+        sessionStore,
+      }),
+    );
+
+    expect(result?.text).toContain(FAST_MODE_HARNESS_TEXT);
+    expect(sessionEntry.fastMode).toBeUndefined();
+    expect(sessionStore[sessionKey]?.fastMode).toBeUndefined();
   });
 
   it("blocks internal operator.write exec persistence in directive-only handling", async () => {

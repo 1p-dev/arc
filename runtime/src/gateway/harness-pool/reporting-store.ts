@@ -7,6 +7,7 @@ import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { readHarnessPoolRecord, readHarnessPoolRecordStrict, writeHarnessPoolRecord } from "./list-store.js";
 import type { HarnessSettingChoice } from "./list.js";
 import { type HarnessSessionReporting, resolveHarnessSessionReporting, withHarnessSetting } from "./reporting.js";
+import { harnessSettingsFaultOf, harnessSettingsFaultWords } from "./settings-fault.js";
 
 const log = createSubsystemLogger("gateway/harness-pool");
 
@@ -36,7 +37,7 @@ export function writeHarnessSetting(
   const current = readHarnessPoolRecordStrict(harness);
   if (current.status === "unavailable" || current.status === "malformed") {
     throw new Error(
-      `Cannot update ${harness}'s ${setting} setting: stored record is ${current.status}${current.error ? ` (${current.error})` : ""}.`,
+      `Cannot update ${harness}'s ${setting} setting: stored record is ${current.status}${current.error ? ` (${current.error})` : ""}. ${harnessSettingsFaultWords(harness, harnessSettingsFaultOf(current.status)).fix}`,
     );
   }
   writeHarnessPoolRecord(

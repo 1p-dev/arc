@@ -7,6 +7,7 @@
  * same-upstream direct account or a different router connection.
  */
 
+import { resolveAccountRoutability } from "../../canon/account-routability.js";
 import { isOperatorDisableActive } from "../../canon/availability.js";
 import { splitTrailingThinkingLevel } from "../../canon/chain-entry.js";
 import type { EffortLevel } from "../../catalog/curated-models.js";
@@ -16,6 +17,7 @@ import { normalizeProviderIdForAuth } from "../provider-id.js";
 import { isVirtualAccountProfileId, parseVirtualAccountProfileId } from "../providers/virtual-account-adapter.js";
 import { DEFAULT_ACCOUNT_POOL_ID, isPoolListFenced, readAccountPool } from "../routing/pools-store.js";
 import { accountUsableInArc } from "./account-use-refusal.js";
+import { readAccountPlace } from "./routability.js";
 import type { AuthProfileStore } from "./types.js";
 import {
   isProfileDisabledUpstream,
@@ -49,6 +51,27 @@ export function parsePinnedModelOverride(raw: string): ParsedPinnedModelOverride
   };
 }
 
+/** Whether two names of a model on `provider` mean the same one: a saved model may carry the provider before it. */
+export function isSameModelOn(provider: string, saved: string, modelId: string): boolean {
+  const prefix = `${provider.trim().toLowerCase()}/`;
+  const bare = (model: string) => {
+    const id = model.trim().toLowerCase();
+    return id.startsWith(prefix) ? id.slice(prefix.length) : id;
+  };
+  return bare(saved) === bare(modelId);
+}
+
+/** The account written in a chat's saved model (`model@account`), when that is the model the turn runs. */
+export function accountInSavedModel(
+  modelOverride: string | undefined,
+  turn: { provider: string; modelId: string | undefined },
+): string | undefined {
+  const saved = parsePinnedModelOverride(modelOverride ?? "");
+  return saved.profileId && turn.modelId && isSameModelOn(turn.provider, saved.model, turn.modelId)
+    ? saved.profileId
+    : undefined;
+}
+
 /**
  * Resolve the strict payer-affinity profile set for one pinned `@profileId`.
  *
@@ -59,12 +82,34 @@ export function parsePinnedModelOverride(raw: string): ParsedPinnedModelOverride
  * - Otherwise (direct account, missing profile, or single-account pin), returns `[profileId]`
  *   so downstream ordering fails closed rather than widening payers.
  */
+/** Whether an account is on for Chat, rather than only when picked. One that is not stored is judged by the order. */
+export function isOnForChat(
+  store: AuthProfileStore | null | undefined,
+  profileId: string,
+  modelId: string | undefined,
+  provider?: string,
+): boolean {
+  return (
+    !store?.profiles?.[profileId] ||
+    resolveAccountRoutability({ kind: "chat", place: readAccountPlace(store, profileId, "chat", modelId, provider) })
+      .routable
+  );
+}
+
 /**
  * Whether a sibling may take a pinned account's turn: only one Arc may use now. One off in Arc, one the operator turned
  * off, or one the router has switched off never joins: rotating onto it would reach an account someone stopped (Use in
- * Arc 03 row 8).
+ * Arc 03 row 8). Nor does one that is only when picked for chat, unless the caller has a list of its own that holds it.
  */
-function siblingMayJoin(store: AuthProfileStore, profileId: string, now: number): boolean {
+function siblingMayJoin(
+  store: AuthProfileStore,
+  profileId: string,
+  params: { modelId?: string; onlyWhenPickedToo?: boolean },
+  now: number,
+): boolean {
+  if (!params.onlyWhenPickedToo && !isOnForChat(store, profileId, params.modelId)) {
+    return false;
+  }
   if (!accountUsableInArc(store, profileId)) {
     return false;
   }
@@ -80,6 +125,8 @@ export function resolvePayerAffinityProfiles(params: {
   provider: string;
   modelId?: string;
   includeSameConnectionSiblings?: boolean;
+  /** A coding harness's own list says which accounts serve it, so its siblings that are only when picked for chat join. */
+  onlyWhenPickedToo?: boolean;
   /** Optional active pool id: on pooled installs, sibling expansion stays strictly inside this pool (or Default when omitted). */
   poolId?: string;
   now?: number;
@@ -135,7 +182,7 @@ export function resolvePayerAffinityProfiles(params: {
     if (params.modelId && !virtualAccountServesModel(candidate, params.modelId)) {
       continue;
     }
-    if (!siblingMayJoin(params.store, id, now)) {
+    if (!siblingMayJoin(params.store, id, params, now)) {
       continue;
     }
     seen.add(id);
@@ -155,6 +202,8 @@ export function resolvePayerAffinityProfilesForSet(params: {
   provider: string;
   modelId?: string;
   includeSameConnectionSiblings?: boolean;
+  /** A coding harness's own list says which accounts serve it, so its siblings that are only when picked for chat join. */
+  onlyWhenPickedToo?: boolean;
   /** Optional active pool id: on pooled installs, sibling expansion stays strictly inside this pool (or Default when omitted). */
   poolId?: string;
 }): string[] {
@@ -181,6 +230,7 @@ export function resolvePayerAffinityProfilesForSet(params: {
       provider: params.provider,
       modelId: params.modelId,
       includeSameConnectionSiblings: true,
+      ...(params.onlyWhenPickedToo ? { onlyWhenPickedToo: true } : {}),
       ...(params.poolId ? { poolId: params.poolId } : {}),
     });
     for (const sibling of siblings) {

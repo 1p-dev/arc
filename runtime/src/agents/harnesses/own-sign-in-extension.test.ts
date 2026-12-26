@@ -296,13 +296,12 @@ export default {
             profileId: "acme-cli-signin:node-1",
             accountWords: hook!.accountWords,
             expiredRefusalPrefix: hook!.expiredRefusalPrefix,
-            setupSkill: "acme-setup",
             computerName: "lab",
-            account: { status: "expired", parked: false, removed: false },
+            account: { status: "expired", parked: false },
           },
           now: 2000,
         }),
-      ).toContain("the Acme login of its Acme CLI account on lab (acme-cli-signin:node-1) has expired.");
+      ).toContain("the Acme login on lab has expired.");
       expect(
         machineSignInLine({
           provider: "acme-cli-signin",

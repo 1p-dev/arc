@@ -5,7 +5,7 @@
  * rules on it. The module owns both names; the
  * copies that cannot import it are pinned here: the seed config a fresh
  * install starts from, the built-in profile its main agent is seeded with, and
- * the first-run playbook the agent follows.
+ * the `first-run-setup` skill the agent follows.
  */
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -50,13 +50,9 @@ describe("the copies a fresh install starts from", () => {
     expect(BUILTIN_PROFILES.find((profile) => profile.agentId === "main")?.name).toBe(DEFAULT_MAIN_AGENT_NAME);
   });
 
-  it("has the first-run playbook use both defaults, and never call the agent Player One", () => {
-    const bootstrap = read("deploy/templates/BOOTSTRAP.md");
-    expect(bootstrap).toContain(`the app shows you as "${DEFAULT_MAIN_AGENT_NAME}" until they give you one`);
-    expect(bootstrap).toContain(`they show as "${DEFAULT_OPERATOR_NAME}", the name every new operator starts with`);
-    expect(bootstrap).toContain(`you stay ${DEFAULT_MAIN_AGENT_NAME} and they stay ${DEFAULT_OPERATOR_NAME}`);
-    expect(bootstrap).not.toContain("Your name is Player One");
-    expect(bootstrap).not.toContain("I'm Player One");
-    expect(bootstrap).not.toContain('default "Player One"');
+  it("has the setup skill keep both defaults for a name nobody gives", () => {
+    const setup = read("runtime/assets/skill-data/first-run-setup/SKILL.md");
+    expect(setup).toContain(`you stay ${DEFAULT_MAIN_AGENT_NAME}`);
+    expect(setup).toContain(`they stay ${DEFAULT_OPERATOR_NAME}`);
   });
 });

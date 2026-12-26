@@ -2,9 +2,11 @@ import { randomUUID } from "node:crypto";
 import { isA2aHostedChat } from "../../a2a/conversation/admission.js";
 import { a2aHostedCrossing } from "../../a2a/conversation/hosted-turn.js";
 import { describeA2aExecutionRefusal, resolveA2aExecution } from "../../a2a/dispatch/remote-execution.js";
-import { openHarnessAgentChat } from "../../agents/agent-harness/open-chat.js";
-import { parseRequestedRunOn } from "../../agents/agent-harness/session-target-decision.js";
+import { announceStartAuto, startRowOf } from "../../agents/agent-harness/auto-before-start.js";
+import { type HarnessChatOpening, openHarnessAgentChat } from "../../agents/agent-harness/open-chat.js";
+import { noticePassedOverHarness } from "../../agents/agent-harness/passed-over-harness-notice.js";
 import { isRegisteredAgentId, resolveDefaultAgentId } from "../../agents/agent-scope.js";
+import { storedTurnEndsUnsent } from "../../agents/command/stored-turn.js";
 import { isAuthorizedAcpSession } from "../../agents/harness-permissions/index.js";
 import type { AgentInternalEvent } from "../../agents/internal-events.js";
 import {
@@ -31,8 +33,8 @@ import {
 import { getSubagentRunByChildSessionKey } from "../../agents/subagent-registry.js";
 import { resolveRunWorkspaceDir } from "../../agents/workspace-run.js";
 import { appIsTheOperator, appProvenanceMayCommand, appSenderFields } from "../../apps/permissions/index.js";
-import type { ChainEntryHarness } from "../../canon/chain-entry.js";
-import { sessionIndexGetSessionId, sessionIndexOnStart } from "../../chat-catalog/session-index.js";
+import { isControlCommandMessage } from "../../auto-reply/command-detection.js";
+import { sessionIndexGetSessionKeyBySessionId } from "../../chat-catalog/session-index.js";
 import { recordExternalUserActivity } from "../../chat-catalog/store.js";
 import { agentCommandFromIngress } from "../../commands/agent.js";
 import { loadConfig } from "../../config/config.js";
@@ -66,6 +68,8 @@ import {
   parseAgentSessionKey,
 } from "../../routing/session-key.js";
 import { defaultRuntime } from "../../runtime.js";
+import { chatRowHasStarted } from "../../sessions/chat-started.js";
+import { tellOperatorChatIsDamaged } from "../../sessions/damaged-chat-notice.js";
 import { harnessSubagentSendRefusal } from "../../sessions/harness-subagent.js";
 import {
   clientStatedProvenanceRefusal,
@@ -76,13 +80,9 @@ import {
   type InputProvenance,
 } from "../../sessions/input-provenance.js";
 import { placeJailedChatWebUploads } from "../../sessions/jailed-chat-web-uploads.js";
+import { isOwnerAuthorityWithheldSystemInput } from "../../sessions/message-origin.js";
 import { resolveSendPolicy } from "../../sessions/send-policy.js";
-import { loadSessionMetaPoint } from "../../sessions/session-files.js";
-import { harnessModeOf } from "../../sessions/session-kind.js";
-import { readLeadEntryFromStore } from "../../sessions/session-lineage-stamp.js";
-import { lineageFromEntry } from "../../sessions/session-lineage.js";
-import { announceSessionSettingsChange, type SessionSettingsDelta } from "../../sessions/settings-change.js";
-import { pinStartSkills, readStartSkills } from "../../sessions/start-skills.js";
+import { isA2aSessionKeyShape } from "../../sessions/session-key-utils.js";
 import type { InputSystemEntry } from "../../sessions/system-entry.js";
 import { normalizeTeamChatRunContext, type TeamChatRunContext } from "../../sessions/team-chat.js";
 import { SCHEDULED_JOB_MAKERS_NOT_STATED } from "../../sessions/turn-scheduled-jobs.js";
@@ -106,17 +106,22 @@ import { resolveAssistantIdentity } from "../assistant-identity.js";
 import { classifyToolsLoadContinuation } from "../auto-continuation.js";
 import { parseMessageWithAttachments } from "../chat-attachments.js";
 import { persistChatRequestFailureInSessionLane } from "../chat-request-failure.js";
+import { chatStartRefusedError } from "../chat-start-refusal.js";
 import { getGatewayComposerQueueService, hasPendingComposerQueueOrPaused } from "../composer-queue-runtime.js";
 import { resolveAssistantAvatarUrl } from "../control-ui-shared.js";
+import { damagedChatOf, damagedChatRefusal } from "../damaged-chat-refusal.js";
+import { holdingChatStart } from "../first-message-order.js";
 import { FALLBACK_AGENT_ID } from "../http-utils.js";
 import {
   appendInlineUserTurnRejectionSystemEntry,
   buildInlineUserTurnRejectionDetails,
+  extractInlineUserTextForLimit,
   formatInlineUserTurnRejection,
   getInlineUserTurnRejection,
 } from "../inline-user-turn-limit.js";
 import { isMcpOwnerDelegationLive } from "../mcp-owner-delegation.js";
-import { ADMIN_SCOPE } from "../method-scopes.js";
+import { isDirectOperatorChatConnection } from "../operator-chat-connection.js";
+import { redactAgentWaitErrorForClient, redactDedupeEntryForClient } from "../owner-failure-visibility.js";
 import {
   buildPlatformCallerSessionKey,
   checkPlatformCallerSessionAccess,
@@ -131,13 +136,15 @@ import {
 import { GATEWAY_CLIENT_CAPS, GATEWAY_CLIENT_IDS, hasGatewayClientCap } from "../protocol/client-info.js";
 import {
   ErrorCodes,
+  type ErrorShape,
   errorShape,
   formatValidationErrors,
-  type SessionsPatchParams,
   validateAgentIdentityParams,
   validateAgentParams,
   validateAgentWaitParams,
 } from "../protocol/index.js";
+import type { SessionOverrides } from "../protocol/schema/agent.js";
+import { keepRunFailureReason } from "../run-failure-reason.js";
 import { reactivateCompletedSubagentSession } from "../session-subagent-reactivation.js";
 import {
   canonicalizeSpawnedByForAgent,
@@ -146,8 +153,7 @@ import {
   migrateAndPruneGatewaySessionStoreKey,
   resolveGatewaySessionStoreTarget,
 } from "../session-utils.js";
-import { applySessionsPatchToStore, type SessionPatchModelRefusal } from "../sessions-patch.js";
-import { appendModelFitRefusalSystemEntry } from "../system-entry.js";
+import { resolveSessionStoreKey } from "../session-utils.lookup.js";
 import { formatForLog } from "../ws-log.js";
 import { transcribeAudioAttachments, webchatTranscribableAttachments } from "./agent-audio-transcription.js";
 import { waitForAgentJob } from "./agent-job.js";
@@ -160,6 +166,7 @@ import {
   waitForTerminalGatewayDedupe,
 } from "./agent-wait-dedupe.js";
 import { normalizeRpcAttachmentsToChatAttachments } from "./attachment-normalize.js";
+import { recordChatGeneration } from "./chat-generation.js";
 import { enqueueComposerQueueMessage } from "./chat-queue.js";
 import { chatHandlers } from "./chat.js";
 import {
@@ -168,18 +175,13 @@ import {
   recordAcceptedClientMessageIds,
   resolveIdempotencyTranscriptPath,
 } from "./client-message-idempotency.js";
-import { mayPickSessionPool } from "./pool-override-caller.js";
+import { firstModelCheck } from "./first-model-refusal.js";
+import { resolvePickedPoolId } from "./new-chat-pool.js";
+import { isNonOwnerDeviceConnection, nonOwnerDeviceTurnProvenance } from "./non-owner-device.js";
+import { type AppliedStartPicks, announceStartPicks, applyStartPicks, startPicksAnswer } from "./start-picks-store.js";
+import { mayOverrideModel, openingPicks, picksChangeRow, readStartPicks, startPickRights } from "./start-picks.js";
 import type { GatewayRequestHandlerOptions, GatewayRequestHandlers } from "./types.js";
 import { resolveDictationTurnUseContext } from "./voice-dictation.js";
-
-function resolveSenderIsOwnerFromClient(client: GatewayRequestHandlerOptions["client"]): boolean {
-  const scopes = Array.isArray(client?.connect?.scopes) ? client.connect.scopes : [];
-  return scopes.includes(ADMIN_SCOPE);
-}
-
-function resolveAllowModelOverrideFromClient(client: GatewayRequestHandlerOptions["client"]): boolean {
-  return resolveSenderIsOwnerFromClient(client) || client?.internal?.allowModelOverride === true;
-}
 
 function resolveAllowInternalSystemEntryFromClient(client: GatewayRequestHandlerOptions["client"]): boolean {
   return client?.internal?.allowInternalSystemEntry === true;
@@ -200,55 +202,7 @@ function resolveAllowMessageOriginFromClient(client: GatewayRequestHandlerOption
   return client?.internal?.allowMessageOrigin === true || client?.internal?.allowRemoteAuthorAttribution === true;
 }
 
-/**
- * Name a chat's generation in its catalogue row as a turn starts, when the row
- * does not name one yet.
- *
- * The channel door gets this from `session_start` (`initSessionState`), whose
- * hook writes the session id into the row. This door fires no `session_start`,
- * so a row stayed unbound until the turn's first `llm_output` self-healed it,
- * and for that whole window `trash.move` found the catalogue naming no
- * generation while the session store named one and refused the chat as
- * `trash_chat_session_id_missing`. That was a brand-new chat's first turn
- * (#839), and it was every chat a spawn creates with `sessions.patch` before
- * its first turn here: a helper's row stayed unbound for its first turn, and
- * an ACP child's never healed at all, because its turns run in the harness
- * rather than the embedded runner and fire no `llm_output`, which left it and
- * the chat that spawned it undeletable (#861). Written the way
- * `chat.appendMessage` and a Fast voice call (#835) write it, behind the
- * hook's own guard: only the generation the store still names, so a reset
- * that raced this send is never overwritten by it. A row that already names a
- * generation is left alone. Best effort, as the hook is.
- */
-function recordChatGeneration(params: {
-  sessionKey: string;
-  agentId: string;
-  sessionId: string;
-  playerOneSessionVersion?: number;
-  warn: (message: string) => void;
-}): void {
-  try {
-    if (sessionIndexGetSessionId(params.sessionKey)) {
-      return;
-    }
-    const current = loadSessionMetaPoint(params.sessionKey, params.agentId);
-    if (current?.sessionId !== params.sessionId) {
-      return;
-    }
-    sessionIndexOnStart({
-      sessionKey: params.sessionKey,
-      sessionId: params.sessionId,
-      agentId: params.agentId,
-      playerOneSessionVersion: params.playerOneSessionVersion,
-      lineage: lineageFromEntry(params.sessionKey, current, readLeadEntryFromStore),
-      harnessMode: harnessModeOf(current?.acp?.mode),
-    });
-  } catch (err) {
-    params.warn(`session-index: chat generation not recorded: ${formatForLog(err)}`);
-  }
-}
-
-function emitSessionsChanged(
+export function emitSessionsChanged(
   context: Pick<GatewayRequestHandlerOptions["context"], "broadcastToConnIds" | "getSessionEventSubscriberConnIds">,
   payload: { sessionKey?: string; reason: string },
 ) {
@@ -282,12 +236,41 @@ function emitSessionsChanged(
   );
 }
 
+/**
+ * Does a send that reaches this chat now go to its composer queue: a turn runs in it or starts, or its queue has rows
+ * or is paused. A card press has nothing to wait for in a queue that is paused and empty (Discard leaves it so).
+ */
+function chatQueueTakesSends(
+  context: GatewayRequestHandlerOptions["context"],
+  sessionKey: string,
+  options?: { cardPress: true },
+): boolean {
+  const loaded = loadSessionEntry(sessionKey);
+  const { canonicalKey } = loaded;
+  const sessionId = loaded.entry?.sessionId;
+  for (const active of context.chatAbortControllers.values()) {
+    if (
+      active.sessionKey === sessionKey ||
+      active.sessionKey === canonicalKey ||
+      loadSessionEntry(active.sessionKey).canonicalKey === canonicalKey
+    ) {
+      return true;
+    }
+  }
+  return (
+    Boolean(sessionId && isEmbeddedPiRunActive(sessionId, { orWaiting: true })) ||
+    (options?.cardPress
+      ? (getGatewayComposerQueueService()?.getComposerQueueSnapshot(canonicalKey).items.length ?? 0) > 0
+      : hasPendingComposerQueueOrPaused(canonicalKey))
+  );
+}
+
 function normalizeOptionalOwnerText(value?: string | null): string | undefined {
   const trimmed = value?.trim();
   return trimmed || undefined;
 }
 
-function dispatchAgentRunFromGateway(params: {
+export function dispatchAgentRunFromGateway(params: {
   ingressOpts: Parameters<typeof agentCommandFromIngress>[0];
   runId: string;
   idempotencyKey: string;
@@ -408,6 +391,7 @@ function dispatchAgentRunFromGateway(params: {
         sessionKey: params.ingressOpts.sessionKey || "",
         runId: params.runId,
       });
+      const ownerFailure = isModelFallbackFailureError(err);
       const error = errorShape(ErrorCodes.UNAVAILABLE, String(err));
       const errorCode = runErrorCode(err);
       const payload = {
@@ -416,24 +400,17 @@ function dispatchAgentRunFromGateway(params: {
         summary: String(err),
         ...(errorCode ? { errorCode } : {}),
         // Why every model failed, as a code a waiter can act on (`AgentRunSnapshot.failoverReason`, T-1206).
-        ...(isModelFallbackFailureError(err) ? { failoverReason: err.presentation.reason } : {}),
-        ...(isModelFallbackFailureError(err)
+        ...(ownerFailure ? { failoverReason: err.presentation.reason } : {}),
+        ...(ownerFailure
           ? (() => {
               const resetAt = resolveCooldownWaitResetAt(err);
               return resetAt !== undefined ? { cooldownResetAt: resetAt } : {};
             })()
           : {}),
       };
-      setGatewayDedupeEntry({
-        dedupe: params.context.dedupe,
-        key: `agent:${params.idempotencyKey}`,
-        entry: {
-          ts: Date.now(),
-          ok: false,
-          payload,
-          error,
-        },
-      });
+      // Kept whole: who asks decides what is read of it, now and when it is asked for again.
+      const entry = { ts: Date.now(), ok: false, payload, error, ...(ownerFailure ? { ownerFailure: true } : {}) };
+      setGatewayDedupeEntry({ dedupe: params.context.dedupe, key: `agent:${params.idempotencyKey}`, entry });
       const failureSessionKey = params.ingressOpts.sessionKey || "";
       const failureMessage = isCommandLaneCancelled(err)
         ? CANCELLED_TURN_MESSAGE
@@ -443,11 +420,13 @@ function dispatchAgentRunFromGateway(params: {
       // A system turn's text is the runtime's: it is never written as the
       // operator's message (roll 55 on mai drew a restart's resume as the operator's).
       const failedSystemEntry = params.ingressOpts.inputSystemEntry ?? params.ingressOpts.inputSystemEntries?.at(-1);
-      if (failureSessionKey) {
+      const endsUnsent = storedTurnEndsUnsent(params.ingressOpts, err);
+      if (failureSessionKey && !endsUnsent) {
         try {
           const persisted = await persistChatRequestFailureInSessionLane({
             sessionKey: failureSessionKey,
-            message: params.ingressOpts.message,
+            // A stored turn's message has its row already, under the key it was first sent with.
+            message: params.ingressOpts.storedTurn ? "" : params.ingressOpts.message,
             ...(failedSystemEntry ? { systemEntry: failedSystemEntry } : {}),
             ...(abortController.signal.aborted ? { stopped: true } : {}),
             idempotencyKey: params.idempotencyKey,
@@ -476,17 +455,20 @@ function dispatchAgentRunFromGateway(params: {
           runId: params.runId,
           ...(failureSessionKey ? { sessionKey: failureSessionKey } : {}),
           stream: "lifecycle",
-          data: {
-            phase: "error",
-            error: isModelFallbackFailureError(err) ? formatTerminalModelFailureForUser(err) : failureMessage,
-            endedAt: nowEnded,
-            ...(isModelFallbackFailureError(err) ? { modelFailure: serializeTerminalModelFailure(err) } : {}),
-            ...(cooldownResetAt !== undefined ? { cooldownResetAt } : {}),
-          },
+          data: endsUnsent
+            ? { phase: "end", endedAt: nowEnded }
+            : {
+                phase: "error",
+                error: isModelFallbackFailureError(err) ? formatTerminalModelFailureForUser(err) : failureMessage,
+                endedAt: nowEnded,
+                ...(isModelFallbackFailureError(err) ? { modelFailure: serializeTerminalModelFailure(err) } : {}),
+                ...(cooldownResetAt !== undefined ? { cooldownResetAt } : {}),
+              },
         });
       }
       stopObservingLifecycle();
-      params.respond(false, payload, error, {
+      const visible = redactDedupeEntryForClient(entry, params.client);
+      params.respond(false, visible.payload, visible.error, {
         runId: params.runId,
         error: formatForLog(err),
       });
@@ -512,7 +494,8 @@ export function isAgentIdDerivedFromAcpSessionKey(
 }
 
 export const agentHandlers: GatewayRequestHandlers = {
-  agent: async ({ params, respond: respondToClient, context, client, isWebchatConnect, req }) => {
+  agent: holdingChatStart(async (opts, chatStart) => {
+    const { params, respond: respondToClient, context, client, isWebchatConnect, req } = opts;
     const p = params;
     // A CARD PRESS holds the card's answer lock from the moment it is accepted
     // (private-repo/1p/plans/ui-cards/, seam S5). Every refusal this handler answers after
@@ -520,6 +503,8 @@ export const agentHandlers: GatewayRequestHandlers = {
     // so a press that never reached the agent is not an answer lost: the
     // operator presses again. One wrapper rather than forty call sites.
     let uiPress: UiResponseAcceptance | null = null;
+    /** Decided once, as the press is accepted: it waits in the chat's queue, or it starts its own turn. */
+    let pressEntersQueue = false;
     const respond: typeof respondToClient = (...args) => {
       if (!args[0]) {
         uiPress?.release();
@@ -546,6 +531,7 @@ export const agentHandlers: GatewayRequestHandlers = {
         model?: string | null;
         thinkingLevel?: string | null;
         fastMode?: boolean | null;
+        fastModeCostShown?: true;
         verboseLevel?: string | null;
         reasoningLevel?: string | null;
         responseUsage?: string | null;
@@ -600,6 +586,7 @@ export const agentHandlers: GatewayRequestHandlers = {
       teamChat?: TeamChatRunContext;
       /** A card press (private-repo/1p/plans/ui-cards/, seam S5): the normal parameters plus this. */
       uiResponse?: unknown;
+      typedInComposer?: boolean;
     };
     if (request.inputSystemEntry && request.inputSystemEntries) {
       respond(
@@ -615,6 +602,7 @@ export const agentHandlers: GatewayRequestHandlers = {
     // Scopes are granted by the gateway at connect and `trustedRunAuthority` is
     // a server-side internal permission, so neither is wire-settable.
     const platformSender = platformCallerSenderFields(client);
+    const nonOwnerDevice = isNonOwnerDeviceConnection(client);
     const ownerAuthorityConnection: SessionOwnerAuthorityConnection = {
       scopes: client?.connect?.scopes,
       trustedRunAuthority: inputSystemEntry !== undefined && client?.internal?.trustedRunAuthority === "owner",
@@ -631,9 +619,10 @@ export const agentHandlers: GatewayRequestHandlers = {
     // anybody but the operator. One rule for every `remote_peer` turn (an A2A
     // peer, a public link's visitor, a file transfer's notice, a coding
     // harness) and an app's turn on /v1, owned by `inputProvenanceAllowsCommands`.
-    // An Arc app's or software caller's text is never a command either, sent now or queued earlier, as
-    // `chat.send` already refuses it one.
+    // An Arc app's, software caller's, or non-owner device's text is never a command either, sent now or queued
+    // earlier, as `chat.send` already refuses it one.
     const textMayCommand =
+      !nonOwnerDevice &&
       inputProvenanceAllowsCommands(declaredInputProvenance) &&
       appSenderFields(client).textMayCommand &&
       appProvenanceMayCommand(declaredInputProvenance) &&
@@ -658,8 +647,14 @@ export const agentHandlers: GatewayRequestHandlers = {
           ...(declaredInputProvenance.sourceChannel
             ? { senderSourceChannel: declaredInputProvenance.sourceChannel }
             : {}),
+          ...(declaredInputProvenance.origin ? { senderOrigin: declaredInputProvenance.origin } : {}),
         }
       : {};
+    const ownerAuthorityWithheld = isOwnerAuthorityWithheldSystemInput({
+      inputProvenance: declaredInputProvenance,
+      inputSystemEntry,
+      inputSystemEntries: request.inputSystemEntries,
+    });
     // Effective owner authority for this run. Platform-initiated turns (job
     // completion callbacks, needs-input prompts, announce turns) re-enter an
     // existing session on a synthetic WRITE-scope client, so the client check
@@ -667,11 +662,13 @@ export const agentHandlers: GatewayRequestHandlers = {
     // against the session's established authority once the entry is loaded below.
     let ownerAuthority: SessionOwnerAuthority = resolveSessionOwnerAuthority({
       connection: ownerAuthorityConnection,
+      ...(nonOwnerDevice ? { senderIsExternalUser: true } : {}),
       ...declaredSender,
       mcpOwnerDelegationLive,
+      ownerAuthorityWithheld,
     });
     let senderIsOwner = ownerAuthority.isOwner;
-    const allowModelOverride = resolveAllowModelOverrideFromClient(client);
+    const allowModelOverride = mayOverrideModel(client);
     const allowInternalSystemEntry = resolveAllowInternalSystemEntryFromClient(client);
     const requestedModelOverride = Boolean(request.provider || request.model);
     if (requestedModelOverride && !allowModelOverride) {
@@ -787,104 +784,27 @@ export const agentHandlers: GatewayRequestHandlers = {
         return;
       }
     }
-    // Start-time session overrides (model/effort/fast/...) baked into a new
-    // session before its first turn. `model` is gated by the same model-override
-    // check as the `model`/`provider` params; the other keys are ungated. Only
-    // defined keys survive so an empty bag is a no-op.
-    let sessionOverridesPatch: Partial<SessionsPatchParams> | undefined;
-    // Skills the new chat starts with ride the same bag but are not a
-    // sessions.patch key: they are pinned into `loadedSkills` beside the patch.
-    let startSkills: string[] | undefined;
-    // Auto rides the bag too and is not a sessions.patch key either: it marks
-    // the new chat so its first turn asks the decision model for its model.
-    let startOnAuto = false;
-    // Start-time-only per-chat harness selection (`runOn`); never passed to sessions.patch.
-    let startRunOn: ChainEntryHarness | undefined;
-    {
-      const { skills: rawSkills, autoModel, runOn: rawRunOn, ...raw } = request.sessionOverrides ?? {};
-      const parsedRunOn = parseRequestedRunOn(rawRunOn);
-      if (!parsedRunOn.ok) {
-        respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, parsedRunOn.error));
-        return;
-      }
-      if (parsedRunOn.value !== undefined) {
-        if (!resolveSenderIsOwnerFromClient(client)) {
-          respond(
-            false,
-            undefined,
-            errorShape(ErrorCodes.INVALID_REQUEST, "runOn overrides are not authorized for this caller."),
-          );
-          return;
-        }
-        startRunOn = parsedRunOn.value;
-      }
-      const skills = readStartSkills(rawSkills);
-      if (!skills.ok) {
-        respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, skills.message));
-        return;
-      }
-      startSkills = skills.value;
-      if (autoModel === true) {
-        if (!allowModelOverride) {
-          respond(
-            false,
-            undefined,
-            errorShape(ErrorCodes.INVALID_REQUEST, "provider/model overrides are not authorized for this caller."),
-          );
-          return;
-        }
-        if (raw.model !== undefined && raw.model !== null) {
-          respond(
-            false,
-            undefined,
-            errorShape(ErrorCodes.INVALID_REQUEST, "sessionOverrides takes a model or Auto, not both."),
-          );
-          return;
-        }
-        startOnAuto = true;
-      }
-      if (request.sessionOverrides && typeof request.sessionOverrides === "object") {
-        if (Object.prototype.hasOwnProperty.call(raw, "model") && raw.model !== undefined && !allowModelOverride) {
-          respond(
-            false,
-            undefined,
-            errorShape(ErrorCodes.INVALID_REQUEST, "provider/model overrides are not authorized for this caller."),
-          );
-          return;
-        }
-        // The account pool a chat starts on is stored as the operator's own choice (`poolAssignedBy: "operator"`): only
-        // the owner's own connection, or the queue's dispatch of a row stamped on one (`pool-override-caller.ts`).
-        const requestsPool = raw.poolId !== undefined || raw.poolCoversChildren !== undefined;
-        if (requestsPool && !mayPickSessionPool(client)) {
-          respond(
-            false,
-            undefined,
-            errorShape(ErrorCodes.INVALID_REQUEST, "account pool overrides are not authorized for this caller."),
-          );
-          return;
-        }
-        const patch: Record<string, unknown> = {};
-        for (const [key, value] of Object.entries(raw)) {
-          if (value === undefined) {
-            continue;
-          }
-          patch[key] = value;
-        }
-        // `null` clears the pool back to the agent's, project's or Default Pool, as sessions.patch reads it.
-        if (patch.poolId !== undefined) {
-          patch.poolAssignedBy = "operator";
-        }
-        if (Object.keys(patch).length > 0) {
-          sessionOverridesPatch = patch as Partial<SessionsPatchParams>;
-        }
-      }
+    // What the message picks for its chat, stored before the chat's next turn (`start-picks.ts`).
+    const readPicks = readStartPicks(request.sessionOverrides as SessionOverrides | undefined, startPickRights(client));
+    if (!readPicks.ok) {
+      respond(false, undefined, readPicks.error);
+      return;
     }
+    const { picks } = readPicks;
     if (request.uiResponse !== undefined) {
       // The press is the operator speaking, so it is an operator turn through
       // this door, with the text composed by the server and directive parsing
       // off (set at the dispatch below). The checks and the lock are the
       // acceptor's; a refusal names its reason for the UI.
+      const pressedIn = request.sessionKey?.trim();
+      pressEntersQueue =
+        Boolean(pressedIn) &&
+        isChatUiClient(client?.connect?.client) &&
+        !resolveAllowRemoteAuthorFromClient(client) &&
+        getGatewayComposerQueueService() !== null &&
+        chatQueueTakesSends(context, pressedIn ?? "", { cardPress: true });
       const accepted = await acceptUiResponseAtDoor({
+        ...(pressEntersQueue ? { entersQueue: true } : {}),
         uiResponse: request.uiResponse,
         sessionKey: typeof request.sessionKey === "string" ? request.sessionKey.trim() : "",
         client,
@@ -907,8 +827,10 @@ export const agentHandlers: GatewayRequestHandlers = {
     // A card press is matched back to its card by its key, which is the
     // request's idempotency key at every door (`acceptUiResponseAtDoor`): the
     // chat UI's, and the runtime's own dispatch of a press made in a channel
-    // chat (ui-cards/channels).
-    const clientMessageId = chatUiClient || uiPress ? idem : request.clientMessageId?.trim() || undefined;
+    // chat (ui-cards/channels). A press that waited in the chat's queue keeps
+    // the key it was queued with; the request's own is that of the run.
+    const pressKeyIsOwn = uiPress !== null && client?.internal?.queuedCardPress === undefined;
+    const clientMessageId = chatUiClient || pressKeyIsOwn ? idem : request.clientMessageId?.trim() || undefined;
     traceChat("agent.send.received", {
       requestedSessionKey: request.sessionKey,
       clientId: idem,
@@ -943,12 +865,12 @@ export const agentHandlers: GatewayRequestHandlers = {
     // about the sender, and that claim suppresses the session's owner-authority
     // stamp. The default is a classification of the transport and decides
     // nothing about tool policy.
-    const declaredExternalUser = declaredInputProvenance?.kind === "external_user";
-    // AN ARC APP'S OR SOFTWARE CALLER'S TURN IS OUTSIDE, BY ITS CONNECTION: the runtime stamps the provenance
-    // and outside `origin: "api"` from server-side connection marks (`apps/permissions/sender.ts`, `platform-caller.ts`).
+    const declaredExternalUser = nonOwnerDevice || declaredInputProvenance?.kind === "external_user";
+    // AN ARC APP'S, SOFTWARE CALLER'S, OR NON-OWNER DEVICE'S TURN IS STAMPED FROM ITS CONNECTION.
     const inputProvenance =
       platformSender.turnProvenance ??
       appSenderFields(client).turnProvenance ??
+      (nonOwnerDevice ? nonOwnerDeviceTurnProvenance(declaredInputProvenance) : undefined) ??
       declaredInputProvenance ??
       ((chatUiClient || operatorWriteClient) && !internalSystemEntryTurn
         ? {
@@ -963,7 +885,8 @@ export const agentHandlers: GatewayRequestHandlers = {
     const teamChatRunId = teamChat?.captureReply === false && teamChat.runId ? teamChat.runId : idem;
     const cached = context.dedupe.get(`agent:${idem}`);
     if (cached) {
-      respond(cached.ok, cached.payload, cached.error, {
+      const visible = redactDedupeEntryForClient(cached, client);
+      respond(visible.ok, visible.payload, visible.error, {
         cached: true,
       });
       return;
@@ -1005,12 +928,25 @@ export const agentHandlers: GatewayRequestHandlers = {
       );
       return;
     }
+    const requestedSessionKeyCanonical = requestedSessionKeyRaw
+      ? resolveSessionStoreKey({ cfg, sessionKey: requestedSessionKeyRaw })
+      : undefined;
     // A HARNESS AGENT'S NEW CHAT (agents/agent-harness/open-chat.ts), opened
     // before the ACP session below is read; only a request with no provenance,
     // on an operator-authenticated connection that is not the runtime's own,
     // is a person's own words, and anything relayed or unprivileged is refused
     // rather than start a harness or stamp operator origin.
+    let harnessChat: HarnessChatOpening | undefined;
     if (requestedSessionKeyRaw) {
+      const damagedChat = damagedChatOf(loadSessionEntry(requestedSessionKeyRaw));
+      if (damagedChat) {
+        // Whatever isn't the operator's own page (a job, a helper's report, a queued message) can't show the reason.
+        if (!isDirectOperatorChatConnection(client)) {
+          tellOperatorChatIsDamaged(requestedSessionKeyRaw);
+        }
+        respond(false, undefined, damagedChatRefusal(damagedChat));
+        return;
+      }
       const operatorDashboardConnection =
         client?.internal === undefined &&
         connectionCarriesOwnerAuthority({
@@ -1018,25 +954,33 @@ export const agentHandlers: GatewayRequestHandlers = {
           ...appSenderFields(client).ownerConnection,
           ...platformSender.ownerConnection,
         });
-      const harnessChat = await openHarnessAgentChat({
+      harnessChat = await openHarnessAgentChat({
         cfg,
         sessionKey: requestedSessionKeyRaw,
         readEntry: () => loadSessionEntry(requestedSessionKeyRaw).entry,
         // The runtime's own connection (hooks, jobs, the queue) and non-operator connections are never a person.
         byPerson: request.inputProvenance === undefined && operatorDashboardConnection,
         // The new chat's first session runs the model picked for it, as its route is decided at that start.
-        ...(typeof sessionOverridesPatch?.model === "string" ? { model: sessionOverridesPatch.model } : {}),
-        ...(typeof sessionOverridesPatch?.thinkingLevel === "string"
-          ? { effort: sessionOverridesPatch.thinkingLevel }
-          : {}),
-        ...(startRunOn ? { requestedHarness: startRunOn } : {}),
-        ...(typeof sessionOverridesPatch?.poolId === "string" ? { poolId: sessionOverridesPatch.poolId } : {}),
+        ...openingPicks(picks),
+        startedOnAuto: picks.onAuto,
+        // A command is no request to choose a model for.
+        ...(inlineUserTurnRejection || isControlCommandMessage(requestMessage, cfg)
+          ? {}
+          : { prompt: extractInlineUserTextForLimit(requestMessage ?? "").trim() }),
+        refuseStartOnArc: firstModelCheck({
+          client,
+          cfg,
+          sessionKey: requestedSessionKeyRaw,
+          picks: picks.patch,
+          readEntry: () => loadSessionEntry(requestedSessionKeyRaw).entry,
+          loadGatewayModelCatalog: context.loadGatewayModelCatalog,
+        }),
       });
       if (harnessChat.kind === "refused") {
-        respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, harnessChat.message));
+        respond(false, undefined, chatStartRefusedError(harnessChat.message, harnessChat.details));
         return;
       }
-    } else if (startRunOn) {
+    } else if (picks.runOn) {
       respond(
         false,
         undefined,
@@ -1138,8 +1082,8 @@ export const agentHandlers: GatewayRequestHandlers = {
     // tool, with the token in `details.reason` so a page can branch on it.
     for (const candidate of [
       agentId,
-      requestedSessionKeyRaw && classifySessionKeyShape(requestedSessionKeyRaw) === "agent"
-        ? resolveAgentIdFromSessionKey(requestedSessionKeyRaw)
+      requestedSessionKeyCanonical && classifySessionKeyShape(requestedSessionKeyCanonical) === "agent"
+        ? resolveAgentIdFromSessionKey(requestedSessionKeyCanonical)
         : undefined,
     ]) {
       if (!candidate) {
@@ -1216,7 +1160,7 @@ export const agentHandlers: GatewayRequestHandlers = {
     // dispatch, never a connection declaring the record. In a `capture` chat
     // the agent's reply to the teammate would itself cross, so there it is
     // still refused.
-    if (requestedSessionKeyRaw && isA2aHostedChat(requestedSessionKeyRaw)) {
+    if (requestedSessionKeyCanonical && isA2aHostedChat(requestedSessionKeyCanonical)) {
       const fromQueue = resolveAllowRemoteAuthorFromClient(client);
       const fromPeer = declaredInputProvenance?.kind === "remote_peer" && fromQueue;
       const fromOwner = declaredInputProvenance?.localAuthor?.kind === "owner" && fromQueue;
@@ -1225,10 +1169,10 @@ export const agentHandlers: GatewayRequestHandlers = {
         declaredInputProvenance?.kind === "inter_session" &&
         teamChat?.record.direction === "incoming" &&
         teamChat.record.remoteAuthor === undefined &&
-        a2aHostedCrossing(requestedSessionKeyRaw) === "send";
+        a2aHostedCrossing(requestedSessionKeyCanonical) === "send";
       const platformReEntry = inputSystemEntry !== undefined && allowInternalSystemEntry;
       if (!fromPeer && !fromOwner && !fromLocalTeammate && !platformReEntry) {
-        const hostedAgentId = resolveAgentIdFromSessionKey(requestedSessionKeyRaw) ?? "";
+        const hostedAgentId = resolveAgentIdFromSessionKey(requestedSessionKeyCanonical) ?? "";
         respond(
           false,
           undefined,
@@ -1261,6 +1205,29 @@ export const agentHandlers: GatewayRequestHandlers = {
             cfg,
             agentId,
           }));
+    const damagedDefaultChat =
+      requestedSessionKey && !requestedSessionKeyRaw ? damagedChatOf(loadSessionEntry(requestedSessionKey)) : undefined;
+    if (damagedDefaultChat) {
+      if (!isDirectOperatorChatConnection(client) && requestedSessionKey) {
+        tellOperatorChatIsDamaged(requestedSessionKey);
+      }
+      respond(false, undefined, damagedChatRefusal(damagedDefaultChat));
+      return;
+    }
+    const requestedSessionIdRaw = typeof request.sessionId === "string" ? request.sessionId.trim() : "";
+    if (!requestedSessionKeyRaw && requestedSessionIdRaw) {
+      const catalogHit = sessionIndexGetSessionKeyBySessionId(requestedSessionIdRaw, agentId);
+      if (catalogHit?.sessionKey) {
+        const damagedById = damagedChatOf(loadSessionEntry(catalogHit.sessionKey));
+        if (damagedById) {
+          if (!isDirectOperatorChatConnection(client)) {
+            tellOperatorChatIsDamaged(catalogHit.sessionKey);
+          }
+          respond(false, undefined, damagedChatRefusal(damagedById));
+          return;
+        }
+      }
+    }
     if (agentId && requestedSessionKeyRaw) {
       const sessionAgentId = resolveAgentIdFromSessionKey(requestedSessionKeyRaw);
       if (sessionAgentId !== agentId) {
@@ -1363,36 +1330,24 @@ export const agentHandlers: GatewayRequestHandlers = {
       requestedSessionKey &&
       getGatewayComposerQueueService()
     ) {
-      const loadedForRace = loadSessionEntry(requestedSessionKey);
-      const raceCanonicalKey = loadedForRace.canonicalKey;
-      const raceSessionId = loadedForRace.entry?.sessionId;
-      let hasActiveController = false;
-      for (const active of context.chatAbortControllers.values()) {
-        if (
-          active.sessionKey === requestedSessionKey ||
-          active.sessionKey === raceCanonicalKey ||
-          loadSessionEntry(active.sessionKey).canonicalKey === raceCanonicalKey
-        ) {
-          hasActiveController = true;
-          break;
-        }
-      }
-      const hasActiveRace =
-        Boolean(raceSessionId && isEmbeddedPiRunActive(raceSessionId)) ||
-        hasActiveController ||
-        hasPendingComposerQueueOrPaused(raceCanonicalKey);
-      if (hasActiveRace) {
+      // A press accepted for a turn of its own has done its work on the card (a secret stored, a dismiss applied), so it
+      // keeps that turn, which waits for the one that has started meanwhile.
+      if (uiPress ? pressEntersQueue : chatQueueTakesSends(context, requestedSessionKey)) {
+        // The queue takes a place of its own in the chat's start, behind this one.
+        chatStart.release();
         const queuedRace = await enqueueComposerQueueMessage({
           sessionKey: requestedSessionKey,
           idempotencyKey: idem,
           text: message,
           ...(request.attachments?.length ? { attachments: request.attachments } : {}),
-          ...(request.extraSystemPrompt ? { extraSystemPrompt: request.extraSystemPrompt } : {}),
+          ...(!nonOwnerDevice && request.extraSystemPrompt ? { extraSystemPrompt: request.extraSystemPrompt } : {}),
           ...(request.sessionOverrides
             ? { sessionOverrides: request.sessionOverrides as Record<string, unknown> }
             : {}),
           ...(request.uiResponse ? { uiResponse: request.uiResponse } : {}),
+          ...(uiPress ? { acceptedPress: uiPress } : {}),
           client,
+          loadGatewayModelCatalog: context.loadGatewayModelCatalog,
         });
         if (!queuedRace.ok) {
           respond(false, undefined, queuedRace.error);
@@ -1440,10 +1395,21 @@ export const agentHandlers: GatewayRequestHandlers = {
           client,
           sessionKey: requestedSessionKey,
           agentId: transcriptionAgentId,
+          newChatPoolId: resolvePickedPoolId({
+            picked: picks.patch?.poolId,
+            sessionKey: requestedSessionKey,
+            agentId: transcriptionAgentId,
+            config: cfg,
+          }),
         }),
       });
       if (audioResult.voiceTranscriptionFailed) {
-        respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, RECORDING_TRANSCRIPTION_FAILED));
+        // A chat whose pool holds no transcriber's account says so (its own pool only), else the generic failure.
+        respond(
+          false,
+          undefined,
+          errorShape(ErrorCodes.UNAVAILABLE, audioResult.refusal ?? RECORDING_TRANSCRIPTION_FAILED),
+        );
         return;
       }
       message = audioResult.message;
@@ -1470,9 +1436,10 @@ export const agentHandlers: GatewayRequestHandlers = {
 
     let resolvedSessionId = request.sessionId?.trim() || undefined;
     let sessionEntry: SessionEntry | undefined;
-    let sessionOverridesError: ReturnType<typeof errorShape> | undefined;
-    let sessionOverridesChanges: SessionSettingsDelta | undefined;
-    let sessionOverridesModelRefused: SessionPatchModelRefusal | undefined;
+    let picksError: ErrorShape | undefined;
+    let appliedPicks: AppliedStartPicks | undefined;
+    /** What Auto's ask before the chat's place was settled wrote on its row. */
+    let startRow: Partial<SessionEntry> | undefined;
     let bestEffortDeliver = requestedBestEffortDeliver ?? false;
     let cfgForAgent: ReturnType<typeof loadConfig> | undefined;
     let resolvedSessionKey = requestedSessionKey;
@@ -1545,7 +1512,9 @@ export const agentHandlers: GatewayRequestHandlers = {
             message: request.message,
             idempotencyKey: idem,
             ...(request.deliver === false ? { deliver: false } : {}),
-            ...(request.extraSystemPrompt?.trim() ? { extraSystemPrompt: request.extraSystemPrompt } : {}),
+            ...(!nonOwnerDevice && request.extraSystemPrompt?.trim()
+              ? { extraSystemPrompt: request.extraSystemPrompt }
+              : {}),
           },
           respond: (ok, payload, error, meta) => {
             if (ok || acknowledged) {
@@ -1606,8 +1575,12 @@ export const agentHandlers: GatewayRequestHandlers = {
       // operator-write default no longer decides -- that classification is what
       // stripped the owner-only tools mid-conversation in the 0.3.208 shakedown
       // (planning/oc-cron-owner-only-flip.md).
+      const hostedChat = isA2aHostedChat(canonicalKey);
+      const hostedSession = hostedChat || isA2aSessionKeyShape(canonicalKey);
       ownerAuthority = resolveSessionOwnerAuthority({
-        sessionOwnerAuthority: entry?.ownerAuthority,
+        sessionKey: canonicalKey,
+        hostedChat: hostedSession,
+        sessionOwnerAuthority: nonOwnerDevice || hostedSession ? undefined : entry?.ownerAuthority,
         connection: ownerAuthorityConnection,
         senderIsExternalUser: declaredExternalUser,
         // A peer on another instance is never this session's owner, whatever
@@ -1623,8 +1596,8 @@ export const agentHandlers: GatewayRequestHandlers = {
           resolveAllowRemoteAuthorFromClient(client) &&
           client?.internal?.ownerTurnAuthority === true &&
           declaredInputProvenance?.localAuthor?.kind === "owner" &&
-          requestedSessionKeyRaw !== undefined &&
-          isA2aHostedChat(requestedSessionKeyRaw),
+          hostedChat,
+        ownerAuthorityWithheld,
       });
       senderIsOwner = ownerAuthority.isOwner;
       const deliveryFields = normalizeSessionDeliveryFields(entry);
@@ -1633,6 +1606,7 @@ export const agentHandlers: GatewayRequestHandlers = {
         updatedAt: now,
         thinkingLevel: entry?.thinkingLevel,
         fastMode: entry?.fastMode,
+        fastModeCostShown: entry?.fastModeCostShown,
         verboseLevel: entry?.verboseLevel,
         reasoningLevel: entry?.reasoningLevel,
         systemSent: entry?.systemSent,
@@ -1645,7 +1619,11 @@ export const agentHandlers: GatewayRequestHandlers = {
         modelOverride: entry?.modelOverride,
         providerOverride: entry?.providerOverride,
         label: labelValue,
-        ownerAuthority: shouldStampSessionOwnerAuthority(ownerAuthority) ? true : entry?.ownerAuthority,
+        ownerAuthority: hostedSession
+          ? undefined
+          : shouldStampSessionOwnerAuthority(ownerAuthority)
+            ? true
+            : entry?.ownerAuthority,
         spawnedBy: spawnedByValue,
         spawnedWorkspaceDir: entry?.spawnedWorkspaceDir,
         spawnDepth: entry?.spawnDepth,
@@ -1655,8 +1633,12 @@ export const agentHandlers: GatewayRequestHandlers = {
         space: resolvedGroupSpace ?? entry?.space,
         cliSessionIds: entry?.cliSessionIds,
         claudeCliSessionId: entry?.claudeCliSessionId,
+        cliSessionMarks: entry?.cliSessionMarks,
       };
       sessionEntry = mergeSessionEntry(entry, nextEntryPatch);
+      if (hostedSession && sessionEntry.ownerAuthority !== undefined) {
+        delete sessionEntry.ownerAuthority;
+      }
       const sendPolicy = resolveSendPolicy({
         cfg,
         entry,
@@ -1778,7 +1760,7 @@ export const agentHandlers: GatewayRequestHandlers = {
                 return existingStoreEntry;
               }
             }
-            const nonOwnerAppNewSession = !existingStoreEntry && appIsTheOperator(client) === false;
+            const nonOwnerNewSession = !existingStoreEntry && (appIsTheOperator(client) === false || nonOwnerDevice);
             const patchForWrite =
               isSoftwareCaller && !existingStoreEntry && softwareSessionStarter
                 ? {
@@ -1786,55 +1768,54 @@ export const agentHandlers: GatewayRequestHandlers = {
                     messageOrigin: "api" as const,
                     startedBy: softwareSessionStarter,
                   }
-                : nonOwnerAppNewSession
+                : nonOwnerNewSession
                   ? {
                       ...nextEntryPatch,
                       messageOrigin: "api" as const,
                     }
                   : nextEntryPatch;
             const patched = mergeSessionEntry(existingStoreEntry, patchForWrite);
-            const withSkills =
-              startSkills && !inlineUserTurnRejection
-                ? { ...patched, loadedSkills: pinStartSkills(patched.loadedSkills, startSkills) }
-                : patched;
-            // Auto chooses only for a chat with no pin: a chat already pinned keeps it.
-            // The operator's own start is theirs, so an agent's unspent start no longer speaks for the chat.
-            const merged =
-              startOnAuto && !inlineUserTurnRejection && !withSkills.modelOverride
-                ? (() => {
-                    const { autoModelStartedByAgent: _agentStart, ...operatorStart } = withSkills;
-                    return { ...operatorStart, autoModelPending: true as const };
-                  })()
-                : withSkills;
+            if (hostedSession && patched.ownerAuthority !== undefined) {
+              delete patched.ownerAuthority;
+            }
+            if (inlineUserTurnRejection) {
+              // Nothing runs: a row made here only keeps the refusal, and the chat has still to start.
+              store[primaryKey] = chatRowHasStarted(existingStoreEntry) ? patched : { ...patched, startRefused: true };
+              return store[primaryKey];
+            }
+            const { startRefused: _startsNow, ...merged } = patched;
+            const autoAnswered = harnessChat !== undefined && "auto" in harnessChat;
             store[primaryKey] = merged;
-            // Bake start-time session overrides into the (possibly brand-new)
-            // entry via the same validated applier sessions.patch uses, so the
-            // first turn -- and every later turn -- runs in the chosen mode. No
-            // /model command turn, no second round-trip. On a bad value we leave
-            // the merged entry and surface the error after persistence.
-            if (sessionOverridesPatch && !inlineUserTurnRejection) {
-              const applied = await applySessionsPatchToStore({
+            if (picksChangeRow(picks)) {
+              const applied = await applyStartPicks({
                 cfg,
                 store,
                 storePath,
                 storeKey: primaryKey,
-                patch: { key: primaryKey, ...sessionOverridesPatch },
+                picks,
+                newChat: !chatRowHasStarted(existingStoreEntry),
+                autoAnswered,
                 loadGatewayModelCatalog: context.loadGatewayModelCatalog,
               });
               if (!applied.ok) {
-                sessionOverridesError = applied.error;
+                picksError = applied.error;
+                // The message is refused, so it starts no chat and leaves the row as it was.
+                if (existingStoreEntry) {
+                  store[primaryKey] = existingStoreEntry;
+                } else {
+                  delete store[primaryKey];
+                }
                 return merged;
               }
-              sessionOverridesChanges = applied.changes;
-              // A refused model switch is not a hard failure: the applier kept
-              // the current model, so let the turn run after recording the
-              // refusal in transcript order instead of dropping the send.
-              if (applied.modelRefused) {
-                sessionOverridesModelRefused = applied.modelRefused;
-              }
-              return applied.entry;
+              appliedPicks = applied;
             }
-            return merged;
+            // Asked before the chat's place was settled, Auto's answer goes on the row over the picks, so its first turn
+            // asks no more.
+            startRow = harnessChat?.kind === "none" ? startRowOf(harnessChat.auto, store[primaryKey]) : undefined;
+            if (startRow) {
+              store[primaryKey] = { ...store[primaryKey], ...startRow };
+            }
+            return store[primaryKey];
           },
         });
         if (softwareSessionRaceRefusal) {
@@ -1882,36 +1863,26 @@ export const agentHandlers: GatewayRequestHandlers = {
         );
         return;
       }
-      if (sessionOverridesError) {
+      if (picksError) {
         clearAcceptPending({ sessionKey: canonicalSessionKey, runId: idem });
-        respond(false, undefined, sessionOverridesError);
+        respond(false, undefined, picksError);
         return;
       }
-      if (sessionOverridesChanges) {
-        announceSessionSettingsChange({
-          sessionKey: canonicalSessionKey,
-          delta: sessionOverridesChanges,
-        });
+      if (harnessChat?.kind === "none") {
+        announceStartAuto(canonicalSessionKey, startRow);
+        await noticePassedOverHarness({ sessionKey: canonicalSessionKey, note: harnessChat.passedOverHarnessNote });
       }
-      if (sessionOverridesModelRefused) {
-        const appended = await appendModelFitRefusalSystemEntry({
+      if (appliedPicks) {
+        const announced = await announceStartPicks({
           sessionKey: canonicalSessionKey,
-          refusal: sessionOverridesModelRefused,
-          idempotencyKey: `${idem}:model-refused:${sessionOverridesModelRefused.candidate}`,
-          ...(sessionEntry ? { sessionEntry } : {}),
           ...(storePath ? { storePath } : {}),
           agentId,
+          messageId: idem,
+          applied: appliedPicks,
         });
-        if (!appended.ok) {
+        if (!announced.ok) {
           clearAcceptPending({ sessionKey: canonicalSessionKey, runId: idem });
-          respond(
-            false,
-            undefined,
-            errorShape(
-              ErrorCodes.UNAVAILABLE,
-              `Model switch refusal could not be recorded: ${appended.error ?? "unknown error"}`,
-            ),
-          );
+          respond(false, undefined, announced.error);
           return;
         }
       }
@@ -2141,10 +2112,27 @@ export const agentHandlers: GatewayRequestHandlers = {
       }
     }
 
+    // What the operator typed to start this turn, for the share tool: only from their own dashboard connection, which
+    // an app's, an API key's and the runtime's own are not, and never a card press or a message that says whose it is.
+    // The page sends text of its own there too (a notification's prompt, a job's Start), so it says which was typed.
+    const operatorTypedText =
+      primaryOperatorTurn &&
+      chatUiClient &&
+      client?.internal === undefined &&
+      !uiPress &&
+      request.inputProvenance === undefined &&
+      request.typedInComposer === true
+        ? requestMessage
+        : undefined;
     const accepted = {
       runId,
       status: "accepted" as const,
       acceptedAt: Date.now(),
+      ...(appliedPicks
+        ? startPicksAnswer(appliedPicks)
+        : request.sessionOverrides && !picksChangeRow(picks)
+          ? { appliedOverrides: picks.named }
+          : {}),
     };
     traceChat("agent.send.acknowledged", {
       sessionKey: resolvedSessionKey,
@@ -2263,7 +2251,7 @@ export const agentHandlers: GatewayRequestHandlers = {
         messageChannel: originMessageChannel,
         runId,
         lane: dispatchLane,
-        extraSystemPrompt: request.extraSystemPrompt,
+        extraSystemPrompt: nonOwnerDevice ? undefined : request.extraSystemPrompt,
         internalEvents: request.internalEvents,
         inputSystemEntry,
         inputSystemEntries: request.inputSystemEntries,
@@ -2272,6 +2260,10 @@ export const agentHandlers: GatewayRequestHandlers = {
         ...(request.queuedAt !== undefined ? { queuedAt: request.queuedAt } : {}),
         inputProvenance,
         engramAdmission,
+        ...(client?.internal?.inboundReadGrants?.length
+          ? { inboundReadGrants: client.internal.inboundReadGrants }
+          : {}),
+        ...(client?.internal?.harnessReplyNote ? { harnessReplyNote: client.internal.harnessReplyNote } : {}),
         teamChat: teamChat
           ? {
               ...teamChat,
@@ -2287,6 +2279,7 @@ export const agentHandlers: GatewayRequestHandlers = {
         senderIsOwner,
         ownerAuthoritySource: ownerAuthority.source,
         ...(primaryOperatorTurn ? { primaryOperatorTurn: true } : {}),
+        ...(operatorTypedText ? { operatorTypedText } : {}),
         // Nor an inline directive: inter-session, internal-system, system-entry,
         // team-chat, remote-peer, non-owner app, and card-press turns are words
         // to the model, never operator slash directives (T-1205).
@@ -2314,7 +2307,7 @@ export const agentHandlers: GatewayRequestHandlers = {
       // false, which the wrapper above already turns into a release.
       ...(uiPress ? { onDropped: () => uiPress?.release() } : {}),
     });
-  },
+  }),
   "agent.identity.get": ({ params, respond }) => {
     if (!validateAgentIdentityParams(params)) {
       respond(
@@ -2395,7 +2388,7 @@ export const agentHandlers: GatewayRequestHandlers = {
       }) ?? identity.avatar;
     respond(true, { ...identity, avatar: avatarValue }, undefined);
   },
-  "agent.wait": async ({ params, respond, context }) => {
+  "agent.wait": async ({ params, respond, context, client }) => {
     if (!validateAgentWaitParams(params)) {
       respond(
         false,
@@ -2427,13 +2420,14 @@ export const agentHandlers: GatewayRequestHandlers = {
       ignoreChatTerminalSnapshot: hasActiveAgentRun,
     });
     if (cachedGatewaySnapshot) {
+      keepRunFailureReason(runId, cachedGatewaySnapshot);
       respond(true, {
         runId,
         status: cachedGatewaySnapshot.status,
         waitExpired: false,
         startedAt: cachedGatewaySnapshot.startedAt,
         endedAt: cachedGatewaySnapshot.endedAt,
-        error: cachedGatewaySnapshot.error,
+        error: redactAgentWaitErrorForClient(cachedGatewaySnapshot, client),
         ...(cachedGatewaySnapshot.failoverReason ? { failoverReason: cachedGatewaySnapshot.failoverReason } : {}),
         ...(cachedGatewaySnapshot.cooldownResetAt !== undefined
           ? { cooldownResetAt: cachedGatewaySnapshot.cooldownResetAt }
@@ -2501,13 +2495,14 @@ export const agentHandlers: GatewayRequestHandlers = {
       });
       return;
     }
+    keepRunFailureReason(runId, snapshot);
     respond(true, {
       runId,
       status: snapshot.status,
       waitExpired: false,
       startedAt: snapshot.startedAt,
       endedAt: snapshot.endedAt,
-      error: snapshot.error,
+      error: redactAgentWaitErrorForClient(snapshot, client),
       ...(snapshot.failoverReason ? { failoverReason: snapshot.failoverReason } : {}),
       ...(snapshot.cooldownResetAt !== undefined ? { cooldownResetAt: snapshot.cooldownResetAt } : {}),
       ...(snapshot.errorCode ? { errorCode: snapshot.errorCode } : {}),

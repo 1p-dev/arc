@@ -39,6 +39,7 @@ vi.mock("./open-wait-check.runtime.js", () => ({ checkOpenWaitsAtRunEnd: mocks.o
 vi.mock("./worker-overload-check.runtime.js", () => ({ checkWorkerOverloadAtRunEnd: mocks.workerOverload }));
 vi.mock("./harness-done-reap.runtime.js", () => ({ maybeMarkHarnessDoneAtRunEnd: mocks.harnessDoneReap }));
 
+import { CANCELLED_TURN_MESSAGE } from "../process/command-queue.js";
 import { persistGatewaySessionLifecycleEvent } from "./session-lifecycle-state.js";
 
 const ENTRY = { arcTeam: "team-build", role: "worker" };
@@ -136,6 +137,24 @@ describe("persisting a run's lifecycle", () => {
       await persistGatewaySessionLifecycleEvent({ sessionKey: "agent:main:subagent:w1", event: { ts: 1, data } });
     }
     expect(mocks.notice).not.toHaveBeenCalled();
+  });
+
+  // The same notice wakes every session waiting on this one (`noticeGatewaySessionEnd`).
+  it("tells nobody that a session died when a newer message replaced a turn still waiting to start", async () => {
+    mocks.load.mockReturnValue({ storePath: "/s", canonicalKey: "agent:main:subagent:w1", entry: ENTRY });
+    const fail = (error: string) => {
+      const data: Record<string, unknown> = { phase: "error", error, endedAt: 1 };
+      return persistGatewaySessionLifecycleEvent({
+        sessionKey: "agent:main:subagent:w1",
+        event: { ts: 1, runId: "run-1", data },
+      });
+    };
+
+    await fail(CANCELLED_TURN_MESSAGE);
+    expect(mocks.notice).not.toHaveBeenCalled();
+
+    await fail("the provider refused the request");
+    expect(mocks.notice).toHaveBeenCalledWith(expect.objectContaining({ outcome: "died", died: "run-failed" }));
   });
 
   it("tells the operator's Stop as a stop by the operator, and a failure or a timeout as a death", async () => {

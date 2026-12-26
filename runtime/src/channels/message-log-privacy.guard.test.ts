@@ -11,8 +11,9 @@ import { describe, expect, it } from "vitest";
 // This guard reads the source of the whole runtime (src/ and every extension), finds each log call, and
 // fails when one interpolates or carries a message-content value. It is a tripwire for the common shape
 // (`preview="${preview}"`, `{ body: msg.body }`, `JSON.stringify(update)`, `query="${query}"`), not a
-// proof: content that reaches a log through a helper is caught by each channel's own sentinel test
-// instead. A log line that needs to say something about content measures it (`len=`, `queryLen=`).
+// proof. A line built from a list of parts is read back through that list (`loggedParts`); content that
+// reaches a log through a helper is caught by each channel's own sentinel test instead. A log line that
+// needs to say something about content measures it (`len=`, `queryLen=`).
 
 const runtimeRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 
@@ -102,6 +103,44 @@ function callText(source: string, start: number): string {
   return source.slice(start, start + 400);
 }
 
+// A line put together from a list first: the list's opening parts and every `parts.push(...)`.
+const PART_RULES: typeof CONTENT_RULES = [
+  ...CONTENT_RULES,
+  {
+    name: "serializes message content into a part",
+    pattern: new RegExp(String.raw`JSON\.stringify\(\s*(?:[\w$]+(?:\?\.|\.))*${CONTENT_NAME}\s*[,)]`),
+  },
+  {
+    name: "adds message content as a part",
+    pattern: new RegExp(String.raw`\.push\(\s*(?:[\w$]+(?:\?\.|\.))*${CONTENT_NAME}\s*[,)]`),
+  },
+];
+
+/**
+ * The parts of a line logged as `log(parts.join(" "))`, or as `const line = parts.join(" "); log(line)`. Read only as
+ * far back as the start of the top-level function the call is in, so a list of the same name elsewhere is not its.
+ */
+function loggedParts(source: string, callStart: number, call: string): string[] {
+  const scopeStart = source.lastIndexOf("\n}", callStart) + 1;
+  const scope = source.slice(scopeStart, callStart);
+  let list = /([\w$]+)\.join\(/.exec(call)?.[1];
+  if (!list) {
+    const line = /^[^(]*\(\s*([\w$]+)\s*[,)]/.exec(call)?.[1];
+    list =
+      line &&
+      new RegExp(String.raw`\b(?:const|let)\s+${line.replaceAll("$", "\\$")}\s*=\s*([\w$]+)\.join\(`).exec(scope)?.[1];
+  }
+  if (!list) {
+    return [];
+  }
+  const name = list.replaceAll("$", "\\$");
+  const opening = new RegExp(String.raw`\b(?:const|let)\s+${name}\b[^=;]*=\s*\[([\s\S]*?)\n?\s*\];`).exec(scope)?.[1];
+  const pushes = [...scope.matchAll(new RegExp(String.raw`\b${name}\.push\(`, "g"))].map((push) =>
+    callText(scope, push.index),
+  );
+  return [...(opening ? [opening] : []), ...pushes];
+}
+
 function findContentLogCalls(sources: Array<{ label: string; source: string }>): string[] {
   const findings: string[] = [];
   for (const { label, source } of sources) {
@@ -111,9 +150,13 @@ function findContentLogCalls(sources: Array<{ label: string; source: string }>):
       if (call.includes("formatMessageLogSummary(")) {
         continue;
       }
-      const rule = CONTENT_RULES.find(
-        (candidate) => (candidate.appliesTo?.(label) ?? true) && candidate.pattern.test(call),
-      );
+      const breaks = (rules: typeof CONTENT_RULES, text: string) =>
+        rules.find((candidate) => (candidate.appliesTo?.(label) ?? true) && candidate.pattern.test(text));
+      const rule =
+        breaks(CONTENT_RULES, call) ??
+        loggedParts(source, match.index, call)
+          .map((part) => breaks(PART_RULES, part))
+          .find((broken) => broken !== undefined);
       if (rule) {
         const line = source.slice(0, match.index).split("\n").length;
         findings.push(`${label}:${line} ${rule.name}: ${call.replace(/\s+/g, " ").slice(0, 160)}`);
@@ -163,6 +206,32 @@ describe("message content stays out of the runtime's logs", () => {
     ].join("\n");
     const lines = findContentLogCalls([{ label: "fixture", source }]).map((finding) => finding.split(" ")[0]);
     expect(lines).toEqual(["fixture:1", "fixture:2", "fixture:3", "fixture:4", "fixture:5", "fixture:6"]);
+  });
+
+  it("reads a line put together from a list of parts, and only the list that line uses", () => {
+    // A line joined from a list, with one more part as each case gives it.
+    const proxyLine = (extra: string) =>
+      [
+        "function logFailedProxyCall(details) {",
+        "  const parts = [`raw proxy call failed model=${resolved.id}`, `reason=${details.reason}`];",
+        "  if (details.code) {",
+        "    parts.push(`code=${details.code}`);",
+        "  }",
+        extra,
+        '  const line = parts.join(" ");',
+        "  log.warn(line);",
+        "}",
+      ].join("\n");
+    const found = (source: string) => findContentLogCalls([{ label: "fixture", source }]).map((f) => f.split(" ")[0]);
+
+    expect(found(proxyLine("  parts.push(`body=${JSON.stringify(details.body)}`);"))).toEqual(["fixture:8"]);
+    expect(found(proxyLine("  parts.push(details.body);"))).toEqual(["fixture:8"]);
+    expect(found(proxyLine("  parts.push(`len=${details.body.length}`);"))).toEqual([]);
+    expect(found('function f() {\n  const bits = [`text="${text}"`];\n  log.info(bits.join(" "));\n}')).toEqual([
+      "fixture:3",
+    ]);
+    // Another function's list of the same name never reaches this log call.
+    expect(found(`function reply() {\n  parts.push(body);\n  return parts;\n}\n${proxyLine("")}`)).toEqual([]);
   });
 
   it("holds the email channel to the domain of an address", () => {

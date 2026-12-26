@@ -1,4 +1,10 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
+import type { PlayerOneConfig } from "../../config/config.js";
+import type { SessionEntry } from "../../config/sessions/types.js";
+import { TURN_START_MESSAGE_FIELD } from "../../sessions/turn-start-stamp.js";
 import { makeAttemptResult, mockOverflowRetrySuccess } from "./run.overflow-compaction.fixture.js";
 import {
   loadRunOverflowCompactionHarness,
@@ -9,6 +15,15 @@ import {
 } from "./run.overflow-compaction.harness.js";
 
 let runEmbeddedPiAgent: typeof import("./run.js").runEmbeddedPiAgent;
+let readRunOperatorTypedText: typeof import("../run-operator-text.js").readRunOperatorTypedText;
+let shareMemberWordsInTurn: typeof import("../share-member-turn.js").shareMemberWordsInTurn;
+let shareWakeWithoutOperatorWords: typeof import("../share-member-turn.js").shareWakeWithoutOperatorWords;
+let resetShareMemberTurns: typeof import("../share-member-turn.js").resetShareMemberTurnsForTest;
+let postCompactionHold: typeof import("../pins/post-compaction-hold.js");
+let SessionStore: typeof import("../../config/sessions.js").SessionStore;
+let resolveGatewaySessionStoreTarget: typeof import("../../gateway/session-utils.js").resolveGatewaySessionStoreTarget;
+let setActiveEmbeddedRun: typeof import("./runs.js").setActiveEmbeddedRun;
+let resetActiveRuns: typeof import("./runs.js").__testing;
 
 /**
  * FAIL 2 of the int-7 probe of mai (.local/next-stage/mai-probe-int7.md): every
@@ -25,10 +40,22 @@ let runEmbeddedPiAgent: typeof import("./run.js").runEmbeddedPiAgent;
 describe("runEmbeddedPiAgent carries the owner-authority source to tool registration", () => {
   beforeAll(async () => {
     ({ runEmbeddedPiAgent } = await loadRunOverflowCompactionHarness());
+    ({ readRunOperatorTypedText } = await import("../run-operator-text.js"));
+    ({
+      shareMemberWordsInTurn,
+      shareWakeWithoutOperatorWords,
+      resetShareMemberTurnsForTest: resetShareMemberTurns,
+    } = await import("../share-member-turn.js"));
+    postCompactionHold = await import("../pins/post-compaction-hold.js");
+    ({ SessionStore } = await import("../../config/sessions.js"));
+    ({ resolveGatewaySessionStoreTarget } = await import("../../gateway/session-utils.js"));
+    ({ setActiveEmbeddedRun, __testing: resetActiveRuns } = await import("./runs.js"));
   });
 
   beforeEach(() => {
     resetRunOverflowCompactionHarnessMocks();
+    // Every case runs as the same run id, and a check after a compaction is noted by its run id.
+    resetShareMemberTurns();
   });
 
   it("hands the attempt the arm the verdict came from, beside the verdict", async () => {
@@ -65,6 +92,139 @@ describe("runEmbeddedPiAgent carries the owner-authority source to tool registra
     await runEmbeddedPiAgent({ ...overflowBaseRunParams, senderIsOwner: false });
 
     expect(mockedRunEmbeddedAttempt).toHaveBeenCalledWith(expect.objectContaining({ ownerAuthoritySource: undefined }));
+  });
+
+  it("holds what the operator typed while the run lasts, and only for the run that has it", async () => {
+    const held: Array<string | undefined> = [];
+    mockedRunEmbeddedAttempt.mockImplementation(async (params) => {
+      held.push(readRunOperatorTypedText((params as { runId: string }).runId));
+      return makeAttemptResult();
+    });
+    const { runId } = overflowBaseRunParams;
+
+    await runEmbeddedPiAgent({ ...overflowBaseRunParams, operatorTypedText: "Join this." });
+    expect(readRunOperatorTypedText(runId)).toBeUndefined();
+    await runEmbeddedPiAgent({ ...overflowBaseRunParams, prompt: "Join this." });
+
+    expect(held).toEqual(["Join this.", undefined]);
+  });
+
+  it("takes over what a share member had said in the turn a restart cut off", async () => {
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), "run-restart-"));
+    const sessionFile = path.join(directory, "chat.jsonl");
+    const words = {
+      type: "custom_message",
+      customType: "player-one.mid_turn_message",
+      details: {
+        inputProvenance: { kind: "remote_peer", sourceChannel: "share" },
+        [TURN_START_MESSAGE_FIELD]: "turn-cut-off",
+      },
+    };
+    fs.writeFileSync(sessionFile, `${JSON.stringify(words)}\n`);
+    const { sessionId } = overflowBaseRunParams;
+    let inTurn: boolean | undefined;
+    mockedRunEmbeddedAttempt.mockImplementation(async (params) => {
+      const { turnStartId } = params as { turnStartId?: string };
+      setActiveEmbeddedRun(sessionId, { turnStartId } as never);
+      inTurn = shareMemberWordsInTurn(sessionId);
+      return makeAttemptResult();
+    });
+    try {
+      await runEmbeddedPiAgent({
+        ...overflowBaseRunParams,
+        sessionFile,
+        inputSystemEntry: { type: "gateway-restart", text: "Arc restarted.", idempotencyKey: "restart-1" },
+      });
+    } finally {
+      resetActiveRuns.resetActiveEmbeddedRuns();
+      fs.rmSync(directory, { recursive: true, force: true });
+    }
+    expect(inTurn).toBe(true);
+  });
+
+  it("notes a turn a share's wake starts, and no other turn", async () => {
+    const { sessionId } = overflowBaseRunParams;
+    const noted: boolean[] = [];
+    mockedRunEmbeddedAttempt.mockImplementation(async (params) => {
+      const { turnStartId } = params as { turnStartId?: string };
+      setActiveEmbeddedRun(sessionId, { turnStartId } as never);
+      noted.push(shareWakeWithoutOperatorWords(sessionId));
+      return makeAttemptResult();
+    });
+    try {
+      await runEmbeddedPiAgent({
+        ...overflowBaseRunParams,
+        inputSystemEntry: { type: "share-wake", text: "Wake now.", idempotencyKey: "wake-1" },
+      });
+      await runEmbeddedPiAgent({ ...overflowBaseRunParams });
+    } finally {
+      resetActiveRuns.resetActiveEmbeddedRuns();
+    }
+    expect(noted).toEqual([true, false]);
+  });
+
+  it.each([
+    ["a share's wake starts", "share-wake", { member: false, wake: true }],
+    ["a member's words had joined before a restart", "gateway-restart", { member: true, wake: false }],
+  ] as const)("holds the check after a compaction to the rule of a turn %s", async (_name, type, rule) => {
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), "run-check-turn-"));
+    const sessionKey = "agent:main:main";
+    const { sessionId, runId } = overflowBaseRunParams;
+    const config = {
+      agents: { defaults: { workspace: directory }, list: [{ id: "main", default: true, workspace: directory }] },
+      session: { store: path.join(directory, "sessions-{agentId}.json") },
+    } as PlayerOneConfig;
+    const sessionFile = path.join(directory, "chat.jsonl");
+    const words = {
+      type: "custom_message",
+      customType: "player-one.mid_turn_message",
+      details: {
+        inputProvenance: { kind: "remote_peer", sourceChannel: "share" },
+        [TURN_START_MESSAGE_FIELD]: "turn-cut-off",
+      },
+    };
+    fs.writeFileSync(sessionFile, `${JSON.stringify(words)}\n`);
+    const pin = {
+      id: "text:deadbeef",
+      kind: "text",
+      value: "Read the working note.",
+      triggers: ["post-compaction"],
+      by: { sessionKey },
+      at: 1,
+    };
+    const { storePath } = resolveGatewaySessionStoreTarget({ cfg: config, key: sessionKey });
+    await SessionStore.upsert(storePath, sessionKey, { sessionId, updatedAt: Date.now(), pins: [pin] } as SessionEntry);
+    await postCompactionHold.armPostCompactionHold({ cfg: config, sessionKey, operationId: "op-1" });
+
+    const held: Array<{ runId: string; member: boolean; wake: boolean }> = [];
+    mockedRunEmbeddedAttempt.mockImplementation(async (params) => {
+      const attempt = params as { runId: string; turnStartId?: string };
+      setActiveEmbeddedRun(sessionId, { runId: attempt.runId, turnStartId: attempt.turnStartId } as never);
+      held.push({
+        runId: attempt.runId,
+        member: shareMemberWordsInTurn(sessionId),
+        wake: shareWakeWithoutOperatorWords(sessionId),
+      });
+      await postCompactionHold.confirmPostCompactionHold({ cfg: config, sessionKey, confirmedPins: [pin.id] });
+      return makeAttemptResult();
+    });
+    try {
+      await runEmbeddedPiAgent({
+        ...overflowBaseRunParams,
+        config,
+        workspaceDir: directory,
+        sessionKey,
+        sessionFile,
+        inputSystemEntry: { type, text: "Entry.", idempotencyKey: "entry-1" },
+      });
+    } finally {
+      resetActiveRuns.resetActiveEmbeddedRuns();
+      fs.rmSync(directory, { recursive: true, force: true });
+    }
+    expect(held).toEqual([
+      { runId: `${runId}:post-compaction-check:1`, ...rule },
+      { runId, ...rule },
+    ]);
   });
 
   it("hands the attempt a scheduled task's steering closure", async () => {

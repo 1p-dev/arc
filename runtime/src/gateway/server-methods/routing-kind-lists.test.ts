@@ -14,6 +14,7 @@ import {
   saveAuthProfileStore,
 } from "../../agents/auth-profiles.js";
 import { readAccountPlace, readAccountYes, storedAccountPlace } from "../../agents/auth-profiles/routability.js";
+import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
 import {
   closeRoutingStore,
   readKindLists,
@@ -186,6 +187,30 @@ describe("a kind's two lists over the routing RPCs", () => {
     });
   });
 
+  it("refuses routing.model.setSwitch while the account's every use waits for the operator, and says where to answer", async () => {
+    await withStateDirEnv("routing-kind-lists-waits-", async () => {
+      saveAuthProfileStore({
+        version: 1,
+        profiles: {
+          "anthropic:key": { type: "api_key", provider: "anthropic", key: "sk-a" }, // secret-scan-ok
+        },
+        accountPlace: { "anthropic:key": "not_routable" },
+        accountKindPlaces: { "anthropic:key": { places: {}, stepOpenAt: 1, everyUseWaits: true } },
+      });
+      const [ok, , err] = await call("routing.model.setSwitch", {
+        kind: "chat",
+        modelKey: "anthropic/claude-sonnet-4-6",
+        switch: "always",
+      });
+      expect(ok).toBe(false);
+      expect(err?.message).toContain("Switch the use on in the account's Used for panel on the Accounts page");
+      expect(readModelSwitches("chat").allowed).toEqual([]);
+      clearRuntimeAuthProfileStoreSnapshots();
+      const store = ensureAuthProfileStore(undefined, { allowKeychainPrompt: false });
+      expect(readAccountPlace(store, "anthropic:key", "chat")).toBe("not_routable");
+    });
+  });
+
   it("restores the account's earlier place and yes without clearing other allowed models when setModelSwitch throws", async () => {
     await withStateDirEnv("routing-kind-lists-rollback-", async () => {
       const now = Date.now();
@@ -215,6 +240,124 @@ describe("a kind's two lists over the routing RPCs", () => {
       expect(storedAccountPlace(store, "anthropic:key", "chat")).toBeUndefined();
       expect(readAccountYes(store, "anthropic:key", "chat")).toBeUndefined();
       expect(readAccountPlace(store, "anthropic:key", "chat")).toBe("not_routable");
+    });
+  });
+
+  describe("allowing a model that bills on one account while another's billing is what the row shows", () => {
+    const AT = "2026-12-01T00:00:00.000Z";
+    const [ON, OTHER, THIRD] = ["my-router:on", "my-router:other", "my-router:third"];
+    const key = { type: "api_key" as const, provider: "my-router", key: "fixture-router" }; // secret-scan-ok
+    const flat = { default: { mode: "flat_rate" as const, by: "operator" as const, at: AT } };
+    const paid = { ...flat, models: { paid: { mode: "pay_per_use" as const, by: "operator" as const, at: AT } } };
+    const again = { mode: "pay_per_use" as const, by: "operator" as const, at: "2026-12-02T00:00:00.000Z" };
+    const paidAgain = { ...flat, models: { paid: again } };
+    const yes = { chat: { by: "operator" as const, at: 1, via: "page" as const, phrase: "in_your_plan" as const } };
+    /** ON is on for chat and the model bills there; OTHER is used only when picked, and it costs nothing there. */
+    const seed = (over: Partial<AuthProfileStore> = {}) => {
+      saveAuthProfileStore({
+        version: 1,
+        accountYesSince: 1,
+        profiles: { [ON]: key, [OTHER]: key, [THIRD]: key },
+        accountPlace: { [ON]: "routable", [OTHER]: "not_routable", [THIRD]: "not_routable" },
+        accountYes: { [ON]: yes },
+        ownerBilling: { [ON]: paid, [OTHER]: flat, [THIRD]: paid },
+        ...over,
+      });
+      clearRuntimeAuthProfileStoreSnapshots();
+    };
+    const read = () => {
+      clearRuntimeAuthProfileStoreSnapshots();
+      return ensureAuthProfileStore(undefined, { allowKeychainPrompt: false });
+    };
+    const withYes = () => [ON, OTHER, THIRD].filter((id) => read().ownerBilling?.[id]?.models?.paid?.yes?.chat);
+    const allow = (accounts?: Array<{ id: string; setAt?: string }>) =>
+      call("routing.model.setSwitch", {
+        kind: "chat",
+        modelKey: "my-router/paid",
+        switch: "always",
+        ...(accounts ? { accounts } : {}),
+      });
+    const nothingWritten = () => {
+      expect(withYes()).toEqual([]);
+      expect(readModelSwitches("chat").allowed).toEqual([]);
+    };
+
+    it("writes nothing for a page that asked about no account, and gives the yes to the one it asked about", async () => {
+      await withStateDirEnv("routing-kind-lists-yes-", async () => {
+        seed();
+        const [ok, , err] = await allow();
+        expect([ok, err?.message]).toEqual([false, expect.stringContaining("this page is out of date")]);
+        nothingWritten();
+
+        expect((await allow([{ id: ON, setAt: AT }]))[0]).toBe(true);
+        expect(withYes()).toEqual([ON]);
+        expect(readModelSwitches("chat").allowed).toEqual(["my-router/paid"]);
+      });
+    });
+
+    it("gives no yes to an account switched on while the question was open", async () => {
+      await withStateDirEnv("routing-kind-lists-yes-", async () => {
+        seed({ accountPlace: { [ON]: "routable", [OTHER]: "not_routable", [THIRD]: "routable" } });
+        expect((await allow([{ id: ON, setAt: AT }]))[0]).toBe(true);
+        expect(withYes()).toEqual([ON]);
+      });
+    });
+
+    it.each([
+      [
+        "bills anew",
+        { ownerBilling: { [ON]: paid, [THIRD]: paid } },
+        "2026-11-01T00:00:00.000Z",
+        "bills differently now",
+      ],
+      [
+        "is off for the use",
+        { accountPlace: { [ON]: "not_routable", [THIRD]: "routable" } },
+        AT,
+        "accounts this question was about",
+      ],
+      [
+        "is gone",
+        { profiles: { [THIRD]: key }, accountPlace: { [THIRD]: "routable" } },
+        AT,
+        "accounts this question was about",
+      ],
+    ] as const)("writes nothing when the account it asked about %s", async (_what, over, setAt, says) => {
+      await withStateDirEnv("routing-kind-lists-yes-", async () => {
+        seed(over as Partial<AuthProfileStore>);
+        const [ok, , err] = await allow([{ id: ON, setAt }]);
+        expect([ok, err?.message]).toEqual([false, expect.stringContaining(says)]);
+        nothingWritten();
+      });
+    });
+
+    it.each([
+      ["no longer bills", { ownerBilling: { [ON]: paid, [THIRD]: flat } }],
+      ["bills anew", { ownerBilling: { [ON]: paid, [THIRD]: paidAgain } }],
+      ["was switched off", { accountPlace: { [ON]: "routable", [THIRD]: "not_routable" } }],
+      ["was removed", { profiles: { [ON]: key }, ownerBilling: { [ON]: paid } }],
+    ] as const)("leaves out an account it asked about that %s, and gives the yes to the other", async (_what, over) => {
+      await withStateDirEnv("routing-kind-lists-yes-", async () => {
+        seed({ accountPlace: { [ON]: "routable", [THIRD]: "routable" }, ...over } as Partial<AuthProfileStore>);
+        const asked = [ON, THIRD].map((id) => ({ id, setAt: AT }));
+        expect((await allow(asked))[0]).toBe(true);
+        expect(withYes()).toEqual([ON]);
+        expect(readModelSwitches("chat").allowed).toEqual(["my-router/paid"]);
+      });
+    });
+
+    it("switches on the one account the page named when none is on, with the model's yes", async () => {
+      await withStateDirEnv("routing-kind-lists-yes-", async () => {
+        seed({
+          profiles: { [ON]: key },
+          accountPlace: { [ON]: "not_routable" },
+          accountYes: undefined,
+          ownerBilling: { [ON]: paid },
+        });
+        expect((await allow([{ id: ON, setAt: AT }]))[0]).toBe(true);
+        expect(readAccountPlace(read(), ON, "chat", "paid", "my-router")).toBe("routable");
+        expect(withYes()).toEqual([ON]);
+      });
     });
   });
 });

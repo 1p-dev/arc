@@ -86,3 +86,26 @@ export function readRunOperatorText(runId: string | undefined): RunOperatorWords
   const id = runId?.trim();
   return id ? heldTexts.get(id) : undefined;
 }
+
+const typedTexts = resolveGlobalSingleton(Symbol.for("player-one.runOperatorTypedTexts"), () => ({
+  byRunId: new Map<string, string>(),
+})).byRunId;
+
+/**
+ * Hold, for as long as the run lasts, the message the operator typed on the dashboard to start it. The `agent` door
+ * records it from the connection it came in on (`operatorTypedText`), never from what a caller says of itself.
+ */
+export function holdRunOperatorTypedText(runId: string | undefined, text: string | undefined): () => void {
+  const id = runId?.trim();
+  if (!id || !text) {
+    return () => {};
+  }
+  typedTexts.set(id, text);
+  return () => void typedTexts.delete(id);
+}
+
+/** The message the operator typed on the dashboard to start this run, or undefined when it was started any other way. */
+export function readRunOperatorTypedText(runId: string | undefined): string | undefined {
+  const id = runId?.trim();
+  return id ? typedTexts.get(id) : undefined;
+}

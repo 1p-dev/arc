@@ -27,6 +27,8 @@ The search box in the page's header row filters the open list, and one query cov
 
 Somebody who reached an agent here from another installation or a public link is filed in the **Connections** list. Their channel reads **Connected instance** or **Public link** with the connection's name, and its address is never shown or edited. The editor shows "They call themselves: ..." when the name they arrived with differs from the one they are filed under. A verified channel's tick says who verified it and when, and **Verify** / **Unverify** take effect on **Save**. A coding harness connected over MCP is a contact too, an agent whose channel reads **Harness (MCP)**.
 
+A person's card opens with a **Trusted** switch. It needs their Telegram number on the card, verified by the operator. Turned on, with **Messages reach** set to one of the operator's own chats and saved, that person can send the operator messages there and answer when one of the operator's chats asks them something. It gives them no access to settings, money, secrets or computers. Off, they are treated like anyone outside. Only the operator sets it, on this page; no tool does.
+
 ## Acting on this page
 
 The `contacts-manage` skill carries the contact tools (add a contact, find one, edit details, build and manage lists) and the rules for using them. The page reflects what those tools change as it happens, with no reload, and an editor the operator has open takes up the change for every field they have not touched, so prefer doing the edit over describing it.

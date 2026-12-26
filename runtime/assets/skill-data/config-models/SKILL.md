@@ -25,9 +25,11 @@ failover metadata plus native vault references.
 
 So the everyday jobs are no longer `models.*` config writes:
 
-- **Connect a provider / set its key / add a second account / reorder accounts**
-  -> the `providers` tool (`available`, `connect`, `disconnect`, `discover`,
-  `set_order`). See `ui-providers` and `heal-models-providers`.
+- **Connect a provider / set its key / add a second account** -> the `providers`
+  tool (`available`, `connect`, `disconnect`, `discover`). See `ui-providers`
+  and `heal-models-providers`.
+- **Reorder accounts** -> the `routing` tool's `update_pool`, on the operator's
+  card.
 - **Pick which model an agent / surface uses** -> the `routing` tool. See
   `config-routing`.
 - **Add or re-grade a curated model** -> baked into the runtime build; you
@@ -137,7 +139,7 @@ If you don't know whether a quirk applies, leave the field unset. The defaults a
 
 ## `apiKey` -- not here anymore
 
-`models.providers.*.apiKey` is retired: the schema refuses it and the boot removes it from an older config, naming it in the re-add notice (`providers-readd`). A provider's key is its connection's: the `providers` tool or Admin → Accounts stores it in the encrypted vault and places its native reference in the auth profile, and chat and every other part read it from there and nowhere else. A key in an environment variable is not read either; the Accounts page imports one with one click.
+`models.providers.*.apiKey` is retired: the schema refuses it and the boot removes it from an older config, naming it in the re-add notice (`providers-readd`). A provider's key is its connection's: the `providers` tool or Admin → Accounts & Pools stores it in the encrypted vault and places its native reference in the auth profile, and chat and every other part read it from there and nowhere else. A key in an environment variable is not read either; the Accounts page imports one with one click.
 
 A key in a header is retired the same way: a provider's or a model's header named for a credential (`api-key`, `Authorization`, `x-api-key`) is refused and removed on load. An Azure endpoint gets its connection's key in its `api-key` header on every call, so set nothing there.
 
@@ -168,7 +170,8 @@ credentials out of config:
   curated catalogue); or a CUSTOM endpoint with `name` + `baseUrl` (+ `apiType`),
   saved with discovery on so its model list stays live. `discover` FIRST to show
   the live ids -- never hand-type them or ask the operator for a list.
-- `providers set_order` -- account failover order within a provider.
+- `providers set_order` -- shows each pool's account order for a provider, and
+  gives the `routing` `update_pool` call that changes it (it writes nothing).
 - `providers disconnect` -- remove a provider, its auth binding and its managed
   vault item. Never hand-edit `auth-profiles.json` or `models.json`.
 

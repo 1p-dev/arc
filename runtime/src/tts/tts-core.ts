@@ -25,16 +25,16 @@ import { withStreamRoutingKind } from "../agents/providers/outbound-transport.js
 import { withStreamAuthProfileId } from "../agents/providers/served-model-capture.js";
 import {
   resolveActivePoolForContext,
-  sessionRowPoolInput,
+  type sessionRowPoolInput,
   type ResolvedPoolRef,
 } from "../agents/routing/active-pool.js";
+import { assertSessionPoolKnown, POOL_SETTINGS_UNREAD } from "../agents/routing/session-pool-known.js";
 import { prepareModelForSimpleCompletion } from "../agents/simple-completion-transport.js";
 import type { TurnContextInput } from "../agents/turn-use-scope.js";
 import { speechVoiceSettingsToSend } from "../canon/voice-speech-models.js";
 import { curatedKindDispatchId, curatedKindModel, curatedKindModels } from "../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../config/config.js";
-import type { SessionPoolAssignedBy } from "../config/sessions/types.js";
-import { readSessionProjectId } from "../projects/pool-read.js";
+import { readSessionProjectIdStrict } from "../projects/pool-read.js";
 import type {
   ResolvedTtsConfig,
   ResolvedTtsModelOverrides,
@@ -452,27 +452,34 @@ export type TtsSummarySession = {
   modelProvider?: string;
   model?: string;
   authProfileOverride?: string;
-  poolId?: string;
-  poolAssignedBy?: SessionPoolAssignedBy;
-  poolInheritedFromOperator?: true;
+  /** The chat's own pool as `sessionRowPoolInput` read it from the stored row, with whether it could be confirmed. */
+  sessionPool?: ReturnType<typeof sessionRowPoolInput>;
   projectId?: string;
 };
 
 type SummaryPoolScope = { resolvedPool?: ResolvedPoolRef; poolId?: string; projectId?: string };
 
-function resolveSummaryPoolScope(session?: TtsSummarySession): SummaryPoolScope {
+function resolveSummaryPoolScope(cfg: PlayerOneConfig, session?: TtsSummarySession): SummaryPoolScope {
   if (!session) {
     return {};
   }
-  const projectId = session.projectId ?? (session.sessionKey ? readSessionProjectId(session.sessionKey) : undefined);
-  if (!session.poolId && !session.agentId && !projectId) {
+  // Strict: a chat whose project cannot be read must not pass for one in the Default Project, paid from its pool.
+  const projectId =
+    session.projectId ?? (session.sessionKey ? readSessionProjectIdStrict(session.sessionKey) : undefined);
+  assertSessionPoolKnown({ cfg, sessionKey: session.sessionKey, poolId: session.sessionPool?.sessionPoolId });
+  if (!session.sessionPool?.sessionPoolId && !session.agentId && !projectId) {
     return {};
   }
   const resolved = resolveActivePoolForContext({
-    ...sessionRowPoolInput(session),
+    ...session.sessionPool,
     ...(session.agentId ? { agentId: session.agentId } : {}),
     ...(projectId ? { projectId } : {}),
   });
+  // Pool settings that cannot be read: the Default Pool resolved then only stands in for the chat's own and must not
+  // pay, so no summary is made and the caller shortens the text itself.
+  if (resolved.storeUnavailableFenced) {
+    throw new Error(POOL_SETTINGS_UNREAD);
+  }
   const poolId = resolved.source === "default" ? undefined : resolved.poolId;
   return {
     // Handed on with its source so the summary's job never judges the pool again (an operator's pick holds).
@@ -585,7 +592,7 @@ export async function summarizeText(params: {
   }
 
   const startTime = Date.now();
-  const poolScope = resolveSummaryPoolScope(params.session);
+  const poolScope = resolveSummaryPoolScope(cfg, params.session);
   const selection = resolveSummaryModelRef(cfg, config, params.session, poolScope);
   if (!selection) {
     throw new Error("No model to summarise with: no model provider is connected");
@@ -609,10 +616,12 @@ export async function summarizeText(params: {
     ...(poolScope.poolId ? { poolId: poolScope.poolId } : {}),
     ...(selection.allowedProfileIds ? { allowedProfiles: selection.allowedProfileIds } : {}),
     ...(selection.profileId && (!selection.allowedProfileIds || selection.allowedProfileIds.length <= 1)
-      ? { profileId: selection.profileId }
+      ? // Where the named account can't serve the model, another is Arc's own choice: refused when none is on for Chat.
+        { profileId: selection.profileId, use: "automatic" as const }
       : selection.profileId && selection.allowedProfileIds?.includes(selection.profileId)
-        ? { preferredProfile: selection.profileId, routableFor: "chat" as const }
-        : { routableFor: "chat" as const }),
+        ? { preferredProfile: selection.profileId }
+        : {}),
+    routableFor: "chat",
     ...(params.turnContext ? { turnContext: params.turnContext } : {}),
   });
   // Undefined only where the host's AWS credentials sign the call (Amazon Bedrock).

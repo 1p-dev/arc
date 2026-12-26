@@ -685,6 +685,7 @@ describe("acp setSessionConfigOption bridge behavior", () => {
         expect(params).toEqual({
           key: "fast-session",
           fastMode: true,
+          fastModeCostShown: true,
         });
       }
       return { ok: true };

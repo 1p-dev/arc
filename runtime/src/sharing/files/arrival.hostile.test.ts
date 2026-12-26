@@ -12,6 +12,7 @@ import { settleInboundShareSet } from "./arrival-settle.js";
 import { receiveShareSend } from "./arrival.js";
 import { receivedSendBySet } from "./sends-queries.js";
 import {
+  armOperatorJoinWake,
   landAcceptedSet,
   MEMBER_ID,
   memberAnnouncement,
@@ -20,7 +21,6 @@ import {
   T0,
   type ShareFilesWorld,
 } from "./share-files.test-helpers.js";
-import { armShareJoinWakeRow } from "./wake-cards.js";
 
 let world: ShareFilesWorld;
 
@@ -151,6 +151,36 @@ describe("arrival, hostile (findings 10 and 26, L8)", () => {
     expect(accepts()).toHaveLength(1);
   });
 
+  it.each([
+    ["waiting", false],
+    ["taken_up", true],
+  ])("a send announced again hears its first answer, %s, whatever has moved since", async (verdict, running) => {
+    world = await setupShareFilesWorld();
+    world.runActive.value = running;
+    const first = memberAnnouncement(world);
+    const announceAgain = () => receiveShareSend({ share: world.share(), sender: member(), body: first.body });
+    expect(await announceAgain()).toEqual({ ok: true, verdict });
+
+    world.runActive.value = !running;
+    expect(await announceAgain()).toEqual({ ok: true, verdict });
+    landAcceptedSet(world, first.setId, first.content);
+    await settleInboundShareSet(first.setId);
+    expect(await announceAgain()).toEqual({ ok: true, verdict });
+    expect(accepts()).toHaveLength(1);
+  });
+
+  it("a refused send announced again hears the same refusal, and is not offered for a second accept", async () => {
+    world = await setupShareFilesWorld();
+    const first = memberAnnouncement(world);
+    await receiveShareSend({ share: world.share(), sender: member(), body: first.body });
+    const second = { ...first.body, sendId: randomUUID() };
+    const announceSecond = () => receiveShareSend({ share: world.share(), sender: member(), body: second });
+    expect(await announceSecond()).toEqual({ ok: false, reason: "invalid_offer" });
+    const before = accepts().length;
+    expect(await announceSecond()).toEqual({ ok: false, reason: "invalid_offer" });
+    expect(accepts()).toHaveLength(before);
+  });
+
   it("a fifth open set from one member is busy", async () => {
     world = await setupShareFilesWorld();
     const answers = [];
@@ -192,7 +222,7 @@ describe("a join send (code review AG-2)", () => {
       world = await setupShareFilesWorld({ role: "member", memberCount: 2 });
       // No first copy yet, so the wake has something to do (join-wake.ts skips it otherwise).
       fs.rmSync(path.join(world.root, "docs/agreement.md"));
-      await armShareJoinWakeRow(world.sessionKey, world.share().localId, T0);
+      await armOperatorJoinWake(world);
       const sender = listShareRoster(world.share().localId).find((row) => !row.isSelf && row.isOwner === owner);
       if (!sender) {
         throw new Error("no sender");

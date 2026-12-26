@@ -2,9 +2,9 @@
  * The entries core writes into a share chat: the `share-notice` strip a person
  * reads and the `share-request` card (D5, D6, U3).
  *
- * Passive, never a turn: steered into the chat's running turn when there is
- * one, recorded when it is idle (`deliverPassiveSystemEntry`, as the panels
- * notices are). Never the session-lane append: the share tool writes these
+ * Passive, never a turn: a notice is steered into the chat's running turn when
+ * there is one and recorded when it is idle (`deliverPassiveSystemEntry`, as the
+ * panels notices are); a request card never joins an owner turn. Never the session-lane append: the share tool writes these
  * from inside that chat's own turn, and a lane append there waits on the turn
  * that is waiting on the tool, which is how `share end` hung on mai
  * (private-repo/1p/plans/shared-documents/details/build-log.md, the ruling of 2026-10-26 22:50).
@@ -18,10 +18,15 @@ import {
   deliverPassiveSystemEntry,
   type PassiveEntryDeps,
   type PassiveEntryOutcome,
+  type PassiveEntryStamp,
+  refuseSteer,
 } from "../agents/session-input/passive-entry.js";
 import type { AppendSystemEntryParams } from "../gateway/system-entry.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
+import { shareFilesHooks } from "./files-hooks.js";
+import { keepShareLine } from "./kept-messages.js";
 import { shareMemberModelMarker, type ShareMemberNaming } from "./labels.js";
+import { SHARE_MEMBER_INPUT } from "./member-input.js";
 import type { ShareNoticeBy, ShareNoticeEntryData, ShareNoticeEvent, ShareRequestEntryData } from "./types.js";
 
 const log = createSubsystemLogger("sharing");
@@ -36,11 +41,15 @@ export function setShareNoticeDepsForTests(deps: PassiveEntryDeps | null): void 
 /** One entry into a chat, steered or recorded; a failure is logged and never fails the act it reports. */
 async function deliverShareEntry(
   params: AppendSystemEntryParams & { idempotencyKey: string },
+  stamp: PassiveEntryStamp,
   failure: string,
+  causedBy?: string,
 ): Promise<PassiveEntryOutcome> {
   try {
-    // Its words are another instance's share: outside, so it never joins an inside turn (item 39).
-    return await deliverPassiveSystemEntry(params, passiveDeps, { messageOrigin: "remote" });
+    const joins =
+      causedBy === undefined ||
+      (await shareFilesHooks().reserveShareInjection({ sessionKey: params.sessionKey, senderKey: causedBy }));
+    return await deliverPassiveSystemEntry(params, joins ? passiveDeps : { ...passiveDeps, steer: refuseSteer }, stamp);
   } catch (error) {
     log.warn(`${failure}: ${String(error)}`);
     return "skipped";
@@ -115,6 +124,8 @@ export async function appendShareNotice(params: {
   member?: ShareMemberNaming;
   documents?: ReadonlyArray<{ filename: string }>;
   detail?: string;
+  /** The key of the member whose instance caused this: joining a running turn counts in that member's limit. */
+  causedBy?: string;
   idempotencyKey: string;
   now?: number;
 }): Promise<PassiveEntryOutcome> {
@@ -140,16 +151,21 @@ export async function appendShareNotice(params: {
     ...(params.documents?.length ? { documents: params.documents.map((doc) => ({ filename: doc.filename })) } : {}),
     ...(params.detail ? { reason: params.detail } : {}),
   };
+  const entry = {
+    sessionKey: params.sessionKey,
+    type: "share-notice" as const,
+    text: composeShareNoticeText(params),
+    data,
+    idempotencyKey: params.idempotencyKey,
+    ...(params.now !== undefined ? { now: params.now } : {}),
+  };
+  // It can wait behind a running turn, in memory, so it is kept until the chat holds it.
+  const onSettled = await keepShareLine(params.shareId, entry);
   return await deliverShareEntry(
-    {
-      sessionKey: params.sessionKey,
-      type: "share-notice",
-      text: composeShareNoticeText(params),
-      data,
-      idempotencyKey: params.idempotencyKey,
-      ...(params.now !== undefined ? { now: params.now } : {}),
-    },
+    entry,
+    { ...SHARE_MEMBER_INPUT, ...(onSettled ? { onSettled } : {}) },
     `evt=share-notice-failed share=${params.shareId} event=${params.event}`,
+    params.causedBy,
   );
 }
 
@@ -179,6 +195,8 @@ export async function appendShareRequestEntry(params: {
       idempotencyKey: `share-request:${data.requestId}:${data.event}`,
       ...(params.now !== undefined ? { now: params.now } : {}),
     },
+    // Whoever asks is not a member yet: the request waits like any other outside words.
+    { messageOrigin: SHARE_MEMBER_INPUT.messageOrigin },
     `evt=share-request-entry-failed request=${data.requestId}`,
   );
 }

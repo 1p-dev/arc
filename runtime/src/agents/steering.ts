@@ -1,20 +1,29 @@
-import { allowOperatorAnswerForRun, isOperatorWordsEntry } from "../channels/operator/operator-answer-run-gate.js";
+import {
+  allowOperatorAnswerForRun,
+  isOperatorCardAnswer,
+  isOperatorWordsEntry,
+  noteOperatorJoinedRun,
+  noteOperatorWordInRun,
+} from "../channels/operator/operator-answer-run-gate.js";
 import { generateSecureUuid } from "../infra/secure-random.js";
 import { getQueueSize } from "../process/command-queue.js";
 import {
   isHostedOwnerInputProvenance,
   type InputProvenance,
+  localSourceModelMarker,
   readFlowInputSource,
-  readHttpApiApp,
-  readHttpApiSourceChannel,
 } from "../sessions/input-provenance.js";
-import { isSelfOriginatingSystemEntry, type MessageOrigin, turnIsInside } from "../sessions/message-origin.js";
+import {
+  isContactOrigin,
+  isHarnessWorkNotice,
+  isSelfOriginatingSystemEntry,
+  type MessageOrigin,
+  turnIsInside,
+} from "../sessions/message-origin.js";
 import {
   buildFlowModelMarker,
-  buildHttpApiModelMarker,
   buildRemoteAuthorModelMarker,
   type FlowInputSource,
-  type HttpApiApp,
   isHarnessSessionPeerId,
   MID_TURN_FLOW_HEADER,
   MID_TURN_HTTP_API_HEADER,
@@ -45,9 +54,11 @@ import {
   getSteeredMessageRunId,
   hasPendingSessionTurn,
   isEmbeddedPiRunActive,
+  type OwnerTurnRefusal,
   steerEmbeddedPiMessages,
   withdrawEmbeddedPiSteer,
 } from "./pi-embedded-runner/runs.js";
+import { followOperatorWords, followShareMemberWords, operatorTyped } from "./share-member-turn.js";
 import {
   type ArmedSteerDropCheck,
   armSteerForNextRun,
@@ -93,6 +104,8 @@ import { teamChatReplyTool } from "./team-chat/reply-tool.js";
  *   impersonating a local operator.
  * - a "user" steer whose provenance names a flow (#770) says a flow sent it,
  *   under the flow's tag, and never "the user".
+ * - a "user" steer whose origin is a contact's on a channel says it is the
+ *   channel sender's, and what the contact wrote or sent is read as outside text.
  * - source "runtime": internal events (e.g. subagent completion announces);
  *   no drain tracking needed.
  */
@@ -105,8 +118,20 @@ export const MID_TURN_CUSTOM_TYPE = MID_TURN_MESSAGE_CUSTOM_TYPE;
 export const MID_TURN_USER_HEADER =
   "[Mid-turn message — the user sent this while you were working; it was injected into your current run, not a new turn. Address it as you continue.]";
 
+/** For a contact's message on a channel. The sender's details follow it when the channel gave them. */
+export const MID_TURN_CHANNEL_SENDER_HEADER =
+  "[Mid-turn message via a channel: the sender there wrote it. It arrived while you were working and was injected into your current run, not a new turn. Address it as you continue.]";
+
 export const MID_TURN_RUNTIME_HEADER =
   "[Mid-turn runtime event — injected into your current run while you were working, not a new turn. Fold it into your current work.]";
+
+/** A part written in front of a steered message: what its sender wrote or sent, or the runtime's own lines. */
+export type SteerPreamblePart = { text: string; fromSender: boolean };
+
+/** Pure. Whether a "user" steer is a contact's message on a channel, by the origin its door stamped. */
+function isChannelSenderInput(provenance: InputProvenance | undefined): boolean {
+  return provenance?.kind === "external_user" && isContactOrigin(provenance.origin);
+}
 
 const SAFE_AGENT_LABEL = /^[a-z0-9][a-z0-9._-]{0,127}$/i;
 
@@ -135,14 +160,16 @@ export function formatMidTurnSteerText(
    * the header and the tag then say a flow sent it, never the user.
    */
   flow?: FlowInputSource,
-  /** An app on the API that wrote a "user"-sourced steer, read from its provenance; its name when it gave one. */
-  httpApi?: { app?: HttpApiApp },
+  /** The label of an app or a software caller that wrote a "user"-sourced steer, read from its provenance. */
+  appMarker?: string,
+  /** A contact on a channel wrote a "user"-sourced steer. `steerIntoActiveRun` has read the contact's parts. */
+  channelSender = false,
 ): string {
   if (flow && source === "user") {
     return `${MID_TURN_FLOW_HEADER}\n\n${buildFlowModelMarker(flow)}\n\n${neutralizeOutsideText(text)}`;
   }
-  if (httpApi && source === "user") {
-    return `${MID_TURN_HTTP_API_HEADER}\n\n${buildHttpApiModelMarker(httpApi.app)}\n\n${neutralizeOutsideText(text)}`;
+  if (appMarker && source === "user") {
+    return `${MID_TURN_HTTP_API_HEADER}\n\n${appMarker}\n\n${neutralizeOutsideText(text)}`;
   }
   const header =
     source === "runtime"
@@ -151,7 +178,9 @@ export function formatMidTurnSteerText(
         ? buildMidTurnInterSessionHeader(senderAgentId)
         : source === "remote_peer"
           ? midTurnRemoteAuthorHeader(remoteAuthor)
-          : MID_TURN_USER_HEADER;
+          : channelSender
+            ? MID_TURN_CHANNEL_SENDER_HEADER
+            : MID_TURN_USER_HEADER;
   // The marker goes in the steered text, not only in the header, for the same
   // reason the teammate marker does: replaying the text replays the marker, so
   // the attribution survives every later request of the run without the
@@ -222,14 +251,14 @@ export type SteerDropReason = "dropped_new" | "evicted";
 /**
  * Queue `cap` and `drop` policy applied to mid-turn steers on a session so a
  * burst from outside sources cannot grow pi's steering queue without bound.
- * Inside operator steers (`exemptFromCap: true`) are never dropped or evicted.
+ * Inside operator steers and a share member's (`exemptFromCap: true`) are never dropped or evicted.
  */
 export type SteerQueuePolicy = {
   cap?: number;
   dropPolicy?: QueueDropPolicy;
   /** Short single-line summary recorded if this steer is evicted under `dropPolicy: "summarize"`. */
   summaryLine?: string;
-  /** Inside operator steers are never dropped or evicted by queue `cap`. */
+  /** Inside operator steers and a share member's are never dropped or evicted by queue `cap`. */
   exemptFromCap?: boolean;
   /**
    * When true, an evicted steer is requeued as its own turn rather than dropped,
@@ -252,7 +281,9 @@ type SteerPushParams = {
     origin?: EmbeddedRunOrigin;
     sessionKey?: string;
     onRejected?: (reason: MidTurnSteerRejectReason) => void;
-    refuseOwnerTurn?: boolean;
+    refuseOwnerTurn?: OwnerTurnRefusal;
+    /** What a share member sent (`EmbeddedSteerOptions.shareMember`, `runs.ts`). */
+    shareMember?: boolean;
     /** A job's stop to a running worker: reaches an owner turn in the runtime's own fixed words (`runs.ts`). */
     runtimeStop?: boolean;
     ownerTurnMessages?: readonly EmbeddedSteerMessage[];
@@ -263,6 +294,7 @@ type SteerPushParams = {
   onQueued?: () => void;
   onDrained?: () => void | Promise<void>;
   liftsOperatorAnswerBlock?: boolean;
+  operatorCardAnswer?: boolean;
   onLost?: (reason: MidTurnSteerLostReason) => void | Promise<void>;
   onWithdrawn?: () => void | Promise<void>;
   /** Dropped before entering the model's context (stale while armed or at pi's drain seam). */
@@ -477,11 +509,16 @@ function pushOrArmSteer(params: SteerPushParams): boolean {
     if (!ref) {
       return false;
     }
+    const noteWord = params.operatorCardAnswer ? noteOperatorWordInRun : undefined;
+    const onOperatorWord = params.liftsOperatorAnswerBlock ? allowOperatorAnswerForRun : noteWord;
+    const targetRunId = onOperatorWord ? getSteeredMessageRunId(ref) : undefined;
+    if (params.liftsOperatorAnswerBlock) {
+      noteOperatorJoinedRun(targetRunId);
+    }
     if (steerId) {
-      const targetRunId = params.liftsOperatorAnswerBlock ? getSteeredMessageRunId(ref) : undefined;
       const onDrained = targetRunId
         ? () => {
-            allowOperatorAnswerForRun(targetRunId);
+            onOperatorWord?.(targetRunId);
             return params.onDrained?.();
           }
         : params.onDrained;
@@ -658,6 +695,8 @@ export function steerIntoActiveRun(
     sessionKey?: string;
     /** Clean visible text projected by transcript readers; model-only context stays in content. */
     displayText?: string;
+    /** Model-only parts in front of `text`, in order; an empty one is left out. */
+    preamble?: readonly SteerPreamblePart[];
     inputProvenance?: InputProvenance;
     teamChat?: TeamChatRecord;
     /**
@@ -672,6 +711,8 @@ export function steerIntoActiveRun(
     queuePolicy?: SteerQueuePolicy;
     /** Model-only notes written right after this message (a user_prompt answer it could not verify). */
     notes?: readonly InboundSystemEntry[];
+    /** A share member's words (`EmbeddedSteerOptions.shareMember`, `runs.ts`); read for `remote_peer` alone. */
+    shareMember?: true;
   },
 ): boolean {
   const source = opts?.source ?? "user";
@@ -683,21 +724,26 @@ export function steerIntoActiveRun(
   const remoteAuthor = source === "remote_peer" ? opts?.inputProvenance?.remoteAuthor : undefined;
   const hostedOwner = source === "user" && isHostedOwnerInputProvenance(opts?.inputProvenance);
   const flow = source === "user" ? readFlowInputSource(opts?.inputProvenance) : undefined;
-  const httpApi =
-    source === "user" && readHttpApiSourceChannel(opts?.inputProvenance)
-      ? { app: readHttpApiApp(opts?.inputProvenance) }
-      : undefined;
+  const appMarker = source === "user" && !flow ? localSourceModelMarker(opts?.inputProvenance) : undefined;
+  const channelSender = source === "user" && isChannelSenderInput(opts?.inputProvenance);
+  // Only what the contact wrote or sent is read as outside text: the runtime's own lines beside it stay as written.
+  const steeredText = (overflowSummary?: string) =>
+    [{ text: overflowSummary ?? "", fromSender: true }, ...(opts?.preamble ?? []), { text, fromSender: true }]
+      .filter((part) => part.text)
+      .map((part) => (channelSender && part.fromSender ? neutralizeOutsideText(part.text) : part.text))
+      .join("\n\n");
   const buildMidTurnMessage = (overflowSummary?: string) => ({
     customType: MID_TURN_CUSTOM_TYPE,
     content: formatMidTurnSteerText(
-      overflowSummary ? `${overflowSummary}\n\n${text}` : text,
+      steeredText(overflowSummary),
       source,
       senderAgentId,
       remoteAuthor,
       hostedOwner,
       opts?.remoteSpeaker,
       flow,
-      httpApi,
+      appMarker,
+      channelSender,
     ),
     // Keep the raw custom record hidden from pi's own TUI/export surfaces;
     // Player One's transcript readers project details.displayText instead.
@@ -720,18 +766,24 @@ export function steerIntoActiveRun(
     // outside user message (for example, another member in a group chat),
     // steered into the owner's running turn, would be read by a model holding
     // the owner's tools: it takes a turn of its own right after the owner turn.
+    // An inside teammate's message still joins one a teammate's message
+    // started (`teammateOwnerTurnRefusal`).
     ...(source === "inter_session" ||
     (source === "remote_peer" && isHarnessSessionPeerId(remoteAuthor?.peerId)) ||
     (source === "user" && steerInputIsOutside(source, opts?.inputProvenance))
-      ? { refuseOwnerTurn: true }
+      ? { refuseOwnerTurn: source === "inter_session" ? teammateOwnerTurnRefusal(opts?.inputProvenance) : true }
       : {}),
     // And a message whose stamp is not positively inside never joins an inside turn: it takes a turn of its own.
     // The run that would take it decides at push, from its own held turn (`steerEmbeddedPiMessages`), on every
     // attempt the armed queue makes too.
     ...(steerInputIsOutside(source, opts?.inputProvenance) ? { outsideMessage: true } : {}),
+    ...(source === "remote_peer" && opts?.shareMember ? { shareMember: true } : {}),
     // And one whose stamp is positively inside never joins an outside turn: it takes a turn of its own, which holds
     // its inside origin (A-1126-08). A runtime note is no one's word, and joins either.
     ...(source !== "runtime" && !steerInputIsOutside(source, opts?.inputProvenance) ? { insideMessage: true } : {}),
+    // The operator's own user message never joins a running turn whose owner authority was withheld, so it takes its
+    // own turn with owner rights; teammates' messages still join.
+    ...(source === "user" && !steerInputIsOutside(source, opts?.inputProvenance) ? { operatorUserMessage: true } : {}),
   };
   const steerId = source !== "runtime" ? (opts?.steerId ?? generateSecureUuid()) : undefined;
   const guidance = buildTeamChatGuidanceSystemEntry({
@@ -746,13 +798,26 @@ export function steerIntoActiveRun(
   const steeredChain =
     (opts?.teamChat?.direction === "incoming" ? opts.teamChat.chain : undefined) ?? opts?.inputProvenance?.chain;
   const chainKey = opts?.sessionKey;
+  const memberWords =
+    source === "remote_peer" && opts?.shareMember === true ? followShareMemberWords(sessionId) : undefined;
+  const followed =
+    memberWords ?? (source === "user" && operatorTyped(opts ?? {}) ? followOperatorWords(sessionId) : undefined);
   const onDrained =
-    steeredChain && chainKey
+    (steeredChain && chainKey) || followed
       ? () => {
-          advanceTeamChatTurnChain(chainKey, steeredChain);
+          if (steeredChain && chainKey) {
+            advanceTeamChatTurnChain(chainKey, steeredChain);
+          }
+          followed?.read();
           return opts?.onDrained?.();
         }
       : opts?.onDrained;
+  const onQueued = followed
+    ? () => {
+        followed.queued();
+        opts?.onQueued?.();
+      }
+    : opts?.onQueued;
   const trailingMessages: EmbeddedSteerMessage[] = [
     ...(guidance ? [{ kind: "agent" as const, message: guidance }] : []),
     ...(opts?.notes ?? []).map((note) => ({
@@ -764,7 +829,9 @@ export function steerIntoActiveRun(
     })),
   ];
   const outsideInput = steerInputIsOutside(source, opts?.inputProvenance);
-  const exemptFromCap = opts?.queuePolicy?.exemptFromCap ?? !outsideInput;
+  // A share member's words have a limit per turn of their own (`sharing/budget.ts`).
+  const fromShareMember = source === "remote_peer" && opts?.shareMember === true;
+  const exemptFromCap = opts?.queuePolicy?.exemptFromCap ?? (!outsideInput || fromShareMember);
   const resolvedQueuePolicy: SteerQueuePolicy | undefined =
     opts?.queuePolicy || exemptFromCap
       ? {
@@ -781,7 +848,7 @@ export function steerIntoActiveRun(
     ],
     steerOptions,
     ...(steerId ? { steerId } : {}),
-    ...(opts?.onQueued ? { onQueued: opts.onQueued } : {}),
+    ...(onQueued ? { onQueued } : {}),
     ...(onDrained ? { onDrained } : {}),
     liftsOperatorAnswerBlock:
       source === "user" && !flow && !outsideInput && opts?.inputProvenance?.kind !== "internal_system",
@@ -833,6 +900,19 @@ export function steerInputIsOutside(source: MidTurnSteerSource, provenance: Inpu
 }
 
 /**
+ * Pure. Which owner turns refuse a teammate's message, for the steer itself and for what its sender is told beforehand
+ * (`team-chat/embedded-delivery.ts`): every one, except that an inside message joins one a teammate's message started
+ * and the operator has not joined.
+ * Not a message sent for a scheduled job: its own turn reads that job's stamp.
+ */
+export function teammateOwnerTurnRefusal(provenance: InputProvenance | undefined): OwnerTurnRefusal {
+  const forScheduledJob =
+    provenance !== undefined &&
+    (Object.hasOwn(provenance, "scheduledJobs") || Object.hasOwn(provenance, "scheduledJobMakers"));
+  return steerInputIsOutside("inter_session", provenance) || forScheduledJob ? true : "unless-teammate-started";
+}
+
+/**
  * Inject a canonical typed system entry into an active run and track it until
  * pi drains it into the live context. Unlike legacy runtime custom messages,
  * this preserves the same transcript and UI shape used by an idle system turn.
@@ -861,39 +941,54 @@ export function steerSystemEntryIntoActiveRun(
     nextRun?: SteerNextRunOptions;
     /**
      * The origin the entry carries (a timer's callback carries its setter's turn's). One that is not positively
-     * inside, and a timer's callback that carries none, never joins an inside turn (T-inside-rule).
+     * inside, and a self-originating entry that carries none, never joins an inside turn (T-inside-rule). Harness
+     * notices (`acp-progress`, `wait-ended` for a harness's turn end, and marked `open-wait` carrying a harness's
+     * wait) stay out of running turns even when stamped (`isHarnessWorkNotice`), while other stamped entries
+     * (`timer-callback`, `session-end`, `run-result`, `wait-ended`, `open-wait`, `permission-request`,
+     * `operator-request`, `scheduled-task-alert`) and unstamped `lock-granted` keep their existing mid-turn behavior.
      */
     messageOrigin?: MessageOrigin;
+    /** A share notice or a file note (`EmbeddedSteerOptions.shareMember`, `runs.ts`). */
+    shareMember?: true;
   } = {},
 ): boolean {
+  const neverJoinActiveTurn = isHarnessWorkNotice(input);
   const outsideEntry =
-    opts.messageOrigin !== undefined
+    neverJoinActiveTurn ||
+    (opts.messageOrigin !== undefined
       ? !turnIsInside({ origin: opts.messageOrigin, passedOn: true })
-      : isSelfOriginatingSystemEntry(input);
+      : isSelfOriginatingSystemEntry(input));
+  const insideEntry =
+    neverJoinActiveTurn &&
+    opts.messageOrigin !== undefined &&
+    turnIsInside({ origin: opts.messageOrigin, passedOn: true });
   const entry = buildSystemEntryMessage(input);
+  // A note about a file a member sent can quote them; a share notice says what happened to the share.
+  const memberWords =
+    opts.shareMember === true && input.type === "share-announcement" ? followShareMemberWords(sessionId) : undefined;
   // A job's stop reaches a running worker in the runtime's own fixed words. Any other run takes the entry as it is.
   const runtimeStop = outsideEntry && input.type === "job-cancelled-stop";
-  const outsideMessage = outsideEntry
-    ? {
-        outsideMessage: true as const,
-        ...(runtimeStop
-          ? {
-              runtimeStop: true as const,
-              ownerTurnMessages: [
-                {
-                  kind: "agent" as const,
-                  message: buildSystemEntryMessage({
-                    type: input.type,
-                    text: JOB_STOP_FIXED_TEXT,
-                    ...(input.severity ? { severity: input.severity } : {}),
-                    idempotencyKey: input.idempotencyKey,
-                  }),
-                },
-              ],
-            }
-          : {}),
-      }
-    : {};
+  const steerOriginFlags = {
+    ...(outsideEntry ? { outsideMessage: true as const } : {}),
+    ...(outsideEntry && opts.shareMember ? { shareMember: true as const } : {}),
+    ...(insideEntry ? { insideMessage: true as const } : {}),
+    ...(runtimeStop
+      ? {
+          runtimeStop: true as const,
+          ownerTurnMessages: [
+            {
+              kind: "agent" as const,
+              message: buildSystemEntryMessage({
+                type: input.type,
+                text: JOB_STOP_FIXED_TEXT,
+                ...(input.severity ? { severity: input.severity } : {}),
+                idempotencyKey: input.idempotencyKey,
+              }),
+            },
+          ],
+        }
+      : {}),
+  };
   return pushOrArmSteer({
     sessionId,
     messages: [{ kind: "agent", message: entry }],
@@ -901,7 +996,7 @@ export function steerSystemEntryIntoActiveRun(
       ...(opts.origin ? { origin: opts.origin } : {}),
       ...(opts.sessionKey ? { sessionKey: opts.sessionKey } : {}),
       ...(opts.onRejected ? { onRejected: opts.onRejected } : {}),
-      ...outsideMessage,
+      ...steerOriginFlags,
     },
     steerId: opts.steerId ?? generateSecureUuid(),
     ...(opts.onQueued ? { onQueued: opts.onQueued } : {}),
@@ -910,11 +1005,24 @@ export function steerSystemEntryIntoActiveRun(
       input,
       opts.messageOrigin ? { kind: "internal_system", origin: opts.messageOrigin } : undefined,
     ),
+    operatorCardAnswer: isOperatorCardAnswer(input, opts.messageOrigin),
     ...(opts.onLost ? { onLost: opts.onLost } : {}),
     ...(opts.onDropped ? { onStaleDropped: opts.onDropped } : {}),
     ...(opts.shouldDropBeforePush ? { shouldDropBeforePush: opts.shouldDropBeforePush } : {}),
-    ...(opts.exemptFromCap ? { queuePolicy: { exemptFromCap: true } } : {}),
+    ...(opts.exemptFromCap || opts.shareMember ? { queuePolicy: { exemptFromCap: true } } : {}),
     ...(opts.nextRun ? { nextRun: opts.nextRun } : {}),
+    ...(memberWords
+      ? {
+          onQueued: () => {
+            memberWords.queued();
+            opts.onQueued?.();
+          },
+          onDrained: () => {
+            memberWords.read();
+            return opts.onDrained?.();
+          },
+        }
+      : {}),
   });
 }
 

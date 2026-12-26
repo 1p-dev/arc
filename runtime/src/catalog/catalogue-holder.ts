@@ -51,7 +51,7 @@ import { RUNTIME_CATALOGUE_CAPABILITIES } from "./runtime-capabilities.js";
 /** One provider's part of the catalogue in hand. */
 export interface LoadedProvider {
   id: string;
-  /** The platform provides the account at no cost to the customer (the file's `included`). */
+  /** The provider comes with Player One, with no account to connect (the file's `included`). */
   included?: true;
   /** The provider's own pages and its models endpoint, when the file declares any. */
   links?: ProviderLinks;
@@ -231,6 +231,10 @@ export function buildCatalogueSnapshot(params: {
           targetProvider.disabled = withProvider(targetProvider.id, resolvedFile.disabled);
         }
       }
+      // No set-aside here, unlike a block that fails its own provider's rules: a cross-provider clash after this
+      // build's blocks apply refuses the snapshot. The publish gate checks every block applied together
+      // (checkCatalogueRules), and any clash a partial set could make needs a block claiming the same name, which
+      // that all-applied pass already refuses.
       errors.push(...checkCatalogueRules(inherited.value));
     }
   }

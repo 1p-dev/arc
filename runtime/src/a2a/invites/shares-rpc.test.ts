@@ -31,7 +31,13 @@ async function call(method: string, params: Record<string, unknown>, mode?: stri
   await handlers[method]?.({
     params,
     respond,
-    client: { connect: { role: "operator", scopes: ["operator.write"], ...(mode ? { client: { mode } } : {}) } },
+    client: {
+      connect: {
+        role: "operator",
+        scopes: ["operator.admin", "operator.write"],
+        ...(mode ? { client: { mode } } : {}),
+      },
+    },
   } as never);
   const [ok, result, error] = respond.mock.calls[0] ?? [];
   return { ok: ok === true, result, error };

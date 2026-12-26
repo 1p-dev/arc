@@ -1,10 +1,14 @@
+import { resolveSandboxRuntimeStatus } from "../../agents/sandbox/runtime-status.js";
+import { isSharedChatKey } from "../../agents/tools/policy/inside-session.js";
+import { readTurnUseContextOfRun } from "../../agents/turn-use-context-of-run.js";
 import type { CommandFlagKey } from "../../config/commands.js";
 import { isCommandFlagEnabled } from "../../config/commands.js";
 import { logVerbose } from "../../globals.js";
 import { redactIdentifier } from "../../logging/redact-identifier.js";
 import { isInternalMessageChannel } from "../../utils/message-channel.js";
 import type { ReplyPayload } from "../types.js";
-import type { CommandHandlerResult, HandleCommandsParams } from "./commands-types.js";
+import type { CommandContext, CommandHandlerResult, HandleCommandsParams } from "./commands-types.js";
+import { messageOriginFacts } from "./inbound-turn-use.js";
 
 function buildNativeCommandGateReply(text: string): CommandHandlerResult {
   return {
@@ -13,11 +17,29 @@ function buildNativeCommandGateReply(text: string): CommandHandlerResult {
   };
 }
 
+export function canUseBasicChannelCommand(command: Pick<CommandContext, "isAuthorizedSender">): boolean {
+  return command.isAuthorizedSender;
+}
+
 export function rejectUnauthorizedCommand(
   params: HandleCommandsParams,
   commandLabel: string,
 ): CommandHandlerResult | null {
   if (params.command.isAuthorizedSender) {
+    return null;
+  }
+  logVerbose(`Ignoring ${commandLabel} from unauthorized sender: ${redactIdentifier(params.command.senderId)}`);
+  if (params.ctx.CommandSource === "native") {
+    return buildNativeCommandGateReply("You are not authorized to use this command.");
+  }
+  return { shouldContinue: false };
+}
+
+export function rejectBasicUnauthorizedCommand(
+  params: HandleCommandsParams,
+  commandLabel: string,
+): CommandHandlerResult | null {
+  if (canUseBasicChannelCommand(params.command)) {
     return null;
   }
   logVerbose(`Ignoring ${commandLabel} from unauthorized sender: ${redactIdentifier(params.command.senderId)}`);
@@ -45,10 +67,14 @@ export function buildChannelOwnerRefusalText(commandLabel: string, channel?: str
   }
   const channelExample = normalizedChannel ? `${normalizedChannel}:<your id>` : "<channel>:<your id>";
   const normalizedCommand = commandLabel.trim().toLowerCase();
+  const whoamiStep =
+    normalizedChannel === "slack"
+      ? "mention this bot with /whoami in Slack (like @Arc /whoami), and send /whoami in any other chat app you use with Arc"
+      : "send /whoami in every chat app you use with Arc";
   const setupGuidance =
-    `first send /whoami in every chat app you use with Arc, then ask your agent in the web app ` +
+    `first ${whoamiStep}, then ask your main agent in the web app ` +
     `to add each one, like "${channelExample}", to commands.ownerAllowFrom. ` +
-    `From then on, typed commands in chat apps work only for the people on that list.`;
+    `From then on, owner commands in chat apps work only for the people on that list.`;
   if (normalizedCommand === "/focus" || normalizedCommand === "/unfocus") {
     return `Only the owner can run ${commandLabel} here. If that's you, ${setupGuidance}`;
   }
@@ -82,6 +108,92 @@ export function requireChannelOwnerCommand(
     shouldContinue: false,
     reply: { text: buildChannelOwnerRefusalText(commandLabel, params.command.channel) },
   };
+}
+
+/**
+ * Whether this command's reply is read by someone other than the direct owner (a non-owner, a group/channel,
+ * a sandboxed session, an outside turn, or a non-admin internal client). Fails closed.
+ */
+export function commandChatIsOutside(params: HandleCommandsParams): boolean {
+  if (isInternalMessageChannel(params.command.channel)) {
+    const scopes = params.ctx.GatewayClientScopes;
+    if (Array.isArray(scopes) && !scopes.includes("operator.admin")) {
+      return true;
+    }
+    return !params.command.senderIsOwner;
+  }
+  if (!params.command.senderIsOwner) {
+    return true;
+  }
+  if (isGroupChannelCommand(params) || Boolean(params.sessionKey && isSharedChatKey(params.sessionKey))) {
+    return true;
+  }
+  try {
+    if (resolveSandboxRuntimeStatus({ cfg: params.cfg, sessionKey: params.sessionKey }).sandboxed) {
+      return true;
+    }
+  } catch {
+    return true;
+  }
+  try {
+    return readTurnUseContextOfRun({
+      sessionKey: params.sessionKey,
+      ...messageOriginFacts(params.ctx),
+      senderIsOwner: params.command.senderIsOwner,
+      ownerAuthoritySource:
+        params.command.ownerAuthoritySource ?? (params.command.senderIsOwner ? "connection" : "none"),
+      trigger: "user",
+    }).outside;
+  } catch {
+    return true;
+  }
+}
+
+/**
+ * Require the owner in a direct, non-shared, non-sandboxed chat (or an admin owner client on the internal channel).
+ */
+export function requireDirectOwnerCommand(
+  params: HandleCommandsParams,
+  commandLabel: string,
+): CommandHandlerResult | null {
+  if (isInternalMessageChannel(params.command.channel)) {
+    const scopes = params.ctx.GatewayClientScopes;
+    if (Array.isArray(scopes) && !scopes.includes("operator.admin")) {
+      logVerbose(`Ignoring ${commandLabel} from gateway client missing scope: operator.admin`);
+      return {
+        shouldContinue: false,
+        reply: { text: `${commandLabel} requires operator.admin.` },
+      };
+    }
+    if (!params.command.senderIsOwner) {
+      logVerbose(
+        `Ignoring ${commandLabel} from non-owner internal sender: ${redactIdentifier(params.command.senderId)}`,
+      );
+      return {
+        shouldContinue: false,
+        reply: { text: `Only the owner can run ${commandLabel} here.` },
+      };
+    }
+    return null;
+  }
+
+  const channelOwnerRefusal = requireChannelOwnerCommand(params, commandLabel);
+  if (channelOwnerRefusal) {
+    return channelOwnerRefusal;
+  }
+
+  if (commandChatIsOutside(params)) {
+    const isShared = isGroupChannelCommand(params) || Boolean(params.sessionKey && isSharedChatKey(params.sessionKey));
+    logVerbose(`Ignoring ${commandLabel} in shared or outside chat: ${redactIdentifier(params.command.senderId)}`);
+    if (isShared) {
+      return { shouldContinue: false };
+    }
+    return {
+      shouldContinue: false,
+      reply: { text: `Only the owner can run ${commandLabel} in the web app.` },
+    };
+  }
+  return null;
 }
 
 /** For a command that starts Arc's own model: gives a message only the chat's coding harness may answer to it. */

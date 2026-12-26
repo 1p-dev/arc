@@ -311,7 +311,7 @@ describe("account_pools store", () => {
     expect(keptA.allowedHarnesses).toEqual(["arc", "claude", "antigravity"]);
 
     const clearedA = writeAccountPool({ ...poolA, harnessSignInRefs: null, allowedHarnesses: null });
-    expect(clearedA.harnessSignInRefs).toBeUndefined();
+    expect(clearedA.harnessSignInRefs).toEqual([]);
     expect(clearedA.allowedHarnesses).toBeUndefined();
     expect(readAccountPool("company-b")?.harnessSignInRefs).toEqual([sharedRef]);
     expect(poolB.allowedHarnesses).toEqual(["antigravity"]);
@@ -340,8 +340,9 @@ describe("account_pools store", () => {
         "invalid_account_pool_harness_sign_in_refs",
       );
     }
-    expect(normalizeAccountPoolHarnessSignInRefs([])).toBeUndefined();
+    expect(normalizeAccountPoolHarnessSignInRefs([])).toEqual([]);
     expect(normalizeAccountPoolHarnessSignInRefs(null)).toBeUndefined();
+    expect(normalizeAccountPoolHarnessSignInRefs(undefined)).toBeUndefined();
 
     // Invalid allowedHarnesses: empty list is NEVER treated as "all", nor unknown ids or non-arrays.
     for (const bad of [[], "arc", ["bogus"], ["arc", "bogus"], [42], [""]]) {

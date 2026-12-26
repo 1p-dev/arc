@@ -42,7 +42,7 @@ const NAME_MAX = 128;
 const CLOSEST = 3;
 
 const STANDING_REFUSAL =
-  "This session no longer stands as Player One started it: the session has ended, its starter changed, or its harness was switched off. Nothing was done.";
+  "This session no longer stands as Arc started it: the session has ended, its starter changed, or its harness was switched off. Nothing was done.";
 
 export type SessionToolLoadingParams = {
   actor: McpSessionActor;

@@ -30,6 +30,18 @@ const contract = vi.hoisted(() => ({
   of: vi.fn((_provider: string, _id: string, _api: string): RequestContract | undefined => undefined),
 }));
 const providers = vi.hoisted(() => ({ forward: vi.fn() }));
+const forwardLog = vi.hoisted(() => ({ warn: vi.fn() }));
+
+vi.mock("../logging/subsystem.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../logging/subsystem.js")>();
+  return {
+    ...actual,
+    createSubsystemLogger: (name: string) => {
+      const logger = actual.createSubsystemLogger(name);
+      return name === "gateway/protocol-proxy-responses-forward" ? { ...logger, warn: forwardLog.warn } : logger;
+    },
+  };
+});
 
 vi.mock("./protocol-proxy-inference.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./protocol-proxy-inference.js")>()),
@@ -264,6 +276,7 @@ beforeEach(() => {
   sent = [];
   usage.event.mockClear();
   usage.client.mockClear();
+  forwardLog.warn.mockClear();
   inference.run.mockReset();
   inference.resolve.mockReset();
   providers.forward.mockReset();
@@ -704,6 +717,36 @@ describe("a Responses request to a provider that forwards it", () => {
     expect(res.statusCode).toBe(502);
     expect(res.text()).not.toContain("<html>");
     expect(JSON.parse(res.text())).toMatchObject({ error: { type: "api_error" } });
+  });
+
+  it("logs why a call was not sent as a short reason, never the error's own words", async () => {
+    const quoted = "please book the zanzibar trip for my sister";
+    const failures: Array<[Error, string]> = [
+      [
+        Object.assign(new Error(quoted), { name: "CredentialError", code: "account_missing" }),
+        "CredentialError:account_missing",
+      ],
+      [Object.assign(new Error(quoted), { code: quoted }), "Error:[redacted]"],
+    ];
+    for (const [error, reason] of failures) {
+      forwardLog.warn.mockClear();
+      providers.forward.mockReturnValue({
+        ...ACME,
+        requestHeaders: () => {
+          throw error;
+        },
+      });
+      const row = acmeRow();
+      inference.resolve.mockResolvedValue(row);
+
+      const res = await respond(KEY_A, codexRequest(row.id));
+
+      expect(res.statusCode).toBe(502);
+      expect(sent).toEqual([]);
+      const lines = forwardLog.warn.mock.calls.map((call) => String(call[0]));
+      expect(lines).toContain(`responses forward not sent for ${row.id}: ${reason}`);
+      expect(lines.join("\n")).not.toContain("zanzibar");
+    }
   });
 
   it("answers 502 and records one failed call, with its prompt, when the upstream cannot be reached", async () => {

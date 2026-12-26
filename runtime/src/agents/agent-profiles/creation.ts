@@ -43,9 +43,11 @@ export type ProfiledCreationPlan = {
   /**
    * The stored override: the profile's group, less what the profile leaves out
    * and what the creator took away, with the tools the profile holds in place
-   * of others. `alsoAllow` is absent when there are none.
+   * of others. `alsoAllow` is absent when there are none, and so is
+   * `operatorDeny`: the names the creator took away that the profile leaves
+   * out too, which stay denied if the agent's type is changed.
    */
-  toolConfig: { group: ToolGroup; deny: string[]; alsoAllow?: string[] };
+  toolConfig: { group: ToolGroup; deny: string[]; alsoAllow?: string[]; operatorDeny?: string[] };
 };
 
 /**
@@ -73,16 +75,22 @@ export function planProfiledCreation(choice: CreationProfileChoice): ProfiledCre
   const replacements = Object.entries(inPlaceOf).filter(
     ([replaced, held]) => groupTools.includes(replaced) && !takenAway.has(normalizeToolName(held)),
   );
-  const deny = [...withoutTools, ...replacements.map(([replaced]) => replaced), ...choice.deny];
-  const denied = new Set(deny.map(normalizeToolName));
+  const leftOut = [...withoutTools, ...replacements.map(([replaced]) => replaced)];
+  const denied = new Set([...leftOut, ...choice.deny].map(normalizeToolName));
   const groupSpellings = groupTools.filter((name) => denied.has(normalizeToolName(name)));
+  const deny = [...new Set([...leftOut, ...choice.deny, ...groupSpellings])].toSorted();
+  const leftOutNames = new Set(leftOut.map(normalizeToolName));
+  const operatorDeny = deny.filter(
+    (name) => leftOutNames.has(normalizeToolName(name)) && takenAway.has(normalizeToolName(name)),
+  );
   const alsoAllow = replacements.map(([, held]) => held).toSorted();
   return {
     profile: choice.profile,
     toolConfig: {
       group,
-      deny: [...new Set([...deny, ...groupSpellings])].toSorted(),
+      deny,
       ...(alsoAllow.length > 0 ? { alsoAllow } : {}),
+      ...(operatorDeny.length > 0 ? { operatorDeny } : {}),
     },
   };
 }
@@ -191,9 +199,10 @@ export function profileDefaultDomain(profile: unknown): string | undefined {
 
 /** What a creation with a chosen profile reports: the profile, its tools, and what could not be stored. */
 export function profiledCreationResult(plan: ProfiledCreationPlan, notStored: readonly string[]) {
+  const { group, deny, alsoAllow } = plan.toolConfig;
   return {
     profile: plan.profile,
-    tools: { ...plan.toolConfig },
+    tools: { group, deny, ...(alsoAllow ? { alsoAllow } : {}) },
     ...(notStored.length > 0 ? { profileNotes: [...notStored] } : {}),
   };
 }

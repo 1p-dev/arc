@@ -90,6 +90,11 @@ export type CardVault = {
   ): (input: AcceptUiResponseInput) => Promise<AcceptUiResponseResult>;
 };
 
+/** True whatever the answer would wait for: a reply that runs, messages before it, or a paused queue. */
+const SECRET_CANNOT_WAIT =
+  "This chat can't take an answer with a secret right now, so it wasn't sent and your secret wasn't stored. " +
+  "Enter it again and send it when nothing is running or waiting here.";
+
 /** Refusals that are not about this session's card: they discard nothing. */
 const FOREIGN_REFUSALS = new Set(["unavailable", "invalid_request", "not_operator", "unknown_card", "wrong_session"]);
 
@@ -254,6 +259,18 @@ export function createCardVault(deps: CardVaultDeps): CardVault {
             );
           }
         }
+      }
+
+      // The secret is taken once, when the agent gets the answer, and an answer that waits in the queue may never get
+      // there: refused before anything is stored.
+      if (card && input.queue === "entering" && input.operatorConnection && card.sessionKey === input.sessionKey) {
+        return discardOnRefusal(
+          refuse("vault_refused", SECRET_CANNOT_WAIT, {
+            ...details,
+            path: `/values/${vaultEntries[0][0]}`,
+            vault: "chat_busy",
+          }),
+        );
       }
 
       // The acceptor checks the rest of the press, and takes the lock, without the vault keys.

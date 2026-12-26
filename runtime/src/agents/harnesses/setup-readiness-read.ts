@@ -34,8 +34,14 @@ export type HarnessReadinessDeps = {
     harness: string;
     cfg: PlayerOneConfig;
     pinned?: string;
+    pinnedNotByPerson?: boolean;
   }) => Promise<HarnessRoutingAccount>;
-  servedModels: (params: { harness: string; cfg: PlayerOneConfig; pinned?: string }) => Promise<HarnessEndpointModels>;
+  servedModels: (params: {
+    harness: string;
+    cfg: PlayerOneConfig;
+    pinned?: string;
+    pinnedNotByPerson?: boolean;
+  }) => Promise<HarnessEndpointModels>;
   /** The harness's list and the accounts that could go in, as the Admin Harnesses page reads them. */
   poolView: (harness: string) => Promise<HarnessPoolRead>;
 };
@@ -91,7 +97,9 @@ export async function readArcAccountFacts(
 ): Promise<ArcAccountFacts | { unreadable: string }> {
   try {
     const cfg = deps.config();
-    const pinned = row?.model ? { pinned: row.model } : {};
+    const pinned = row?.model
+      ? { pinned: row.model, ...(row.modelSetBy === "operator" ? {} : { pinnedNotByPerson: true }) }
+      : {};
     const [route, models, view] = await Promise.all([
       deps.routingAccount({ harness: harness.id, cfg, ...pinned }),
       deps.servedModels({ harness: harness.id, cfg, ...pinned }),

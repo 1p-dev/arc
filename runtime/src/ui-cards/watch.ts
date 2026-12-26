@@ -26,7 +26,10 @@ import type { UiInstancesStore } from "./store.js";
  *
  * The same stream says when the transcript was rewritten (rewind, reset,
  * truncation, a replaced file): the rows for that transcript are marked stale
- * and rebuilt on the next read.
+ * and rebuilt on the next read. A cut that only takes back the runtime's own
+ * pause line (`undoesOwnAppend`, before a compaction or a model switch in a
+ * turn) leaves them current: no card comes from that line, and a rebuild reads
+ * the whole chat.
  */
 
 export type AppendedEntryReader = (path: string, byteStart: number, byteEnd: number) => Record<string, unknown> | null;
@@ -89,6 +92,9 @@ export function createUiCardsTranscriptWatch(params: { store: UiInstancesStore; 
   const readEntry = params.readEntry ?? readAppendedEntryFromDisk;
   return {
     onMutation(mutation) {
+      if (mutation.kind === "invalidate" && mutation.undoesOwnAppend) {
+        return;
+      }
       if (mutation.kind === "invalidate" || mutation.kind === "entry_remap") {
         params.store.markStaleByTranscript(mutation.path);
         return;

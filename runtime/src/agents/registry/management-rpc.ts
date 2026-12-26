@@ -18,6 +18,7 @@ import { resolvePlayerOneConfigPath } from "../../canon/paths.js";
 import { sessionIndexEnsureRow, sessionIndexGet, sessionIndexSetKind } from "../../chat-catalog/session-index.js";
 import { agentPictureDigest } from "../../flowdown/runtime/agent-card-names.js";
 import { setAgentCardPicture } from "../../flowdown/runtime/agent-card-picture.js";
+import { isOwnerOperatorCaller } from "../../gateway/server-methods/agent-config-writer.js";
 import type { GatewayRequestHandlers } from "../../gateway/server-methods/types.js";
 import { profilesReadyGate } from "../../infra/boot-state.js";
 import { emitAgentsUpdated, emitSessionIndexUpdated } from "../../infra/domain-events/publishers.js";
@@ -218,7 +219,11 @@ function registerAgentManagementRpcs(api: AgentManagementHost): void {
     );
   });
 
-  api.registerGatewayMethod("agent.profile.update", async ({ params, respond }: any) => {
+  api.registerGatewayMethod("agent.profile.update", async ({ params, client, respond }: any) => {
+    if (client && !isOwnerOperatorCaller(client)) {
+      respond(false, { error: "owner_only", message: "Only an owner connection may manage agents." });
+      return;
+    }
     const { agentId, preloadSkills, domain, role, capabilities, strengths, antiPatterns } = (params ?? {}) as {
       agentId?: string;
       preloadSkills?: string[];
@@ -293,7 +298,11 @@ function registerAgentManagementRpcs(api: AgentManagementHost): void {
     respond(true, merged);
   });
 
-  api.registerGatewayMethod("agent.avatar.upload", async ({ params, respond }: any) => {
+  api.registerGatewayMethod("agent.avatar.upload", async ({ params, client, respond }: any) => {
+    if (client && !isOwnerOperatorCaller(client)) {
+      respond(false, { error: "owner_only", message: "Only an owner connection may manage agents." });
+      return;
+    }
     const { agentId, dataUrl } = (params ?? {}) as { agentId?: string; dataUrl?: string };
     if (!agentId || !dataUrl) {
       respond(false, { error: "missing agentId or dataUrl" });
@@ -507,7 +516,14 @@ function registerAgentManagementRpcs(api: AgentManagementHost): void {
   // `forgeActiveSessions` flag still engages for this turn so current
   // prompt-build gets the forge skills, but we don't scribble over the
   // durable kind.
-  api.registerGatewayMethod("forge.session.activate", async ({ params, respond }: any) => {
+  api.registerGatewayMethod("forge.session.activate", async ({ params, respond, client }: any) => {
+    if (client && !isOwnerOperatorCaller(client)) {
+      respond(false, {
+        error: "owner_only",
+        message: "Only an owner connection may activate forge mode on a session.",
+      });
+      return;
+    }
     const sessionKey = params?.sessionKey as string | undefined;
     if (!sessionKey) {
       respond(false, { error: "missing sessionKey" });
@@ -539,7 +555,14 @@ function registerAgentManagementRpcs(api: AgentManagementHost): void {
     }
     respond(true, { ok: true });
   });
-  api.registerGatewayMethod("forge.session.deactivate", ({ params, respond }: any) => {
+  api.registerGatewayMethod("forge.session.deactivate", ({ params, respond, client }: any) => {
+    if (client && !isOwnerOperatorCaller(client)) {
+      respond(false, {
+        error: "owner_only",
+        message: "Only an owner connection may deactivate forge mode on a session.",
+      });
+      return;
+    }
     const sessionKey = params?.sessionKey as string | undefined;
     if (sessionKey) {
       forgeActiveSessions.delete(sessionKey);
@@ -551,7 +574,14 @@ function registerAgentManagementRpcs(api: AgentManagementHost): void {
   // Called by the UI when the operator clicks "Edit flow" on the Flows page.
   // Marks the session so `before_prompt_build` injects the flowdown skill
   // and a directive with the flow file path.
-  api.registerGatewayMethod("flowEditor.session.activate", async ({ params, respond }: any) => {
+  api.registerGatewayMethod("flowEditor.session.activate", async ({ params, respond, client }: any) => {
+    if (client && !isOwnerOperatorCaller(client)) {
+      respond(false, {
+        error: "owner_only",
+        message: "Only an owner connection may activate flow editor mode on a session.",
+      });
+      return;
+    }
     const sessionKey = params?.sessionKey as string | undefined;
     if (!sessionKey) {
       respond(false, { error: "missing sessionKey" });
@@ -618,7 +648,11 @@ function registerAgentManagementRpcs(api: AgentManagementHost): void {
   // Pending tool definitions from packs are NOT auto-installed -- they
   // come back in the response so main can walk `tool-author` with the
   // operator before wiring them up.
-  api.registerGatewayMethod("agent.forge.commit", async ({ params, respond }: any) => {
+  api.registerGatewayMethod("agent.forge.commit", async ({ params, client, respond }: any) => {
+    if (client && !isOwnerOperatorCaller(client)) {
+      respond(false, { error: "owner_only", message: "Only an owner connection may manage agents." });
+      return;
+    }
     // The single creation spec (promoted from the old inline draft type) --
     // shared with applyPackToAgent and, later, createAgentFromSpec. The
     // server-side `sourceTemplateId` is still what drives pack-dir + tag
@@ -717,7 +751,11 @@ function registerAgentManagementRpcs(api: AgentManagementHost): void {
 
   // --- Agent deletion ---
 
-  api.registerGatewayMethod("agent.delete", async ({ params, respond }: any) => {
+  api.registerGatewayMethod("agent.delete", async ({ params, client, respond }: any) => {
+    if (client && !isOwnerOperatorCaller(client)) {
+      respond(false, { error: "owner_only", message: "Only an owner connection may manage agents." });
+      return;
+    }
     const { agentId, moveFilesToDefault } = (params ?? {}) as {
       agentId?: string;
       moveFilesToDefault?: boolean;

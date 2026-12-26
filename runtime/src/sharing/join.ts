@@ -9,13 +9,14 @@
  * instance holds under another owner key or as the owner (`share_conflict`),
  * nor one whose folder would coincide with a held share's
  * (`duplicate_share_tag`). A row already held for the same owner key and id is
- * the same share: an `asked` row is the answer, and a `refused`, `left` or
- * `removed` row is reset to `asked`, so a person can rejoin.
+ * the same share: an `asked` row is the answer, and a `refused`, `left`,
+ * `removed` or `expired` row is reset to `asked`, so a person can rejoin. An
+ * `ended` one stays as it is: its owner closed it.
  *
  * An ask repeated while the first still waits says so, in its answer
- * (`alreadyAsked`) and in the chat: the notice of the first ask is keyed on
- * the owner's request id, which the owner answers again, so a repeat used to
- * write nothing and read as silence (the sharing log, 2026-10-27).
+ * (`alreadyAsked`) and in the chat, under a key of its own: the owner answers
+ * it with the same request id, so a line keyed on that alone would be taken for
+ * the first ask's and not written (the sharing log, 2026-10-27).
  */
 
 import { randomUUID } from "node:crypto";
@@ -27,13 +28,14 @@ import { postShareAsk } from "./client.js";
 import { emitSharesChanged } from "./events.js";
 import { parseShareLink } from "./link.js";
 import { appendShareNotice } from "./notices.js";
+import { recordJoinAskInTransaction } from "./operator-join.js";
 import { collidesWithHeldShareTag } from "./roster-receive.js";
 import { shareAgentName } from "./self-profile.js";
 import type { ShareRecord } from "./store-rows.js";
 import {
   findShareByOwnerAndWireId,
   getShareByLocalId,
-  insertShare,
+  insertShareRowInTransaction,
   listSharesByWireId,
   runShareTransaction,
   updateShareInTransaction,
@@ -47,6 +49,8 @@ export type AskToJoinInput = {
   askedFromSessionKey: string | null;
   claimedSender: string | null;
   profile: ShareProfile;
+  /** The operator's own ask (`operator-join.ts`); anything else is not. */
+  byOperator?: boolean;
   now: number;
 };
 
@@ -121,11 +125,11 @@ export async function askToJoinShare(
   if (!held && collidesWithHeldShareTag({ localId, ownerKeyId: owner.keyId, shareId: answer.value.shareId })) {
     return refuse("duplicate_share_tag", "That share would share a folder with one this instance holds.");
   }
-  if (held && held.state !== "asked" && held.state !== "refused" && held.state !== "left" && held.state !== "removed") {
+  if (held && (held.state === "active" || held.state === "ended")) {
     return { ok: true, share: held };
   }
   if (held) {
-    await runShareTransaction((database) =>
+    await runShareTransaction((database) => {
       updateShareInTransaction(
         database,
         held.localId,
@@ -136,32 +140,42 @@ export async function askToJoinShare(
           askedFromSessionKey: input.askedFromSessionKey,
           agentId: agent.agentId,
           claimedSender: input.claimedSender,
+          // The date it had is the old membership's: the owner's roster brings the share's own.
+          expiresAt: null,
           endedAt: null,
+          // What the last leave still owed the owner, or had settled: a leave after this ask is a new one to tell.
+          leaveAttempts: 0,
+          leaveNextAt: null,
+          leaveSettledAt: null,
         },
         input.now,
-      ),
-    );
+      );
+      recordJoinAskInTransaction(database, held.localId, input.byOperator === true, input.now);
+    });
   } else {
-    await insertShare({
-      localId,
-      shareId: answer.value.shareId,
-      kind: "files",
-      role: "member",
-      state: "asked",
-      name: "",
-      localSessionKey: null,
-      askedFromSessionKey: input.askedFromSessionKey,
-      agentId: agent.agentId,
-      linkDigest: null,
-      expiresAt: null,
-      selfParticipantId: null,
-      ownerParticipantId: null,
-      ownerKeyId: owner.keyId,
-      ownerPublicKey: owner.publicKey,
-      ownerAddress: parsed.link.origin,
-      claimedSender: input.claimedSender,
-      requestId: answer.value.requestId,
-      now: input.now,
+    await runShareTransaction((database) => {
+      insertShareRowInTransaction(database, {
+        localId,
+        shareId: answer.value.shareId,
+        kind: "files",
+        role: "member",
+        state: "asked",
+        name: "",
+        localSessionKey: null,
+        askedFromSessionKey: input.askedFromSessionKey,
+        agentId: agent.agentId,
+        linkDigest: null,
+        expiresAt: null,
+        selfParticipantId: null,
+        ownerParticipantId: null,
+        ownerKeyId: owner.keyId,
+        ownerPublicKey: owner.publicKey,
+        ownerAddress: parsed.link.origin,
+        claimedSender: input.claimedSender,
+        requestId: answer.value.requestId,
+        now: input.now,
+      });
+      recordJoinAskInTransaction(database, localId, input.byOperator === true, input.now);
     });
   }
   const share = getShareByLocalId(localId);
@@ -178,7 +192,8 @@ export async function askToJoinShare(
     detail: alreadyAsked ? `already asked; still waiting for ${host}` : `waiting for ${host}`,
     idempotencyKey: alreadyAsked
       ? `share-notice:${share.shareId}:asked-again:${input.askedFromSessionKey ?? "none"}:${input.now}`
-      : `share-notice:${share.shareId}:asked:${answer.value.requestId}`,
+      : // The row's `rev` too, which every ask moves: the owner can answer a later ask with the same request id.
+        `share-notice:${share.shareId}:asked:${answer.value.requestId}:${share.rev}`,
     now: input.now,
   });
   emitSharesChanged({ shareId: share.shareId, sessionKey: input.askedFromSessionKey });

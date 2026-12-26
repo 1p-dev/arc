@@ -66,10 +66,16 @@ export type CompactionSafeguardRuntimeValue = {
    * with the move written on the row (account placement, part 6; Frank, 25 Nov 2026).
    */
   authProfileId?: string;
+  /** Arc placed `authProfileId`; absent when a person named it, or when that is not known. */
+  authProfilePlaced?: boolean;
   /** Active account pool id fencing compaction account rotation and fallback lookup. */
   poolId?: string;
   /** Hard payer-affinity allowlist intersected with the active pool during compaction rotation. */
   allowedProfileIds?: readonly string[];
+  /** The turn names its own model: a compaction that moves to another account leaves the chat's saved one as it is. */
+  keepSessionAccount?: true;
+  /** The operator's own `<router>/<model>` pick: the router's own connection may answer (`auth-profiles/order.ts`). */
+  operatorPickedModel?: true;
   /**
    * The session and run this compaction belongs to.
    *

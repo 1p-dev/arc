@@ -7,6 +7,7 @@ import type {
 } from "../plugins/runtime/types.js";
 import { fileStarterSession } from "../projects/starter-session-project.js";
 import type { InputSystemEntry } from "../sessions/system-entry.js";
+import { runFailureForChat } from "./run-failure-for-chat.js";
 
 export const PREPARED_AGENT_TASK_MAX_INPUT_BYTES = 256_000;
 const WAIT_SLICE_MS = 30_000;
@@ -122,7 +123,11 @@ export async function buildPreparedAgentTaskEntries(params: PreparedAgentTaskPar
   ];
 }
 
-async function waitForRun(dependencies: PreparedAgentTaskDependencies, runId: string): Promise<void> {
+async function waitForRun(
+  dependencies: PreparedAgentTaskDependencies,
+  runId: string,
+  readerSessionKey: string,
+): Promise<void> {
   for (;;) {
     const result = await dependencies.subagent.waitForRun({
       runId,
@@ -138,7 +143,8 @@ async function waitForRun(dependencies: PreparedAgentTaskDependencies, runId: st
       continue;
     }
     if (result.status === "error") {
-      throw new Error(result.error || "prepared_agent_task_failed");
+      const why = runFailureForChat({ runId, answered: result.error, readerSessionKey });
+      throw new Error(why || "prepared_agent_task_failed");
     }
     return;
   }
@@ -225,7 +231,7 @@ export function createPreparedAgentTaskRuntime(
         suppressAssistantDisplay: true,
         idempotencyKey: `${params.idempotencyKey}:run`,
       });
-      await waitForRun(dependencies, started.runId);
+      await waitForRun(dependencies, started.runId, params.targetSessionKey);
       const response = await latestAssistantText(dependencies, hiddenSessionKey);
       prepared = params.prepareResult ? await params.prepareResult({ taskId, text: response }) : { text: response };
     } catch (error) {

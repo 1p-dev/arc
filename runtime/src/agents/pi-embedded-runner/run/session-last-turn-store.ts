@@ -8,9 +8,13 @@ import {
   type SessionLastRequest,
   type StoredSessionLastTurn,
 } from "../../../config/sessions.js";
+import { chainAccountMove } from "../../../config/sessions/account-move.js";
+import { noteFastModeAccount } from "../../../config/sessions/fast-mode-account.js";
 import { ownScheduledJobsOfRun } from "../../../sessions/input-provenance.js";
 import { isMessageOrigin } from "../../../sessions/message-origin.js";
 import { resolveSessionAgentIds } from "../../agent-scope.js";
+import { parsePinnedModelOverride } from "../../auth-profiles/payer-affinity.js";
+import type { AccountMoveFacts } from "../../auth-profiles/plan-reset.js";
 import { isOperatorsOwnLastTurn } from "../../compaction-idle-owner.js";
 import { derivePromptTokens, normalizeUsage, type UsageLike } from "../../usage.js";
 import { log } from "../logger.js";
@@ -138,7 +142,7 @@ function storePathFor(config: PlayerOneConfig | undefined, sessionKey: string, a
 }
 
 /**
- * Pure. The row's account after a turn that moved off it at a limit: the account that served, as the placer's own
+ * Pure. The row's account after a turn that moved off it: the account that served, as the placer's own
  * choice. Nothing when the row's account is not marked as the placer's own (`auto`): one the user named (a pin yields
  * at a limit and recovers when it clears), or an older row with no source, left as it was; or when the row's account is no longer the one the run started on (changed during the turn).
  */
@@ -146,19 +150,46 @@ function movedAccountFields(
   existing: SessionEntry,
   movedFrom: string | undefined,
   servedOn: string | undefined,
-  move: { at: number; cause: SessionAccountMoveCause },
-): Pick<SessionEntry, "authProfileOverride" | "authProfileOverrideSource" | "authProfileMove"> | undefined {
+  move: { at: number; cause: SessionAccountMoveCause; fromRoute?: boolean; facts?: AccountMoveFacts },
+):
+  | Pick<SessionEntry, "authProfileOverride" | "authProfileOverrideSource" | "authProfileMove" | "fastModeFor">
+  | undefined {
   if (!movedFrom || !servedOn || movedFrom === servedOn) {
     return undefined;
   }
-  if (existing.authProfileOverride !== movedFrom || existing.authProfileOverrideSource !== "auto") {
+  // A chat on the account its default or a rule names has none on its row (`fromRoute`): it gets the one it moved to,
+  // unless a model was picked for it meanwhile.
+  const onRoute = move.fromRoute === true && !existing.authProfileOverride?.trim() && !existing.modelOverride?.trim();
+  const placed = existing.authProfileOverride === movedFrom && existing.authProfileOverrideSource === "auto";
+  // One written in the chat's model isn't on its row either.
+  const inModel =
+    !existing.authProfileOverride?.trim() &&
+    parsePinnedModelOverride(existing.modelOverride ?? "").profileId === movedFrom;
+  if (!placed && !onRoute && !inModel) {
     return undefined;
   }
+  const left = { ...existing };
+  noteFastModeAccount(left, movedFrom, move.at);
   return {
+    ...(left.fastModeFor ? { fastModeFor: left.fastModeFor } : {}),
     authProfileOverride: servedOn,
     authProfileOverrideSource: "auto",
-    authProfileMove: { from: movedFrom, to: servedOn, at: move.at, cause: move.cause },
+    authProfileMove: chainAccountMove(
+      existing.authProfileMove,
+      { from: movedFrom, to: servedOn, at: move.at, cause: move.cause },
+      move.facts,
+    ),
   };
+}
+
+/** The chat's row now, for a run that waited while the operator may have changed its account, pool or model. */
+export function readSessionAccountChoice(run: {
+  config?: PlayerOneConfig;
+  sessionKey?: string;
+  agentId?: string;
+}): SessionEntry | undefined {
+  const sessionKey = run.sessionKey?.trim();
+  return sessionKey ? getSessionEntry(storePathFor(run.config, sessionKey, run.agentId), sessionKey) : undefined;
 }
 
 /**
@@ -174,6 +205,10 @@ export async function persistSessionAccountMove(
     from: string;
     to: string;
     cause: SessionAccountMoveCause;
+    /** `from` is the account the turn's default or rule names, not one on the chat's row. */
+    fromRoute?: boolean;
+    /** What the move means for a later way back to a plan (`accountMoveFacts`). */
+    facts?: AccountMoveFacts;
     now?: number;
   },
   deps?: PersistSessionLastTurnDeps,
@@ -191,6 +226,8 @@ export async function persistSessionAccountMove(
           ? movedAccountFields(existing, params.from, params.to, {
               at: params.now ?? Date.now(),
               cause: params.cause,
+              ...(params.fromRoute ? { fromRoute: true } : {}),
+              ...(params.facts ? { facts: params.facts } : {}),
             })
           : undefined;
         return existing && fields ? { ...existing, ...fields } : undefined;
@@ -256,12 +293,15 @@ export async function persistSessionLastTurn(
     /** The account the last request went out on. */
     authProfileId?: string;
     /**
-     * The session's placed account the run started on, when the run yielded from it at a limit and served on
+     * The session's placed account the run started on, when the run left it, for whatever reason, and served on
      * `authProfileId`, another account of the same provider. That account becomes the session's, so the next turn
      * starts there and does not move back when the old one clears.
      */
     accountMovedFrom?: string;
     accountMoveCause?: SessionAccountMoveCause;
+    /** `accountMovedFrom` is the account the turn's default or rule names (`persistSessionAccountMove`). */
+    accountMovedFromRoute?: boolean;
+    accountMoveFacts?: AccountMoveFacts;
   },
   deps?: PersistSessionLastTurnDeps,
 ): Promise<void> {
@@ -299,6 +339,8 @@ export async function persistSessionLastTurn(
           ...movedAccountFields(existing, params.accountMovedFrom, params.authProfileId, {
             at: Date.now(),
             cause: params.accountMoveCause ?? "limit",
+            ...(params.accountMovedFromRoute ? { fromRoute: true } : {}),
+            ...(params.accountMoveFacts ? { facts: params.accountMoveFacts } : {}),
           }),
         };
       },

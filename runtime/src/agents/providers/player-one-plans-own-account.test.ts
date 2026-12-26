@@ -569,4 +569,13 @@ describe("own account connected: Player One AI removed", () => {
     // Per two-player-one-extensions 04-hosted-router.md, trial switches stay so "Use this plan" restores them.
     expect(readModelSwitches("chat").blocked).toEqual(["player-one-trial/player-one-ai"]);
   });
+
+  it("leaves an Auto default limited to the trial's model with no models, not with every model", async () => {
+    await withPlans();
+    writeRoutingTable({ default: { auto: true, models: ["player-one-trial/player-one-ai"] } });
+
+    const result = await connect("openai:default", keyAccount("openai"));
+    expect(result).toMatchObject({ status: "removed" });
+    expect(readRoutingTable().default).toEqual({ models: [] });
+  });
 });

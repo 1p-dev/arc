@@ -33,6 +33,8 @@ export type SessionActivitySource =
 export interface SessionActivityStuck {
   noticeAt: number;
   lastProgressAt: number;
+  /** The turn has not made its first request yet: the chat's line says so and does not point at Stop. */
+  starting?: true;
 }
 
 export interface SessionActivityPrompt {
@@ -68,8 +70,8 @@ export interface SessionActivity {
    * The running turn has made no progress for the stuck threshold (#778):
    * `noticeAt` is when the heartbeat said so, `lastProgressAt` the last event
    * the run produced. Carried alongside `state`, like `compacting`, and only on
-   * a running turn. The chat shows a "looks stuck" line pointing at Stop; the
-   * turn itself is left alone.
+   * a running turn. The chat shows a "looks stuck" line, pointing at Stop unless
+   * the turn is `starting`; the turn itself is left alone.
    */
   stuck?: SessionActivityStuck;
   /**

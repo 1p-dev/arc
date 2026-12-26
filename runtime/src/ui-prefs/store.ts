@@ -126,10 +126,12 @@ function runInTransaction<T>(db: DatabaseSync, fn: () => T): T {
   }
 }
 
+/** Updates one ui.prefs key atomically. `emit` as in `updateUiPrefs`. */
 export function updateUiPref<T>(
   keyValue: string,
   update: (current: unknown) => T,
   db: DatabaseSync = getPlayerOneDb(),
+  options: { emit?: boolean } = {},
 ): T {
   const key = keyValue.trim();
   if (!key) {
@@ -144,12 +146,21 @@ export function updateUiPref<T>(
     writeUiPref(key, nextValue, new Date().toISOString(), db);
     return nextValue;
   });
-  emitUiPrefsUpdated({ prefs: { [key]: value } });
+  if (options.emit !== false) {
+    emitUiPrefsUpdated({ prefs: { [key]: value } });
+  }
   return value;
 }
 
-/** Updates one or more ui.prefs keys atomically in one transaction (or savepoint if already in one). Returns the written patch. */
-export function updateUiPrefs(update: (current: UiPrefs) => UiPrefs, db: DatabaseSync = getPlayerOneDb()): UiPrefs {
+/**
+ * Updates one or more ui.prefs keys atomically in one transaction (or savepoint if already in one). Returns the written
+ * patch. `emit: false` is for a key whose writer has a change event of its own: `ui.prefs.updated` carries the values.
+ */
+export function updateUiPrefs(
+  update: (current: UiPrefs) => UiPrefs,
+  db: DatabaseSync = getPlayerOneDb(),
+  options: { emit?: boolean } = {},
+): UiPrefs {
   const patch = runInTransaction(db, () => {
     const prefs = readUiPrefs(db);
     const nextPatch = update(prefs);
@@ -172,7 +183,7 @@ export function updateUiPrefs(update: (current: UiPrefs) => UiPrefs, db: Databas
     }
     return nextPatch;
   });
-  if (Object.keys(patch).length > 0) {
+  if (options.emit !== false && Object.keys(patch).length > 0) {
     emitUiPrefsUpdated({ prefs: patch });
   }
   return patch;

@@ -6,6 +6,7 @@ import { isOptionalAddonPresent } from "../../../test/helpers/optional-addons.js
 import { clearAccountPlace, setAccountPlace, writePlaceInStore } from "./account-place.js";
 import { dropYesInStore, writeYesInStore } from "./account-yes.js";
 import { resolveAuthProfileOrder } from "./order.js";
+import { recheckAuthSingleStoreEnabled } from "./paths.js";
 import { upsertAuthProfileWithLock } from "./profiles.js";
 import {
   chatRoutabilityOfProfile,
@@ -295,6 +296,8 @@ describe("an account's place, kept with its credentials and decided once at the 
   beforeEach(() => {
     previousSingleStore = process.env.PLAYER_ONE_AUTH_SINGLE_STORE;
     process.env.PLAYER_ONE_AUTH_SINGLE_STORE = "0";
+    // The process keeps its first answer, and the order tests above already asked for it (a named account does).
+    recheckAuthSingleStoreEnabled();
     agentDir = fs.mkdtempSync(path.join(os.tmpdir(), "account-place-"));
     fs.writeFileSync(
       path.join(agentDir, "auth-profiles.json"),
@@ -310,6 +313,7 @@ describe("an account's place, kept with its credentials and decided once at the 
     } else {
       process.env.PLAYER_ONE_AUTH_SINGLE_STORE = previousSingleStore;
     }
+    recheckAuthSingleStoreEnabled();
     fs.rmSync(agentDir, { recursive: true, force: true });
   });
 

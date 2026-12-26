@@ -33,7 +33,7 @@ function makeClient(overrides: Partial<GatewayClient> = {}): GatewayClient {
   return {
     connect: {
       role: "operator",
-      scopes: ["operator.write"],
+      scopes: ["operator.admin", "operator.write"],
       client: {
         id: GATEWAY_CLIENT_IDS.CONTROL_UI,
         mode: "webchat",
@@ -49,14 +49,14 @@ const WEB_UI_CLIENT = makeClient();
 const MOBILE_CLIENT = makeClient({
   connect: {
     role: "operator",
-    scopes: ["operator.write"],
+    scopes: ["operator.admin", "operator.write"],
     client: { id: GATEWAY_CLIENT_IDS.IOS_APP, mode: "ui", version: "1.0.0", platform: "ios" },
   },
 } as Partial<GatewayClient>);
 const CLI_CLIENT = makeClient({
   connect: {
     role: "operator",
-    scopes: ["operator.write"],
+    scopes: ["operator.admin", "operator.write"],
     client: { id: GATEWAY_CLIENT_IDS.CLI, mode: "cli", version: "1.0.0", platform: "linux" },
   },
 } as Partial<GatewayClient>);
@@ -340,6 +340,16 @@ describe("isOperatorDismissCaller & operator.dismissRequest caller authorization
     ["MCP API key", MCP_API_KEY_CLIENT],
     ["platform caller", PLATFORM_CALLER_CLIENT],
     ["non-owner app", NON_OWNER_APP_CLIENT],
+    [
+      "write-only device",
+      makeClient({
+        connect: {
+          role: "operator",
+          scopes: ["operator.read", "operator.write"],
+          client: { id: GATEWAY_CLIENT_IDS.CONTROL_UI, mode: "webchat", version: "1.0.0", platform: "web" },
+        },
+      } as Partial<GatewayClient>),
+    ],
     ["non-operator role", NODE_ROLE_CLIENT],
     ["missing client (null)", null],
     ["missing client (undefined)", undefined],

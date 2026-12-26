@@ -31,7 +31,7 @@ vi.mock("./caller.js", async (importOriginal) => ({
     keyId && seats.has(keyId) ? { keyId, sessionKey: seats.get(keyId), harness: "claude" } : undefined,
 }));
 
-const { sessionTurnUseContext } = await import("./key-turn-context.js");
+const { isSessionTurnOutside, sessionTurnUseContext } = await import("./key-turn-context.js");
 const { resolveCallerTurnUseContext, resolveDictationTurnUseContext } =
   await import("../server-methods/voice-dictation.js");
 
@@ -80,6 +80,14 @@ describe("sessionTurnUseContext: the MCP door's own session", () => {
   it("is outside for a contact's session and for one whose row does not read", () => {
     expect(sessionTurnUseContext(CONTACTS)).toEqual(OUTSIDE_ROW);
     expect(sessionTurnUseContext(UNKNOWN)).toEqual(OUTSIDE_ROW);
+  });
+
+  it("answers whether that turn is from outside, for a caller that only chooses its words", () => {
+    expect(isSessionTurnOutside(OPERATORS)).toBe(false);
+    expect(isSessionTurnOutside(CONTACTS)).toBe(true);
+    expect(isSessionTurnOutside(UNKNOWN)).toBe(true);
+    held.set(CONTACTS, { useContext: { unattended: true, outside: false } });
+    expect(isSessionTurnOutside(CONTACTS)).toBe(false);
   });
 });
 

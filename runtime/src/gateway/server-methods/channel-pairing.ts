@@ -1,10 +1,13 @@
+import { channelCanAnswerAsOperator } from "../../channels/operator/inbound-authority.js";
 import { resolvePairingChannel } from "../../channels/plugins/pairing.js";
+import { loadConfig, writeConfigFile, type PlayerOneConfig } from "../../config/config.js";
 import {
   approveChannelPairingCode,
   listChannelPairingRequests,
   setChannelAllowFromLabel,
   type PairingRequest,
 } from "../../pairing/pairing-store.js";
+import { isDirectOperatorChatConnection } from "../operator-chat-connection.js";
 import {
   ErrorCodes,
   errorShape,
@@ -17,6 +20,40 @@ import type { GatewayRequestHandlers } from "./types.js";
 
 function accountIdFrom(value: unknown): string | undefined {
   return typeof value === "string" && value.trim() ? value.trim() : undefined;
+}
+
+/**
+ * Adds `<channel>:<senderId>` to `commands.ownerAllowFrom` if not already present.
+ * Strips any duplicate `<channel>:` prefix on `senderId` and rejects wildcards or
+ * channels that cannot carry operator authority.
+ */
+export function appendOwnerAllowFromEntry(
+  cfg: PlayerOneConfig,
+  channel: string,
+  senderId: string,
+): { nextConfig: PlayerOneConfig; added: boolean; entry?: string } {
+  const normalizedChannel = channel.trim().toLowerCase();
+  let normalizedId = senderId.trim();
+  const prefix = `${normalizedChannel}:`;
+  if (normalizedId.toLowerCase().startsWith(prefix)) {
+    normalizedId = normalizedId.slice(prefix.length).trim();
+  }
+  if (!normalizedChannel || !normalizedId || normalizedId === "*" || !channelCanAnswerAsOperator(normalizedChannel)) {
+    return { nextConfig: cfg, added: false };
+  }
+  const entry = `${normalizedChannel}:${normalizedId}`;
+  const existing = (cfg.commands?.ownerAllowFrom ?? []).map((item) => String(item).trim()).filter(Boolean);
+  if (existing.some((item) => item.toLowerCase() === entry.toLowerCase())) {
+    return { nextConfig: cfg, added: false, entry };
+  }
+  const nextConfig: PlayerOneConfig = {
+    ...cfg,
+    commands: {
+      ...cfg.commands,
+      ownerAllowFrom: [...existing, entry],
+    },
+  };
+  return { nextConfig, added: true, entry };
 }
 
 /** Who is asking, in words a person knows them by: a handle, else a name. Never longer than a line. */
@@ -80,7 +117,7 @@ export const channelPairingHandlers: GatewayRequestHandlers = {
     }
   },
 
-  "channel.pair.approve": async ({ params, respond }) => {
+  "channel.pair.approve": async ({ params, respond, client }) => {
     if (!validateChannelPairApproveParams(params)) {
       respond(
         false,
@@ -92,13 +129,29 @@ export const channelPairingHandlers: GatewayRequestHandlers = {
       );
       return;
     }
-    const input = params as { channel: string; code: string; accountId?: string };
+    const input = params as { channel: string; code: string; accountId?: string; setAsOwner?: boolean };
+    const setAsOwner = input.setAsOwner === true;
     let channel: ReturnType<typeof resolvePairingChannel>;
     try {
       channel = resolvePairingChannel(input.channel);
     } catch (error) {
       respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, formatForLog(error)));
       return;
+    }
+    if (setAsOwner) {
+      const scopes = client?.connect?.scopes ?? [];
+      if (!isDirectOperatorChatConnection(client) || !scopes.includes("operator.admin")) {
+        respond(
+          false,
+          undefined,
+          errorShape(ErrorCodes.INVALID_REQUEST, "Only an operator admin connection can name a channel owner."),
+        );
+        return;
+      }
+      if (!channelCanAnswerAsOperator(channel)) {
+        respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, `${channel} cannot carry owner authority.`));
+        return;
+      }
     }
     try {
       const accountId = accountIdFrom(input.accountId);
@@ -126,12 +179,24 @@ export const channelPairingHandlers: GatewayRequestHandlers = {
           () => undefined,
         );
       }
+      let ownerEntry: string | undefined;
+      let ownerAdded = false;
+      if (setAsOwner) {
+        const currentCfg = loadConfig();
+        const updated = appendOwnerAllowFromEntry(currentCfg, channel, approved.id);
+        ownerEntry = updated.entry;
+        if (updated.added) {
+          await writeConfigFile(updated.nextConfig);
+          ownerAdded = true;
+        }
+      }
       respond(
         true,
         {
           channel,
           ...(approvedAccountId ? { accountId: approvedAccountId } : {}),
           id: approved.id,
+          ...(setAsOwner ? { ownerAdded, ...(ownerEntry ? { ownerEntry } : {}) } : {}),
         },
         undefined,
       );

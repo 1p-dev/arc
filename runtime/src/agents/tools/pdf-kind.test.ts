@@ -4,8 +4,10 @@
  * The real catalogue, with the connections and the account store handed in.
  */
 import { describe, expect, it } from "vitest";
+import { realCatalogue } from "../../../test/helpers/models.js";
 import { isOptionalAddonPresent } from "../../../test/helpers/optional-addons.js";
 import { curatedMediaFallbackChain, curatedRowsForProvider } from "../../catalog/curated-models.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import type { AuthProfileStore } from "../auth-profiles/types.js";
 import { resolveApiKeyForProvider } from "../model-auth.js";
 import type { KindStoredLists } from "../routing/kind-resolver.js";
@@ -14,9 +16,14 @@ import { pdfReadingKindOrder } from "./pdf-kind.js";
 const NONE: KindStoredLists = { routable: [], notRoutable: [] };
 const HOUR = 60 * 60 * 1000;
 
-function order(params: { connected: string[]; authStore: AuthProfileStore; stored?: KindStoredLists }) {
+function order(params: {
+  connected: string[];
+  authStore: AuthProfileStore;
+  stored?: KindStoredLists;
+  cfg?: PlayerOneConfig;
+}) {
   return pdfReadingKindOrder({
-    cfg: {},
+    cfg: params.cfg ?? {},
     agentDir: "/tmp/agent",
     authStore: params.authStore,
     sources: { stored: () => params.stored ?? NONE, providerOrder: () => [], ignored: () => new Set() },
@@ -96,6 +103,37 @@ describe("the Reading PDFs list", () => {
       expect(auth.profileId).toBe("anthropic:max");
     },
   );
+
+  it("offers a declared model marked for picking by hand only, and reads with it once the operator places it", () => {
+    const byHand = realCatalogue.where("a manualOnly model that reads images", (row) =>
+      Boolean(row.manualOnly && row.input.includes("image")),
+    );
+    const cfg = {
+      agents: { defaults: { model: { primary: "acme/text-1" } } },
+      models: {
+        providers: {
+          acme: {
+            baseUrl: "https://example.com",
+            models: [
+              { id: "by-hand-1", input: ["text", "image"], canonicalRef: byHand.ref },
+              { id: "vision-1", input: ["text", "image"] },
+            ],
+          },
+        },
+      },
+    } as unknown as PlayerOneConfig;
+    const connected = ["acme"];
+    const automatic = order({ connected, authStore: store({}), cfg });
+    expect(automatic.candidates.map((row) => row.key)).toEqual(["acme/vision-1"]);
+    expect(automatic.notRoutable.map((state) => state.row.key)).toContain("acme/by-hand-1");
+    const placed = order({
+      connected,
+      authStore: store({}),
+      cfg,
+      stored: { routable: ["acme/by-hand-1"], notRoutable: [] },
+    });
+    expect(placed.candidates.map((row) => row.key)).toEqual(["acme/by-hand-1", "acme/vision-1"]);
+  });
 
   it("keeps a reader written by hand that is held only by its off switch, turned off", () => {
     const answer = order({

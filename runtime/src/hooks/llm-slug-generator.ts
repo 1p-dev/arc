@@ -7,13 +7,17 @@ import path from "node:path";
 import { resolveDefaultAgentId, resolveAgentWorkspaceDir, resolveAgentDir } from "../agents/agent-scope.js";
 import { resolveModelForJob } from "../agents/model-selection.js";
 import { runEmbeddedPiAgent } from "../agents/pi-embedded.js";
-import { resolveActivePoolForContext, sessionRowPoolInput } from "../agents/routing/active-pool.js";
+import {
+  resolveActivePoolForContext,
+  sessionRowPoolInput,
+  type SessionRowPoolFields,
+} from "../agents/routing/active-pool.js";
+import { assertSessionPoolIsOwn } from "../agents/routing/session-pool-known.js";
 import type { PlayerOneConfig } from "../config/config.js";
-import type { SessionPoolAssignedBy } from "../config/sessions/types.js";
 import { createAgentRunLifecycleOwner } from "../infra/agent-events.js";
 import { createManagedTempDir } from "../infra/managed-temp.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
-import { readSessionProjectId } from "../projects/pool-read.js";
+import { readSessionProjectIdStrict } from "../projects/pool-read.js";
 
 const log = createSubsystemLogger("llm-slug-generator");
 
@@ -25,9 +29,11 @@ export async function generateSlugViaLLM(params: {
   cfg: PlayerOneConfig;
   agentId?: string;
   sessionKey?: string;
-  poolId?: string;
-  poolAssignedBy?: SessionPoolAssignedBy;
-  poolInheritedFromOperator?: true;
+  /**
+   * The chat's row as stored. The pool rule may read more of it than the pool fields (the chat that started this one),
+   * so the name is paid from the pool the chat pays from, and isn't asked for where the chat's own turn would stop.
+   */
+  sessionRow?: SessionRowPoolFields;
   projectId?: string;
 }): Promise<string | null> {
   let tempSessionFile: string | null = null;
@@ -36,12 +42,21 @@ export async function generateSlugViaLLM(params: {
 
   try {
     const agentId = params.agentId?.trim() || resolveDefaultAgentId(params.cfg);
-    const projectId = params.projectId ?? (params.sessionKey ? readSessionProjectId(params.sessionKey) : undefined);
+    // Strict: a chat whose project cannot be read must not pass for one in the Default Project, paid from its pool.
+    const projectId =
+      params.projectId ?? (params.sessionKey ? readSessionProjectIdStrict(params.sessionKey) : undefined);
+    // The row handed on may be an older one, stored under another spelling of the chat's key.
+    assertSessionPoolIsOwn({ cfg: params.cfg, sessionKey: params.sessionKey, poolId: params.sessionRow?.poolId });
     const resolvedPool = resolveActivePoolForContext({
-      ...sessionRowPoolInput(params),
+      ...sessionRowPoolInput(params.sessionRow),
       agentId,
       ...(projectId ? { projectId } : {}),
     });
+    // Pool settings that cannot be read: the Default Pool resolved then only stands in for the chat's own and must
+    // not pay, so the caller keeps its own slug.
+    if (resolvedPool.storeUnavailableFenced) {
+      return null;
+    }
     const activePoolId = resolvedPool.source === "default" ? undefined : resolvedPool.poolId;
     // One or two words: the cheap model the router picks for a background
     // job (the operator's ruling, 2026-09-25), at its route entry's level. It

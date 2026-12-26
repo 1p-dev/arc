@@ -12,6 +12,7 @@ import { appConnectionMark } from "../gateway/server/ws-connection/app-credentia
 import { requireNodeSqlite } from "../infra/node-sqlite.js";
 import { migratePlayerOneDb } from "../player-one-db/schema.js";
 import { DEFAULT_PROJECT_ID } from "../projects/types.js";
+import { onUiPrefsUpdated } from "../ui-prefs/events.js";
 import { createAppCredentialStore, type AppConnectionMark } from "./app-credential.js";
 import {
   APP_SITE_WIDE_NOT_CONFIRMED_CODE,
@@ -20,6 +21,7 @@ import {
 } from "./app-session-rpc.js";
 import { APP_SITE_WIDE_CONFIRMED_EVT, APP_SITE_WIDE_MINT_EVT } from "./apps-log.js";
 import { PROJECT_A, PROJECT_B, tempAppRoots, writeAppFolder } from "./apps.test-helpers.js";
+import { onAppsChanged } from "./events.js";
 import { findSiteWideAppItem } from "./pages.js";
 import {
   APP_METHOD_REFUSED_CODE,
@@ -153,6 +155,34 @@ describe("one-time site-wide confirmation store, RPC, agent card, and live revoc
     expect(clearAppSiteWideConfirm(PROJ_APP, { db })).toBe(true);
     expect(hasAppSiteWideConfirm(PROJ_APP, db)).toBe(false);
     expect(clearAppSiteWideConfirm(PROJ_APP, { db })).toBe(false);
+  });
+
+  it("announces a confirmation, and the removal of its app, as apps.changed and only there", async () => {
+    const tmp = tempAppRoots();
+    let changes = 0;
+    const prefKeys: string[] = [];
+    const offApps = onAppsChanged(() => {
+      changes += 1;
+    });
+    const offPrefs = onUiPrefsUpdated((event) => prefKeys.push(...Object.keys(event.prefs)));
+    try {
+      writeAppFolder(tmp.project(PROJECT_A), "tracker");
+      const log = { info: vi.fn(), warn: vi.fn(), error: vi.fn() };
+      recordAppSiteWideConfirm({ ref: PROJ_APP, deviceId: "device-op-1" }, { db, log });
+      expect(hasAppSiteWideConfirm(PROJ_APP, db)).toBe(true);
+      expect(changes).toBe(1);
+
+      const sessions = createAppCredentialStore({ now: () => 10_000, startSweep: () => () => undefined });
+      const service = createAppsService({ db: () => db, sessions: () => sessions, roots: tmp.roots, log });
+      expect(await service.remove({ ref: PROJ_APP, confirm: true })).toMatchObject({ ok: true, removed: true });
+      expect(hasAppSiteWideConfirm(PROJ_APP, db)).toBe(false);
+      expect(changes).toBe(2);
+      expect(prefKeys).toEqual([]);
+    } finally {
+      offApps();
+      offPrefs();
+      tmp.done();
+    }
   });
 
   it("clears the app's site-wide confirmation and revokes its sessions when the app is removed", async () => {

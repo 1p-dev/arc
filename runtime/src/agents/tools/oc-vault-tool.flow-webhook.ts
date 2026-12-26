@@ -99,7 +99,9 @@ async function chatProjectWorkspaceId(sessionKey: string, agentId: string): Prom
   ]);
   // A jailed agent cannot write the project's workspace, so no flow there is its own.
   // The Vault's agent context refuses jailed agents first; this keeps the rule here too.
-  return isAgentJailed(agentId) ? null : (resolveSessionProjectWorkspace(sessionKey)?.workspaceId ?? null);
+  return isAgentJailed(agentId, { sessionKey })
+    ? null
+    : (resolveSessionProjectWorkspace(sessionKey)?.workspaceId ?? null);
 }
 
 async function lookupAskerWorkspace(workspaceDir: string) {

@@ -7,8 +7,8 @@ import { IRC_FIELD_HELP } from "./schema.irc.js";
 import { describeTalkSilenceTimeoutDefaults } from "./talk-defaults.js";
 
 export const FIELD_HELP: Record<string, string> = {
-  meta: "Metadata fields automatically maintained by Player One to record write/version history for this config file. Keep these values system-managed and avoid manual edits unless debugging migration history.",
-  "meta.lastTouchedVersion": "Auto-set when Player One writes the config.",
+  meta: "Metadata fields automatically maintained by Arc to record write/version history for this config file. Keep these values system-managed and avoid manual edits unless debugging migration history.",
+  "meta.lastTouchedVersion": "Auto-set when Arc writes the config.",
   "meta.lastTouchedAt": "ISO timestamp of the last config write (auto-set).",
   env: "Environment import and override settings used to supply runtime variables to the gateway process. Use this section to control shell-env loading and explicit variable injection behavior.",
   "env.shellEnv":
@@ -18,13 +18,13 @@ export const FIELD_HELP: Record<string, string> = {
   "env.shellEnv.timeoutMs":
     "Maximum time in milliseconds allowed for shell environment resolution before fallback behavior applies. Use tighter timeouts for faster startup, or increase when shell initialization is heavy.",
   "env.vars":
-    "Explicit key/value environment variable overrides merged into runtime process environment for Player One. Use this for deterministic env configuration instead of relying only on shell profile side effects.",
+    "Explicit key/value environment variable overrides merged into runtime process environment for Arc. Use this for deterministic env configuration instead of relying only on shell profile side effects.",
   wizard:
     "Setup wizard state tracking fields that record the most recent guided setup run details. Keep these fields for observability and troubleshooting of setup flows across upgrades.",
   "wizard.lastRunAt":
     "ISO timestamp for when the setup wizard most recently completed on this host. Use this to confirm setup recency during support and operational audits.",
   "wizard.lastRunVersion":
-    "Player One version recorded at the time of the most recent wizard run on this config. Use this when diagnosing behavior differences across version-to-version setup changes.",
+    "Arc version recorded at the time of the most recent wizard run on this config. Use this when diagnosing behavior differences across version-to-version setup changes.",
   "wizard.lastRunCommit":
     "Source commit identifier recorded for the last wizard execution in development builds. Use this to correlate setup behavior with exact source state during debugging.",
   "wizard.lastRunCommand":
@@ -59,7 +59,7 @@ export const FIELD_HELP: Record<string, string> = {
   "cli.banner.taglineMode":
     'Controls tagline style in the CLI startup banner: "random" (default) picks from the rotating tagline pool, "default" always shows the neutral default tagline, and "off" hides tagline text while keeping the banner version line.',
   update:
-    "Update-channel and startup-check behavior for keeping Player One runtime versions current. Use conservative channels in production and more experimental channels only in controlled environments.",
+    "Update-channel and startup-check behavior for keeping Arc runtime versions current. Use conservative channels in production and more experimental channels only in controlled environments.",
   "update.channel": 'Update channel for git + npm installs ("stable", "beta", or "dev").',
   "update.checkOnStart":
     "Has no effect: Arc updates by image tag, and asks the npm registry for no versions, at start or in status (NPM_REGISTRY_CHECK_DISABLED in infra/npm-registry-check.ts).",
@@ -135,7 +135,7 @@ export const FIELD_HELP: Record<string, string> = {
     "Filesystem path to the TLS private key file used by the gateway when TLS is enabled. Keep this key file permission-restricted and rotate per your security policy.",
   "gateway.tls.caPath":
     "Optional CA bundle path for client verification or custom trust-chain requirements at the gateway edge. Use this when private PKI or custom certificate chains are part of deployment.",
-  "gateway.apiKeys": "API keys Player One makes itself rather than the operator on the API keys page.",
+  "gateway.apiKeys": "API keys Arc makes itself rather than the operator on the API keys page.",
   "gateway.apiKeys.seatKeys":
     "Accepted so older configs still load; nothing reads it since machine seat keys were removed.",
   "gateway.http":
@@ -224,13 +224,13 @@ export const FIELD_HELP: Record<string, string> = {
   "agents.list[].fastModeDefault":
     "Optional per-agent default for fast mode. Applies when no per-message or session fast-mode override is set.",
   "agents.list[].runtime":
-    "Optional runtime descriptor for this agent. Use embedded for default Player One execution, acp for external ACP harness defaults, or a2a for an agent imported from another instance.",
+    "Optional runtime descriptor for this agent. Use embedded for default Arc execution, acp for external ACP harness defaults, or a2a for an agent imported from another instance.",
   "agents.list[].runtime.type":
-    'Runtime type for this agent: "embedded" (default Player One runtime), "acp" (ACP harness defaults) or "a2a" (imported from a paired instance and executed there; it gets no local memory, workspaces, tools or credentials).',
+    'Runtime type for this agent: "embedded" (default Arc runtime), "acp" (ACP harness defaults) or "a2a" (imported from a paired instance and executed there; it gets no local memory, workspaces, tools or credentials).',
   "agents.list[].runtime.acp":
     "ACP runtime defaults for this agent when runtime.type=acp. Binding-level ACP overrides still take precedence per conversation.",
   "agents.list[].runtime.acp.agent":
-    "Optional ACP harness agent id to use for this Player One agent (for example codex, claude).",
+    "Optional ACP harness agent id to use for this Arc agent (for example codex, claude).",
   "agents.list[].runtime.acp.backend":
     "Optional ACP backend override for this agent's ACP sessions (falls back to global acp.backend).",
   "agents.list[].runtime.acp.mode": "Optional ACP session mode default for this agent (persistent or oneshot).",
@@ -489,7 +489,7 @@ export const FIELD_HELP: Record<string, string> = {
   "nodeHost.browserProxy.enabled":
     "Expose the local browser control server through node proxy routing so remote clients can use this host's browser capabilities. Keep disabled unless remote automation explicitly depends on it.",
   "nodeHost.browserProxy.allowProfiles":
-    "Optional allowlist of browser profile names exposed through node proxy routing. Leave empty to preserve the default full profile surface, including profile create/delete routes. When set, Player One enforces least-privilege profile access and blocks persistent profile create/delete through the proxy.",
+    "Optional allowlist of browser profile names exposed through node proxy routing. Leave empty to preserve the default full profile surface, including profile create/delete routes. When set, Arc enforces least-privilege profile access and blocks persistent profile create/delete through the proxy.",
   media:
     "Top-level media behavior shared across providers and tools that handle inbound files. Keep defaults unless you need stable filenames for external processing pipelines or longer-lived inbound media retention.",
   "media.preserveFilenames":
@@ -740,7 +740,7 @@ export const FIELD_HELP: Record<string, string> = {
   "models.providers.*.api":
     "Provider API adapter selection controlling request/response compatibility handling for model calls. Use the adapter that matches your upstream provider protocol to avoid feature mismatch.",
   "models.providers.*.injectNumCtxForOpenAICompat":
-    "Controls whether Player One injects `options.num_ctx` for Ollama providers configured with the OpenAI-compatible adapter (`openai-completions`). Default is true. Set false only if your proxy/upstream rejects unknown `options` payload fields.",
+    "Controls whether Arc injects `options.num_ctx` for Ollama providers configured with the OpenAI-compatible adapter (`openai-completions`). Default is true. Set false only if your proxy/upstream rejects unknown `options` payload fields.",
   "models.providers.*.headers":
     "Static HTTP headers merged into provider requests for tenant routing or custom gateway requirements. A header named for a credential (api-key, Authorization, x-api-key) is refused and removed on load: the key is the provider connection's, and an Azure endpoint gets it in api-key on every call.",
   "models.providers.*.authHeader":
@@ -891,7 +891,7 @@ export const FIELD_HELP: Record<string, string> = {
     "Optional image-generation model (provider/model) used by the shared image generation capability.",
   "agents.defaults.imageGenerationModel.fallbacks": "Ordered fallback image-generation models (provider/model).",
   "agents.defaults.voiceModels":
-    "The installation's voice models, for each purpose a model id per voice provider, such as { <provider>: <model> }. An agent's own voice setting wins; with none, these; with none, the model catalogue's default for the provider. A superseded id runs as its successor, and one the provider no longer offers for the purpose falls to the catalogue's default. Admin > Voice Models sets them.",
+    "The installation's voice models, for each purpose a model id per voice provider, such as { <provider>: <model> }. An agent's own voice setting wins; with none, these; with none, the model catalogue's default for the provider. A superseded id runs as its successor, and one the provider no longer offers for the purpose falls to the catalogue's default. Admin > Voice > Services sets them.",
   "agents.defaults.voiceModels.speech":
     "Spoken replies, per voice provider: live calls and audio_say's default route, for agents with no speech model of their own.",
   "agents.defaults.voiceModels.narration":
@@ -901,9 +901,9 @@ export const FIELD_HELP: Record<string, string> = {
   "agents.defaults.voiceModels.realtimeVoice":
     "The speech-to-speech model a Fast voice call runs on, per voice provider. Fast voice stays each agent's own switch, off by default; this only chooses its model.",
   "agents.defaults.callMode":
-    "The installation's call mode, for an agent with none of its own: chained (it listens, thinks with its own model and speaks, the default) or realtime (one speech-to-speech model of the Realtime list hears, thinks and speaks). Admin > Voice Models > Calls sets it; an agent's own call mode wins.",
+    "The installation's call mode, for an agent with none of its own: chained (it listens, thinks with its own model and speaks, the default) or realtime (one speech-to-speech model of the Realtime list hears, thinks and speaks). Admin > Voice > Services sets it; an agent's own call mode wins.",
   "agents.defaults.callTurnPause":
-    "How long a caller may pause before a call takes their words as finished, on every call on this installation: short (about half a second), normal (about a second, the default) or long (about two seconds). Chat settings > Voice > All agents sets it.",
+    "How long a caller may pause before a call takes their words as finished, on every call on this installation: short (about half a second), normal (about a second, the default) or long (about two seconds). Admin > Voice > Services sets it.",
   "agents.defaults.pdfMaxBytesMb": "Maximum PDF file size in megabytes for the PDF tool (default: 10).",
   "agents.defaults.modelPicks":
     "Your own model for a need a background job asks for, instead of the catalogue's pick from the connected providers.",
@@ -924,21 +924,21 @@ export const FIELD_HELP: Record<string, string> = {
   "agents.defaults.compaction.keepRecentTokens":
     "Minimum token budget preserved from the most recent conversation window during compaction (safeguard default: 5000). This retained trail remains verbatim after the checkpoint; use higher values to protect immediate continuity and lower values to keep more long-tail history.",
   "agents.defaults.compaction.trigger":
-    'When a session compacts, unless its own settings say otherwise: "full" compacts only once a request no longer fits, and { percent: 1-100 } once the conversation passes that share of the room above the base prompt (default: { percent: 95 }). A session changes its own through sessions.patch; Player One raises a value that would compact too little and lowers one past the window.',
+    'When a session compacts, unless its own settings say otherwise: "full" compacts only once a request no longer fits, and { percent: 1-100 } once the conversation passes that share of the room above the base prompt (default: { percent: 95 }, or { percent: 65 } for the main chat of an arc). A session changes its own through sessions.patch; Arc raises a value that would compact too little and lowers one past the window.',
   "agents.defaults.compaction.summary":
     "The size the compaction summary is asked to be, unless a session's own settings say otherwise: { tokens: n } or { percent: 1-50 } of the whole window (default: { tokens: 10000 }). It is a target, never a limit, and it is capped so the model is never asked for more than it can write in one reply.",
   "agents.defaults.compaction.idle":
-    "Whether a session compacts while idle, just before its prompt cache would expire, unless its own settings say otherwise. Default: on at 40% of the room above the base prompt for a chat the operator uses directly, off for sub-agents and scheduled tasks.",
+    "Whether a session compacts while idle, just before its prompt cache would expire, unless its own settings say otherwise. Default: on at 30% of the room above the base prompt for a chat the operator uses directly, off for sub-agents and scheduled tasks.",
   "agents.defaults.compaction.idle.enabled":
     "Turns idle compaction on or off for every session that does not set its own. Leave unset to keep the default: on for a chat the operator uses directly, off for sub-agents and scheduled tasks.",
   "agents.defaults.compaction.idle.percent":
-    "The share of the room above the base prompt past which an idle session is compacted (default: 40). Use a higher value to leave smaller sessions alone, and a lower one to compact more of them.",
+    "The share of the room above the base prompt past which an idle session is compacted (default: 30). Use a higher value to leave smaller sessions alone, and a lower one to compact more of them.",
   "agents.defaults.compaction.reportOutputAllowanceTokens":
-    "Soft output target for the searchable compaction history summary (default: 15000 tokens). Player One preserves a valid history summary that modestly exceeds this target; the combined provider output, context and storage budgets remain the hard safety bounds.",
+    "Soft output target for the searchable compaction history summary (default: 15000 tokens). Arc preserves a valid history summary that modestly exceeds this target; the combined provider output, context and storage budgets remain the hard safety bounds.",
   "agents.defaults.compaction.reportInstructions":
-    "Optional operator-owned content template for searchable compaction history summaries (maximum 4,000 characters). It controls which substantive facts are listed; Player One still enforces the history tag, one-item-per-line format and exact entry-id citation grammar.",
+    "Optional operator-owned content template for searchable compaction history summaries (maximum 4,000 characters). It controls which substantive facts are listed; Arc still enforces the history tag, one-item-per-line format and exact entry-id citation grammar.",
   "agents.defaults.compaction.openaiServerCompaction":
-    "Explicitly enables OpenAI Responses server-side compaction for managed sessions (default: false). Leave disabled to use Player One-owned warning, scheduling and persistence semantics.",
+    "Explicitly enables OpenAI Responses server-side compaction for managed sessions (default: false). Leave disabled to use Arc-owned warning, scheduling and persistence semantics.",
   "agents.defaults.compaction.reserveTokensFloor":
     "Minimum floor enforced for reserveTokens in Pi compaction paths (0 disables the floor guard). Use a non-zero floor to avoid over-aggressive compression under fluctuating token estimates.",
   "agents.defaults.compaction.maxHistoryShare":
@@ -964,7 +964,7 @@ export const FIELD_HELP: Record<string, string> = {
   "agents.defaults.compaction.truncateAfterCompaction":
     "Deprecated compatibility key. Keep it only in older configs that already contain it; its value is ignored. Compaction always retains the full session transcript.",
   "agents.defaults.embeddedPi":
-    "Embedded Pi runner hardening controls for how workspace-local Pi settings are trusted and applied in Player One sessions.",
+    "Embedded Pi runner hardening controls for how workspace-local Pi settings are trusted and applied in Arc sessions.",
   "agents.defaults.embeddedPi.projectSettingsPolicy":
     'How embedded Pi handles workspace-local `.pi/config/settings.json`: "sanitize" (default) strips shellPath/shellCommandPrefix, "ignore" disables project settings entirely, and "trusted" applies project settings as-is.',
   "agents.defaults.humanDelay.mode": 'Delay style for block replies ("off", "natural", "custom").',
@@ -990,7 +990,7 @@ export const FIELD_HELP: Record<string, string> = {
     "Allow bash chat command (`!`; `/bash` alias) to run host shell commands (default: false; requires tools.elevated).",
   "commands.bashForegroundMs": "How long bash waits before backgrounding (default: 2000; 0 backgrounds immediately).",
   "commands.config": "Allow /config chat command to read/write config on disk (default: false).",
-  "commands.mcp": "Allow /mcp chat command to manage Player One MCP server config under mcp.servers (default: false).",
+  "commands.mcp": "Allow /mcp chat command to manage Arc's MCP server config under mcp.servers (default: false).",
   "commands.plugins":
     "Allow /plugins chat command to list discovered plugins and toggle plugin enablement in config (default: false).",
   "commands.debug": "Allow /debug chat command for runtime-only overrides (default: false).",
@@ -1004,9 +1004,9 @@ export const FIELD_HELP: Record<string, string> = {
     "Optional secret used to HMAC hash owner IDs when ownerDisplay=hash. Prefer env substitution.",
   "commands.allowFrom":
     "Defines elevated command allow rules by channel and sender for owner-level command surfaces. Use narrow provider-specific identities so privileged commands are not exposed to broad chat audiences.",
-  mcp: "Global MCP server definitions managed by Player One. Embedded Pi and other runtime adapters can consume these servers without storing them inside Pi-owned project settings.",
+  mcp: "Global MCP server definitions managed by Arc. Embedded Pi and other runtime adapters can consume these servers without storing them inside Pi-owned project settings.",
   "mcp.servers":
-    "Named MCP server definitions. Player One stores them in its own config and runtime adapters decide which transports are supported at execution time.",
+    "Named MCP server definitions. Arc stores them in its own config and runtime adapters decide which transports are supported at execution time.",
   "mcp.servers.*.resident":
     "Attach this server's tools to every agent turn (default: false). Without it an agent finds the server's tools by search and attaches them by loading, like any other tool, so they cost nothing on turns that do not use them.",
   arc: "How Live arc picks and fences the arc it shows. Operator-only: an agent's config write that changes this section is refused.",
@@ -1058,7 +1058,7 @@ export const FIELD_HELP: Record<string, string> = {
   "session.typingMode":
     'Controls typing behavior timing: "never", "instant", "thinking", or "message" based emission points. Keep conservative modes in high-volume channels to avoid unnecessary typing noise.',
   "session.parentForkMaxTokens":
-    "Maximum parent-session token count allowed for thread/session inheritance forking. If the parent exceeds this, Player One starts a fresh thread session instead of forking; set 0 to disable this protection.",
+    "Maximum parent-session token count allowed for thread/session inheritance forking. If the parent exceeds this, Arc starts a fresh thread session instead of forking; set 0 to disable this protection.",
   "session.mainKey":
     "Overrides the canonical main session key used for continuity when routing resolves to the agent's main session. Use a stable value only if you intentionally need custom session anchoring.",
   "session.sendPolicy":
@@ -1208,7 +1208,7 @@ export const FIELD_HELP: Record<string, string> = {
   "resources.disk.paths":
     "Extra mount paths to watch beyond the implicit state dir and workspace root (max 8). On Kubernetes only add PVC-backed mounts — statfs on the container root or emptyDirs reports the node's disk, not the pod's budget.",
   hooks:
-    "Inbound webhook automation surface for mapping external events into wake or agent actions in Player One. Keep this locked down with explicit token/session/agent controls before exposing it beyond trusted networks.",
+    "Inbound webhook automation surface for mapping external events into wake or agent actions in Arc. Keep this locked down with explicit token/session/agent controls before exposing it beyond trusted networks.",
   "hooks.enabled":
     "Enables the hooks endpoint and mapping execution pipeline for inbound webhook requests. Keep disabled unless you are actively routing external events into the gateway.",
   "hooks.path":
@@ -1392,7 +1392,7 @@ export const FIELD_HELP: Record<string, string> = {
   "channels.mattermost":
     "Mattermost channel provider configuration for bot credentials, base URL, and message trigger modes. Keep mention/trigger rules strict in high-volume team channels.",
   "channels.irc":
-    "IRC channel provider configuration and compatibility settings for classic IRC transport workflows. Use this section when bridging legacy chat infrastructure into Player One.",
+    "IRC channel provider configuration and compatibility settings for classic IRC transport workflows. Use this section when bridging legacy chat infrastructure into Arc.",
   "channels.defaults":
     "Default channel behavior applied across providers when provider-specific settings are not set. Use this to enforce consistent baseline policy before per-provider tuning.",
   "channels.defaults.groupPolicy":
@@ -1551,7 +1551,7 @@ export const FIELD_HELP: Record<string, string> = {
   "channels.discord.retry.jitter": "Jitter factor (0-1) applied to Discord retry delays.",
   "channels.discord.maxLinesPerMessage": "Soft max line count per Discord message (default: 17).",
   "channels.discord.inboundWorker.runTimeoutMs": `Optional queued Discord inbound worker timeout in ms. This is separate from Carbon listener timeouts; defaults to ${DISCORD_DEFAULT_INBOUND_WORKER_TIMEOUT_MS} and can be disabled with 0. Set per account via channels.discord.accounts.<id>.inboundWorker.runTimeoutMs.`,
-  "channels.discord.eventQueue.listenerTimeout": `Canonical Discord listener timeout control in ms for gateway normalization/enqueue handlers. Default is ${DISCORD_DEFAULT_LISTENER_TIMEOUT_MS} in Player One; set per account via channels.discord.accounts.<id>.eventQueue.listenerTimeout.`,
+  "channels.discord.eventQueue.listenerTimeout": `Canonical Discord listener timeout control in ms for gateway normalization/enqueue handlers. Default is ${DISCORD_DEFAULT_LISTENER_TIMEOUT_MS} in Arc; set per account via channels.discord.accounts.<id>.eventQueue.listenerTimeout.`,
   "channels.discord.eventQueue.maxQueueSize":
     "Optional Discord EventQueue capacity override (max queued events before backpressure). Set per account via channels.discord.accounts.<id>.eventQueue.maxQueueSize.",
   "channels.discord.eventQueue.maxConcurrency":

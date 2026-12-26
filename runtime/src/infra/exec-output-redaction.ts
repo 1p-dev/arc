@@ -1,4 +1,6 @@
-import { isCredentialEnvironmentKey } from "../vault/platform-credential-env.js";
+import { readBracedQuote, saysCredential } from "../logging/braced-credential.js";
+import { isCredentialReference, isPlainKeyFieldValue, readListKeyExpression } from "../logging/plain-key-value.js";
+import { isCredentialEnvironmentKey, isCredentialShapedEnvironmentKey } from "../vault/platform-credential-env.js";
 
 /**
  * Credential VALUES the gateway holds in its own environment, redacted from a
@@ -104,6 +106,8 @@ export type RedactAssignmentsResult = {
 // Allows optional leading `-`/`--` (git diff deletions, `--password=…`) and leading `_` (`_DB_PASSWORD`, `__SECRET`).
 const KEY_EQUALS_RE = /(?<![A-Za-z0-9_.-])(-{0,2})([A-Za-z_][A-Za-z0-9_.-]*)=/gu;
 const KEY_BOUNDARY_BEFORE = /[\s"'=;&|(,{[+?:]/u;
+/** The `&` between URL parameters as HTML writes it. */
+const ESCAPED_AMPERSAND_BEFORE = /&(?:amp|#38|#x26);$/iu;
 const UNQUOTED_VALUE_STOP = /[\s"'`,;)&|]/u;
 const URL_SCHEME_RE = /(?<![A-Za-z0-9+.-])([A-Za-z][A-Za-z0-9+.-]{1,20}):\/\//gu;
 // RFC 3986 userinfo allows `,`, `;`, `)`, `'` (sub-delims); do not cut authority before `@` on them.
@@ -120,9 +124,13 @@ const YAML_SECRET_FIELD_LINE_START_RE =
 const YAML_SECRET_FIELD_AFTER_NL_RE =
   /(?<=[\r\n])(?:[+-](?=[ \t]*[A-Za-z_]))?[ \t]{0,32}(?:-[ \t]{1,8})?([A-Za-z_][A-Za-z0-9_.-]{0,127}):[ \t]{1,16}/gu;
 const MIN_ASSIGNMENT_SECRET_LENGTH = 4;
+/** Groups joined by hyphens in braces, `{ABCD-EFGH}`: a code, never the expression of a list key. */
+const BRACED_GROUPS = /^\{[A-Za-z0-9]+-/u;
 const VAULT_REF_VALUE =
   /^vault:(?:\{[^{}\r\n]{1,200}\}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|[A-Za-z0-9._:/-]{1,200})$/iu;
 const SHELL_VAR_EXPANSION_VALUE = /^\$(?:\{[^}\r\n]+\}$|\(|env:[A-Za-z_][A-Za-z0-9_]*$|[A-Z][A-Z0-9]*_[A-Z0-9_]+$)/u;
+/** A script's own variable (`$bad_key`) or argument (`$1`). Single quotes make either one literal text. */
+const SCRIPT_VARIABLE_VALUE = /^\$(?:[0-9@*#]|\{[0-9]\}|([a-z][a-z0-9_]*))$/u;
 const ANGLE_PLACEHOLDER_VALUE = /^<[A-Za-z][A-Za-z0-9_ .:-]{0,63}>$/u;
 const SESSION_KEY_VALUE = /^agent:[A-Za-z0-9_-]+:/u;
 const FILESYSTEM_PATH_VALUE =
@@ -132,7 +140,7 @@ const CODE_EXPRESSION_VALUE =
 const NUMERIC_LITERAL = /^-?\d+(?:\.\d+)?$/u;
 const SIMPLE_IDENTIFIER = /^[A-Za-z_$][A-Za-z0-9_$]*$/u;
 const YAML_BLOCK_SCALAR_INDICATOR = /^[|>][+-]?\d*$/u;
-const PARTIAL_SHELL_VAR_REF = /^\$(?:\{[^}\r\n]{0,126}\}?|env(?::[A-Za-z0-9_]{0,120})?|[A-Z][A-Z0-9_]{0,126})?$/u;
+const PARTIAL_SHELL_VAR_REF = /^\$(?:\{[^}\r\n]{0,126}\}?|env(?::[A-Za-z0-9_]{0,120})?|[A-Za-z][A-Za-z0-9_]{0,126})?$/u;
 const PARTIAL_VAULT_REF = /^vault:(?:\{[^{}\r\n]{0,120}\}?|[A-Za-z0-9._:/-]{0,120})$/iu;
 const PARTIAL_ANGLE_PLACEHOLDER = /^<(?:[A-Za-z][A-Za-z0-9_ .:-]{0,63}>?)?$/u;
 const NON_SECRET_LITERALS = new Set([
@@ -167,6 +175,666 @@ const YAML_NON_SECRET_UNQUOTED_LITERALS = new Set([
   "symbol",
   "bigint",
 ]);
+
+const CAMEL_CASE_BOUNDARY = /([a-z0-9])([A-Z])/gu;
+const MAX_NARROW_CODE_LENGTH = 200;
+const MAX_BRACE_EXPR_LENGTH = 120;
+const CONSONANT_RUN = /[bcdfghjklmnpqrstvwxz]{5}/iu;
+const TEMPLATE_INTERP_AFTER = /[\s"'`,;)&|]/u;
+const JS_OBJECT_COMMA_EOL = /^,[ \t]*(?:\r?\n|$)/u;
+
+const PASSPHRASE_OR_SENSITIVE_STEM =
+  /(?:PASSWORD|PASSWD|PASSPHRASE|PASSCODE|PASSKEY|SECRET|CREDENTIAL|RECOVERY|ENCRYPTION|MASTER|VAULT|SEED|PRIVATE|SIGNING|HMAC|CIPHER|TOKEN|CAPABILITY)/u;
+
+/** Aligned with `CREDENTIAL_VALUE_SUFFIX` in `canon/token-shapes.ts` plus serialization/hash suffixes. */
+const CREDENTIAL_PROP_SUFFIXES: ReadonlySet<string> = new Set([
+  "VALUE",
+  "VAL",
+  "RAW",
+  "PLAIN",
+  "PLAINTEXT",
+  "B64",
+  "BASE64",
+  "HEX",
+  "DATA",
+  "MATERIAL",
+  "PRIMARY",
+  "SECONDARY",
+  "BACKUP",
+  "FALLBACK",
+  "DEFAULT",
+  "INITIAL",
+  "OVERRIDE",
+  "INPUT",
+  "NEW",
+  "OLD",
+  "NEXT",
+  "PREV",
+  "CURRENT",
+  "ACTIVE",
+  "LIVE",
+  "PROD",
+  "PRODUCTION",
+  "STAGING",
+  "STAGE",
+  "DEV",
+  "LOCAL",
+  "MAIN",
+  "ALT",
+  "RO",
+  "RW",
+  "HASH",
+  "JSON",
+  "PEM",
+  "DER",
+  "JWK",
+  "STR",
+  "STRING",
+  "TEXT",
+  "BYTES",
+  "CLEAR",
+  "CLEARTEXT",
+  "CONFIRM",
+  "DIGEST",
+  "CRYPT",
+]);
+
+const CREDENTIAL_FINAL_WORDS: ReadonlySet<string> = new Set([
+  "KEY",
+  "KEYS",
+  "TOKEN",
+  "TOKENS",
+  "SECRET",
+  "SECRETS",
+  "PASSWORD",
+  "PASSWD",
+  "PASSPHRASE",
+  "PASSCODE",
+  "PASSKEY",
+  "PASS",
+  "CREDENTIAL",
+  "CREDENTIALS",
+  "CRED",
+  "CREDS",
+  "PAT",
+  "PW",
+  "PWD",
+]);
+
+const TS_PRIMITIVE_TYPES: ReadonlySet<string> = new Set([
+  "string",
+  "number",
+  "boolean",
+  "null",
+  "undefined",
+  "unknown",
+  "any",
+  "never",
+  "void",
+  "object",
+  "symbol",
+  "bigint",
+]);
+
+const UI_PROSE_GRAMMAR_WORDS: ReadonlySet<string> = new Set([
+  "a",
+  "an",
+  "and",
+  "are",
+  "as",
+  "at",
+  "be",
+  "by",
+  "for",
+  "from",
+  "in",
+  "is",
+  "it",
+  "of",
+  "on",
+  "or",
+  "that",
+  "the",
+  "this",
+  "to",
+  "with",
+  "your",
+]);
+
+const TEMPLATE_STATIC_KNOWN_PREFIX =
+  /(?:^|[^a-z])(?:sk|rk|pk|ek|ghp|gho|ghu|ghs|ghr|glpat|whsec|npm|xai|gsk|rn|hf|sbp|shpat|elrc|xox[baprs]|xapp)[_-]/u;
+
+type BraceExprReading = { kind: "plain"; end: number } | { kind: "open" } | { kind: "other" };
+
+function splitKeySegmentsStripped(name: string): string[] {
+  const split = name.replace(CAMEL_CASE_BOUNDARY, "$1_$2");
+  const upper = split.toUpperCase();
+  const raw = upper.split(/[_.-]+/u).filter(Boolean);
+  return raw.map((part) => part.replace(/\d+$/u, "")).filter(Boolean);
+}
+
+function isPassphraseBearingKey(name: string): boolean {
+  const segments = splitKeySegmentsStripped(name);
+  return segments.some(
+    (segment) =>
+      PASSPHRASE_OR_SENSITIVE_STEM.test(segment) ||
+      segment.endsWith("PASS") ||
+      segment === "PIN" ||
+      segment === "PW" ||
+      segment === "PWD",
+  );
+}
+
+function isStrictSecretKey(name: string): boolean {
+  return saysCredential(name) || isPassphraseBearingKey(name);
+}
+
+/** True for camelCase JSX props whose final word is neither a credential nor a value/env suffix (`tokenForms`). */
+function isNonCredentialCamelProp(name: string): boolean {
+  if (!/^[a-z][A-Za-z]*$/u.test(name) || !/[A-Z]/u.test(name)) {
+    return false;
+  }
+  const upper = name.replace(CAMEL_CASE_BOUNDARY, "$1_$2").toUpperCase();
+  const parts = upper.split("_").filter(Boolean);
+  if (parts.length < 2) {
+    return false;
+  }
+  const last = parts.at(-1) ?? "";
+  return !(CREDENTIAL_FINAL_WORDS.has(last) || CREDENTIAL_PROP_SUFFIXES.has(last) || isCredentialEnvironmentKey(last));
+}
+
+function isPureAlphaWord(segment: string): boolean {
+  if (!/^[A-Za-z]{1,12}$/u.test(segment) || CONSONANT_RUN.test(segment)) {
+    return false;
+  }
+  return /^(?:[A-Z]{1,4}|[A-Z]?[a-z]+)$/u.test(segment);
+}
+
+function isPureAlphaCodeIdent(name: string): boolean {
+  if (!/^[A-Za-z_]{1,64}$/u.test(name) || /^[A-Z]{5,}$/u.test(name)) {
+    return false;
+  }
+  const parts = name.split(/_+/u).filter(Boolean);
+  if (parts.length === 0) {
+    return false;
+  }
+  if (parts.length > 1 && parts.every((part) => /^[A-Z]{1,12}$/u.test(part))) {
+    const equalGroups = parts.length >= 3 && parts.every((part) => part.length === parts[0]?.length);
+    return !equalGroups && parts.every((part) => isPureAlphaWord(part.toLowerCase()));
+  }
+  for (const part of parts) {
+    const split = part.replace(/([A-Z]+)([A-Z][a-z])/gu, "$1 $2").replace(/([a-z])([A-Z])/gu, "$1 $2");
+    const humps = split.split(" ");
+    if (humps.length > 2 && humps.length * 2 >= part.length) {
+      return false;
+    }
+    if (!humps.every(isPureAlphaWord)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function isPascalTypeIdent(name: string): boolean {
+  return /^[A-Z][A-Za-z]*$/u.test(name) && /[a-z]/u.test(name) && isPureAlphaCodeIdent(name);
+}
+
+/**
+ * Matches a pure-alpha JS/TS member/index reference (`params.dedupeKey`, `defaults?.sessionKey`,
+ * `store.profiles[id]`). Zero digits, zero `$`, max 3 segments.
+ */
+function parsePureAlphaAtom(expr: string): { hasOptionalOrIndex: boolean; segmentCount: number } | null {
+  if (!expr || expr.length > 96) {
+    return null;
+  }
+  let i = 0;
+  let segmentCount = 0;
+  let hasOptionalOrIndex = false;
+  while (i < expr.length) {
+    if (segmentCount > 0) {
+      if (expr[i] === "?" && expr[i + 1] === ".") {
+        hasOptionalOrIndex = true;
+        i += 2;
+      } else if (expr[i] === ".") {
+        i += 1;
+      } else if (expr[i] === "[") {
+        const close = expr.indexOf("]", i + 1);
+        if (close < 0) {
+          return null;
+        }
+        const idx = expr.slice(i + 1, close);
+        if (!isPureAlphaCodeIdent(idx)) {
+          return null;
+        }
+        hasOptionalOrIndex = true;
+        segmentCount += 1;
+        if (segmentCount > 3) {
+          return null;
+        }
+        i = close + 1;
+        continue;
+      } else {
+        return null;
+      }
+    }
+    const start = i;
+    while (i < expr.length && /[A-Za-z_]/u.test(expr[i])) {
+      i += 1;
+    }
+    if (i === start || !isPureAlphaCodeIdent(expr.slice(start, i))) {
+      return null;
+    }
+    segmentCount += 1;
+    if (segmentCount > 3) {
+      return null;
+    }
+  }
+  return segmentCount > 0 ? { hasOptionalOrIndex, segmentCount } : null;
+}
+
+function isStrictTypeAtom(raw: string, depth: number): boolean {
+  if (!raw || depth > 2) {
+    return false;
+  }
+  let expr = raw.trim();
+  if (expr.startsWith("readonly ")) {
+    expr = expr.slice("readonly ".length).trim();
+  }
+  if (expr.endsWith("[]")) {
+    expr = expr.slice(0, -2);
+  }
+  if (TS_PRIMITIVE_TYPES.has(expr) || isPascalTypeIdent(expr)) {
+    return true;
+  }
+  const open = expr.indexOf("<");
+  if (open <= 0 || !expr.endsWith(">")) {
+    return false;
+  }
+  const base = expr.slice(0, open);
+  if (!isPascalTypeIdent(base)) {
+    return false;
+  }
+  const inner = expr.slice(open + 1, -1);
+  if (!inner) {
+    return false;
+  }
+  // Split top-level comma-separated type arguments.
+  let angle = 0;
+  let argStart = 0;
+  for (let i = 0; i <= inner.length; i += 1) {
+    const ch = i < inner.length ? inner[i] : ",";
+    if (ch === "<") {
+      angle += 1;
+    } else if (ch === ">") {
+      angle -= 1;
+      if (angle < 0) {
+        return false;
+      }
+    } else if (ch === "," && angle === 0) {
+      if (!isStrictTypeAtom(inner.slice(argStart, i), depth + 1)) {
+        return false;
+      }
+      argStart = i + 1;
+    }
+  }
+  return angle === 0;
+}
+
+/** Strict TypeScript type field (`AccountPlanCredentialLike | undefined;`, `readonly KnownCredential[],`). */
+function isStrictTypeScriptType(core: string): boolean {
+  if (!core || core.length > MAX_NARROW_CODE_LENGTH) {
+    return false;
+  }
+  if (core.startsWith("typeof ") || core.startsWith("keyof ")) {
+    const rest = core.slice(core.indexOf(" ") + 1);
+    return isPureAlphaCodeIdent(rest);
+  }
+  const hasStructuralType = core.startsWith("readonly ") || core.endsWith("[]") || core.includes("<");
+  const hasUnionOrIntersection = core.includes(" | ") || core.includes(" & ");
+  if (!hasStructuralType && !hasUnionOrIntersection) {
+    return false;
+  }
+  const arms = core.split(/ [|&] /u);
+  if (arms.length === 0 || !arms.every((arm) => isStrictTypeAtom(arm, 0))) {
+    return false;
+  }
+  return hasStructuralType || arms.some((arm) => TS_PRIMITIVE_TYPES.has(arm.trim()));
+}
+
+function isStrictFallbackAtom(rhs: string): boolean {
+  return rhs === "null" || rhs === "undefined" || rhs === '""' || rhs === "''" || parsePureAlphaAtom(rhs) !== null;
+}
+
+/**
+ * Strict JS/TS property expressions on code-terminated lines (`,` / `;`):
+ * - `typeof <atom> === "string" ? <atom> : null`
+ * - `<atom> as <Type>` or `(<atom> as <Type>) ?? <fallback>`
+ * - `<atom> ?? <fallback>` / `<atom> || <fallback>`
+ * - `<atom>` (on strict secret keys, requires `?.` or `[idx]`; never bare `a.b.c`).
+ */
+function isStrictJsPropertyExpr(core: string, strictKey: boolean): boolean {
+  if (!core || core.length > MAX_NARROW_CODE_LENGTH) {
+    return false;
+  }
+  // `typeof <atom> === "string" ? <atom> : null`
+  if (core.startsWith("typeof ")) {
+    const eqIdx = core.indexOf(" === ");
+    const qIdx = core.indexOf(" ? ", eqIdx + 5);
+    const colonIdx = core.indexOf(" : ", qIdx + 3);
+    if (eqIdx > 7 && qIdx > eqIdx && colonIdx > qIdx) {
+      const subject = core.slice(7, eqIdx);
+      const typeName = core.slice(eqIdx + 5, qIdx);
+      const whenTrue = core.slice(qIdx + 3, colonIdx);
+      const whenFalse = core.slice(colonIdx + 3);
+      return (
+        (typeName === '"string"' || typeName === '"number"' || typeName === '"boolean"') &&
+        parsePureAlphaAtom(subject) !== null &&
+        parsePureAlphaAtom(whenTrue) !== null &&
+        isStrictFallbackAtom(whenFalse)
+      );
+    }
+    return false;
+  }
+  // Optional trailing ` ?? <fallback>` or ` || <fallback>` (spaces required).
+  const nullishIdx = core.indexOf(" ?? ");
+  const orIdx = core.indexOf(" || ");
+  let lhs = core;
+  let hasFallback = false;
+  if (nullishIdx > 0 || orIdx > 0) {
+    const splitIdx = nullishIdx > 0 && (orIdx < 0 || nullishIdx < orIdx) ? nullishIdx : orIdx;
+    lhs = core.slice(0, splitIdx);
+    const rhs = core.slice(splitIdx + 4);
+    if (!isStrictFallbackAtom(rhs)) {
+      return false;
+    }
+    hasFallback = true;
+  }
+  // Optional `(<atom> as <Type>)` or `<atom> as <Type>`.
+  let castTarget = lhs;
+  if (castTarget.startsWith("(") && castTarget.endsWith(")")) {
+    castTarget = castTarget.slice(1, -1);
+  }
+  const asIdx = castTarget.indexOf(" as ");
+  if (asIdx > 0) {
+    const exprPart = castTarget.slice(0, asIdx);
+    const typePart = castTarget.slice(asIdx + 4);
+    return parsePureAlphaAtom(exprPart) !== null && (TS_PRIMITIVE_TYPES.has(typePart) || isPascalTypeIdent(typePart));
+  }
+  const atom = parsePureAlphaAtom(lhs);
+  if (!atom) {
+    return false;
+  }
+  if (strictKey) {
+    return hasFallback || atom.hasOptionalOrIndex;
+  }
+  return hasFallback || atom.segmentCount >= 2;
+}
+
+function isTemplateChunkPart(part: string): boolean {
+  return part === "a2a" || /^\d{1,2}$/u.test(part) || (/^[a-z]{1,12}$/u.test(part) && !CONSONANT_RUN.test(part));
+}
+
+/** Strict lowercase-label template literal (`vault-access:${requestId}`) for non-credential `*Key` fields only. */
+function isStrictNonCredentialTemplate(core: string, name: string): boolean {
+  if (isStrictSecretKey(name) || !name.endsWith("Key")) {
+    return false;
+  }
+  if (core.length < 5 || core.length > 160 || !core.startsWith("`") || !core.endsWith("`")) {
+    return false;
+  }
+  const inner = core.slice(1, -1);
+  let i = 0;
+  let chunkStart = 0;
+  let interpCount = 0;
+  const checkChunk = (chunk: string): boolean => {
+    if (!chunk) {
+      return true;
+    }
+    if (chunk.length > 32 || !/^[a-z0-9:_-]+$/u.test(chunk) || TEMPLATE_STATIC_KNOWN_PREFIX.test(chunk)) {
+      return false;
+    }
+    const parts = chunk.split(/[:_-]+/u).filter(Boolean);
+    return parts.every(isTemplateChunkPart);
+  };
+  while (i < inner.length) {
+    if (inner[i] === "$" && inner[i + 1] === "{") {
+      if (!checkChunk(inner.slice(chunkStart, i))) {
+        return false;
+      }
+      const close = inner.indexOf("}", i + 2);
+      if (close < 0) {
+        return false;
+      }
+      const expr = inner.slice(i + 2, close);
+      if (parsePureAlphaAtom(expr) === null) {
+        return false;
+      }
+      interpCount += 1;
+      chunkStart = close + 1;
+      i = close + 1;
+      continue;
+    }
+    if (inner[i] === "`") {
+      return false;
+    }
+    i += 1;
+  }
+  return interpCount > 0 && checkChunk(inner.slice(chunkStart));
+}
+
+/**
+ * Strict capitalized English sentence UI copy (`"Fast answers sooner and costs twice the price."`)
+ * used only on JS/TS object properties (`",` at EOL) for non-passphrase/non-secret keys.
+ */
+function isStrictUiProseSentence(value: string): boolean {
+  if (value.length < 20 || value.length > 240 || !value.endsWith(".")) {
+    return false;
+  }
+  const words = value.split(" ");
+  if (words.length < 6) {
+    return false;
+  }
+  let grammarCount = 0;
+  let contentCount = 0;
+  for (let i = 0; i < words.length; i += 1) {
+    let token = words[i];
+    if (i === words.length - 1) {
+      token = token.slice(0, -1);
+    } else if (token.endsWith(",")) {
+      token = token.slice(0, -1);
+    }
+    if (token.endsWith("'s")) {
+      token = token.slice(0, -2);
+    }
+    if (i === 0) {
+      if (!/^[A-Z][a-z]{1,11}$/u.test(token) || CONSONANT_RUN.test(token)) {
+        return false;
+      }
+    } else if (!/^[a-z]{1,12}$/u.test(token) || CONSONANT_RUN.test(token)) {
+      return false;
+    }
+    if (UI_PROSE_GRAMMAR_WORDS.has(token.toLowerCase())) {
+      grammarCount += 1;
+    } else {
+      contentCount += 1;
+    }
+  }
+  return grammarCount >= 2 && contentCount >= 3;
+}
+
+/** Pure-alpha JSX prop expression for non-credential camelCase props (`tokenForms={...}`). */
+function isStrictPureAlphaJsxExpr(body: string): boolean {
+  if (!body || body.length > MAX_BRACE_EXPR_LENGTH || !/^[A-Za-z_ .(),=>?:]+$/u.test(body)) {
+    return false;
+  }
+  let parenDepth = 0;
+  let identCount = 0;
+  let prevKind: "start" | "ident" | "close" | "op" = "start";
+  let i = 0;
+  while (i < body.length) {
+    const ch = body[i];
+    if (ch === " ") {
+      i += 1;
+      continue;
+    }
+    if (/[A-Za-z_]/u.test(ch)) {
+      if (prevKind === "ident" || prevKind === "close") {
+        return false;
+      }
+      const start = i;
+      while (i < body.length && /[A-Za-z_]/u.test(body[i])) {
+        i += 1;
+      }
+      if (!isPureAlphaCodeIdent(body.slice(start, i))) {
+        return false;
+      }
+      identCount += 1;
+      prevKind = "ident";
+      continue;
+    }
+    if (ch === "(") {
+      if ((prevKind === "ident" || prevKind === "close") && body[i - 1] === " ") {
+        return false;
+      }
+      parenDepth += 1;
+      prevKind = "op";
+      i += 1;
+      continue;
+    }
+    if (ch === ")") {
+      if (parenDepth === 0) {
+        return false;
+      }
+      parenDepth -= 1;
+      prevKind = "close";
+      i += 1;
+      continue;
+    }
+    if (ch === "." || ch === ",") {
+      prevKind = "op";
+      i += 1;
+      continue;
+    }
+    if (ch === "=" && body[i + 1] === ">") {
+      if (body[i - 1] !== " " || body[i + 2] !== " ") {
+        return false;
+      }
+      prevKind = "op";
+      i += 2;
+      continue;
+    }
+    if (ch === "?" && body[i + 1] === "?") {
+      if (body[i - 1] !== " " || body[i + 2] !== " ") {
+        return false;
+      }
+      prevKind = "op";
+      i += 2;
+      continue;
+    }
+    if (ch === "?" && body[i + 1] === ".") {
+      prevKind = "op";
+      i += 2;
+      continue;
+    }
+    if (ch === "?" || ch === ":") {
+      if (body[i - 1] !== " " || body[i + 1] !== " ") {
+        return false;
+      }
+      prevKind = "op";
+      i += 1;
+      continue;
+    }
+    return false;
+  }
+  return parenDepth === 0 && identCount > 0 && (prevKind === "ident" || prevKind === "close");
+}
+
+function readNarrowJsxPropExpression(name: string, text: string, start: number): BraceExprReading {
+  if (text[start] !== "{") {
+    return { kind: "other" };
+  }
+  const nonCredProp = isNonCredentialCamelProp(name);
+  const selfEligible = isPureAlphaCodeIdent(name);
+  if (!nonCredProp && !selfEligible) {
+    return { kind: "other" };
+  }
+  let depth = 0;
+  const limit = Math.min(text.length, start + MAX_BRACE_EXPR_LENGTH);
+  for (let index = start; index < limit; index += 1) {
+    const ch = text[index];
+    if (ch === "\r" || ch === "\n") {
+      return { kind: "other" };
+    }
+    depth += ch === "{" ? 1 : ch === "}" ? -1 : 0;
+    if (depth > 0) {
+      continue;
+    }
+    const end = index + 1;
+    const body = text.slice(start + 1, index);
+    const valid = (selfEligible && body === name) || (nonCredProp && isStrictPureAlphaJsxExpr(body));
+    if (!valid) {
+      return { kind: "other" };
+    }
+    const after = text.slice(end, end + 2);
+    if (after === "" || after === "/") {
+      return { kind: "open" };
+    }
+    return /^(?:[\s>]|\/>)/u.test(after) ? { kind: "plain", end } : { kind: "other" };
+  }
+  return limit === text.length ? { kind: "open" } : { kind: "other" };
+}
+
+/** Narrow `${...}` interpolation on non-secret keys (`sessionKey=${params.sessionKey ?? "?"}`). */
+function readNarrowTemplateInterpolation(name: string, text: string, start: number): BraceExprReading {
+  if (text[start] !== "$" || text[start + 1] !== "{" || isStrictSecretKey(name)) {
+    return { kind: "other" };
+  }
+  const limit = Math.min(text.length, start + MAX_BRACE_EXPR_LENGTH);
+  const close = text.indexOf("}", start + 2);
+  if (close < 0 || close >= limit) {
+    const slice = text.slice(start + 2, limit);
+    if (/[\r\n]/u.test(slice)) {
+      return { kind: "other" };
+    }
+    return limit === text.length ? { kind: "open" } : { kind: "other" };
+  }
+  const body = text.slice(start + 2, close);
+  if (/[\r\n]/u.test(body)) {
+    return { kind: "other" };
+  }
+  let valid = false;
+  if (body.startsWith("JSON.stringify(") && body.endsWith(")")) {
+    valid = parsePureAlphaAtom(body.slice("JSON.stringify(".length, -1)) !== null;
+  } else {
+    const nullishIdx = body.indexOf(" ?? ");
+    if (nullishIdx > 0) {
+      const lhs = body.slice(0, nullishIdx);
+      const rhs = body.slice(nullishIdx + 4);
+      valid = parsePureAlphaAtom(lhs) !== null && (rhs === '"?"' || isStrictFallbackAtom(rhs));
+    } else {
+      valid = parsePureAlphaAtom(body) !== null;
+    }
+  }
+  if (!valid) {
+    return { kind: "other" };
+  }
+  const end = close + 1;
+  if (end === text.length) {
+    return { kind: "open" };
+  }
+  return TEMPLATE_INTERP_AFTER.test(text[end]) ? { kind: "plain", end } : { kind: "other" };
+}
+
+function readNarrowAssignmentExpr(name: string, text: string, start: number): BraceExprReading {
+  if (text[start] === "$" && text[start + 1] === "{") {
+    return readNarrowTemplateInterpolation(name, text, start);
+  }
+  const listKey = readListKeyExpression(name, text, start);
+  if (listKey.kind !== "other") {
+    return listKey;
+  }
+  return readNarrowJsxPropExpression(name, text, start);
+}
 
 function isStructuredSecretKey(name: string): boolean {
   const normalized = name.trim().toUpperCase();
@@ -240,12 +908,19 @@ function shouldPreserveQuotedSecretValue(value: string): boolean {
   return isRedactedMarkerOrCompleteRef(value) || SESSION_KEY_VALUE.test(value);
 }
 
+/** `$name` counts only when the name itself says it holds a credential, so a password starting with `$` is masked. */
+function isScriptVariable(value: string, quote: '"' | "'" | null): boolean {
+  const match = quote === "'" ? null : SCRIPT_VARIABLE_VALUE.exec(value);
+  return match !== null && (match[1] === undefined || isCredentialShapedEnvironmentKey(match[1]));
+}
+
 function shouldPreserveAssignmentValue(value: string, name: string, quote: '"' | "'" | null): boolean {
   if (!value) {
     return true;
   }
   if (
     isRedactedMarkerOrCompleteRef(value) ||
+    isScriptVariable(value, quote) ||
     SESSION_KEY_VALUE.test(value) ||
     FILESYSTEM_PATH_VALUE.test(value) ||
     CODE_EXPRESSION_VALUE.test(value)
@@ -304,7 +979,14 @@ function shouldPreserveYamlValue(value: string, name: string, quote: '"' | "'" |
   if (!core) {
     return true;
   }
-  if (trailingPunct && SIMPLE_IDENTIFIER.test(core)) {
+  if (
+    trailingPunct &&
+    (SIMPLE_IDENTIFIER.test(core) ||
+      isCredentialReference(core) ||
+      isStrictTypeScriptType(core) ||
+      isStrictJsPropertyExpr(core, isStrictSecretKey(name)) ||
+      isStrictNonCredentialTemplate(core, name))
+  ) {
     return true;
   }
   if (isTypeScriptTypeAnnotation(core) || NUMERIC_LITERAL.test(core)) {
@@ -629,6 +1311,8 @@ type MatchSpec = {
   name: string;
   quote: '"' | "'" | null;
   valueStart: number;
+  /** `?key=` in a URL or `--key=` of a command: often a credential whatever it looks like. */
+  neverPlain?: boolean;
 };
 
 type ValuePassConfig = {
@@ -663,7 +1347,27 @@ function runValueRedactionPass(
     if (!spec) {
       continue;
     }
-    const { name, quote, valueStart } = spec;
+    const { name, quote, valueStart, neverPlain } = spec;
+    if (mode === "default" && quote === null && neverPlain !== true) {
+      const expression = readNarrowAssignmentExpr(name, text, valueStart);
+      if (expression.kind === "plain") {
+        config.regex.lastIndex = expression.end;
+        continue;
+      }
+      if (expression.kind === "open" && skipTruncatedEof) {
+        continue;
+      }
+      if (expression.kind === "open" && canDefer) {
+        out += text.slice(cursor, valueStart);
+        deferredTail = text.slice(valueStart);
+        cursor = text.length;
+        break;
+      }
+      // Nothing more is coming: a closed expression at the very end is whole.
+      if (expression.kind === "open" && readNarrowAssignmentExpr(name, `${text}\n`, valueStart).kind === "plain") {
+        break;
+      }
+    }
     const {
       end: valueEnd,
       escaped,
@@ -702,12 +1406,18 @@ function runValueRedactionPass(
     if (reachedEof && skipTruncatedEof) {
       continue;
     }
+    const plainKeyField =
+      neverPlain !== true &&
+      !(quote === null && BRACED_GROUPS.test(value)) &&
+      isPlainKeyFieldValue(name, value, quote !== null);
     if (
       reachedEof &&
       canDefer &&
       !pendingSingleQuote &&
       ((config.deferShortUnquoted === true && quote === null && value.length < MIN_ASSIGNMENT_SECRET_LENGTH) ||
         isDeferrableRefPrefix(value) ||
+        // A plain start can still grow into a secret in the next chunk.
+        (plainKeyField && value.length <= MAX_DEFERRED_REF_TAIL) ||
         deferKnown.some((credential) => credential.value.startsWith(value)))
     ) {
       out += text.slice(cursor, valueStart);
@@ -715,7 +1425,15 @@ function runValueRedactionPass(
       cursor = text.length;
       break;
     }
-    if (config.preserve(value, name, quote)) {
+    const jsObjectUiProse =
+      mode === "yaml" &&
+      quote !== null &&
+      !reachedEof &&
+      /^[a-z]+[A-Z][A-Za-z]*$/u.test(name) &&
+      !isPassphraseBearingKey(name) &&
+      JS_OBJECT_COMMA_EOL.test(text.slice(valueEnd + 1, valueEnd + 16)) &&
+      isStrictUiProseSentence(value);
+    if (config.preserve(value, name, quote) || jsObjectUiProse || (plainKeyField && !(reachedEof && canDefer))) {
       config.regex.lastIndex = valueEnd;
       continue;
     }
@@ -813,10 +1531,20 @@ const KEY_EQUALS_PASS: ValuePassConfig = {
     const nextChar = text[afterEquals];
     const innerQuote: '"' | "'" | null =
       outerQuote === null && (nextChar === '"' || nextChar === "'") ? nextChar : null;
+    const braced =
+      outerQuote === null && nextChar === "{" && saysCredential(name) ? readBracedQuote(text, afterEquals) : null;
+    if (braced) {
+      return { name, ...braced };
+    }
     return {
       name,
       quote: outerQuote ?? innerQuote,
       valueStart: innerQuote !== null ? afterEquals + 1 : afterEquals,
+      neverPlain:
+        leadingDashes !== "" ||
+        prev === "?" ||
+        prev === "&" ||
+        ESCAPED_AMPERSAND_BEFORE.test(text.slice(Math.max(0, match.index - 6), match.index)),
     };
   },
 };

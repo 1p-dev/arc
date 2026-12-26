@@ -249,7 +249,7 @@ describe("node.invoke approval bypass", () => {
     const node = await connectLinuxNode(() => {
       sawInvoke = true;
     });
-    const ws = await connectOperator(["operator.write"]);
+    const ws = await connectOperator(["operator.admin", "operator.write"]);
     try {
       const nodeId = await getConnectedNodeId(ws);
       const cases = [
@@ -319,9 +319,9 @@ describe("node.invoke approval bypass", () => {
       lastInvokeParams = JSON.parse(raw) as Record<string, unknown>;
     });
 
-    const wsApprover = await connectOperator(["operator.write", "operator.approvals"]);
-    const wsCaller = await connectOperator(["operator.write"]);
-    const wsOtherDevice = await connectOperatorWithNewDevice(["operator.write"]);
+    const wsApprover = await connectOperator(["operator.admin", "operator.write", "operator.approvals"]);
+    const wsCaller = await connectOperator(["operator.admin", "operator.write"]);
+    const wsOtherDevice = await connectOperatorWithNewDevice(["operator.admin", "operator.write"]);
 
     try {
       const nodeId = await getConnectedNodeId(wsApprover);
@@ -385,8 +385,8 @@ describe("node.invoke approval bypass", () => {
     const nodeA = await connectLinuxNode(onInvoke, createDeviceIdentity());
     const nodeB = await connectLinuxNode(onInvoke, createDeviceIdentity());
 
-    const wsApprover = await connectOperator(["operator.write", "operator.approvals"]);
-    const wsCaller = await connectOperator(["operator.write"]);
+    const wsApprover = await connectOperator(["operator.admin", "operator.write", "operator.approvals"]);
+    const wsCaller = await connectOperator(["operator.admin", "operator.write"]);
 
     try {
       await expect
@@ -428,6 +428,31 @@ describe("node.invoke approval bypass", () => {
       wsCaller.close();
       nodeA.stop();
       nodeB.stop();
+    }
+  });
+
+  test("refuses write-only operator devices without operator.admin on node.invoke", async () => {
+    let sawInvoke = false;
+    const node = await connectLinuxNode(() => {
+      sawInvoke = true;
+    });
+    const wsOwner = await connectOperator(["operator.admin", "operator.read"]);
+    const wsWriteOnly = await connectOperator(["operator.write"]);
+    try {
+      const nodeId = await getConnectedNodeId(wsOwner);
+      const res = await rpcReq(wsWriteOnly, "node.invoke", {
+        nodeId,
+        command: "system.run",
+        params: { command: ["echo", "hi"], rawCommand: "echo hi" },
+        idempotencyKey: crypto.randomUUID(),
+      });
+      expect(res.ok).toBe(false);
+      expect(res.error?.message ?? "").toContain("owner connection");
+      await expectNoForwardedInvoke(() => sawInvoke);
+    } finally {
+      wsOwner.close();
+      wsWriteOnly.close();
+      node.stop();
     }
   });
 });

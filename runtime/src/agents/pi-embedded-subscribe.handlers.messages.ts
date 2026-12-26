@@ -4,8 +4,10 @@ import { parseReplyDirectives } from "../auto-reply/reply/reply-directives.js";
 import { SILENT_REPLY_TOKEN } from "../auto-reply/tokens.js";
 import { emitAgentEvent } from "../infra/agent-events.js";
 import { createInlineCodeState } from "../markdown/code-spans.js";
+import { readSystemEntryType } from "../sessions/system-entry-reader.js";
 import { isTeamChatGuidanceSystemEntry } from "../sessions/team-chat.js";
 import { noteCacheBreakInput, observeModelCallUsage } from "./cache-break-monitor.js";
+import { noteTurnActed } from "./no-answer/turn-acted.js";
 import { isMessagingToolDuplicateNormalized, normalizeTextForComparison } from "./pi-embedded-helpers.js";
 import type { BlockReplyPayload } from "./pi-embedded-payloads.js";
 import type { EmbeddedPiSubscribeContext, EmbeddedPiSubscribeState } from "./pi-embedded-subscribe.handlers.types.js";
@@ -239,6 +241,7 @@ export function handleMessageUpdate(
 
   if (chunk) {
     ctx.state.deltaBuffer += chunk;
+    noteTurnActed(ctx.params.runId);
     if (ctx.blockChunker) {
       ctx.blockChunker.append(chunk);
     } else {
@@ -327,8 +330,14 @@ export function handleMessageEnd(ctx: EmbeddedPiSubscribeContext, evt: AgentEven
   const msg = evt.message;
   // AgentSession persists custom messages synchronously immediately after it
   // notifies subscribers of message_end. Defer the drain callback one
-  // microtask so history refreshes see the pi-owned transcript record.
-  if (msg?.role === "custom" || isTeamChatGuidanceSystemEntry(msg)) {
+  // microtask so history refreshes see the pi-owned transcript record. A note
+  // about a share member's file counts from here on (share-member-turn.ts), not
+  // from the end of the run, when every other typed entry is settled.
+  if (
+    msg?.role === "custom" ||
+    isTeamChatGuidanceSystemEntry(msg) ||
+    readSystemEntryType(msg) === "share-announcement"
+  ) {
     queueMicrotask(() => notifyMidTurnSteerDrained(msg));
   }
   if (msg?.role !== "assistant") {

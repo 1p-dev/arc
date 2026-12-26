@@ -27,7 +27,7 @@ import { MCP_TOOLS } from "./tools/index.js";
  * is current. When you change the skill, bump `metadata.version` in the file
  * and set both values here.
  */
-const PINNED = { version: "2.3.0", sha256: "e9b7b9eebfcb" } as const;
+const PINNED = { version: "2.4.0", sha256: "ece928800649" } as const;
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const shippedFile = path.resolve(here, "..", "..", "assets", "docs", "mcp-harness", "SKILL.md");
@@ -43,13 +43,13 @@ describe("the shipped Player One skill", () => {
     const changedWithoutBump = skill.sha256 !== PINNED.sha256 && skill.version === PINNED.version;
     expect(
       changedWithoutBump,
-      `The Player One skill's text changed (sha-256 ${skill.sha256}) but metadata.version is still ${PINNED.version}. ` +
+      `The Arc skill's text changed (sha-256 ${skill.sha256}) but metadata.version is still ${PINNED.version}. ` +
         "Bump metadata.version in runtime/assets/docs/mcp-harness/SKILL.md, copy the file to " +
         "ui/src/lib/player-one-harness-skill.md, and update PINNED in this test.",
     ).toBe(false);
     expect(
       { version: skill.version, sha256: skill.sha256 },
-      "The Player One skill has a new version: update PINNED in this test to match it.",
+      "The Arc skill has a new version: update PINNED in this test to match it.",
     ).toEqual(PINNED);
   });
 
@@ -99,7 +99,7 @@ describe("the version on connect", () => {
   it("is in the server instructions, with setup named as how to get it", () => {
     const { version } = readHarnessSkill();
     const instructions = mcpServerInstructions(version);
-    expect(instructions).toContain(`The Player One skill is at version ${version}.`);
+    expect(instructions).toContain(`The Arc skill is at version ${version}.`);
     expect(instructions).toContain("call setup and follow it");
     expect(instructions).toContain("Checking is optional.");
   });

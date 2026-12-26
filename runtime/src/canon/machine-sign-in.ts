@@ -397,11 +397,24 @@ export const MACHINE_SIGN_IN_METADATA = {
   computerName: "computerName",
   /** "1" when `email` is what the person told, which nothing checked. */
   emailTold: "emailTold",
+  /** "1" when the last status probe that answered showed no sign-in there; `seenEmail` keeps the one seen before. */
+  signInGone: "signInGone",
   /**
    * The email the last status probe on the computer showed for this sign-in, as seen (never told). Two sign-ins whose
    * seen emails match are one account, so they share its quota and its rest.
    */
   seenEmail: "seenEmail",
+  /**
+   * "1" once `email` is the account's identity anchor (`agents/harnesses/machine-sign-in-identity.ts`): set on every
+   * account made since the identity check came, and on an older one at its first probe after the upgrade.
+   */
+  identityAnchored: "identityAnchored",
+  /** Epoch ms (decimal) since a probe saw another email than the anchor: starts and resumes are refused until confirmed. */
+  identityDriftAt: "identityDriftAt",
+  /** "1" when an older account's first probe found another email than it was told, and took that: check it on Accounts. */
+  identityCheck: "identityCheck",
+  /** "1" after a restore: nothing has rechecked the identity on this installation yet, so starts wait for a probe. */
+  identityRecheckDue: "identityRecheckDue",
 } as const;
 
 /** Parse `metadata.planAt` as a positive finite epoch-ms timestamp, or undefined when absent/invalid. */

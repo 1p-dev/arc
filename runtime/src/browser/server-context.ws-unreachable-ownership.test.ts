@@ -147,7 +147,7 @@ describe("a wedged managed browser the runtime holds no handle for (#737)", () =
     const refused = profile.ensureBrowserAvailable();
 
     await expect(refused).rejects.toThrow(
-      `Port ${CDP_PORT} is in use for profile "${PROFILE}" but not by Player One. ` +
+      `Port ${CDP_PORT} is in use for profile "${PROFILE}" but not by Arc. ` +
         `Run action=reset-profile profile=${PROFILE} to kill the process.`,
     );
     expect(chromeModule.stopDurablePlayerOneChromeOwner).not.toHaveBeenCalled();

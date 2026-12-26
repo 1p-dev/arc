@@ -16,16 +16,46 @@
 // runtime method") even though they worked over the WebSocket
 // runtime from the SDK.
 
+import { validateFlowRuntimeGrant } from "../../../flowdown/runtime/grants.js";
 import { registerFlowRuntimeLocalBridgeHandlers } from "../../../flowdown/runtime/local-bridge.js";
 import type { PlayerOnePluginApi } from "../../../plugins/types.js";
+import { isInternalGatewayRuntimeCaller, isOwnerOperatorCaller } from "../../server-methods/agent-config-writer.js";
+import type { GatewayClient } from "../../server-methods/types.js";
 
 export type PrimitiveHandler = (params: Record<string, unknown>) => Promise<unknown>;
 
+const OWNER_UI_RUNTIME_READ_METHODS = new Set(["flow.runtime.asks.list"]);
+
 export function registerRuntimeMethod(api: PlayerOnePluginApi, method: string, handler: PrimitiveHandler): void {
   // Runtime side (WebSocket / SDK / tests).
-  api.registerGatewayMethod(method, async ({ params, respond }: any) => {
+  api.registerGatewayMethod(method, async ({ params, respond, client }: any) => {
     try {
-      const payload = await handler((params ?? {}) as Record<string, unknown>);
+      // Only the local bridge or a verified runtime capability grant proves a call came from the run it names
+      // (`__grantValidated`); a gateway caller states it for nothing.
+      const { __grantValidated: _bridgeOnly, ...gatewayParams } = (params ?? {}) as Record<string, unknown>;
+      const grantId =
+        typeof gatewayParams.capabilityGrant === "string" && gatewayParams.capabilityGrant.trim()
+          ? gatewayParams.capabilityGrant.trim()
+          : null;
+      if (grantId) {
+        const result = validateFlowRuntimeGrant({ grantId, method, payload: gatewayParams });
+        if (!result.ok) {
+          throw new Error(result.message);
+        }
+        gatewayParams.__grantValidated = true;
+      } else if (client) {
+        if (method.startsWith("flow.runtime.") && !OWNER_UI_RUNTIME_READ_METHODS.has(method)) {
+          throw new Error(`${method} requires a valid runtime capabilityGrant`);
+        }
+        const gatewayClient = client as GatewayClient | null | undefined;
+        const allowed = method.startsWith("flow.runtime.")
+          ? isOwnerOperatorCaller(gatewayClient)
+          : isOwnerOperatorCaller(gatewayClient) || isInternalGatewayRuntimeCaller(gatewayClient);
+        if (!allowed) {
+          throw new Error(`${method} requires an owner connection`);
+        }
+      }
+      const payload = await handler(gatewayParams);
       // The handlers in v4 sometimes return an {error, message}
       // envelope to signal a controlled-failure outcome (e.g.
       // run_not_found). Surface those as respond(false, ...) so the

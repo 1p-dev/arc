@@ -9,7 +9,6 @@
  */
 
 import { loadConfig, type PlayerOneConfig } from "../../config/config.js";
-import { SessionStore } from "../../config/sessions.js";
 import { resolveStorePath } from "../../config/sessions/paths.js";
 import { readSessionProjectId } from "../../projects/pool-read.js";
 import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
@@ -17,11 +16,13 @@ import { isAcpSessionKey } from "../../sessions/session-key-utils.js";
 import {
   type ResolvedActivePool,
   type ResolvedPoolRef,
+  emptyFailClosedPool,
   resolveActivePoolForContext,
   sessionRowPoolInput,
 } from "./active-pool.js";
 import { UNREADABLE_ACCOUNT_POOL_ID } from "./pools-store.js";
-import { sessionRowPoolInputStored } from "./session-pool-rule.js";
+import { payingPoolIdOf, sessionRowPoolInputStored } from "./session-pool-rule.js";
+import { readSessionRowForSideWork } from "./session-row-for-side-work.js";
 
 export type SessionPoolScopeInput = {
   agentId: string;
@@ -38,10 +39,14 @@ export type SessionPoolScopeInput = {
 /**
  * The pool the session's chat resolves, and its project. `resolved.source` says which tier chose it, so a caller that
  * treats Default as "nothing assigned" (a helper job's chooser) can still see it.
+ *
+ * `rowUnreadable`: the chat's own row could not be read, so a pool picked for it is not known. `resolved` is then the
+ * pool that refuses every stored account, unless the caller named one.
  */
 export function resolveSessionPoolScope(ctx: SessionPoolScopeInput): {
   resolved: ResolvedActivePool;
   projectId?: string;
+  rowUnreadable?: true;
 } {
   const projectId = ctx.projectId ?? (ctx.sessionKey ? readSessionProjectId(ctx.sessionKey) : undefined);
   if (ctx.resolvedPool) {
@@ -60,7 +65,11 @@ export function resolveSessionPoolScope(ctx: SessionPoolScopeInput): {
     try {
       const cfg = ctx.config ?? loadConfig();
       const storePath = resolveStorePath(cfg.session?.store, { agentId: ctx.agentId });
-      const row = SessionStore.get(storePath, ctx.sessionKey);
+      const read = readSessionRowForSideWork(storePath, ctx.sessionKey);
+      if (read.state === "unreadable") {
+        return { resolved: unreadableRowPool(), ...(projectId ? { projectId } : {}), rowUnreadable: true };
+      }
+      const { row } = read;
       // A coding-harness session reads its stored mark only (`rowPoolMarkStored`).
       sessionPoolInput = isAcpSessionKey(ctx.sessionKey) ? sessionRowPoolInputStored(row) : sessionRowPoolInput(row);
     } catch {
@@ -75,10 +84,21 @@ export function resolveSessionPoolScope(ctx: SessionPoolScopeInput): {
   return { resolved, ...(projectId ? { projectId } : {}) };
 }
 
+function unreadableRowPool(): ResolvedActivePool {
+  return {
+    poolId: UNREADABLE_ACCOUNT_POOL_ID,
+    pool: emptyFailClosedPool(UNREADABLE_ACCOUNT_POOL_ID),
+    source: "session_explicit",
+    exists: false,
+    storeUnavailableFenced: true,
+  };
+}
+
 /**
  * The pool id a turn of this session pays from, as a value a turn context carries: `"default"` for Default Pool,
- * `UNREADABLE_ACCOUNT_POOL_ID` when the answer cannot be read at all, which refuses every stored account rather than
- * moving the payer into another pool (an absent pool never means "any pool"). `undefined` only for no session.
+ * `UNREADABLE_ACCOUNT_POOL_ID` when the chat's row, its project or its pools cannot be read, which refuses every stored
+ * account rather than moving the payer into another pool (an absent pool never means "any pool"). `undefined` only for
+ * no session.
  */
 export function resolveTurnPoolIdOfSession(params: {
   sessionKey: string | undefined;
@@ -97,7 +117,7 @@ export function resolveTurnPoolIdOfSession(params: {
       ...(params.projectId ? { projectId: params.projectId } : {}),
       ...(params.config ? { config: params.config } : {}),
     });
-    return resolved.poolId;
+    return payingPoolIdOf(resolved);
   } catch {
     return UNREADABLE_ACCOUNT_POOL_ID;
   }

@@ -33,6 +33,11 @@ export function connectionUser(client: GatewayClient | null | undefined): Player
   return (deviceId && auth?.getUserByDeviceId(deviceId)) || undefined;
 }
 
+/** The person whose browser session is bound to this device, by user id, or undefined. */
+export function deviceSessionUserId(deviceId: string): string | undefined {
+  return peekProcessPlayerOneAuthService()?.getUserByDeviceId(deviceId)?.id;
+}
+
 /**
  * Sign in the person an instance token names, the way the web sign-in does it: keyed on `sub`, the role read from
  * `app_role`, the record brought up to date every time. Null when the instance has no auth service or the subject

@@ -29,6 +29,7 @@ Call `oc_agents_list` for the roster of agents in this Project -- one line each.
 | Team membership and its role there | `team-manage` |
 | Identity (`name`, `title`, avatar) | `site_admin` update_agent; avatar via `avatar-pool` |
 | Capability profile / routing card | `agent_profile_update` -- routing only, never behaviour |
+| Its type, worker or coding agent | `permission_request` with `kind: "tools"` and `profile: "coding"` or `"worker"`, nothing else: the operator approves it on a card. Its role, memory, files and chats stay |
 | Repurpose or rebuild wholesale | `reforge-agent` |
 | Retire it | `agent-delete` |
 

@@ -283,6 +283,132 @@ describe("redacting secret-named KEY=value assignments in command output", () =>
     }
   });
 
+  it("leaves session keys, map keys, model names and script variables readable", () => {
+    for (const line of [
+      "<ChatPoolChip sessionKey={activeKey ?? null} />",
+      "    sessionKey: item.sessionKey,",
+      'key="theme-dark"',
+      'key="$1"',
+      'ENV_OVERRIDE_KEY="$bad_key"',
+      "model_key=anthropic/claude-opus-5-6",
+      "model_key=openai/gpt-4o-mini",
+      "model_key=mistral/mixtral-8x7b-instruct",
+      '{"sessionKey": "main-chat-2"}',
+    ]) {
+      expect(redactCredentialAssignments(line).text, line).toBe(line);
+    }
+  });
+
+  it("leaves the key expressions of JSX readable", () => {
+    const lines = [
+      "<li key={row.id}>{row.name}</li>",
+      '<div key={runId} className="relative">',
+      "<TableRow key={code!} onClick={go}>",
+      "<Card key={`${id}-back`} />",
+      "<Row locationKey={location.key} />",
+      "<Row locationKey={activeKey ?? null} />",
+      "<Chat sessionKey={SESSION_KEY} />",
+      "key={state}",
+    ];
+    for (const line of lines) {
+      expect(redactCredentialAssignments(line, { flush: true }).text, line).toBe(line);
+      expect(redactCredentialAssignments(`${line}\nnext\n`).text, line).toBe(`${line}\nnext\n`);
+    }
+  });
+
+  it("judges every assignment form by its name", () => {
+    const random = ["Zx9Qw7Lm", "2Kp4Rt8V"].join("");
+    for (const name of ["apiKey", "api_key", "DB_PASSWORD", "accessToken", "clientSecret"]) {
+      for (const quote of ['"', "'"]) {
+        const line = `<Row ${name}={${quote}${random}${quote}} />`;
+        expect(redactCredentialAssignments(line, { flush: true }).text, name).toBe(
+          `<Row ${name}={${quote}[REDACTED:${name}]${quote}} />`,
+        );
+      }
+    }
+    for (const line of ['<Row key={"first"} />', '<Row pageToken={"next"} />', 'credentials={"user": "sam"}']) {
+      expect(redactCredentialAssignments(line, { flush: true }).text, line).toBe(line);
+    }
+  });
+
+  it("still masks a secret in braces, and braces after a name that says credential", () => {
+    const random = ["Zx9Qw7Lm", "2Kp4Rt8V"].join("");
+    const lines = [
+      `<Row key={${random}} />`,
+      `<Row locationKey={${random}} />`,
+      `<Row key={row.id}${random} />`,
+      `key={${random}`,
+      `--key={${random}}`,
+      `?key={${random}}`,
+    ];
+    for (const line of lines) {
+      expect(redactCredentialAssignments(line, { flush: true }).text, line).not.toContain(random);
+    }
+    for (const line of [
+      "<Row apiKey={correcthorse} />", // secret-scan-ok -- fixture
+      "<Row clientSecretKey={correct.horse} />", // secret-scan-ok -- fixture
+      "--key={correct}",
+      "<Row recoveryKey={correct.horse} />", // secret-scan-ok -- fixture
+      "<Row stripeKey={correct} />", // secret-scan-ok -- fixture
+    ]) {
+      expect(redactCredentialAssignments(line, { flush: true }).text, line).toContain("[REDACTED:");
+    }
+  });
+
+  it("takes only code for a list key: not grouped codes, long capitals or text after the brace", () => {
+    const values = ["ABCD-1234-EFGH-5678", "ABCD-EFGH-IJKL-MNOP", "correct-horse-battery", "MYSECRETKEY"];
+    for (const value of values) {
+      for (const line of [`<Row key={${value}} />`, `key={${value}}`]) {
+        expect(redactCredentialAssignments(line, { flush: true }).text, line).toContain("[REDACTED:key]");
+      }
+    }
+    expect(redactCredentialAssignments("key={foo}/", { flush: true }).text).toContain("[REDACTED:key]");
+    // A slash at the end of a chunk is held back with the braces before it.
+    expect(redactCredentialAssignments("key={foo}/", { deferKnownPrefixes: [] })).toMatchObject({
+      text: "key=",
+      deferredTail: "{foo}/",
+    });
+  });
+
+  it("takes groups of capitals or of one length for a code, not for words", () => {
+    for (const groups of [
+      ["ABCD", "EFGH", "IJKL", "MNOP"],
+      ["ABCD", "1234", "EFGH", "5678", "IJKL"],
+      ["abcd", "efgh", "ijkl"],
+    ]) {
+      const value = groups.join("-");
+      for (const line of [`key=${value}`, `key="${value}"`, `sessionKey=${value}`, `model_key=${value}`]) {
+        expect(redactCredentialAssignments(line, { flush: true }).text, line).not.toContain(value);
+      }
+    }
+  });
+
+  it("still masks secret-shaped values under those names", () => {
+    for (const [name, line, secret] of [
+      ["sessionKey", "sessionKey=9f86d081884c7d65", "9f86d081884c7d65"], // secret-scan-ok -- fixture
+      ["key", 'key="x7Kq92LmPz04Rt"', "x7Kq92LmPz04Rt"], // secret-scan-ok -- fixture
+      ["key", "GET /v1?key=correct-horse", "correct-horse"], // secret-scan-ok -- fixture
+      ["model_key", "model_key=a8f3k2j9d7s6g5h4", "a8f3k2j9d7s6g5h4"], // secret-scan-ok -- fixture
+      ["key", "tool --key=correct-horse", "correct-horse"], // secret-scan-ok -- fixture
+      ["key", "/v1?a=1&amp;key=correct-horse", "correct-horse"], // secret-scan-ok -- fixture
+      ["key", 'key="correct horse battery staple"', "correct horse"], // secret-scan-ok -- fixture
+      ["key", "key=qwjxkzvbnmpl", "qwjxkzvbnmpl"], // secret-scan-ok -- fixture
+      ["sessionKey", "sessionKey=1234-6789-1357", "1234-6789-1357"], // secret-scan-ok -- fixture
+      ["sessionKey", '{"sessionKey": "12345-67890-13579"}', "12345-67890-13579"], // secret-scan-ok -- fixture
+      ["model_key", "model_key=prod-ab12cd3-ef45gh6", "ab12cd3"], // secret-scan-ok -- fixture
+      ["DB_PASSWORD", 'DB_PASSWORD="$hunter2x"', "$hunter2x"], // secret-scan-ok -- fixture
+      ["MY_KEY", "MY_KEY='$bad_key'", "$bad_key"], // secret-scan-ok -- fixture
+      ["key", "key='$bad_key'", "$bad_key"], // secret-scan-ok -- fixture
+      ["key", 'key="$my$secret"', "$my$secret"], // secret-scan-ok -- fixture
+      ["key", 'key="pass/word?secret|key"', "pass/word"], // secret-scan-ok -- fixture
+      ["sessionKey", "sessionKey='$hunter'", "$hunter"], // secret-scan-ok -- fixture
+    ] as const) {
+      const { text } = redactCredentialAssignments(line);
+      expect(text, line).not.toContain(secret);
+      expect(text, line).toContain(`[REDACTED:${name}]`);
+    }
+  });
+
   it("scans long identifier runs without '=' in linear time (no quadratic backtracking)", () => {
     const longRun = "a".repeat(65_536);
     const started = performance.now();
@@ -461,6 +587,148 @@ describe("redacting secret-named KEY=value assignments in command output", () =>
     }
   });
 
+  it("leaves narrow source-code shapes and JS object UI sentences readable", () => {
+    const lines = [
+      // Modifier-prefixed non-credential camelCase JSX props and exact self-binding
+      "tokenForms={channelForms.map((form) => form.channel)}",
+      "credentialType={modelChange.credentialType}",
+      "tokenUsage={chip.tokenUsage}",
+      "<Row credential={credential} />", // secret-scan-ok -- fixture
+      // Capitalized English sentence UI copy on non-passphrase JS/TS object properties
+      '  apiKey: "Fast answers sooner and costs twice the price.",',
+      // Strict JS/TS property expressions, types, and non-credential *Key templates
+      '  sessionKey: params.sessionKey ?? "",',
+      '  sessionKey: typeof params.sessionKey === "string" ? params.sessionKey : undefined,',
+      "  dedupeKey: `vault-access:${requestId}`,",
+      "  dedupeKey: params.dedupeKey ?? null,",
+      "  dedupeKey: (row.dedupeKey as string) ?? null,",
+      '  dedupeKey: typeof params.dedupeKey === "string" ? params.dedupeKey : null,',
+      "  persistKey: `scope:${params.id}`,",
+      "  persistKey: params.persistKey ?? null,",
+      "  credential: AccountPlanCredentialLike | undefined;",
+      "  credentials: readonly KnownCredential[],",
+      "  credential: store.profiles[id],",
+      "  credential: candidate as AuthProfileCredential,",
+      "  apiKey: ProxyUsageKey | undefined;",
+      // Narrow template interpolations on non-secret keys
+      '`runId=${runId} sessionKey=${params.sessionKey ?? "?"}`',
+      '`teammate(action="send", sessionKey=${JSON.stringify(partner.sessionKey)})`',
+    ];
+    for (const line of lines) {
+      expect(redactCredentialAssignments(line, { flush: true }).text, line).toBe(line);
+      expect(redactCredentialAssignments(`${line}\nnext\n`).text, line).toBe(`${line}\nnext\n`);
+    }
+  });
+
+  it("masks secrets in pipes, comparisons, punctuation, comments, passphrases, suffixes, templates, and braces", () => {
+    for (const [line, secret] of [
+      // Pipe-delimited quoted values stay masked
+      ['  apiKey: "sk-proj-abc123XYZ7890abcdef1234" | "backup";', "sk-proj-abc123"], // secret-scan-ok -- fixture
+      ['  token: "ghp_1234567890abcdefghijklmnopQRSTUV" | "";', "ghp_1234567890"], // secret-scan-ok -- fixture
+      ['  api_key: "AIzaSyDaGmWKa4JsXZ-HjGw7ISLn_3namBGqe30" | "none"', "AIzaSyDaGmWKa4"], // secret-scan-ok -- fixture
+      ['  password: "MyProdPassword123" | "MyStagingPassword456"', "MyProdPassword123"], // secret-scan-ok -- fixture
+      ["  secret: 'SuperSecret_9f8e7d6c5b4a' | 'notes'", "SuperSecret_9f8e7d6c5b4a"], // secret-scan-ok -- fixture
+      // Comparisons with `<` and quoted bracket indexing stay masked
+      ['  apiKey: count < 1 ? "mySecret99" : "prodKey42",', "mySecret99"], // secret-scan-ok -- fixture
+      ['  password: x < y ? "CorrectHorse" : "SecretPass99",', "CorrectHorse"], // secret-scan-ok -- fixture
+      ['  secret: a < b && "hunter2",', "hunter2"], // secret-scan-ok -- fixture
+      ['  apiKey: map["hunter2"],', "hunter2"], // secret-scan-ok -- fixture
+      // Unquoted YAML passwords with digits, punctuation, dots, pipes, or multiline openings stay masked
+      ["  password: hunter2!;", "hunter2"], // secret-scan-ok -- fixture
+      ["  password: MyPass99!Secret42;", "MyPass99"], // secret-scan-ok -- fixture
+      ["  password: Summer*2026!;", "Summer*2026"], // secret-scan-ok -- fixture
+      ["  password: Correct Horse Battery Staple!;", "Correct Horse"], // secret-scan-ok -- fixture
+      ["  password: correct.horse.battery.staple,", "correct.horse"], // secret-scan-ok -- fixture
+      ["  api_key: prod.secret99.key42,", "secret99"], // secret-scan-ok -- fixture
+      ["  password: hunter2--secret99;", "hunter2"], // secret-scan-ok -- fixture
+      ["  password: my$pass99$word!;", "pass99"], // secret-scan-ok -- fixture
+      ["  password: hunter2({", "hunter2"], // secret-scan-ok -- fixture
+      ["  password: hunter2 => {", "hunter2"], // secret-scan-ok -- fixture
+      ["  password: CorrectHorse | BatteryStaple;", "CorrectHorse"], // secret-scan-ok -- fixture
+      // Trailing/leading JS comments on YAML lines and inline JSX comments stay masked
+      ["  password: /* sk-live-1234567890abcdef */ string;", "sk-live-1234567890"], // secret-scan-ok -- fixture
+      ["  password: myVar, // fallback hunter2-prod-99", "hunter2-prod-99"], // secret-scan-ok -- fixture
+      ["  apiKey: string; // prod key sk-live-abc123def4567890", "sk-live-abc123"], // secret-scan-ok -- fixture
+      ["  password: abc, //real_secret_part_9999", "real_secret_part_9999"], // secret-scan-ok -- fixture
+      ["password={password/*sk-live-real-secret-9999*/}", "sk-live-real-secret-9999"], // secret-scan-ok -- fixture
+      ["apiKey={cfg.apiKey/*ghp_RealSecretToken123456*/}", "ghp_RealSecretToken"], // secret-scan-ok -- fixture
+      // Passphrase/numbered keys, JSON, plain YAML without comma, and short/mixed passphrases stay masked
+      ['  password1: "The quick brown fox jumps over the lazy dog.",', "quick brown fox"], // secret-scan-ok -- fixture
+      ['{"secret2": "The quick brown fox jumps over the lazy dog."}', "quick brown fox"], // secret-scan-ok -- fixture
+      ['  passcode: "The quick brown fox jumps over the lazy dog.",', "quick brown fox"], // secret-scan-ok -- fixture
+      ['  credential: "The quick brown fox jumps over the lazy dog.",', "quick brown fox"], // secret-scan-ok -- fixture
+      ['  recoveryKey: "correct in horse battery on",', "horse battery"], // secret-scan-ok -- fixture
+      ['  encryptionKey: "my secret key is at home",', "secret key"], // secret-scan-ok -- fixture
+      ['  apiKey: "The quick brown fox jumps over the lazy dog."', "quick brown fox"], // secret-scan-ok -- fixture
+      ['{"apiKey": "this is QWER-TYUI!"}', "QWER-TYUI"], // secret-scan-ok -- fixture
+      ['{"apiKey": "my key is AbcdEfghIjkl."}', "AbcdEfghIjkl"], // secret-scan-ok -- fixture
+      ['{"vaultKey": "can have not only that"}', "not only that"], // secret-scan-ok -- fixture
+      ['API_KEY="The quick brown fox jumps over the lazy dog."', "quick brown fox"], // secret-scan-ok -- fixture
+      // CamelCase suffixed assignments and JSX props stay masked
+      ["apiTokenProd=fake-secret-99", "fake-secret-99"], // secret-scan-ok -- fixture
+      ["dbPasswordPrimary=fake-secret-99", "fake-secret-99"], // secret-scan-ok -- fixture
+      ["clientSecretBackup=fake-secret-99", "fake-secret-99"], // secret-scan-ok -- fixture
+      ["oauthCredentialsJson=fake-secret-99", "fake-secret-99"], // secret-scan-ok -- fixture
+      ["tokenV2Value=fake-secret-99", "fake-secret-99"], // secret-scan-ok -- fixture
+      ["--dbPasswordProd=fake-secret-99", "fake-secret-99"], // secret-scan-ok -- fixture
+      ["https://example.test/?apiTokenProd=fake-secret-99", "fake-secret-99"], // secret-scan-ok -- fixture
+      ["<Row apiTokenProd={mySecret} />", "mySecret"], // secret-scan-ok -- fixture
+      // Ternary else-arm secrets and `?` before JSON stay masked
+      ['const v = cond ? "token" : "sk-live-real-secret-999999";', "sk-live-real-secret"], // secret-scan-ok -- fixture
+      ['Ready? "password": "SuperSecretPassword123"', "SuperSecretPassword123"], // secret-scan-ok -- fixture
+      ['GET /auth? "token": "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.sig12"', "eyJhbGciOiJIUzI1NiJ9"], // secret-scan-ok -- fixture
+      // Credential-key template literals, prefixed templates, and punctuated chunks stay masked
+      ["  apiKey: `glpat-mySecret-${id}`,", "glpat-mySecret"], // secret-scan-ok -- fixture
+      ["  apiKey: `whsec_superSecret_${id}`,", "whsec_superSecret"], // secret-scan-ok -- fixture
+      ["  token: `elrc_test_${id}`,", "elrc_test_"], // secret-scan-ok -- fixture
+      ["  password: `myPass!42@home#${x}`,", "myPass!42"], // secret-scan-ok -- fixture
+      ["  dedupeKey: `sk-live-${id}`,", "sk-live-"], // secret-scan-ok -- fixture
+      // No-space JSX operators, `data-*` secret props, and shell-default/semicolon interpolations stay masked
+      ["password={hunter2??admin99}", "hunter2"], // secret-scan-ok -- fixture
+      ["password={MyPass99=>Secret42}", "MyPass99"], // secret-scan-ok -- fixture
+      ["data-password={CorrectHorse}", "CorrectHorse"], // secret-scan-ok -- fixture
+      ["data-api-key={mySecret}", "mySecret"], // secret-scan-ok -- fixture
+      ["data-auth-token={superSecret}", "superSecret"], // secret-scan-ok -- fixture
+      ["API_KEY=${API_KEY:-my secret password}", "my secret"], // secret-scan-ok -- fixture
+      ["TOKEN=${hunter2;admin99}", "hunter2"], // secret-scan-ok -- fixture
+      // Compound unsplit secret/passphrase/key names stay masked in prose and templates
+      ['  SIDECAR__SEEDPASSWORD: "The red fox is in the yard.",', "red fox"], // secret-scan-ok -- fixture
+      ['  SIDECAR__INTERNALSECRET: "The red fox is in the yard.",', "red fox"], // secret-scan-ok -- fixture
+      ['  dbpassword: "The red fox is in the yard.",', "red fox"], // secret-scan-ok -- fixture
+      ["  dbpassword: 'The red fox is in the yard.',", "red fox"], // secret-scan-ok -- fixture
+      ['  CLIENTSECRET: "The red fox is in the yard.",', "red fox"], // secret-scan-ok -- fixture
+      ['  mypassphrase: "The red fox is in the yard.",', "red fox"], // secret-scan-ok -- fixture
+      ['  PGPASS: "The red fox is in the yard.",', "red fox"], // secret-scan-ok -- fixture
+      ['  masterkey: "The red fox is in the yard.",', "red fox"], // secret-scan-ok -- fixture
+      ['  recoverykey: "The red fox is in the yard.",', "red fox"], // secret-scan-ok -- fixture
+      ['  privatekey: "The red fox is in the yard.",', "red fox"], // secret-scan-ok -- fixture
+      ['  oauthcredential: "The red fox is in the yard.",', "red fox"], // secret-scan-ok -- fixture
+      ['  GOOGLE_API_KEY: "The red fox is in the yard.",', "red fox"], // secret-scan-ok -- fixture
+      ["  myrecoveryKey: `vault:${id}`,", "vault:"], // secret-scan-ok -- fixture
+      ["  myseedKey: `vault:${id}`,", "vault:"], // secret-scan-ok -- fixture
+      ["  myhmacKey: `vault:${id}`,", "vault:"], // secret-scan-ok -- fixture
+      ["  mycipherKey: `vault:${id}`,", "vault:"], // secret-scan-ok -- fixture
+      ["  tokenKey: `vault:${id}`,", "vault:"], // secret-scan-ok -- fixture
+      ['`x tokenKey=${params.tokenKey ?? "?"}`', "params.tokenKey"], // secret-scan-ok -- fixture
+      ['`x myrecoveryKey=${params.myrecoveryKey ?? "?"}`', "params.myrecoveryKey"], // secret-scan-ok -- fixture
+      // Space-separated bare words in JSX expressions and default/initial/override/input prop suffixes stay masked
+      ["<Input passwordDefault={CorrectHorse} />", "CorrectHorse"], // secret-scan-ok -- fixture
+      ["<Input passwordDefault={correct horse battery staple} />", "correct horse"], // secret-scan-ok -- fixture
+      ["<Input secretDefault={MySecret} />", "MySecret"], // secret-scan-ok -- fixture
+      ["<Input passwordInitial={MySecret} />", "MySecret"], // secret-scan-ok -- fixture
+      ["<Input secretOverride={MySecret} />", "MySecret"], // secret-scan-ok -- fixture
+      ["<Input passwordInput={MySecret} />", "MySecret"], // secret-scan-ok -- fixture
+      ["<Input tokenDefault={MySecret} />", "MySecret"], // secret-scan-ok -- fixture
+      ["<Input tokenForms={correct horse battery staple} />", "correct horse"], // secret-scan-ok -- fixture
+      ["<Input tokenForms={(alpha) beta} />", "alpha"], // secret-scan-ok -- fixture
+      ["<Input tokenForms={(alpha) (beta)} />", "alpha"], // secret-scan-ok -- fixture
+    ] as const) {
+      const { text } = redactCredentialAssignments(line, { flush: true });
+      expect(text, line).not.toContain(secret);
+      expect(text, line).toContain("[REDACTED:");
+    }
+  });
+
   it("handles adversarial long lines across Bearer, URL, JSON, and YAML matchers in linear time", () => {
     const inputs = [
       `https://${"a".repeat(65_536)}`,
@@ -471,6 +739,7 @@ describe("redacting secret-named KEY=value assignments in command output", () =>
       '"a":'.repeat(16_384),
       `password:${" ".repeat(65_536)}`,
       " ".repeat(65_536) + "password: val",
+      `credential: ${"a".repeat(65_536)},`,
       `a${"0".repeat(65_536)}x=val`,
     ];
     for (const input of inputs) {

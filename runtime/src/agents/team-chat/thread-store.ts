@@ -140,6 +140,15 @@ function migrate(db: DatabaseSync): void {
     );
     CREATE INDEX IF NOT EXISTS idx_team_chat_posts_target
       ON team_chat_posts(target_session_key, created_at ASC);
+    CREATE TABLE IF NOT EXISTS trusted_questions (
+      reply_id TEXT PRIMARY KEY,
+      asker_session_key TEXT NOT NULL,
+      contact_session_key TEXT NOT NULL,
+      asked_at INTEGER NOT NULL,
+      answered_at INTEGER
+    );
+    CREATE INDEX IF NOT EXISTS idx_trusted_questions_open
+      ON trusted_questions(contact_session_key, answered_at, asked_at DESC);
   `);
   const postColumns = db.prepare("PRAGMA table_info(team_chat_posts)").all() as Array<{
     name?: string;
@@ -210,6 +219,11 @@ function requireStore(): StoreState {
     throw new Error("team chat thread store unavailable");
   }
   return store;
+}
+
+/** The store's connection, for the modules beside this one that keep a table in it; undefined when it will not open. */
+export function teamChatStoreDb(): DatabaseSync | undefined {
+  return open()?.db;
 }
 
 function stmt(store: StoreState, sql: string): ReturnType<DatabaseSync["prepare"]> {

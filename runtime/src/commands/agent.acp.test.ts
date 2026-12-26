@@ -28,6 +28,7 @@ import { buildHarnessSessionRemoteAuthor, MCP_HARNESS_CHANNEL } from "../session
 import { isTypedSystemEntry, readSystemEntryType } from "../sessions/system-entry-reader.js";
 import { queueTeamChatChainForNextTurn, teamChatTurnChain } from "../sessions/team-chat-turn-chain.js";
 import { onSessionTranscriptUpdate } from "../sessions/transcript-events.js";
+import { resetShareFilesHooksForTests, setShareFilesHooks } from "../sharing/files-hooks.js";
 import { agentCommand as agentCommandUnstated } from "./agent.js";
 
 /**
@@ -593,6 +594,37 @@ describe("agentCommand ACP runtime routing", () => {
     });
   });
 
+  it("a /model with an account is the operator's alone on Claude Code, not any turn's in the operator's session", async () => {
+    await withTempHome(async (home) => {
+      const storePath = path.join(home, "sessions.json");
+      writeAcpSessionStore(storePath, "claude");
+      mockConfig(home, storePath);
+      mockAcpManager({ runTurn: vi.fn(async () => {}) });
+      const provider = harnessDefinition("claude").provider ?? "anthropic";
+      const ref = `${provider}/${curatedRowsForProvider(provider)[0]?.id ?? ""}`;
+      const answerTo = async (ownerAuthoritySource: "connection" | "session-stamp") => {
+        vi.mocked(runtime.log).mockClear();
+        await agentCommand(
+          {
+            message: `/model ${ref}@${provider}:work`,
+            sessionKey: "agent:claude:acp:test",
+            printReply: true,
+            ownerAuthoritySource,
+          },
+          runtime,
+        );
+        return vi
+          .mocked(runtime.log)
+          .mock.calls.map(([first]) => String(first))
+          .join("\n");
+      };
+      expect(await answerTo("session-stamp")).toContain("only the operator can name the account");
+      const own = await answerTo("connection");
+      expect(own).not.toBe("");
+      expect(own).not.toContain("only the operator can name the account");
+    });
+  });
+
   it("a /model without an account on a harness chat sets the harness's model", async () => {
     await withAcpSessionEnvInfo(async ({ storePath }) => {
       const runTurn = vi.fn(async () => {});
@@ -813,6 +845,46 @@ describe("agentCommand ACP runtime routing", () => {
         role: "assistant",
         content: [{ type: "text", text: "Got it; running the tests now." }],
       });
+    });
+  });
+
+  it("puts what waits in a share after the operator's message, and takes it as read when the prompt goes", async () => {
+    await withAcpSessionEnv(async () => {
+      const sent = vi.fn(async () => {});
+      setShareFilesHooks({ readHarnessTakeIn: () => ({ note: "FILES WAIT", sent }) });
+      try {
+        const runTurn = vi.fn(async (input: unknown) => {
+          const turn = input as {
+            onPromptSending?: () => Promise<void> | void;
+            onEvent?: (event: { type: string; text?: string; stopReason?: string }) => Promise<void>;
+          };
+          expect(sent).not.toHaveBeenCalled();
+          await turn.onPromptSending?.();
+          await turn.onEvent?.({ type: "text_delta", text: "ok" });
+          await turn.onEvent?.({ type: "done", stopReason: "stop" });
+        });
+        mockAcpManager({ runTurn });
+        const textOf = (call: number) => String((runTurn.mock.calls[call]?.[0] as { text?: string } | undefined)?.text);
+
+        await agentCommand({ message: "ping", sessionKey: "agent:codex:acp:test" }, runtime);
+        expect(textOf(0)).toMatch(/ping\n\nFILES WAIT$/);
+        expect(sent).toHaveBeenCalledTimes(1);
+
+        sent.mockClear();
+        await agentCommand(
+          {
+            message: "Lock granted.",
+            sessionKey: "agent:codex:acp:test",
+            inputSystemEntry: { type: "lock", text: "Lock granted.", idempotencyKey: "lock:claim-3:granted" },
+            deliver: false,
+          },
+          runtime,
+        );
+        expect(textOf(1)).not.toContain("FILES WAIT");
+        expect(sent).not.toHaveBeenCalled();
+      } finally {
+        resetShareFilesHooksForTests();
+      }
     });
   });
 
@@ -2293,5 +2365,188 @@ describe("agentCommand ACP runtime routing", () => {
         });
       },
     );
+  });
+
+  describe("Inbox reply runtime notes on coding-app turns", () => {
+    it("delivers Inbox entry context and missing/unavailable file lines as Arc's system notice while keeping the person's transcript text unchanged", async () => {
+      for (const fileLine of [
+        'The attached file "plan.pdf" is no longer there.',
+        'The attached file "secret.pdf" could not be passed on.',
+      ]) {
+        await withTempHome(async (home) => {
+          const storePath = path.join(home, "sessions.json");
+          writeAcpSessionStore(storePath, "codex");
+          mockConfig(home, storePath);
+
+          let seenPrompt = "";
+          const emitReply = createRunTurnFromTextDeltas(["Checked."]);
+          mockAcpManager({
+            runTurn: async (input: unknown) => {
+              seenPrompt = (input as { text?: string }).text ?? "";
+              await emitReply(input);
+            },
+          });
+
+          const note = `[Inbox Entry req-1]\nTitle: Approve invoice?\n\n${fileLine}`;
+          await withPinnedClock(() =>
+            agentCommand(
+              {
+                message: "Please check this",
+                sessionKey: "agent:codex:acp:test",
+                harnessReplyNote: note,
+                extraSystemPrompt: note,
+                inputProvenance: {
+                  kind: "external_user",
+                  sourceChannel: "in-app",
+                  origin: "operator",
+                },
+              },
+              runtime,
+            ),
+          );
+
+          expect(seenPrompt).toContain(
+            "[System notice from Arc (inbox-reply). Not the operator, and not your manager.]",
+          );
+          expect(seenPrompt).toContain("[Inbox Entry req-1]\nTitle: Approve invoice?");
+          expect(seenPrompt).toContain(fileLine);
+          expect(seenPrompt).toContain("Please check this");
+          expect(seenPrompt.indexOf("[Inbox Entry req-1]")).toBeLessThan(seenPrompt.indexOf("Please check this"));
+
+          expectPersistedAcpTranscript({
+            storePath,
+            userContent: "Please check this",
+            assistantText: "Checked.",
+          });
+        });
+      }
+    });
+
+    it("keeps the Inbox reply note ahead of an audio-transcript-ready system entry for long voice recordings", async () => {
+      await withTempHome(async (home) => {
+        const storePath = path.join(home, "sessions.json");
+        writeAcpSessionStore(storePath, "codex");
+        mockConfig(home, storePath);
+
+        let seenPrompt = "";
+        const emitReply = createRunTurnFromTextDeltas(["Read the transcript."]);
+        mockAcpManager({
+          runTurn: async (input: unknown) => {
+            seenPrompt = (input as { text?: string }).text ?? "";
+            await emitReply(input);
+          },
+        });
+
+        const note = '[Inbox Entry req-2]\nTitle: Long voice note\n\nThe attached file "extra.pdf" is no longer there.';
+        const attachmentManifest =
+          '<chat-attachments>[{"workspaceId":"ws-1","path":"attachments/note.webm","fileName":"note.webm","mimeType":"audio/webm","size":12000,"origin":"voice-recorder"}]</chat-attachments>';
+        await withPinnedClock(() =>
+          agentCommand(
+            {
+              message: attachmentManifest,
+              sessionKey: "agent:codex:acp:test",
+              harnessReplyNote: note,
+              inputSystemEntry: {
+                type: "audio-transcript-ready",
+                text: "Audio transcript saved at attachments/transcripts/note.txt.",
+                idempotencyKey: "long-voice-1",
+              },
+              inputProvenance: {
+                kind: "external_user",
+                sourceChannel: "in-app",
+                origin: "operator",
+              },
+            },
+            runtime,
+          ),
+        );
+
+        const marker = "[System notice from Arc (inbox-reply). Not the operator, and not your manager.]";
+        expect(seenPrompt.match(/\[System notice from Arc \(inbox-reply\)/g)).toHaveLength(1);
+        expect(seenPrompt).toContain(marker);
+        expect(seenPrompt).toContain("[Inbox Entry req-2]\nTitle: Long voice note");
+        expect(seenPrompt).toContain('The attached file "extra.pdf" is no longer there.');
+        expect(seenPrompt).toContain("Audio transcript saved at attachments/transcripts/note.txt.");
+        expect(seenPrompt.indexOf("[Inbox Entry req-2]")).toBeLessThan(
+          seenPrompt.indexOf("Audio transcript saved at attachments/transcripts/note.txt."),
+        );
+      });
+    });
+
+    it("tags a non-Inbox missing-file notice as attachment-status rather than inbox-reply", async () => {
+      await withTempHome(async (home) => {
+        const storePath = path.join(home, "sessions.json");
+        writeAcpSessionStore(storePath, "codex");
+        mockConfig(home, storePath);
+
+        let seenPrompt = "";
+        const emitReply = createRunTurnFromTextDeltas(["Noted."]);
+        mockAcpManager({
+          runTurn: async (input: unknown) => {
+            seenPrompt = (input as { text?: string }).text ?? "";
+            await emitReply(input);
+          },
+        });
+
+        await withPinnedClock(() =>
+          agentCommand(
+            {
+              message: "Check the screenshot",
+              sessionKey: "agent:codex:acp:test",
+              harnessReplyNote: 'The attached file "shot.png" is no longer there.',
+            },
+            runtime,
+          ),
+        );
+
+        expect(seenPrompt).toContain(
+          "[System notice from Arc (attachment-status). Not the operator, and not your manager.]",
+        );
+        expect(seenPrompt).not.toContain("[System notice from Arc (inbox-reply)");
+        expect(seenPrompt).toContain('The attached file "shot.png" is no longer there.');
+        expectPersistedAcpTranscript({
+          storePath,
+          userContent: "Check the screenshot",
+          assistantText: "Noted.",
+        });
+      });
+    });
+
+    it("leaves an ordinary coding-app chat turn unchanged even when extraSystemPrompt is set", async () => {
+      await withTempHome(async (home) => {
+        const storePath = path.join(home, "sessions.json");
+        writeAcpSessionStore(storePath, "codex");
+        mockConfig(home, storePath);
+
+        let seenPrompt = "";
+        const emitReply = createRunTurnFromTextDeltas(["Done."]);
+        mockAcpManager({
+          runTurn: async (input: unknown) => {
+            seenPrompt = (input as { text?: string }).text ?? "";
+            await emitReply(input);
+          },
+        });
+
+        await withPinnedClock(() =>
+          agentCommand(
+            {
+              message: "Run the build",
+              sessionKey: "agent:codex:acp:test",
+              extraSystemPrompt: "Ordinary chat system context",
+            },
+            runtime,
+          ),
+        );
+
+        expect(seenPrompt).toBe(`${FIXED_ACP_TURN_TIME_CONTEXT}\n\nRun the build`);
+        expect(seenPrompt).not.toContain("Ordinary chat system context");
+        expect(seenPrompt).not.toContain("[System notice from Arc (inbox-reply)");
+        expectPersistedAcpTranscript({
+          storePath,
+          userContent: "Run the build",
+          assistantText: "Done.",
+        });
+      });
+    });
   });
 });

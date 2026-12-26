@@ -3,7 +3,7 @@
   "type": "object",
   "additionalProperties": false,
   "properties": {
-    "logLevel": { "type": "string", "enum": ["debug", "info", "warn", "error"], "default": "info", "description": "Verbosity. Crank to debug for a noisy run without recompiling." },
+    "logLevel": { "type": "string", "enum": ["debug", "info", "warn", "error"], "default": "info", "description": "Verbosity. Crank to debug without a code change; an edit takes effect once a new build is accepted." },
     "skills": { "type": "array", "items": { "type": "string" }, "default": [], "description": "Skill names threaded into every LLM call." },
     "reasoningAgentId": { "type": "string", "default": "", "description": "Optional named reasoning agent. Leave empty for passthrough; set one only when its tools, workspace or memory are required." },
     "operatorUrgency": { "type": "string", "enum": ["low", "normal", "high"], "default": "normal", "description": "Urgency stamped on the operator notification." },

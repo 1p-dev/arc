@@ -33,6 +33,7 @@ export type ReadCronRunLogPageOptions = {
   deliveryStatus?: CronDeliveryStatus;
   deliveryStatuses?: CronDeliveryStatus[];
   query?: string;
+  transformErrorForQuery?: (error: string | undefined) => string;
   sortDir?: CronRunLogSortDir;
 };
 
@@ -468,6 +469,9 @@ function parseRunLogLine(line: string, jobId?: string): CronRunLogEntry | null {
     ) {
       entry.deliveryStatus = obj.deliveryStatus;
     }
+    if (typeof obj.modelNotice === "string") {
+      entry.modelNotice = obj.modelNotice;
+    }
     if (typeof obj.deliveryError === "string") {
       entry.deliveryError = obj.deliveryError;
     }
@@ -764,7 +768,10 @@ export async function readCronRunLogEntriesPage(
     statuses,
     deliveryStatuses,
     query,
-    queryTextForEntry: (entry) => [entry.summary ?? "", entry.error ?? "", entry.jobId].join(" "),
+    queryTextForEntry: (entry) => {
+      const errorText = opts?.transformErrorForQuery ? opts.transformErrorForQuery(entry.error) : (entry.error ?? "");
+      return [entry.summary ?? "", errorText, entry.jobId].join(" ");
+    },
   });
   const sorted =
     sortDir === "asc" ? filtered.toSorted((a, b) => a.ts - b.ts) : filtered.toSorted((a, b) => b.ts - a.ts);
@@ -873,7 +880,8 @@ export async function readCronRunLogEntriesPageAll(opts: ReadCronRunLogAllPageOp
       query,
       queryTextForEntry: (entry) => {
         const jobName = opts.jobNameById?.[entry.jobId] ?? "";
-        return [entry.summary ?? "", entry.error ?? "", entry.jobId, jobName].join(" ");
+        const errorText = opts.transformErrorForQuery ? opts.transformErrorForQuery(entry.error) : (entry.error ?? "");
+        return [entry.summary ?? "", errorText, entry.jobId, jobName].join(" ");
       },
     });
     const sorted =

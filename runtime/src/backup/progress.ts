@@ -64,11 +64,11 @@ export const PREVIEW_BLOCKER_WORDS: Record<PreviewBlockerCode, string> = {
   integrity: "A part is damaged. Download it again.",
   passphrase_required: "This backup is encrypted. Enter its passphrase.",
   wrong_passphrase: "That passphrase is wrong.",
-  too_new: "This backup is from a newer version of Player One. Update this instance first.",
-  too_old: "This backup is too old for this version of Player One.",
+  too_new: "This backup is from a newer version of Arc. Update this instance first.",
+  too_old: "This backup is too old for this version of Arc.",
   not_fresh: "A full restore needs a new, empty instance.",
   wont_fit: "This backup won't fit on this instance.",
-  check_failed: "Player One could not check that this instance can take this backup. Try again in a moment.",
+  check_failed: "Arc could not check that this instance can take this backup. Try again in a moment.",
 };
 
 /** Plain words for every move/pull refusal code, matching `ui/src/gateway/backupWords.ts`. */
@@ -82,11 +82,11 @@ export const MOVE_REFUSAL_WORDS: Record<MoveRefusal, string> = {
   no_public_address:
     "The old instance has no public address, so it can't send a move. Download the backup there instead.",
   part_too_large: "Part of this backup is too large to move. Download the backup instead.",
-  too_new: "This backup is from a newer version of Player One. Update this instance first.",
+  too_new: "This backup is from a newer version of Arc. Update this instance first.",
 };
 
 const INSTANCE_UNRESTORABLE_WORDS =
-  "This backup asks to change parts of Player One that a restore never touches, so it can't be restored whole.";
+  "This backup asks to change parts of Arc that a restore never touches, so it can't be restored whole.";
 
 const BLOCKER_PRIORITY: readonly PreviewBlockerCode[] = [
   "foreign_part",

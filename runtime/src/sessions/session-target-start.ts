@@ -44,6 +44,8 @@ export function buildHarnessSessionTargetForStart(params: {
   harness: string;
   computer?: HarnessStartComputer;
   recordedAt?: number;
+  /** The sign-in account's identity anchor now, recorded so a resume on another account is refused. */
+  expectedEmail?: string;
 }): HarnessStartTargetBuildResult {
   const normalizedHarness = params.harness.trim().toLowerCase();
   if (!isHarnessId(normalizedHarness)) {
@@ -53,9 +55,10 @@ export function buildHarnessSessionTargetForStart(params: {
     ? ({ kind: "sidekick", name: params.computer.name, nodeId: params.computer.nodeId } as const)
     : ({ kind: "gateway" } as const);
   const signIn = isMachineSignedInHarness(normalizedHarness)
-    ? params.computer?.home
-      ? { home: params.computer.home }
-      : {}
+    ? {
+        ...(params.computer?.home ? { home: params.computer.home } : {}),
+        ...(params.expectedEmail ? { expectedEmail: params.expectedEmail } : {}),
+      }
     : undefined;
   const created: SessionTargetValidationResult = createSessionTarget({
     sessionKey: params.sessionKey,

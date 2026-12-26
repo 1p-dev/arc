@@ -33,6 +33,7 @@ import { markUiCardsSessionStale } from "../../ui-cards/index.js";
 import { endWorkOfGoneChats } from "../chat-work-end.js";
 import { noticeSessionsClosed } from "../session-end-notices.js";
 import { loadSessionGroup } from "../session-utils.js";
+import { isInternalLoopbackToolCaller, isOwnerOperatorCaller } from "./agent-config-writer.js";
 import { readSessionKeyParam } from "./session-key-param.js";
 import { describePurgeUnverified } from "./trash-purge-refusal.js";
 import type { GatewayRequestHandlers } from "./types.js";
@@ -283,7 +284,11 @@ function describeTreeEdits(detail: string): string {
 export const trashHandlers: GatewayRequestHandlers = {
   // --- Global, typed Trash (chat is the first supported entity type) ---
 
-  "trash.move": async ({ params, respond }: any) => {
+  "trash.move": async ({ params, respond, client }: any) => {
+    if (client && !isOwnerOperatorCaller(client) && !isInternalLoopbackToolCaller(client)) {
+      respond(false, { error: "owner_only", message: "Only an owner connection may move chats to Trash." });
+      return;
+    }
     try {
       const lifted = liftTrashTypeFromItems(params);
       requireSupportedTrashType(lifted);
@@ -370,7 +375,11 @@ export const trashHandlers: GatewayRequestHandlers = {
     }
   },
 
-  "trash.cleanupAbsent": async ({ params, respond }: any) => {
+  "trash.cleanupAbsent": async ({ params, respond, client }: any) => {
+    if (client && !isOwnerOperatorCaller(client) && !isInternalLoopbackToolCaller(client)) {
+      respond(false, { error: "owner_only", message: "Only an owner connection may finalize absent chat cleanup." });
+      return;
+    }
     try {
       requireSupportedTrashType(params);
       const sessionKey = readTrashKey(params);
@@ -400,7 +409,11 @@ export const trashHandlers: GatewayRequestHandlers = {
     }
   },
 
-  "trash.restore": async ({ params, respond }: any) => {
+  "trash.restore": async ({ params, respond, client }: any) => {
+    if (client && !isOwnerOperatorCaller(client) && !isInternalLoopbackToolCaller(client)) {
+      respond(false, { error: "owner_only", message: "Only an owner connection may restore chats from Trash." });
+      return;
+    }
     try {
       requireSupportedTrashType(params);
       const sessionKey = readTrashKey(params);
@@ -431,7 +444,11 @@ export const trashHandlers: GatewayRequestHandlers = {
     }
   },
 
-  "trash.purge": async ({ params, respond }: any) => {
+  "trash.purge": async ({ params, respond, client }: any) => {
+    if (client && !isOwnerOperatorCaller(client) && !isInternalLoopbackToolCaller(client)) {
+      respond(false, { error: "owner_only", message: "Only an owner connection may permanently purge chats." });
+      return;
+    }
     try {
       requireSupportedTrashType(params);
       const sessionKey = readTrashKey(params);

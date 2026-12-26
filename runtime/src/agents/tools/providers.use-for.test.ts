@@ -6,8 +6,25 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-type Row = { kind: string; place: string; routable: boolean; phrase: string; canBill: boolean; proposed?: string };
-const ROWS: Record<string, { stepOpen: boolean; rows: Row[] }> = {
+type Row = {
+  kind: string;
+  place: string;
+  routable: boolean;
+  phrase: string;
+  canBill: boolean;
+  proposed?: string;
+  held?: boolean;
+};
+const ROWS: Record<string, { stepOpen: boolean; chatEndsTrial?: true; rows: Row[] }> = {
+  // On a plan, off for chat, beside the operator's free trial.
+  "anthropic:beside-trial": {
+    stepOpen: false,
+    chatEndsTrial: true,
+    rows: [
+      { kind: "chat", place: "not_routable", routable: false, phrase: "in_your_plan", canBill: false },
+      { kind: "pdf-reading", place: "not_routable", routable: false, phrase: "in_your_plan", canBill: false },
+    ],
+  },
   "typesafe:default": {
     stepOpen: true,
     rows: [
@@ -42,6 +59,33 @@ const ROWS: Record<string, { stepOpen: boolean; rows: Row[] }> = {
       },
     ],
   },
+  "anthropic:key": {
+    stepOpen: true,
+    rows: [
+      {
+        kind: "chat",
+        place: "not_routable",
+        routable: false,
+        phrase: "pay_per_use",
+        canBill: true,
+        proposed: "routable",
+      },
+    ],
+  },
+  "anthropic:waits": {
+    stepOpen: true,
+    rows: [
+      {
+        kind: "chat",
+        place: "not_routable",
+        routable: false,
+        phrase: "in_your_plan",
+        canBill: false,
+        proposed: "routable",
+        held: true,
+      },
+    ],
+  },
   "anthropic:max": {
     stepOpen: false,
     rows: [
@@ -52,6 +96,7 @@ const ROWS: Record<string, { stepOpen: boolean; rows: Row[] }> = {
 };
 
 const requests: Array<{ method: string; params: Record<string, unknown> }> = [];
+let grantRefused = false;
 
 vi.mock("../../gateway/loopback/client.js", () => ({
   withLoopbackGateway: async (fn: (client: unknown) => Promise<unknown>) =>
@@ -64,6 +109,9 @@ vi.mock("../../gateway/loopback/client.js", () => ({
             throw new Error(`unknown provider account: ${String(params.profileId)}`);
           }
           return { ok: true, profileId: params.profileId, ...answer };
+        }
+        if (method === "providers.redeemPlaceGrant" && grantRefused) {
+          throw new Error("that grant does not cover this account");
         }
         if (method === "onboard.status") {
           return { providers: [{ id: "typesafe:default", provider: "typesafe", source: "profile" }] };
@@ -106,6 +154,7 @@ const writes = () => requests.filter((request) => request.method === "providers.
 beforeEach(() => {
   requests.length = 0;
   applied.length = 0;
+  grantRefused = false;
   setRoutingDbPathForTests(":memory:");
   // Off, the default: the card is the operator's own yes, not an agent's ask for a model outside routing.
   setAgentsMayAskOutsideRouting(false);
@@ -125,6 +174,37 @@ afterEach(() => {
   setRoutingDbPathForTests(null);
 });
 
+describe("providers tool: Chat on an account that cannot bill, where it ends the free trial", () => {
+  it.each([
+    ["use_for", { action: "use_for", kinds: ["chat"] }],
+    ["set_place", { action: "set_place", kind: "chat", place: "routable" }],
+    ["set_place with the notice's grant", { action: "set_place", kind: "chat", place: "routable", grant: "g-1" }],
+  ])("%s asks on the card, and switches nothing on", async (_how, params) => {
+    const answer = (await tool().execute("call", { profileId: "anthropic:beside-trial", ...params })) as Record<
+      string,
+      unknown
+    >;
+    expect(answer).toMatchObject({ status: "ok", asked: true, billing: "In your plan" });
+    expect(String(answer.note)).toContain("free trial");
+    expect(writes()).toEqual([]);
+    expect(requests.some((request) => request.method === "providers.redeemPlaceGrant")).toBe(false);
+    expect(listPermissionRequests()[0]?.change).toMatchObject({
+      kind: "account-place",
+      routingKinds: ["chat"],
+      phrase: "in_your_plan",
+      endsTrial: true,
+    });
+  });
+
+  it("still switches another use on at once", async () => {
+    expect(await useFor({ profileId: "anthropic:beside-trial", kinds: ["pdf-reading"] })).toMatchObject({
+      status: "ok",
+      switchedOn: ["pdf-reading"],
+    });
+    expect(writes()).toHaveLength(1);
+  });
+});
+
 describe("providers tool: use_for", () => {
   it("switches a use that cannot bill on at once, as its Used for switch does, and asks nothing", async () => {
     const result = await useFor({ profileId: "anthropic:max", kinds: ["pdf-reading"] });
@@ -136,6 +216,15 @@ describe("providers tool: use_for", () => {
       },
     ]);
     expect(listPermissionRequests()).toEqual([]);
+  });
+
+  it("raises the card for a use held for the operator, also one that cannot bill, and places nothing", async () => {
+    expect(await useFor({ profileId: "anthropic:waits", kinds: ["chat"] })).toMatchObject({
+      status: "ok",
+      asked: true,
+      pending: true,
+    });
+    expect(writes()).toEqual([]);
   });
 
   it("raises the card for a paying account and places nothing before Allow, with the agents' switch off", async () => {
@@ -227,5 +316,38 @@ describe("providers tool: use_for", () => {
       kind: "account-place",
       routingKinds: ["transcription"],
     });
+  });
+});
+
+describe("providers tool: set_place with a grant that is refused", () => {
+  const setPlace = async (profileId: string) =>
+    (await tool().execute("call", {
+      action: "set_place",
+      profileId,
+      place: "routable",
+      grant: "g-123456789012345",
+    })) as Record<string, unknown>;
+
+  it("raises the use_for card while the account's last step is open, and only then", async () => {
+    grantRefused = true;
+    expect(await setPlace("anthropic:key")).toMatchObject({
+      status: "ok",
+      asked: true,
+      pending: true,
+      kinds: ["chat"],
+    });
+    expect(listPermissionRequests().map((request) => request.change)).toEqual([
+      expect.objectContaining({
+        kind: "account-place",
+        routingKinds: ["chat"],
+        profileId: "anthropic:key",
+        phrase: "pay_per_use",
+      }),
+    ]);
+    expect(writes()).toEqual([]);
+
+    resetPermissionRequestsForTests();
+    expect(await setPlace("anthropic:max")).not.toMatchObject({ status: "ok" });
+    expect(listPermissionRequests()).toEqual([]);
   });
 });

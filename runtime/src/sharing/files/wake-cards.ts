@@ -13,6 +13,8 @@
 
 import { db, type Row } from "../../a2a/store/rows.js";
 import { runPlayerOneDbWrite } from "../../player-one-db/database.js";
+import { dropOperatorJoinInTransaction, readOperatorJoin } from "../operator-join.js";
+import { runShareTransaction } from "../store.js";
 
 /** The sender key that stands for anyone in a share. */
 export const SHARE_WAKE_ANYONE = "*";
@@ -139,16 +141,25 @@ export async function recordShareArrival(params: {
   });
 }
 
-/** A turn started: everything that arrived before it is taken in. Answers the rows cleared. */
-export async function clearShareWakeCards(sessionKey: string, before: number, now: number): Promise<number> {
+/**
+ * A turn started: everything that arrived before it is taken in, but what waits from the senders in `except`, which
+ * the turn has not been told of. Answers the rows cleared.
+ */
+export async function clearShareWakeCards(
+  sessionKey: string,
+  before: number,
+  now: number,
+  except: readonly string[] = [],
+): Promise<number> {
   const result = await runPlayerOneDbWrite(() =>
     db()
       .prepare(
         `UPDATE share_chat_wake
             SET waiting_messages = 0, waiting_bytes = 0, waiting_since = NULL, bell_since = NULL, updated_at = ?
-          WHERE local_session_key = ? AND waiting_since IS NOT NULL AND COALESCE(last_arrival_at, 0) <= ?`,
+          WHERE local_session_key = ? AND waiting_since IS NOT NULL AND COALESCE(last_arrival_at, 0) <= ?
+            AND sender_instance_key NOT IN (${except.map(() => "?").join(", ")})`,
       )
-      .run(now, sessionKey, before),
+      .run(now, sessionKey, before, ...except),
   );
   return Number(result.changes ?? 0);
 }
@@ -281,17 +292,29 @@ export async function armShareJoinWakeRow(sessionKey: string, shareLocalId: stri
   });
 }
 
-/** Take the join wake if it is still armed: true exactly once. */
-export async function takeShareJoinWake(sessionKey: string, shareLocalId: string, now: number): Promise<boolean> {
-  const result = await runPlayerOneDbWrite(() =>
-    db()
+/**
+ * Take the join wake if it is still armed, and with it, in one transaction, the operator's join it may follow
+ * (`operator-join.ts`): answers exactly once, and null after that.
+ */
+export async function takeShareJoinWake(
+  sessionKey: string,
+  shareLocalId: string,
+  now: number,
+): Promise<{ operatorJoinId: string | null } | null> {
+  return await runShareTransaction((database) => {
+    const result = database
       .prepare(
         `UPDATE share_chat_wake SET join_wake_once = 0, updated_at = ?
           WHERE local_session_key = ? AND share_local_id = ? AND sender_instance_key = ? AND join_wake_once = 1`,
       )
-      .run(now, sessionKey, shareLocalId, SHARE_WAKE_ANYONE),
-  );
-  return Number(result.changes ?? 0) === 1;
+      .run(now, sessionKey, shareLocalId, SHARE_WAKE_ANYONE);
+    if (Number(result.changes ?? 0) !== 1) {
+      return null;
+    }
+    const operatorJoinId = readOperatorJoin(shareLocalId, now, database);
+    dropOperatorJoinInTransaction(database, shareLocalId);
+    return { operatorJoinId };
+  });
 }
 
 /** A share ended: none of its Always rows stands, in any chat. */

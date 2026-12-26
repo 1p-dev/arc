@@ -196,6 +196,38 @@ export function hasExplicitSessionModelPin(pin: SessionModelPin | undefined): bo
 }
 
 /**
+ * True when a session row holds a deliberate model pick (set by a person or an agent),
+ * rather than a choice made by Auto (`modelInitiatedBy === "auto"`) or a sticky fallback
+ * previously promoted onto the row (`modelPromotedFrom`).
+ * Used by sticky fallback promotion so Auto choices and promoted fallbacks can settle on
+ * a working model on durable failure, while a person's or agent's pick is never overwritten.
+ */
+export function hasPickedSessionModelPin(
+  entry:
+    | {
+        modelOverride?: string;
+        providerOverride?: string;
+        modelPromotedFrom?: string;
+        modelInitiatedBy?: string;
+      }
+    | undefined,
+): boolean {
+  if (!entry) {
+    return false;
+  }
+  if (trimmed(entry.modelPromotedFrom) !== undefined) {
+    return false;
+  }
+  if (entry.modelInitiatedBy === "auto") {
+    return false;
+  }
+  return hasExplicitSessionModelPin({
+    model: entry.modelOverride,
+    provider: entry.providerOverride,
+  });
+}
+
+/**
  * Every tier that named a model, highest first. The order, and only the order:
  * no catalogue, so this cannot refuse -- a caller that must refuse by name
  * passes a candidate to `resolveNamedModelChoice` next.

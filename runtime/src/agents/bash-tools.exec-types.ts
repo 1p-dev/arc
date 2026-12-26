@@ -3,7 +3,7 @@ import type { ExecAsk, ExecHost, ExecSecurity } from "../infra/exec-approvals.js
 import type { SafeBinProfileFixture } from "../infra/exec-safe-bin-policy.js";
 import type { NodeOutputConfig } from "./bash-tools.exec-node-output.js";
 import type { BashSandboxConfig } from "./bash-tools.shared.js";
-import type { ConfirmRequiredPayload } from "./exec-confirm/result.js";
+import type { ConfirmRequiredPayload, PermissionFileWritePayload } from "./exec-confirm/result.js";
 import type { OperatorDeviceTurn } from "./tools/policy/operator-devices.js";
 
 export type ExecToolDefaults = {
@@ -123,17 +123,7 @@ export type ExecToolDetails =
     }
   /** A confirm-class command that did not run: its facts and the agent's one-time token (`exec-confirm/result.ts`). */
   | ConfirmRequiredPayload
-  /** A plain direct write to a permission file that did not run until confirmed once (`agents/confirm/`). */
-  | {
-      status: "confirm-required";
-      class: "permission-file-write";
-      classLabel: string;
-      command: string;
-      cwd: string;
-      label: string;
-      target: string;
-      confirm: { token: string; expiresAtMs: number; expiresInSeconds: number; how: string };
-    };
+  | PermissionFileWritePayload;
 
 /**
  * What the approval asks, as the card asks it (private-repo/1p/plans/exec-approvals/

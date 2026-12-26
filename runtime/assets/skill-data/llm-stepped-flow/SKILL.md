@@ -1,6 +1,6 @@
 ---
 name: llm-stepped-flow
-description: "What an llm-stepped flow is and when to pick it: the LLM does each step but a harness forces the order and scope (the middle ground between compiled state-machine and free agent). Read after flow-select picks the llm-stepped shape; the driving contract is flowdown-executor."
+description: "What an llm-stepped flow is, a kind that needs the flow_step tool, which agents don't have by default: the LLM does each step but a harness forces the order and scope (the middle ground between compiled state-machine and free agent). What to tell an operator who has or wants one is in llm-stepped-flow-router; the driving contract is flowdown-executor."
 color: violet
 emoji: "▶️"
 vibe: Judgement at each step, but on rails — the harness declares the step, you do it, it picks the next.
@@ -19,6 +19,10 @@ The **llm-stepped** shape is the middle of the flow spectrum. The LLM does the
 work of each step (judgement, tool use), but a **harness owns control flow** and
 forces the LLM to declare and complete each step in order. It keeps alignment
 tight without compiling the flow to a fixed artifact.
+
+Don't pick this kind for a new flow: it needs `flow_step`, which agents don't have
+by default. `llm-stepped-flow-router` says what to do when the operator already has
+one or asks for one by name.
 
 ## Who owns the loop
 

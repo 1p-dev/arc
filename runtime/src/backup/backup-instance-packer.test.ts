@@ -3,6 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { REPLACED_HARNESS_SETTINGS_PREFIX } from "../agents/routing/replaced-harness-settings.js";
 import { HISTORY_READ_SERVICE_KEY_NAME } from "../gateway/api-keys-store.js";
 import { closePlayerOneDb, getPlayerOneDb, setPlayerOneDbPathForTests } from "../player-one-db/database.js";
 import {
@@ -606,6 +607,42 @@ describe("the instance packer without secrets", () => {
       expect(live.prepare("SELECT model, served_model FROM usage_events").all()).toEqual([
         { model: "player-one-ai", served_model: secretServed },
       ]);
+    } finally {
+      live.close();
+    }
+  });
+
+  it("leaves the kept copies of replaced harness settings on the installation, whether secrets are included or not", async () => {
+    const kept = "{private-damaged-settings";
+    const routingPath = path.join(state, "routing.db");
+    fs.rmSync(routingPath, { force: true });
+    const seed = new DatabaseSync(routingPath);
+    seed.exec("CREATE TABLE routing_settings (key TEXT PRIMARY KEY, value_json TEXT NOT NULL)");
+    const put = seed.prepare("INSERT INTO routing_settings (key, value_json) VALUES (?, ?)");
+    put.run("harnessPool:claude", '{"accounts":[],"poolId":"studio"}');
+    put.run(`${REPLACED_HARNESS_SETTINGS_PREFIX}claude:1800000000000`, kept);
+    seed.close();
+
+    for (const includeSecrets of [true, false]) {
+      const packed = await pack(includeSecrets);
+      const dbEntry = packed.bundle.databases.find((database) => database.path === "routing.db")!;
+      const bytes = packed.entries.get(dbEntry.archivePath)!;
+      expect(bytes.toString("latin1")).not.toContain(kept);
+      const copy = path.join(root, `exported-routing-${includeSecrets ? "with" : "without"}.db`);
+      fs.writeFileSync(copy, bytes);
+      const check = new DatabaseSync(copy, { readOnly: true });
+      try {
+        expect(check.prepare("SELECT key FROM routing_settings").all()).toEqual([{ key: "harnessPool:claude" }]);
+      } finally {
+        check.close();
+      }
+    }
+
+    const live = new DatabaseSync(routingPath, { readOnly: true });
+    try {
+      expect(
+        live.prepare("SELECT value_json FROM routing_settings WHERE key LIKE 'harnessPoolReplaced:%'").all(),
+      ).toEqual([{ value_json: kept }]);
     } finally {
       live.close();
     }

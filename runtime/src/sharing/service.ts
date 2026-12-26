@@ -24,6 +24,7 @@ import { shareFilesHooks, type ShareFilesRpcAnswer } from "./files-hooks.js";
 import { askToJoinShare } from "./join.js";
 import { deriveShareLink, parseShareLink } from "./link.js";
 import { closeOwnedShare, leaveMemberShare, removeOwnedShareMember, rotateOwnedShareLink } from "./membership.js";
+import { isOperatorsOwnAct } from "./operator-join.js";
 import { applyOwnedShareUpdate, classifyOwnedShareUpdate } from "./owner-update.js";
 import { addOwnedShareDocuments, createOwnedShare } from "./owner.js";
 import { shareSelfProfile } from "./self-profile.js";
@@ -46,7 +47,10 @@ function actor(authority: ShareAuthority): "agent" | "operator" {
 
 /** The link, for a person or an approved card; absent otherwise or when it cannot be shown. */
 function linkFor(share: ShareRecord, authority: ShareAuthority): string | null {
-  if (authority.kind === "agent" || (authority.kind === "operator" && !authority.connection.personDriven)) {
+  if (
+    authority.kind === "agent" ||
+    (authority.kind === "operator" && (!authority.connection.personDriven || authority.connection.owner === false))
+  ) {
     return null;
   }
   const derived = deriveShareLink(share, authority, resolveA2aExpectedOrigin());
@@ -289,6 +293,7 @@ export async function askToJoin(
     askedFromSessionKey: params.sessionKey ?? null,
     claimedSender: params.claimedSender?.trim() ? params.claimedSender.trim().slice(0, 120) : null,
     profile: shareSelfProfile(),
+    byOperator: isOperatorsOwnAct(authority),
     now,
   });
 }

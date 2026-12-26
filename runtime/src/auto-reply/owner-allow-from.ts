@@ -62,6 +62,9 @@ export function ownerEntriesForChannel(params: {
   configuredChannels: readonly string[];
   channelOf?: (prefix: string) => string | null | undefined;
 }): string[] {
+  // A channel that says who a sender is only by their own word (email, IRC) never carries owner authority (D-1211,
+  // `channels/operator/inbound-authority.ts`): neither a prefixed entry nor a lone channel's unprefixed one names an
+  // owner there.
   if (params.providerId && !channelCanAnswerAsOperator(params.providerId)) {
     return [];
   }

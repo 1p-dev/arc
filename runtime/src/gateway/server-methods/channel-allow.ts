@@ -1,9 +1,14 @@
 /**
  * Who may message a channel's bot, as a page shows it: the senders approved through pairing, with a
- * name where one was recorded, and Remove. The allow-list is the pairing store's; config's own
- * `allowFrom` lists are settings and stay where they are.
+ * name where one was recorded, and Remove. On an account whose DM policy is `allowlist` the pairing
+ * store is not read for messages (`mergeDmAllowFromSources`), so the list is the account's own
+ * `allowFrom` instead, each entry marked `fromSettings`: a setting, which Remove here does not change.
+ * A `*` in that list lets everybody in, so the answer says `anyone` rather than listing it as a sender.
  */
+import { resolveChannelDefaultAccountId } from "../../channels/plugins/helpers.js";
+import { getChannelPlugin } from "../../channels/plugins/index.js";
 import { resolvePairingChannel } from "../../channels/plugins/pairing.js";
+import { loadConfig } from "../../config/config.js";
 import {
   readChannelAllowFromLabels,
   readChannelAllowFromStore,
@@ -34,6 +39,31 @@ function channelOf(params: unknown, respond: RespondFn): ReturnType<typeof resol
   }
 }
 
+/** The senders an `allowlist` account takes, from its settings; undefined for any other policy, or when it cannot be read. */
+function settingsAllowlist(
+  channel: ReturnType<typeof resolvePairingChannel>,
+  accountId: string | undefined,
+): { ids: string[]; anyone: boolean } | undefined {
+  try {
+    const plugin = getChannelPlugin(channel);
+    if (!plugin?.security?.resolveDmPolicy) {
+      return undefined;
+    }
+    const cfg = loadConfig();
+    const id = accountId ?? resolveChannelDefaultAccountId({ plugin, cfg });
+    const dm = plugin.security.resolveDmPolicy({ cfg, accountId: id, account: plugin.config.resolveAccount(cfg, id) });
+    if (dm?.policy !== "allowlist") {
+      return undefined;
+    }
+    const listed = (dm.allowFrom ?? []).map((entry) => String(entry).trim()).filter(Boolean);
+    // As the channel compares them: `tg:111` in the settings is sender 111, the id a name is kept under.
+    const ids = listed.filter((entry) => entry !== "*").map((entry) => dm.normalizeEntry?.(entry) ?? entry);
+    return { ids: [...new Set(ids.filter(Boolean))], anyone: listed.includes("*") };
+  } catch {
+    return undefined;
+  }
+}
+
 export const channelAllowHandlers: GatewayRequestHandlers = {
   "channel.allow.list": async ({ params, respond }) => {
     const channel = channelOf(params, respond);
@@ -42,12 +72,18 @@ export const channelAllowHandlers: GatewayRequestHandlers = {
     }
     const accountId = text(params.accountId);
     try {
-      const ids = await readChannelAllowFromStore(channel, process.env, accountId);
+      const fromSettings = settingsAllowlist(channel, accountId);
+      const ids = fromSettings?.ids ?? (await readChannelAllowFromStore(channel, process.env, accountId));
       const labels = await readChannelAllowFromLabels(channel, process.env, accountId);
       respond(true, {
         channel,
         ...(accountId ? { accountId } : {}),
-        entries: ids.map((id) => ({ id, ...(labels[id] ? { label: labels[id] } : {}) })),
+        ...(fromSettings?.anyone ? { anyone: true } : {}),
+        entries: ids.map((id) => ({
+          id,
+          ...(labels[id] ? { label: labels[id] } : {}),
+          ...(fromSettings ? { fromSettings: true } : {}),
+        })),
       });
     } catch (error) {
       respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, formatForLog(error)));

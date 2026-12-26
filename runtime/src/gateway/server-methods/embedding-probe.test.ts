@@ -1,4 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { setModelIgnored, setModelSwitch } from "../../agents/routing/store.js";
+import { bundledCatalogue } from "../../catalog/catalogue-holder.js";
+import { placeKindRows } from "../../test-utils/kind-lists.js";
 import { embeddingProbeHandlers } from "./embedding-probe.js";
 
 const mocks = vi.hoisted(() => ({
@@ -90,6 +93,27 @@ describe("embedding.probe", () => {
     }
     expect(await invoke({ provider: "openai", model: "x".repeat(201) })).toMatchObject({ ok: false });
     expect(mocks.probeEmbeddingModel).not.toHaveBeenCalled();
+  });
+
+  it("refuses a model turned off for Memory search under an id it is sent as, and tests one that is only ignored", async () => {
+    const superseded = bundledCatalogue().providers.find((entry) => entry.id === "google")?.kinds?.embedding
+      ?.superseded;
+    const [older, current] = Object.entries(superseded ?? {})[0] ?? [];
+    if (!older || !current) {
+      throw new Error("the real catalogue supersedes no Gemini embedding model");
+    }
+    await placeKindRows({});
+    setModelSwitch("embedding", `gemini/${current}`, "off");
+    for (const model of [current, older]) {
+      expect(await invoke({ provider: "google", model })).toMatchObject({ ok: false });
+    }
+    expect(mocks.probeEmbeddingModel).not.toHaveBeenCalled();
+
+    setModelSwitch("embedding", `gemini/${current}`, null);
+    setModelIgnored(`google/${current}`, true);
+    mocks.probeEmbeddingModel.mockResolvedValue({ ok: true });
+    expect(await invoke({ provider: "google", model: current })).toMatchObject({ ok: true });
+    setModelIgnored(`google/${current}`, false);
   });
 
   it("redacts a secret out of an unexpected failure", async () => {

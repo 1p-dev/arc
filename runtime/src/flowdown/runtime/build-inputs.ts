@@ -42,7 +42,7 @@ import { computeFlowSourceHash, createFlowBuild } from "../builds/registry.js";
 import { type FlowShape } from "../lib/types.js";
 import { computeReachableFunctions, extractPrimaryFunctionName } from "./build-security.js";
 import { isPlainObject } from "./build-shared.js";
-import { readContainedFlowFileSync, writeContainedFlowFileAtomicSync } from "./flow-dir-tree.js";
+import { readContainedFlowFileForEditSync, writeContainedFlowFileAtomicSync } from "./flow-dir-tree.js";
 
 export function resolvePersistedAcceptanceSmokeCases(params: {
   compileReport: unknown;
@@ -221,12 +221,13 @@ export function appendReviewAmendment(flowDir: string, note: string, keys: strin
   const date = new Date().toISOString().slice(0, 10);
   const line = `- ${date}: (config patch — ${keys.join(", ")}) ${note}\n`;
   try {
-    const body = readContainedFlowFileSync(root, reviewPath);
+    const body = readContainedFlowFileForEditSync(root, reviewPath);
     if (body !== null) {
       const header = "## Amendments (authoritative — honour over/with FLOW.md)";
       if (body.includes(header)) {
         // Insert right after the Amendments header so newest config notes sit with the others.
-        const updated = body.replace(header, `${header}\n${line.trimEnd()}`);
+        // A function, because `replace` expands `$'`, `$&` and `$$` in a replacement string.
+        const updated = body.replace(header, () => `${header}\n${line.trimEnd()}`);
         writeContainedFlowFileAtomicSync(root, reviewPath, updated);
       } else {
         writeContainedFlowFileAtomicSync(root, reviewPath, `${body.trimEnd()}\n\n${header}\n${line}`);

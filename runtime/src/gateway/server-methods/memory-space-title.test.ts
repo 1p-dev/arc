@@ -25,12 +25,15 @@ vi.mock("../../infra/domain-events/publishers.js", async (importOriginal) => ({
 const { MemorySpaceRefusal } = await import("../../memory-space-registry/refusal.js");
 const { memorySpaceTitleHandlers } = await import("./memory-space-title.js");
 
-function client(id: string): GatewayClient {
-  return { connect: { client: { id, version: "1", platform: "test", mode: "ui" } } } as GatewayClient;
+function client(id: string, scopes: string[], mode = "ui"): GatewayClient {
+  return {
+    connect: { role: "operator", scopes, client: { id, version: "1", platform: "test", mode } },
+  } as GatewayClient;
 }
-const operatorUi = client("player-one-control-ui");
+const operatorUi = client("player-one-control-ui", ["operator.admin", "operator.write"]);
+const writeOnlyDevice = client("player-one-control-ui", ["operator.write"]);
 // An agent's tools reach the gateway over the loopback, as the runtime's own backend client.
-const agentTool = client("gateway-client");
+const agentTool = client("gateway-client", ["operator.admin", "operator.write"], "backend");
 
 async function call(params: Record<string, unknown>, who: GatewayClient = operatorUi) {
   const respond = vi.fn();
@@ -94,6 +97,13 @@ describe("memory_spaces.set_title", () => {
     await call({ space: "r", title: "X", actor: 'main] title set to "pwned"' }, agentTool);
 
     expect(mocks.setMemorySpaceTitle.mock.calls.map(([input]) => input.actor)).toEqual(["main", "agent", "agent"]);
+  });
+
+  it("refuses a non-owner write-only device before anything is renamed", async () => {
+    const [ok, payload] = await call({ space: "registry-1", title: "Hijacked" }, writeOnlyDevice);
+    expect(ok).toBe(false);
+    expect(payload).toMatchObject({ error: "owner_only" });
+    expect(mocks.setMemorySpaceTitle).not.toHaveBeenCalled();
   });
 
   it("refuses a call without a title, before anything is renamed", async () => {

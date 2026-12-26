@@ -16,6 +16,9 @@ const { resolveAgentIdFromSessionKey, resolveAgentMainSessionKey, resolveMainSes
   await import("../config/sessions/main-session.js");
 const { resolveStorePath } = await import("../config/sessions/paths.js");
 const { loadSessionStore, saveSessionStore } = await import("../config/sessions/store.js");
+const { SessionStore } = await import("../config/sessions/session-store.js");
+const { closeSessionsDb, setSessionsDbPathForTests } = await import("../config/sessions/sessions-db.js");
+const { requireNodeSqlite } = await import("../infra/node-sqlite.js");
 
 describe("runBootOnce", () => {
   type BootWorkspaceOptions = {
@@ -259,4 +262,69 @@ describe("runBootOnce", () => {
       expectMainSessionRestored({ storePath, sessionKey });
     });
   });
+
+  it("returns failed and leaves a damaged main session row corrupt without running or deleting it", async () => {
+    await withBootWorkspace({ bootContent: "health check" }, async (workspaceDir) => {
+      const tempRoot = await fs.mkdtemp(path.join(os.tmpdir(), "boot-damaged-"));
+      const dbPath = path.join(tempRoot, "sessions.db");
+      setSessionsDbPathForTests(dbPath);
+      try {
+        const cfg = { session: { store: path.join(tempRoot, "agents", "{agentId}", "sessions", "sessions.json") } };
+        const { sessionKey, storePath } = resolveMainStore(cfg);
+        await saveSessionStore(storePath, {
+          [sessionKey]: { sessionId: "main-damaged-id", updatedAt: Date.now() },
+        });
+        closeSessionsDb();
+        const { DatabaseSync } = requireNodeSqlite();
+        const db = new DatabaseSync(dbPath);
+        db.prepare("UPDATE sessions SET data_json = '[]' WHERE session_key = ?").run(sessionKey);
+        db.close();
+
+        const outcome = await runBootOnce({ cfg, deps: makeDeps(), workspaceDir });
+        expect(outcome.status).toBe("failed");
+        expect(agentCommand).not.toHaveBeenCalled();
+        expect(SessionStore.getStrict(storePath, sessionKey).state).toBe("corrupt");
+      } finally {
+        closeSessionsDb();
+        setSessionsDbPathForTests(null);
+        await fs.rm(tempRoot, { recursive: true, force: true });
+      }
+    });
+  });
+
+  it.each(["main", "agent:main:MAIN"])(
+    "runs boot and restores the healthy main session even beside a damaged %s leftover",
+    async (leftoverKey) => {
+      await withBootWorkspace({ bootContent: "health check" }, async (workspaceDir) => {
+        const tempRoot = await fs.mkdtemp(path.join(os.tmpdir(), "boot-healthy-leftover-"));
+        const dbPath = path.join(tempRoot, "sessions.db");
+        setSessionsDbPathForTests(dbPath);
+        try {
+          const cfg = { session: { store: path.join(tempRoot, "agents", "{agentId}", "sessions", "sessions.json") } };
+          const { sessionKey, storePath } = resolveMainStore(cfg);
+          const originalId = "main-healthy-id";
+          await saveSessionStore(storePath, {
+            [sessionKey]: { sessionId: originalId, updatedAt: Date.now() },
+          });
+          closeSessionsDb();
+          const { DatabaseSync } = requireNodeSqlite();
+          const db = new DatabaseSync(dbPath);
+          db.prepare(
+            "INSERT OR REPLACE INTO sessions (agent_id, session_key, updated_at, data_json) VALUES ('main', ?, 1, '[]')",
+          ).run(leftoverKey);
+          db.close();
+
+          mockAgentUpdatesMainSession(storePath, sessionKey);
+          const outcome = await runBootOnce({ cfg, deps: makeDeps(), workspaceDir });
+          expect(outcome).toEqual({ status: "ran" });
+          expect(agentCommand).toHaveBeenCalledTimes(1);
+          expectMainSessionRestored({ storePath, sessionKey, expectedSessionId: originalId });
+        } finally {
+          closeSessionsDb();
+          setSessionsDbPathForTests(null);
+          await fs.rm(tempRoot, { recursive: true, force: true });
+        }
+      });
+    },
+  );
 });

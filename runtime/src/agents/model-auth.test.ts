@@ -3,6 +3,8 @@ import { streamSimpleOpenAICompletions } from "@earendil-works/pi-ai/compat";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import openaiPlugin from "../../extensions/openai/index.js";
 import { useBundledProviderPlugins } from "../../test/helpers/bundled-provider-plugins.js";
+import * as manifestRegistry from "../plugins/manifest-registry.js";
+import "../plugins/providers.js";
 import { withFetchPreconnect } from "../test-utils/fetch-mock.js";
 import type { AuthProfileStore } from "./auth-profiles.js";
 import { CUSTOM_LOCAL_AUTH_MARKER } from "./model-auth-markers.js";
@@ -209,6 +211,26 @@ describe("Amazon Bedrock auth", () => {
     expect(
       hasStaticProviderAuth({ provider: "amazon-bedrock", cfg: { models: { bedrockDiscovery: { enabled: true } } } }),
     ).toBe(true);
+  });
+
+  it("never pays with the host's credentials while the extension list can't be read", async () => {
+    const provider = "amazon-bedrock";
+    const cfg = { models: { bedrockDiscovery: { enabled: true } } };
+    expect(hasStaticProviderAuth({ provider, cfg })).toBe(true);
+    const unreadable = vi.spyOn(manifestRegistry, "loadPluginManifestRegistry").mockImplementation(() => {
+      throw new Error("manifest read failure");
+    });
+    // The check above cached the list it could read.
+    manifestRegistry.clearPluginManifestRegistryCache();
+    try {
+      expect(hasStaticProviderAuth({ provider, cfg })).toBe(false);
+      expect(resolveModelAuthMode(provider, cfg, emptyStore)).toBe("unknown");
+      await expect(hasAvailableAuthForProvider({ provider, cfg, store: emptyStore })).resolves.toBe(false);
+      await expect(resolveApiKeyForProvider({ provider, cfg, store: emptyStore })).rejects.toThrow();
+    } finally {
+      unreadable.mockRestore();
+      manifestRegistry.clearPluginManifestRegistryCache();
+    }
   });
 
   it("turns host credentials off when the operator disabled Bedrock", () => {

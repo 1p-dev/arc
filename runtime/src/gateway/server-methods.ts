@@ -2,6 +2,7 @@ import { createPinsHandlers } from "../agents/pins/pins-rpc.js";
 import { promptConfigHandlers } from "../agents/prompt-config/rpc.js";
 import { agentManagementHandlers } from "../agents/registry/management-rpc.js";
 import { skillsRpcHandlers } from "../agents/skills/rpc.js";
+import { hostedSiteFolder } from "../agents/tools/host-site.js";
 import { agentUsageHandlers } from "../agents/usage/rpc.js";
 import { getAppCredentialStore } from "../apps/app-credential.js";
 import { createAppSessionHandlers } from "../apps/app-session-rpc.js";
@@ -23,19 +24,26 @@ import { getPanelsService } from "../panels/service.js";
 import { withPluginRuntimeGatewayRequestScope } from "../plugins/runtime/gateway-request-scope.js";
 import { createArcApprovalHandlers } from "../sessions/arc-approval-rpc.js";
 import { createArcMoveHandlers } from "../sessions/arc-move-rpc.js";
+import { CHAT_SETTINGS_DAMAGED_REASON } from "../sessions/damaged-chat.js";
+import { shortenOwnerFailureIn } from "../sessions/owner-failure-text.js";
+import { isUnkeptPickRefusal } from "../sessions/picked-model-refused.js";
 import { createSharesHandlers } from "../sharing/rpc.js";
 import { createTeamsHandlers } from "../teams/rpc.js";
 import { uiCardsHandlers } from "../ui-cards/index.js";
 import { isChatUiClient } from "../utils/message-channel.js";
+import { answerFailedHandlers } from "./answer-failed/press.js";
 import { appProjectLookup } from "./app-project-lookup.js";
 import { filteringRespond } from "./app-result-filters.js";
 import { buildChatRequestFailureMessage, persistChatRequestFailureInSessionLane } from "./chat-request-failure.js";
+import { isChatStartRefused } from "./chat-start-refusal.js";
 import { formatControlPlaneActor, resolveControlPlaneActor } from "./control-plane-audit.js";
 import { consumeControlPlaneWriteBudget, CONTROL_PLANE_WRITE_RATE_LIMIT } from "./control-plane-rate-limit.js";
+import { damagedRowErrorRefusal } from "./damaged-chat-refusal.js";
 import { getInlineUserTurnRejection } from "./inline-user-turn-limit.js";
 import { authorizeLocalRuntimeGatewayCapabilityMethod } from "./local-runtime-capability.js";
 import { projectScopeOf } from "./method-project-scope.js";
 import { ADMIN_SCOPE, authorizeOperatorScopesForMethod, formatMissingScopeError } from "./method-scopes.js";
+import { isOwnerVisibilityClient } from "./owner-failure-visibility.js";
 import { platformCallerReadRefusal } from "./platform-caller-session.js";
 import { platformCallerParamsRefusal } from "./platform-caller.js";
 import { ErrorCodes, errorShape } from "./protocol/index.js";
@@ -112,6 +120,7 @@ import { providerHealthHandlers } from "./server-methods/provider-health.js";
 import { providerAccountUseHandlers } from "./server-methods/providers-account-use.js";
 import { providerAgentUseHandlers } from "./server-methods/providers-agent-use.js";
 import { providerBillingHandlers } from "./server-methods/providers-billing.js";
+import { providerLimitResetHandlers } from "./server-methods/providers-limit-reset.js";
 import { providerPlacesHandlers } from "./server-methods/providers-places.js";
 import { providersRetargetHandlers } from "./server-methods/providers-retarget.js";
 import { providersHandlers } from "./server-methods/providers.js";
@@ -158,6 +167,7 @@ import { workspaceHandlers } from "./server-methods/workspace.js";
 
 const CONTROL_PLANE_WRITE_METHODS = new Set(["config.apply", "config.patch", "config.delivery.unpin", "update.run"]);
 const UNSHADOWABLE_CORE_METHODS = new Set([
+  "chat.answerFailed",
   "chat.deleteMessage",
   "chat.fork",
   "chat.history.page",
@@ -254,7 +264,10 @@ export const coreGatewayHandlers: GatewayRequestHandlers = {
   // UI cards (private-repo/1p/plans/ui-cards/, seam S6): the two read RPCs.
   ...uiCardsHandlers,
   // Panels (private-repo/1p/plans/panels/): a chat's tabs, read and changed by the person.
-  ...createPanelsHandlers({ service: getPanelsService }),
+  ...createPanelsHandlers({
+    service: getPanelsService,
+    siteFolder: (address, workspace) => hostedSiteFolder(address, workspace),
+  }),
   // Arc apps (private-repo/1p/plans/panels/ phase 4): the registry, project apps and the operator's placements.
   ...createAppsHandlers({ service: getAppsService }),
   // An Arc app opened as its own client (apps/app-session-rpc.ts): the operator's page mints and renews its credential.
@@ -277,6 +290,7 @@ export const coreGatewayHandlers: GatewayRequestHandlers = {
   ...chatHistoryPageHandlers,
   ...inboxHandlers,
   ...chatMutationHandlers,
+  ...answerFailedHandlers,
   ...chatReportsHandlers,
   ...chatCompactHandlers,
   ...sessionsCompactionHandlers,
@@ -316,6 +330,7 @@ export const coreGatewayHandlers: GatewayRequestHandlers = {
   ...providerPlacesHandlers,
   ...providerAgentUseHandlers,
   ...providerAccountUseHandlers,
+  ...providerLimitResetHandlers,
   ...providersRetargetHandlers,
   ...providerBillingHandlers,
   ...providerHealthHandlers,
@@ -378,7 +393,11 @@ export const coreGatewayHandlers: GatewayRequestHandlers = {
 export async function handleGatewayRequest(
   opts: GatewayRequestOptions & { extraHandlers?: GatewayRequestHandlers },
 ): Promise<void> {
-  const { respond: respondRaw, client, isWebchatConnect, context } = opts;
+  const { client, isWebchatConnect, context } = opts;
+  // A model failure's full reason, wherever it was kept as text, is answered to the owner alone.
+  const respondRaw: typeof opts.respond = isOwnerVisibilityClient(client)
+    ? opts.respond
+    : (...answer) => opts.respond(...shortenOwnerFailureIn(answer));
   const auditRevealRefusalIfNeeded = async (code: string): Promise<void> => {
     if (opts.req.method !== "backup.export.revealCode") {
       return;
@@ -551,6 +570,19 @@ export async function handleGatewayRequest(
     if (refusalDetails?.reason === "no_return_channel") {
       return undefined;
     }
+    // Nor one refused because the chat's stored settings are damaged: a record of it would need a row of its own there.
+    if (refusalDetails?.reason === CHAT_SETTINGS_DAMAGED_REASON) {
+      return undefined;
+    }
+    // Nor a press its card refused: the card says why, and a row of it would read to the agent as the answer.
+    if (requestParams.uiResponse !== undefined && typeof refusalDetails?.uiId === "string") {
+      return undefined;
+    }
+    // Nor one refused for what was picked with it: it goes back to the composer with the reason
+    // (`sessions/picked-model-refused.ts`).
+    if (isUnkeptPickRefusal(refusalDetails?.reason)) {
+      return undefined;
+    }
     const sessionKey = requestParams.sessionKey;
     const message = requestParams.message;
     const idempotencyKey = requestParams.idempotencyKey;
@@ -578,6 +610,7 @@ export async function handleGatewayRequest(
           clientMessageId: idempotencyKey,
           provenance: { kind: "external_user", sourceChannel: "webchat" },
           rawError,
+          ...(isChatStartRefused(refusalDetails) ? { startRefused: true as const } : {}),
         });
         persisted = result.ok;
         if (!result.ok) {
@@ -637,6 +670,11 @@ export async function handleGatewayRequest(
   } catch (handlerError) {
     if (deferredInitialFailure) {
       await deferredInitialFailure;
+      return;
+    }
+    const damagedRowRefusal = requestAccepted ? undefined : damagedRowErrorRefusal(handlerError);
+    if (damagedRowRefusal) {
+      respond(false, undefined, damagedRowRefusal);
       return;
     }
     if (!requestAccepted) {

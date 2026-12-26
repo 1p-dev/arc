@@ -22,10 +22,17 @@ import { textFromUnknown } from "../shared/unknown-text.js";
 import { apiKeyModelRefusal, resolveProxyCallerPolicy } from "./harness-pool/api-key-policy.js";
 import { proxyRequestTurnUseContext } from "./harness-pool/key-turn-context.js";
 import { qualifyHarnessModel } from "./harness-pool/model-id.js";
+import { poolStopError, withReadersRefusal } from "./harness-pool/no-account-why.js";
 import { openHarnessPool, type HarnessPool } from "./harness-pool/pool.js";
 import { resolveHarnessRequestModel } from "./harness-pool/request-model.js";
 import { servedFromHarnessList } from "./harness-pool/translated.js";
 import { sendJson, setSseHeaders } from "./http-common.js";
+import {
+  chatToolCall,
+  customCallAsFunction,
+  customToolChoiceAsFunction,
+  customToolsAsFunctions,
+} from "./protocol-proxy-custom-tools.js";
 import { parseProtocolProxyModel } from "./protocol-proxy-endpoints.js";
 import { proxyErrorFromAssistantMessage, readProxyStreamFailure } from "./protocol-proxy-failure.js";
 import { listProtocolProxyModels, runProtocolProxyModel, type ProtocolProxyModel } from "./protocol-proxy-inference.js";
@@ -110,6 +117,11 @@ type ParsedRequest = {
   promptCacheKey?: string;
   /** Request features accepted and left out, to be named on the response. */
   dropped: DroppedResponsesFeatures;
+};
+
+type ParsedChatRequest = ParsedRequest & {
+  /** The tools the caller declared as `custom`, whose calls go back to it as custom calls. */
+  customNames: ReadonlySet<string>;
 };
 
 function parseTools(value: unknown): Tool[] | undefined {
@@ -315,7 +327,8 @@ function chatMessagesToContext(params: { messages: unknown; model: Model<Api>; t
         if (!Array.isArray(raw.tool_calls)) {
           throw new ProtocolRequestError(400, `messages[${index}].tool_calls must be an array.`);
         }
-        for (const [toolIndex, rawCall] of raw.tool_calls.entries()) {
+        for (const [toolIndex, sentCall] of raw.tool_calls.entries()) {
+          const rawCall = customCallAsFunction(sentCall, `messages[${index}].tool_calls[${toolIndex}]`);
           if (!isObject(rawCall) || !isObject(rawCall.function)) {
             throw new ProtocolRequestError(400, `messages[${index}].tool_calls[${toolIndex}] is invalid.`);
           }
@@ -510,7 +523,7 @@ function parseReasoningEffort(value: unknown): "low" | "medium" | "high" | undef
   throw new ProtocolRequestError(400, "Unsupported reasoning effort.");
 }
 
-function parseChatRequest(body: unknown, resolved: ProtocolProxyModel): ParsedRequest {
+function parseChatRequest(body: unknown, resolved: ProtocolProxyModel): ParsedChatRequest {
   if (!isObject(body)) {
     throw new ProtocolRequestError(400, "Request body must be a JSON object.");
   }
@@ -520,7 +533,8 @@ function parseChatRequest(body: unknown, resolved: ProtocolProxyModel): ParsedRe
   if (body.store === true) {
     throw new ProtocolRequestError(400, "Stored completions are not supported.");
   }
-  const tools = parseTools(body.tools);
+  const { tools: functionTools, customNames } = customToolsAsFunctions(body.tools);
+  const tools = parseTools(functionTools);
   return {
     requestedModel: requiredString(body.model, "model"),
     context: chatMessagesToContext({ messages: body.messages, model: resolved.model, tools }),
@@ -530,9 +544,10 @@ function parseChatRequest(body: unknown, resolved: ProtocolProxyModel): ParsedRe
       optionalPositiveInteger(body.max_tokens, "max_tokens"),
     temperature: optionalFiniteNumber(body.temperature, "temperature"),
     reasoningEffort: parseReasoningEffort(body.reasoning_effort),
-    toolChoice: parseToolChoice(body.tool_choice),
+    toolChoice: parseToolChoice(customToolChoiceAsFunction(body.tool_choice)),
     promptCacheKey: parsePromptCacheKey(body.prompt_cache_key),
     dropped: new Set(),
+    customNames,
   };
 }
 
@@ -749,8 +764,11 @@ export async function handleProtocolProxyChatRequest(
     assertRequestOpen(abort.signal);
     // A harness's key names its model as on the Responses route: a bare id is read in its harness's pool, and one the
     // endpoint does not serve is served as its session's model (`harness-pool/request-model.ts`).
-    const policy = resolveProxyCallerPolicy({ apiKeyId: opts.apiKey?.id, cfg: opts.cfg });
+    const policy = resolveProxyCallerPolicy({ apiKeyId: opts.apiKey?.id, cfg: opts.cfg, modelRequest: true });
     const caller = policy.caller;
+    if (policy.unreadable && policy.poolStop && caller) {
+      throw poolStopError({ stop: policy.poolStop, wire: "openai", caller, ...(opts.cfg ? { cfg: opts.cfg } : {}) });
+    }
     if (policy.unreadable) {
       throw new ProtocolRequestError(
         503,
@@ -771,12 +789,17 @@ export async function handleProtocolProxyChatRequest(
     if (policy.inferenceBlockReason) {
       throw new ProtocolRequestError(503, policy.inferenceBlockReason);
     }
+    if (policy.poolStop && caller) {
+      throw poolStopError({ stop: policy.poolStop, wire: "openai", caller, ...(opts.cfg ? { cfg: opts.cfg } : {}) });
+    }
     const callerPoolId = policy.poolId;
     resolved = await resolveHarnessRequestModel({
       request: body,
       caller,
       keyId: opts.apiKey?.id,
       cfg: opts.cfg,
+      wire: "openai",
+      ...(policy.effectivePool ? { effectivePool: policy.effectivePool } : {}),
       resolve: async (request) =>
         await resolveRequestModel(request, opts.cfg, undefined, {
           harness: caller?.harness !== undefined,
@@ -792,6 +815,8 @@ export async function handleProtocolProxyChatRequest(
       apiKeyId: opts.apiKey?.id,
       cfg: opts.cfg,
       ...(caller ? { caller } : {}),
+      wire: "openai",
+      ...(policy.effectivePool ? { effectivePool: policy.effectivePool } : {}),
       request: { headers: req.headers, body },
       onPool: (chosen) => {
         servingPool = chosen;
@@ -855,14 +880,7 @@ export async function handleProtocolProxyChatRequest(
               content: text || (toolCalls.length > 0 ? null : ""),
               ...(toolCalls.length > 0
                 ? {
-                    tool_calls: toolCalls.map((call) => ({
-                      id: call.id,
-                      type: "function",
-                      function: {
-                        name: call.name,
-                        arguments: JSON.stringify(call.arguments),
-                      },
-                    })),
+                    tool_calls: toolCalls.map((call) => chatToolCall(call, parsed.customNames)),
                   }
                 : {}),
             },
@@ -907,26 +925,8 @@ export async function handleProtocolProxyChatRequest(
       if (event.type === "text_delta" && event.delta) {
         writeChunk([{ index: 0, delta: { content: event.delta }, finish_reason: null }]);
       } else if (event.type === "toolcall_end") {
-        const call = event.toolCall;
-        writeChunk([
-          {
-            index: 0,
-            delta: {
-              tool_calls: [
-                {
-                  index: toolCallIndex++,
-                  id: call.id,
-                  type: "function",
-                  function: {
-                    name: call.name,
-                    arguments: JSON.stringify(call.arguments),
-                  },
-                },
-              ],
-            },
-            finish_reason: null,
-          },
-        ]);
+        const call = chatToolCall(event.toolCall, parsed.customNames);
+        writeChunk([{ index: 0, delta: { tool_calls: [{ index: toolCallIndex++, ...call }] }, finish_reason: null }]);
       } else if (event.type === "done") {
         recorded = true;
         recordProxyCall({
@@ -986,7 +986,9 @@ export async function handleProtocolProxyChatRequest(
     // Whatever the exit, the upstream call ends with this handler.
     abort.abort();
     if (error instanceof ProtocolRequestError) {
-      sendProtocolError(res, error.status, error.message);
+      sendProtocolError(res, error.status, error.message, {
+        retryAfterHeader: providerFailureRetryAfterHeader(error),
+      });
       return;
     }
     if (stalled) {
@@ -1096,8 +1098,11 @@ export async function handleProtocolProxyResponsesRequest(
     assertRequestOpen(abort.signal);
     // A harness's key may name its model as the harness knows it, with no provider: it is read in the harness's pool
     // (`harness-pool/model-id.ts`). Any other key's model is taken exactly as sent.
-    const policy = resolveProxyCallerPolicy({ apiKeyId: opts.apiKey?.id, cfg: opts.cfg });
+    const policy = resolveProxyCallerPolicy({ apiKeyId: opts.apiKey?.id, cfg: opts.cfg, modelRequest: true });
     const caller = policy.caller;
+    if (policy.unreadable && policy.poolStop && caller) {
+      throw poolStopError({ stop: policy.poolStop, wire: "openai", caller, ...(opts.cfg ? { cfg: opts.cfg } : {}) });
+    }
     if (policy.unreadable) {
       throw new ProtocolRequestError(
         503,
@@ -1121,15 +1126,26 @@ export async function handleProtocolProxyResponsesRequest(
       throw new ProtocolRequestError(503, policy.inferenceBlockReason);
     }
     const session = isObject(body) ? scopedResponsesSession(body, opts.apiKey) : undefined;
-    const pool = requested
-      ? openHarnessPool({
+    const openPool = (provider: string, modelId: string, only?: { asksOnly: true }) =>
+      withReadersRefusal({ caller, ...(opts.cfg ? { cfg: opts.cfg } : {}) }, () =>
+        openHarnessPool({
+          ...only,
           apiKeyId: opts.apiKey?.id,
-          provider: requested.provider,
+          provider,
+          modelId,
           cfg: opts.cfg,
           ...(caller ? { caller } : {}),
+          ...(policy.effectivePool ? { effectivePool: policy.effectivePool } : {}),
           request: { headers: req.headers, body },
-        })
+        }),
+      );
+    // Opened before the stop below: a chat whose own account is gone from the pool has a refusal of its own.
+    let pool = requested
+      ? openPool(requested.provider, requested.model, policy.poolStop ? { asksOnly: true } : undefined)
       : undefined;
+    if (policy.poolStop && caller) {
+      throw poolStopError({ stop: policy.poolStop, wire: "openai", caller, ...(opts.cfg ? { cfg: opts.cfg } : {}) });
+    }
     const rawKeeps = pool?.caller
       ? pool.walkOptions.preferredProfile
       : pinnedProfileFor(pinKey(requested?.provider, session));
@@ -1143,6 +1159,8 @@ export async function handleProtocolProxyResponsesRequest(
       caller,
       keyId: opts.apiKey?.id,
       cfg: opts.cfg,
+      wire: "openai",
+      ...(policy.effectivePool ? { effectivePool: policy.effectivePool } : {}),
       resolve: async (request) =>
         await resolveRequestModel(request, opts.cfg, keeps, {
           harness: caller?.harness !== undefined,
@@ -1152,6 +1170,10 @@ export async function handleProtocolProxyResponsesRequest(
         }),
     });
     assertRequestOpen(abort.signal);
+    if (caller && requested && resolved.model.id !== requested.model) {
+      // Another model serves in place of the one named: the pool is judged for the one that is sent.
+      pool = openPool(resolved.model.provider, resolved.model.id);
+    }
     // A provider whose upstream speaks this wire itself says so, and the request goes upstream as the caller wrote it.
     // A hook that cannot be resolved or answered is no hook: the request is translated, as it was before there were any.
     let forward: ProviderResponsesForward | undefined;
@@ -1196,6 +1218,8 @@ export async function handleProtocolProxyResponsesRequest(
       apiKeyId: opts.apiKey?.id,
       cfg: opts.cfg,
       ...(caller ? { caller } : {}),
+      wire: "openai",
+      ...(policy.effectivePool ? { effectivePool: policy.effectivePool } : {}),
       request: { headers: req.headers, body },
       ...(pool && requested?.provider === resolved.model.provider ? { pool } : {}),
       onPool: (chosen) => {
@@ -1475,7 +1499,9 @@ export async function handleProtocolProxyResponsesRequest(
     // Whatever the exit, the upstream call ends with this handler.
     abort.abort();
     if (error instanceof ProtocolRequestError) {
-      sendProtocolError(res, error.status, error.message);
+      sendProtocolError(res, error.status, error.message, {
+        retryAfterHeader: providerFailureRetryAfterHeader(error),
+      });
       return;
     }
     if (stalled) {

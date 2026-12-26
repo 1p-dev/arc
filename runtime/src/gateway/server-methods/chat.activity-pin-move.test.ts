@@ -1,5 +1,12 @@
+import path from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { recheckAuthSingleStoreEnabled } from "../../agents/auth-profiles/paths.js";
+import { clearRuntimeAuthProfileStoreSnapshots, saveAuthProfileStore } from "../../agents/auth-profiles/store.js";
+import { reconcilePendingRouterDrops } from "../../agents/routing/removed-accounts.js";
+import { closeRoutingStore, setRoutingDbPathForTests } from "../../agents/routing/store.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
+import { buildUnlistedAccountFallback } from "../../sessions/pin-drop-notice.js";
+import { withStateDirEnv } from "../../test-helpers/state-dir-env.js";
 import type { GatewayRequestContext } from "./types.js";
 
 // Opening a chat moves its pin: the page reads the chat's pin through the
@@ -212,5 +219,54 @@ describe("opening a chat brings its pin up to date", () => {
     expect(state.stored[supersededKey].modelOverride).toBe("claude-opus-4-8");
     expect(state.stored[apiPinSessionKey].providerOverride).toBe("openai");
     expect(state.updates).toBe(0);
+  });
+
+  it("shows a pick whose account its router may have deleted, with what the chat was told, and writes nothing", async () => {
+    await withStateDirEnv("pin-move-waiting-", async ({ stateDir }) => {
+      vi.stubEnv("PLAYER_ONE_AUTH_SINGLE_STORE", "1");
+      recheckAuthSingleStoreEnabled();
+      clearRuntimeAuthProfileStoreSnapshots();
+      setRoutingDbPathForTests(path.join(stateDir, "routing.db"));
+      try {
+        saveAuthProfileStore({
+          version: 1,
+          profiles: { "anthropic:other": { type: "api_key", provider: "anthropic", key: "k" } }, // secret-scan-ok: fixture
+        });
+        const picked = "anthropic:via:cliproxy:a1";
+        reconcilePendingRouterDrops({
+          connectionProfileId: "cliproxy:default",
+          liveProfileIds: new Set(),
+          listedIdentities: new Set(),
+          newlyMissing: [{ profileId: picked, identityHash: "identity of a1" }],
+        });
+        const key = "agent:main:aa:waiting-pick";
+        const told = buildUnlistedAccountFallback({
+          pinned: { provider: "anthropic", model: "claude-opus-5-5" },
+          route: { provider: "openai", model: "gpt-5.5" },
+        });
+        state.stored[key] = {
+          ...pinned("anthropic", "claude-opus-5-5"),
+          authProfileOverride: picked,
+          authProfileOverrideSource: "user",
+          temporaryFallback: told,
+        };
+
+        const opened = await resolveChatActivitySnapshot(key, context());
+        expect(opened).toMatchObject({
+          providerOverride: "anthropic",
+          modelOverride: "claude-opus-5-5",
+          temporaryFallback: told,
+        });
+        expect(opened).not.toHaveProperty("repinNotice");
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        expect(state.updates).toBe(0);
+      } finally {
+        closeRoutingStore();
+        setRoutingDbPathForTests(null);
+        clearRuntimeAuthProfileStoreSnapshots();
+        vi.unstubAllEnvs();
+        recheckAuthSingleStoreEnabled();
+      }
+    });
   });
 });

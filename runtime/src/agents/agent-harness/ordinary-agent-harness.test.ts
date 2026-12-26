@@ -530,17 +530,20 @@ describe("Commit 5: ordinary agents on Claude Code or Codex on the gateway", () 
     setSessionProjectId(chat2, project.id);
 
     const initialized: Array<{ sessionKey: string; agent: string; cwd?: string }> = [];
+    const firstStart = vi.fn();
     const stampedOwner: string[] = [];
     const open1 = await openHarnessAgentChat(
       { cfg, sessionKey: chat1, readEntry: () => undefined, byPerson: true },
       {
         initialize: async (p) => {
+          firstStart(p);
           initialized.push({ sessionKey: p.sessionKey, agent: p.agent, cwd: p.cwd });
         },
         models: makeChatModels("claude", ["anthropic/claude-opus-4-6"]),
         stampOperatorOrigin: async (p) => {
           stampedOwner.push(p.sessionKey);
         },
+        appendNotice: async () => ({ ok: true }),
         store,
       },
     );
@@ -550,6 +553,15 @@ describe("Commit 5: ordinary agents on Claude Code or Codex on the gateway", () 
     }
     expect(initialized).toHaveLength(1);
     expect(initialized[0]).toMatchObject({ sessionKey: chat1, agent: "claude" });
+    // The rule chose the model, not the person who opened the chat.
+    expect(firstStart).toHaveBeenCalledWith(
+      expect.objectContaining({
+        model: "anthropic/claude-opus-4-6",
+        pinModel: true,
+        modelInitiatedBy: "rule",
+        modelRule: { ruleId: "rule-proj-claude", when: [{ provider: "project", value: project.id }] },
+      }),
+    );
     expect(stampedOwner).toEqual([chat1]);
 
     // Second start for same (agent, harness) does not repeat the one-time warning.
@@ -611,6 +623,7 @@ describe("Commit 5: ordinary agents on Claude Code or Codex on the gateway", () 
     const openWren = await openHarnessAgentChat(
       { cfg, sessionKey: wrenChat, readEntry: () => undefined, byPerson: true },
       {
+        appendNotice: async () => ({ ok: true }),
         initialize: async () => {},
         models: makeChatModels("claude", ["anthropic/claude-opus-4-6"]),
         stampOperatorOrigin: async () => {},

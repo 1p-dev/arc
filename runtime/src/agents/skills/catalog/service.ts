@@ -175,7 +175,9 @@ export class SkillCatalog {
   /** Scan one registered source now. Returns true when its content changed. */
   async refreshSource(key: string): Promise<boolean> {
     const state = this.sources.get(key);
-    if (!state) return false;
+    if (!state) {
+      return false;
+    }
     const liveRoot = await statSourceRoot(state.rootDir);
     let scan: SourceScan;
     try {
@@ -190,7 +192,9 @@ export class SkillCatalog {
       throw err;
     }
     this.markChecked(state, liveRoot, Date.now());
-    if (scan.signature === state.signature) return false;
+    if (scan.signature === state.signature) {
+      return false;
+    }
     this.applyScan(state, scan);
     this.reindex();
     this.opts.onChange?.([sourceIdOf(state)]);
@@ -220,7 +224,9 @@ export class SkillCatalog {
       }
     }
     this.reindex();
-    if (changed.length > 0) this.opts.onChange?.(changed);
+    if (changed.length > 0) {
+      this.opts.onChange?.(changed);
+    }
   }
 
   /**
@@ -305,7 +311,9 @@ export class SkillCatalog {
    */
   guideFor(tool: string, ctx: ResolveContext = {}): CatalogEntry | null {
     const declared = this.guidesByTool.get(tool);
-    if (!declared) return null;
+    if (!declared) {
+      return null;
+    }
     const live = declared.filter((entry) => this.resolve(entry.name, ctx) === entry);
     return pickWinner(live, ctx);
   }
@@ -313,7 +321,9 @@ export class SkillCatalog {
   /** All entries (for search-index builds and parity diffs). */
   allEntries(): CatalogEntry[] {
     const out: CatalogEntry[] = [];
-    for (const list of this.byName.values()) out.push(...list);
+    for (const list of this.byName.values()) {
+      out.push(...list);
+    }
     return out;
   }
 
@@ -328,9 +338,13 @@ export class SkillCatalog {
       const projectKeyPrefix = `project:${winner.source.projectId}:`;
       const homes: NoteHome[] = [];
       for (const state of this.sources.values()) {
-        if (!state.key.startsWith(projectKeyPrefix)) continue;
+        if (!state.key.startsWith(projectKeyPrefix)) {
+          continue;
+        }
         const home = state.noteHomes.get(name);
-        if (home) homes.push(home);
+        if (home) {
+          homes.push(home);
+        }
       }
       return homes;
     }
@@ -338,11 +352,15 @@ export class SkillCatalog {
     if (ctx.agentId) {
       const ws = this.sources.get(`workspace:${ctx.agentId}`);
       const home = ws?.noteHomes.get(name);
-      if (home) homes.push(home);
+      if (home) {
+        homes.push(home);
+      }
     }
     const custom = this.sources.get("custom");
     const shared = custom?.noteHomes.get(name);
-    if (shared) homes.push(shared);
+    if (shared) {
+      homes.push(shared);
+    }
     return homes;
   }
 
@@ -350,7 +368,9 @@ export class SkillCatalog {
 
   async saveSnapshot(): Promise<void> {
     const p = this.opts.snapshotPath;
-    if (!p) return;
+    if (!p) {
+      return;
+    }
     const file: CatalogSnapshotFile = { version: 1, savedAtMs: Date.now(), sources: {} };
     for (const s of this.sources.values()) {
       file.sources[s.key] = {
@@ -380,7 +400,9 @@ export class SkillCatalog {
       try {
         const raw = await fsp.readFile(this.opts.snapshotPath, "utf8");
         const parsed = JSON.parse(raw) as CatalogSnapshotFile;
-        if (parsed && parsed.version === 1 && parsed.sources) snap = parsed;
+        if (parsed && parsed.version === 1 && parsed.sources) {
+          snap = parsed;
+        }
       } catch {
         snap = null; // fail-open: absent or corrupt snapshot means full build
       }
@@ -497,15 +519,23 @@ export class SkillCatalog {
     for (const state of this.sources.values()) {
       for (const entry of state.entries) {
         const list = this.byName.get(entry.name);
-        if (list) list.push(entry);
-        else this.byName.set(entry.name, [entry]);
+        if (list) {
+          list.push(entry);
+        } else {
+          this.byName.set(entry.name, [entry]);
+        }
         // A substring test first: only the few skills that may declare links
         // have their metadata parsed.
-        if (!mayDeclareLinks(entry.frontmatter)) continue;
+        if (!mayDeclareLinks(entry.frontmatter)) {
+          continue;
+        }
         for (const tool of readSkillLinksFromFrontmatter(entry.frontmatter).guides) {
           const guides = this.guidesByTool.get(tool);
-          if (guides) guides.push(entry);
-          else this.guidesByTool.set(tool, [entry]);
+          if (guides) {
+            guides.push(entry);
+          } else {
+            this.guidesByTool.set(tool, [entry]);
+          }
         }
       }
     }

@@ -7,6 +7,7 @@ import { isOptionalAddonPresent, loadOptionalAddonPlugin } from "../../../test/h
 import type { PlayerOneConfig } from "../../config/config.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
 import type { ProviderUsageSnapshot } from "../../infra/provider-usage.types.js";
+import { resolveRunFastMode } from "../pi-embedded-runner/run/chat-fast-mode.js";
 import {
   clearVirtualAccountAdaptersForTests,
   registerVirtualAccountAdapter,
@@ -233,6 +234,78 @@ describe("settleSessionAccount keeps a placed account until it cannot serve", ()
       expect(row.authProfileOverride).not.toBe("anthropic:d2");
     },
   );
+
+  it("records the move off a plan at its limit onto a key, so the chat's fast mode doesn't follow it there", () => {
+    const accounts = {
+      version: 1,
+      profiles: {
+        "openai:plan": { type: "api_key", provider: "openai", key: "test-plan" }, // secret-scan-ok: inert fixture
+        "openai:key": { type: "api_key", provider: "openai", key: "test-key" }, // secret-scan-ok: inert fixture
+      },
+      order: { openai: ["openai:plan", "openai:key"] },
+      usageStats: { "openai:plan": { usageCooldownUntil: NOW + HOUR } },
+      accountPlace: { "openai:plan": "routable", "openai:key": "routable" },
+    } as unknown as AuthProfileStore;
+    const row = placedRow({ authProfileOverride: "openai:plan", fastMode: true, fastModeCostShown: true });
+    expect(settleSessionAccount({ entry: row, store: accounts, provider: "openai", now: NOW, deps: deps() })).toBe(
+      "openai:key",
+    );
+    expect(row.authProfileMove).toEqual({ from: "openai:plan", to: "openai:key", at: NOW, cause: "limit" });
+    const asked = (from: "subscription" | "api") =>
+      resolveRunFastMode({
+        chatFastMode: true,
+        row,
+        onHandedModel: true,
+        handedAccount: "openai:key",
+        startedOn: "openai:key",
+        account: "openai:key",
+        kindOf: (id) => (id === "openai:plan" ? from : "api"),
+      });
+    expect(asked("subscription")).toBeUndefined();
+    expect(asked("api")).toBe(true);
+  });
+
+  it("remembers the plan when the key it moved to gives way to another key", () => {
+    const profiles = Object.fromEntries(
+      ["openai:plan", "openai:key", "openai:key2"].map((id) => [
+        id,
+        { type: "api_key", provider: "openai", key: `test-${id}` }, // secret-scan-ok: inert fixture
+      ]),
+    );
+    const accounts = (...atLimit: string[]) =>
+      ({
+        version: 1,
+        profiles,
+        order: { openai: Object.keys(profiles) },
+        usageStats: Object.fromEntries(atLimit.map((id) => [id, { usageCooldownUntil: NOW + HOUR }])),
+        accountPlace: Object.fromEntries(Object.keys(profiles).map((id) => [id, "routable"])),
+      }) as unknown as AuthProfileStore;
+    const row = placedRow({
+      authProfileOverride: "openai:key",
+      authProfileMove: { from: "openai:plan", to: "openai:key", at: 1, cause: "limit" },
+      fastMode: true,
+      fastModeCostShown: true,
+    });
+    const store = accounts("openai:plan", "openai:key");
+    expect(settleSessionAccount({ entry: row, store, provider: "openai", now: NOW, deps: deps() })).toBe("openai:key2");
+    expect(
+      resolveRunFastMode({
+        chatFastMode: true,
+        row,
+        onHandedModel: true,
+        handedAccount: "openai:key2",
+        startedOn: "openai:key2",
+        account: "openai:key2",
+        kindOf: (id) => (id === "openai:plan" ? "subscription" : "api"),
+      }),
+    ).toBeUndefined();
+  });
+
+  it("writes no move for a session placed for the first time", () => {
+    const row = entry();
+    settleSessionAccount({ entry: row, store: store(), provider: "anthropic", now: NOW, deps: deps() });
+    expect(row.authProfileMove).toBeUndefined();
+  });
 
   it("keeps an account named on purpose even at a limit", () => {
     const row = placedRow({ authProfileOverrideSource: "user" });

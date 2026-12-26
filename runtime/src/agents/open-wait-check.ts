@@ -24,7 +24,8 @@ import type { PendingReason } from "./session-pending-work.js";
  * session's list: the session was asked and did not settle it. Both are once
  * per task, not per entry: a session that answers with another entry that
  * still names nothing goes up, not round again. A named entry is quiet while
- * what it names is open. Leads handle their own business, so
+ * what it names is open and its one wake (`wait-ended:<entryId>`) is unused.
+ * Leads handle their own business, so
  * the operator's chat hears only of a lead that did not (Frank, 1 Dec 2026).
  *
  * Pure decisions and words here; the reads and the turns are in
@@ -39,6 +40,8 @@ export type StaleWhy =
   | "ended"
   /** Its time has passed. */
   | "passed"
+  /** Its one wake has been used, and the task still waits on the same entry. */
+  | "woken"
   /** It names what is not there: no such task, endpoint, question, session, or a lock it neither holds nor waits for. */
   | "missing"
   /** A report wait older than `REPORT_WAIT_MS`: the report may never come. */
@@ -163,6 +166,7 @@ const STALE_WORDS: Record<StaleWhy, (wait: JournalWait | null) => string> = {
   unnamed: () => "it names nothing that will wake you",
   ended: (wait) => `what it waits on (${wait ? describeWait(wait) : "?"}) has ended`,
   passed: (wait) => `the time it waits for (${wait?.ref ?? "?"}) has passed`,
+  woken: (wait) => `the one wake for what it waits on (${wait ? describeWait(wait) : "?"}) has been used`,
   missing: (wait) => `what it waits on (${wait ? describeWait(wait) : "?"}) is not there`,
   stale: (wait) => `the report it waits for (${wait?.ref ?? "?"}) has not come in a day`,
 };
@@ -197,7 +201,7 @@ export function buildOpenWaitEscalationText(params: {
   const label = params.label?.trim();
   const name = label ? `${quoteSessionName(label)} (${params.sessionKey})` : params.sessionKey;
   return [
-    `The session ${name}, below you, has open work that nothing will wake it for. Player One asked it at ${new Date(params.toldAt).toISOString()} to name what it waits on or close each task, and its next run ended with these still open:`,
+    `The session ${name}, below you, has open work that nothing will wake it for. Arc asked it at ${new Date(params.toldAt).toISOString()} to name what it waits on or close each task, and its next run ended with these still open:`,
     waitLines(params.waits),
     "Nudge it with exactly what is open, or record why it may wait. You are told once per task; this notice comes from the runtime, not from a person.",
   ].join("\n");

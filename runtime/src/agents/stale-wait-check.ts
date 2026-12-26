@@ -40,7 +40,7 @@ export type StaleWaitSessionState = {
   canonicalKey: string;
   row: Pick<
     SessionEntry,
-    "reportsTo" | "spawnedBy" | "parentSessionKey" | "rootSessionKey" | "role" | "label" | "haltedAt"
+    "reportsTo" | "spawnedBy" | "parentSessionKey" | "rootSessionKey" | "role" | "label" | "haltedAt" | "acp"
   >;
   trashed: boolean;
 };

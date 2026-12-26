@@ -7,12 +7,18 @@
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
+import { uncheckedKeyMetadata } from "../../canon/account-key-check.js";
 import type { GatewayClient } from "./types.js";
 
 const place = vi.hoisted(() => ({
   placeAccountForKind: vi.fn(async (_params: unknown) => ({ found: true, clearedAllowed: [] as string[] })),
   clearAccountPlace: vi.fn(async () => true),
-  confirmAccountPlaces: vi.fn(async (_params: unknown) => ({ found: true, closed: true, places: {} })),
+  confirmAccountPlaces: vi.fn(async (_params: unknown) => ({
+    found: true,
+    closed: true,
+    places: {},
+    clearedAllowed: [],
+  })),
 }));
 const storeRef = vi.hoisted(() => ({ store: undefined as unknown as AuthProfileStore }));
 
@@ -22,12 +28,13 @@ vi.mock("../../agents/auth-profiles/store.js", async (importOriginal) => ({
   ensureAuthProfileStore: () => storeRef.store,
 }));
 vi.mock("../../agents/providers/events.js", () => ({ emitCatalogChanged: vi.fn() }));
-vi.mock("./kind-positions.js", () => ({
+vi.mock("./kind-positions.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./kind-positions.js")>()),
   currentProviderOrders: vi.fn(async () => new Map()),
-  forgetProviderOrders: vi.fn(),
-  providerPosition: vi.fn(() => undefined),
 }));
 
+const { currentProviderOrders } = await import("./kind-positions.js");
+const { connectedUsesNote } = await import("../../agents/tools/providers-used-for.js");
 const { providerPlacesHandlers } = await import("./providers-places.js");
 
 function client(id: string, displayName?: string): GatewayClient {
@@ -90,11 +97,42 @@ describe("providers.usedFor", () => {
     expect(rows.find((row) => row.kind === "chat")).toMatchObject({ proposed: "not_routable" });
   });
 
+  it("says when the account's key was linked without a check, and nothing where that isn't known", async () => {
+    expect((await call("providers.usedFor", { profileId: "openai:key" }, operatorUi))[1]).not.toHaveProperty(
+      "keyUnchecked",
+    );
+    storeRef.store.profiles["openai:key"] = {
+      type: "api_key",
+      provider: "openai",
+      key: "sk-o", // secret-scan-ok
+      metadata: uncheckedKeyMetadata(),
+    };
+    expect((await call("providers.usedFor", { profileId: "openai:key" }, operatorUi))[1]).toMatchObject({
+      keyUnchecked: true,
+    });
+  });
+
   it("answers a sign-in's rows as in your plan, on at once", async () => {
     const [, result] = await call("providers.usedFor", { profileId: "openai-codex:me" }, agentTool);
     const rows = (result as { rows: Array<{ phrase: string; routable: boolean }> }).rows;
     expect(rows.length).toBeGreaterThan(0);
     expect(rows.every((row) => row.phrase === "in_your_plan" && row.routable)).toBe(true);
+  });
+
+  it("marks a use that is on while the operator's switches leave the provider out of the automatic list", async () => {
+    const rowsOf = async (switchedOff: string[]) => {
+      vi.mocked(currentProviderOrders).mockResolvedValueOnce(
+        new Map([["pdf-reading", { automatic: ["anthropic"], switchedOff }]]),
+      );
+      const [, result] = await call("providers.usedFor", { profileId: "openai-codex:me" }, operatorUi);
+      return (result as { rows: Array<{ kind: string; phrase: string; routable: boolean; modelsOff?: true }> }).rows;
+    };
+    expect((await rowsOf([])).some((row) => row.modelsOff)).toBe(false);
+    const rows = await rowsOf(["openai-codex"]);
+    // Only the kind whose list was read, and only this account's own provider.
+    expect(rows.filter((row) => row.modelsOff).map((row) => row.kind)).toEqual(["pdf-reading"]);
+    const note = connectedUsesNote({ profileId: "openai-codex:me", stepOpen: false, rows: rows as never });
+    expect(note).toContain("Switched on, but its models for it are not used automatically");
   });
 
   it("refuses an account that does not exist", async () => {

@@ -63,7 +63,7 @@ import { normalizeProviderIdForAuth } from "../provider-id.js";
 import { getKnownProvider, isUserAddressProvider } from "../providers/known-providers.js";
 import { getVirtualAccountAdapter, type VirtualAccountVia } from "../providers/virtual-account-adapter.js";
 import { evaluateStoredCredentialEligibility } from "./credential-state.js";
-import { retiredProviderNotice } from "./extension-ready.js";
+import { keyNeverUsedReason, retiredProviderNotice } from "./extension-ready.js";
 import { parseMachineSignInCredential } from "./machine-sign-in-credential.js";
 import type { LastSignInAttempt } from "./oauth-connect-last-attempt.js";
 import { accountOwnerBillingView } from "./owner-billing-read.js";
@@ -623,6 +623,8 @@ export type ProviderInfo = {
   missingExtensionHint?: string;
   /** True when the provider itself has been retired (not merely uninstalled), so the UI does not advise reinstalling. */
   extensionRetired?: true;
+  /** True on an API key its provider never uses: no extension would make it serve, so the UI advises none. */
+  keyNeverUsed?: true;
   /** Header status tile rendering mode derived from the active provider extension manifest. */
   headerChipMode?: ProviderHeaderChipMode;
   /** Display name, logo token, and service family derived from the active provider extension manifest. */
@@ -1160,7 +1162,12 @@ function resolveRowExtensionMetadata(
   manifestSnapshot: ActiveProviderManifestSnapshot,
 ): Pick<
   ProviderInfo,
-  "extensionStatus" | "missingExtensionHint" | "extensionRetired" | "headerChipMode" | "providerDisplay"
+  | "extensionStatus"
+  | "missingExtensionHint"
+  | "extensionRetired"
+  | "keyNeverUsed"
+  | "headerChipMode"
+  | "providerDisplay"
 > {
   const normalized = normalizeProviderIdForAuth(row.canonicalProvider ?? row.provider);
   const facts = manifestSnapshot.providers.get(normalized);
@@ -1175,6 +1182,7 @@ function resolveRowExtensionMetadata(
         }
       : undefined;
 
+  const keyUnused = row.source === "profile" && row.type === "api_key" ? keyNeverUsedReason(normalized) : undefined;
   let extensionStatus: ProviderExtensionStatus = "installed";
   let missingExtensionHint: string | undefined;
 
@@ -1228,7 +1236,9 @@ function resolveRowExtensionMetadata(
       } else if (isKnownCatalogOrPluginProvider(normalized)) {
         if (!checkInstalled(normalized)) {
           extensionStatus = "extension_not_installed";
-          missingExtensionHint = missingHintForProvider(normalized, { label: displayName });
+          missingExtensionHint = keyUnused
+            ? `${keyUnused}.`
+            : missingHintForProvider(normalized, { label: displayName });
         }
       }
     } else if (
@@ -1272,6 +1282,7 @@ function resolveRowExtensionMetadata(
     extensionStatus,
     ...(missingExtensionHint ? { missingExtensionHint } : {}),
     ...(extensionRetired ? { extensionRetired: true as const } : {}),
+    ...(extensionStatus === "extension_not_installed" && keyUnused ? { keyNeverUsed: true as const } : {}),
     headerChipMode,
     ...(providerDisplay ? { providerDisplay } : {}),
   };

@@ -39,7 +39,13 @@ let deliver: ReturnType<typeof vi.fn>;
  * care about it have to supply one.
  */
 function connectedClient(clientId: string) {
-  return { connect: { role: "operator", client: { id: clientId, displayName: "someone's browser" } } };
+  return {
+    connect: {
+      role: "operator",
+      scopes: ["operator.admin", "operator.write"],
+      client: { id: clientId, displayName: "someone's browser" },
+    },
+  };
 }
 
 async function call(method: string, params: Record<string, unknown>, client?: unknown) {

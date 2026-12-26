@@ -27,13 +27,14 @@ import { readFileSync } from "node:fs";
 // FLOWDOWN_FLOW_CONFIG_PATH and merge it over defaults.
 //
 // The runtime resolves the path:
-//   <flow-source-dir>/bindings.json        (production)
-//   <flow-source-dir>/bindings.smoke.json  (smoke / test, auto-selected
-//     under FLOWDOWN_ACCEPTANCE_SMOKE=1 / FLOWDOWN_TEST_MODE=1)
+//   bindings.json        (production)
+//   bindings.smoke.json  (smoke / test, auto-selected under
+//     FLOWDOWN_ACCEPTANCE_SMOKE=1 / FLOWDOWN_TEST_MODE=1)
 //
-// Operator edits via /manage/flows → Configs take effect on the next run
-// with no recompile. Tolerant of missing/malformed files: defaults remain
-// valid; the error is logged for diagnostics but never crashes the
+// A run of an accepted build reads that build's own copy of the file, so
+// an operator's edit via /manage/flows → Configs takes effect once a new
+// build is accepted. Tolerant of missing/malformed files: defaults
+// remain valid; the error is logged for diagnostics but never crashes the
 // artifact.
 // ---------------------------------------------------------------------------
 

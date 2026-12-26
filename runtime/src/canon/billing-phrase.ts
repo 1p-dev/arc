@@ -73,6 +73,17 @@ export function credentialDrawsPaidExtra(
   return PAID_EXTRA_PROVIDERS.includes((credential?.provider ?? "").trim().toLowerCase());
 }
 
+/**
+ * Whether the account's provider has said if usage past its plan bills. For the words of a warning only: whether the
+ * use waits for the operator's OK is {@link credentialDrawsPaidExtra}'s answer, which reads silence by the provider.
+ */
+export function paidExtraAnswered(
+  credential: { metadata?: Readonly<Record<string, unknown>> } | undefined, // secret-scan-ok -- typed runtime value, not a literal secret
+): boolean {
+  const answer = credential?.metadata?.[PAID_EXTRA_METADATA_KEY];
+  return answer === "on" || answer === "off" || typeof answer === "boolean";
+}
+
 /** Whether a row with this phrase can add to a bill. */
 export function phraseCanBill(phrase: BillingPhrase): boolean {
   return phrase === "pay_per_use" || phrase === "plan_can_cost_extra";

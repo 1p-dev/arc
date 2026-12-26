@@ -357,4 +357,56 @@ describe("T-9d2f6b3e1a54: plain words and identifiers stay intact while real sec
     );
     expect(g2Out.text).toContain(`?${["token", "state"].join("=")}&access-token=***`);
   });
+
+  it("masks additional credential env assignments while keeping ordinary settings and code readable", () => {
+    const join = (...parts: string[]) => parts.join("");
+    const val = join("s3cr", "3tVal", "99");
+    const alphaVal = join("let", "me", "in");
+
+    const maskedInputs = [
+      `env ${join("DB_", "PASS")}=${val}`,
+      `env ${join("MYSQL_", "PWD")}=${val}`,
+      `env ${join("DB_", "PW")}=${val}`,
+      `env ${join("SSH_", "PASSPHRASE")}=${alphaVal}`,
+      `env ${join("AZURE_", "PAT")}=${val}`,
+      `env ${join("AWS_", "CREDS")}=${val}`,
+      `env ${join("DB_PASSWORD_", "1")}=${val}`,
+      `env ${join("API_TOKEN_", "VALUE")}=${val}`,
+      `env ${join("OAUTH_TOKEN_", "V2")}=${val}`,
+      `env ${join("CLIENT_SECRET_", "VALUE")}=${val}`,
+      `db_pass=${alphaVal}`,
+      `mysql_pwd=${alphaVal}`,
+      `db_pw=${alphaVal}`,
+      `PASSWORD=\`${val} extra\``,
+      `s/password=${val}!`,
+    ];
+    for (const msg of maskedInputs) {
+      const { text, redacted } = redactTeamChatMessage(msg);
+      expect(redacted, msg).toBe(true);
+      expect(text, msg).not.toContain(val);
+      expect(text, msg).not.toContain(alphaVal);
+    }
+
+    const readableInputs = [
+      "PWD=/home/user/work and OLDPWD=/tmp",
+      "BYPASS=custom-mode-1 and GIT_ASKPASS=/usr/bin/ssh-askpass",
+      'OAUTH=client-v2, NO_AUTH=1, HTTP_AUTH=basic, and auth: "plugin"',
+      "COMPAT=v2-strict and KEY_ID=kid-1234567890",
+      "const cred = store.profiles?.[profileId];",
+      "outcome.kind === 'call' ? PASS : FAIL",
+      "const pw = await getPlaywright();",
+      "passphrase: string;",
+      "PASS: 514 readiness samples and PASS: 95/95",
+      "**Live check, all PASS:**",
+      "PG_AUTH=scram-sha-256 and AUTH=passed",
+      "HOST_PWD=/mnt/c/Users/dev and FILE_PAT=*.tsx",
+      "const key_value = map.get(k); const token_next = lexer.peek();",
+      "<AuthBadge auth={mode ?? 'basic'} />",
+    ];
+    for (const msg of readableInputs) {
+      const { text, redacted } = redactTeamChatMessage(msg);
+      expect(redacted, msg).toBe(false);
+      expect(text, msg).toBe(msg);
+    }
+  });
 });

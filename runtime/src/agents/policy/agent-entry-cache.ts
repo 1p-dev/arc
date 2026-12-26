@@ -84,7 +84,11 @@ export function createAgentEntryCache<TProjection>(params: {
    * block of its own. Optional in the signature so a projection that does not
    * care ignores it.
    */
-  project: (entries: readonly AgentEntryRecord[], defaults?: AgentEntryRecord) => TProjection;
+  project: (
+    entries: readonly AgentEntryRecord[],
+    defaults?: AgentEntryRecord,
+    session?: Record<string, unknown>,
+  ) => TProjection;
   /** What to answer before any successful read. */
   empty: () => TProjection;
 }): AgentEntryCache<TProjection> {
@@ -119,6 +123,7 @@ export function createAgentEntryCache<TProjection>(params: {
     }
     let entries: readonly AgentEntryRecord[];
     let defaults: AgentEntryRecord | undefined;
+    let session: Record<string, unknown> | undefined;
     try {
       // Read as the runtime reads it (JSON5, `$include`s, agent files): a
       // stricter read disagreed with the runtime about which agents exist,
@@ -126,15 +131,17 @@ export function createAgentEntryCache<TProjection>(params: {
       // (review of the jail floor trim follow-ups, 2026-10-20, should-fix 1).
       const config = readConfigSourceForProjection(configPath) as {
         agents?: { list?: AgentEntryRecord[]; defaults?: AgentEntryRecord };
+        session?: Record<string, unknown>;
       };
       entries = Array.isArray(config.agents?.list) ? config.agents.list : [];
       defaults = config.agents?.defaults;
+      session = config.session && typeof config.session === "object" ? config.session : undefined;
     } catch {
       return lastGood();
     }
     let value: TProjection;
     try {
-      value = params.project(entries, defaults);
+      value = params.project(entries, defaults, session);
     } catch {
       return lastGood();
     }

@@ -17,11 +17,17 @@ function bundledSkillFiles(): string[] {
   const files: string[] = [];
   for (const dir of ["skills", "skill-data"]) {
     const root = path.join(assetsDir, dir);
-    if (!fs.existsSync(root)) continue;
+    if (!fs.existsSync(root)) {
+      continue;
+    }
     for (const entry of fs.readdirSync(root, { withFileTypes: true })) {
-      if (!entry.isDirectory()) continue;
+      if (!entry.isDirectory()) {
+        continue;
+      }
       const skillFile = path.join(root, entry.name, "SKILL.md");
-      if (fs.existsSync(skillFile)) files.push(skillFile);
+      if (fs.existsSync(skillFile)) {
+        files.push(skillFile);
+      }
     }
   }
   return files;
@@ -36,7 +42,7 @@ describe("bundled skill front matter", () => {
         file: path.relative(assetsDir, file),
         parent: String(parseFrontmatter(fs.readFileSync(file, "utf8")).parent ?? ""),
       }))
-      .filter((row) => row.parent && /^nano-/.test(row.parent));
+      .filter((row) => row.parent && row.parent.startsWith("nano-"));
     expect(offenders).toEqual([]);
   });
 });

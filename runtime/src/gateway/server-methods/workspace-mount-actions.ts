@@ -23,6 +23,7 @@ import { workspaceSyncAll } from "../../workspaces/manager.js";
 import { classifySyncError } from "../../workspaces/mounts.js";
 import { rcloneChildProgress } from "../../workspaces/rclone-child.js";
 import { rcloneRc, refreshSyncOperation } from "../../workspaces/sync.js";
+import { isOwnerOperatorCaller } from "./agent-config-writer.js";
 import type { GatewayRequestHandlers, RespondFn } from "./types.js";
 
 // Mount-level UI actions owned by the workspaces agent:
@@ -255,7 +256,11 @@ export const workspaceMountActionHandlers: GatewayRequestHandlers = {
       respond(false, { error: "mount_history_failed", message: "Failed to read sync history." });
     }
   },
-  "workspace.mount.resync": async ({ params, respond }) => {
+  "workspace.mount.resync": async ({ params, respond, client }) => {
+    if (client && !isOwnerOperatorCaller(client)) {
+      respond(false, { error: "owner_only", message: "Only an owner connection may resync workspace mounts." });
+      return;
+    }
     const target = requireMountTarget(params, respond);
     if (!target) {
       return;

@@ -11,7 +11,7 @@ import {
   isInternalMessageChannel,
   normalizeMessageChannel,
 } from "../utils/message-channel.js";
-import { configuredMessagingChannels, ownerAllowFromConfigured, ownerEntriesForChannel } from "./owner-allow-from.js";
+import { configuredMessagingChannels, ownerEntriesForChannel } from "./owner-allow-from.js";
 import type { MsgContext } from "./templating.js";
 
 const NON_USER_REPLY_PROVIDERS = new Set(["cron-event", "exec-event", "heartbeat"]);
@@ -518,13 +518,12 @@ export function resolveCommandAuthorization(params: {
   const enforceOwner = Boolean(
     plugin?.commands?.enforceOwnerForCommands ?? resolveFallbackCommandOptions(providerId).enforceOwnerForCommands,
   );
-  const nonOperatorIngress = arrivedWithoutOperatorAuthority({ provider: ctx.Provider, surface: ctx.Surface });
-  const senderIsOwnerByIdentity = !nonOperatorIngress && Boolean(matchedSender);
+  // Email and IRC say who a sender is only by the sender's own word, so a message from there is never the owner's, by
+  // the list above or by the session's stamp. An IRC sender keeps the commands its allow list gives.
+  const ingressIsNeverOwner = arrivedWithoutOperatorAuthority({ provider: ctx.Provider, surface: ctx.Surface });
+  const senderIsOwnerByIdentity = !ingressIsNeverOwner && Boolean(matchedSender);
   const senderIsOwnerByTrustedRunAuthority =
     !isEmailIngress && ctx.Provider === "cron-event" && ctx.TrustedRunAuthority === "owner";
-  // Any owner list at all gates owner-only commands, on a channel it names nobody on too: there the sender is not the
-  // owner, and the commands never fall back to the channel's own senders (the #208 second look, item 14).
-  const ownerAllowlistConfigured = ownerAllowFromConfigured(cfg.commands?.ownerAllowFrom);
   // The one owner-authority resolver, for the channel path and for chat.send
   // alike (`agents/session-owner-authority.ts`). Its connection arm is this
   // tenant's existing verdict -- the owner allow-list identity match, its
@@ -534,8 +533,9 @@ export function resolveCommandAuthorization(params: {
   // that arrived over Telegram is not the owner's because the gateway
   // connection relaying it happens to be admin-scoped.
   const ownerAuthority = resolveSessionOwnerAuthority({
+    sessionKey: ctx.SessionKey,
     sessionOwnerAuthority: ctx.SessionOwnerAuthority,
-    senderIsExternalUser: identityUnverified || nonOperatorIngress || ctx.SenderIsExternalUser,
+    senderIsExternalUser: identityUnverified || ingressIsNeverOwner || ctx.SenderIsExternalUser,
     // The provenance the ingress declared, so the resolver's remote-peer rule
     // applies on this path too rather than only on the two gateway methods.
     ...(ctx.InputProvenance ? { senderProvenanceKind: ctx.InputProvenance.kind } : {}),
@@ -548,19 +548,18 @@ export function resolveCommandAuthorization(params: {
       fromSoftware: ctx.SenderIsSoftware === true,
     },
   });
-  const senderIsOwner = nonOperatorIngress ? false : ownerAuthority.isOwner;
-  const requireOwner = enforceOwner || ownerAllowlistConfigured;
-  const isOwnerForCommands =
+  const senderIsOwner = ingressIsNeverOwner ? false : ownerAuthority.isOwner;
+  const isAllowedByChannelRules =
     isEmailIngress || ctx.SenderIsApp === true || ctx.SenderIsSoftware === true
       ? false
-      : !requireOwner
+      : !enforceOwner
         ? true
-        : ownerAllowlistConfigured
-          ? senderIsOwner
-          : allowAll || ownerCandidatesForCommands.length === 0 || Boolean(matchedCommandOwner);
+        : allowAll || ownerCandidatesForCommands.length === 0 || Boolean(matchedCommandOwner);
 
-  // If commands.allowFrom is configured, use it for command authorization
-  // Otherwise, fall back to existing behavior (channel allowFrom + owner checks)
+  // If commands.allowFrom is configured, use it for command authorization.
+  // Otherwise, fall back to channel allowFrom rules. Naming an owner in
+  // commands.ownerAllowFrom identifies the owner (senderIsOwner) for owner-only
+  // commands without removing chat-local commands from other allowed senders.
   let isAuthorizedSender: boolean;
   if (isEmailIngress) {
     isAuthorizedSender = false;
@@ -574,7 +573,7 @@ export function resolveCommandAuthorization(params: {
     isAuthorizedSender = !providerResolutionError && (commandsAllowAll || Boolean(matchedCommandsAllowFrom));
   } else {
     // Fall back to existing behavior
-    isAuthorizedSender = commandAuthorized && isOwnerForCommands;
+    isAuthorizedSender = commandAuthorized && (isAllowedByChannelRules || senderIsOwner);
   }
   // An Arc app, a card press (`UiResponse`), or any non-external_user turn
   // (inter_session, internal_system, remote_peer, cron/exec/heartbeat) is never

@@ -512,7 +512,7 @@ export function callerIsJailed(caller: WorkspaceCallerContext): boolean {
     return false;
   }
   try {
-    return isAgentJailed(agentId);
+    return isAgentJailed(agentId, { sessionKey: caller.sessionKey });
   } catch {
     return true;
   }

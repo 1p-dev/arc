@@ -35,6 +35,7 @@ import { listPhoneLines, setPhoneLinesDbPathForTests } from "../voice/telephony/
 import {
   listPreMigrationCopies,
   PRE_MIGRATION_COPIES_KEPT,
+  PRE_MIGRATION_COPY_DATABASES,
   PRE_MIGRATION_COPY_DIRNAME,
   PRE_MIGRATION_COPY_EVENT,
   PreMigrationCopyError,
@@ -421,6 +422,10 @@ describe.each(CASES)("the $label store copies its file before it migrates", (sto
     },
     TIMEOUT_MS,
   );
+});
+
+it("names every store that takes a copy, and 1p.db, as a database whose part file may be left", () => {
+  expect([...PRE_MIGRATION_COPY_DATABASES].toSorted()).toEqual(["1p.db", ...CASES.map(({ file }) => file)].toSorted());
 });
 
 describe("how a store file records its schema", () => {

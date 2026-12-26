@@ -4,6 +4,7 @@ import { formatValidationErrors, validateSessionOverrides } from "../../gateway/
 import { isSidekickStreamLimitError } from "../../infra/node-process-stream-call.js";
 import { queueEnqueued, queueFinished, queueStarted, registerQueueDepthProvider } from "../../infra/queue-metrics.js";
 import { withTimeout } from "../../infra/timeout.js";
+import { isAttachmentAtFault } from "../../media-understanding/workspace-attachment-error.js";
 import { withoutPluginRuntimeGatewayRequestScope } from "../../plugins/runtime/gateway-request-scope.js";
 import { isHostedOwnerInputProvenance, type InputProvenance } from "../../sessions/input-provenance.js";
 import { INBOUND_SYSTEM_ENTRY_TYPE_VALUES, SYSTEM_SEVERITY_VALUES } from "../../sessions/system-entry.js";
@@ -12,6 +13,7 @@ import { isSessionWriteLockTimeoutError } from "../session-write-lock.js";
 import type { MidTurnSteerLostReason, MidTurnSteerWithdrawal } from "../steering-pending.js";
 import { withoutTurnUseScope } from "../turn-use-scope.js";
 import { emitComposerQueueChanged } from "./composer-queue-events.js";
+import { type WaitingComputerChat, tendComputerWait } from "./computer-wait-rows.js";
 import {
   DEFAULT_OUTAGE_RETRY_POLICY,
   isModelOutageFailure,
@@ -20,8 +22,9 @@ import {
   readCooldownWaitResetAtFromError,
   SessionInputTurnFailedError,
 } from "./outage-retry.js";
-import type { ClearCooldownWaitOnStopResult, SessionInputQueueStore } from "./store.js";
+import { type ClearCooldownWaitOnStopResult, isHeldAlone, type SessionInputQueueStore } from "./store.js";
 import {
+  acceptedCardPressUiId,
   composerRowTouchableBy,
   hasTrustedModelOverrideAuthorization,
   hasTrustedPoolOverrideAuthorization,
@@ -32,7 +35,9 @@ import {
   isOperatorCooldownBypassItem,
   isSessionInputOnceRetryKey,
   requestsSessionModelOverride,
+  SessionInputCardPressRefusedError,
   sessionInputLockRetryKey,
+  SessionInputRefusedError,
   sessionInputStreamLimitRetryKey,
 } from "./types.js";
 import type {
@@ -96,6 +101,16 @@ type Logger = {
   warn: (message: string) => void;
 };
 
+/**
+ * Whether a steer nothing collected is offered again. The wait for a run has a limit (`ARMED_STEER_MAX_WAIT_MS`) that a
+ * long compaction outlasts, and the operator's message joins the reply however long that takes. It stays listed as armed
+ * meanwhile, so Stop and Remove reach it and no other row starts. Once no run is coming the new offer is refused at once
+ * and the message takes a turn of its own.
+ */
+function offersAgain(item: QueuedSessionInput, lastRefusal: string | undefined): boolean {
+  return item.composerItem === true && lastRefusal !== undefined;
+}
+
 export type SessionInputSteerCallbacks = {
   onDrained: () => void;
   onLost: (reason: MidTurnSteerLostReason) => void;
@@ -111,8 +126,11 @@ export type SessionInputSteerCallbacks = {
    * model reads it at the next tool-call seam.
    */
   onQueued?: () => void;
-  /** The armed steer was never collected: the queued-turn fallback applies. */
-  onExpired?: () => void;
+  /**
+   * The armed steer was never collected: the queued-turn fallback applies. `lastRefusal` is why a run last refused it,
+   * given for a steer that waited for an embedded run and not for one a coding harness answered.
+   */
+  onExpired?: (lastRefusal?: string) => void;
   /** Dropped before reaching the model because it became stale while armed or on pi's queue. */
   onDropped?: (reason: string) => void;
   /** Why an immediate steer attempt was refused, when known (`runs.ts`). */
@@ -211,6 +229,11 @@ export type SessionInputDeliveryDeps = {
    * Bounded by the same timeout as the notices; a failure is logged and the item is discarded either way.
    */
   onGivenUp?: (item: QueuedSessionInput) => Promise<void>;
+  /** Tells the person that a card refused the answer they had queued, and why. The row has gone by then. */
+  tellCardPressRefused?: (
+    item: QueuedSessionInput,
+    undelivered: SessionInputCardPressRefusedError["undelivered"],
+  ) => Promise<void>;
   /** Best-effort visible warning before a terminal item is discarded. */
   appendFailureNotice: (item: QueuedSessionInput, attempts: number) => Promise<void>;
   /**
@@ -239,12 +262,14 @@ export type SessionInputDeliveryDeps = {
    */
   onDroppedBeforeDelivery?: (item: QueuedSessionInput, reason: string) => Promise<void> | void;
   /**
-   * Pre-claim stream-slot gate for paired-computer harnesses. When a session's
-   * computer is at its process-stream cap, returning `{ kind: "wait" }` leaves
-   * the row unconsumed in SQLite until a stream slot is granted so waking
-   * messages (including `consumeOnClaim` rows) survive a gateway restart.
+   * Pre-claim gate for paired-computer harnesses. When a session's computer is
+   * not connected or at its process-stream cap, returning `{ kind: "wait" }`
+   * leaves the row unconsumed in SQLite until it can run, so waking messages
+   * (including `consumeOnClaim` rows) survive a gateway restart.
    */
   streamGate?: SessionInputStreamGate;
+  /** Tells whoever sent `item` that it waits for `computerName` to connect, when somebody is to be told. */
+  tellComputerWait?: (item: QueuedSessionInput, computerName: string) => Promise<void>;
   /**
    * Whether the gateway is draining for a stop or a restart. From then on the
    * service claims nothing, and a turn that fails before its input reaches the
@@ -292,7 +317,8 @@ export class SessionInputPersistenceRepairError extends Error {
  * settles it as any row queued before a halt.
  */
 export class SessionInputHeldByHaltError extends Error {
-  constructor() {
+  /** `comesBack`: a steer's restart holds the row, so it is delivered later; a halt drops it. */
+  constructor(readonly comesBack = false) {
     super("the session was halted before the turn was dispatched");
     this.name = "SessionInputHeldByHaltError";
   }
@@ -343,6 +369,27 @@ function assertInput(input: unknown, options: { allowEmptyUserText?: boolean } =
         }
         if (attachment.origin !== undefined && attachment.origin !== "voice-recorder") {
           throw new Error(`session input attachment ${index + 1} origin must be voice-recorder when present`);
+        }
+      }
+    }
+    if (input.inboundReadGrants !== undefined) {
+      if (!Array.isArray(input.inboundReadGrants) || input.inboundReadGrants.length > MAX_USER_ATTACHMENTS) {
+        throw new Error(`session input inboundReadGrants must contain at most ${MAX_USER_ATTACHMENTS} items`);
+      }
+      for (const [index, grant] of input.inboundReadGrants.entries()) {
+        if (!isPlainObject(grant)) {
+          throw new Error(`session input inboundReadGrant ${index + 1} must be an object`);
+        }
+        cleanRequiredString(grant.workspaceId, `session input inboundReadGrant ${index + 1} workspaceId`);
+        const grantPath = cleanRequiredString(grant.path, `session input inboundReadGrant ${index + 1} path`);
+        if (
+          grantPath.includes("\0") ||
+          grantPath.startsWith("/") ||
+          grantPath.startsWith("~") ||
+          grantPath.includes("\\") ||
+          grantPath.split("/").some((segment) => segment === "..")
+        ) {
+          throw new Error(`session input inboundReadGrant ${index + 1} path must be a safe relative path`);
         }
       }
     }
@@ -548,6 +595,7 @@ export function isTurnBatchRow(item: QueuedSessionInput): boolean {
     !Object.hasOwn(input.inputProvenance, "scheduledJobs") &&
     !Object.hasOwn(input.inputProvenance, "scheduledJobMakers") &&
     !input.attachments?.length &&
+    !input.inboundReadGrants?.length &&
     !input.composerAttachments?.length &&
     input.sessionOverrides === undefined &&
     input.extraSystemPrompt === undefined &&
@@ -685,7 +733,9 @@ function validateStoredPayload(
     (payload.ownerTurnAuthorized === undefined || hasTrustedOwnerTurnAuthorization(payload)) &&
     (payload.steerProvenance === undefined || (options.composerItem === true && hasTrustedSteerProvenance(payload))) &&
     (payload.operatorConnection === undefined ||
-      isOperatorQueuedMessage({ composerItem: options.composerItem, payload }))
+      isOperatorQueuedMessage({ composerItem: options.composerItem, payload })) &&
+    (payload.cardPressAccepted === undefined ||
+      (options.composerItem === true && acceptedCardPressUiId(payload) !== undefined))
   );
 }
 
@@ -785,7 +835,14 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
   const inFlightReconciles = new Map<string, Promise<void>>();
   const streamWaiting = new Map<
     string,
-    { deliveryId: string; composerItem: boolean; controller: AbortController; task: Promise<void> }
+    {
+      deliveryId: string;
+      composerItem: boolean;
+      controller: AbortController;
+      task: Promise<void>;
+      /** Set while the row waits for its computer to connect rather than for a stream slot. */
+      computerChat?: WaitingComputerChat;
+    }
   >();
   /** Stream-wait tasks still finishing cleanup after abort/stop so `waitForIdle` awaits them too. */
   const settlingStreamWaits = new Set<Promise<void>>();
@@ -824,7 +881,8 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
     const unchanged =
       prev?.state === live?.state &&
       prev?.processingKind === live?.processingKind &&
-      prev?.agentRead === live?.agentRead;
+      prev?.agentRead === live?.agentRead &&
+      prev?.ownTurn === live?.ownTurn;
     if (live) {
       liveComposerStates.set(item.deliveryId, live);
     } else {
@@ -860,7 +918,35 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
         return;
       }
       setLiveComposerState(item, { state: "entered", agentRead: true });
+      offerWaitingComposerRows(item.sessionKey);
     });
+  };
+
+  /** Whether the operator's message waits for an earlier one. A row whose message is in the chat holds nothing back. */
+  const waitsBehindComposerRow = (sessionKey: string, deliveryId: string): boolean => {
+    const inChat = [...liveComposerStates].filter(([, live]) => live.state === "entered").map(([id]) => id);
+    return deps.store.hasEarlierComposerSteerBlocker(sessionKey, deliveryId, inChat);
+  };
+
+  /**
+   * A composer row that failed stays in the queue with its reason. A message holds only itself. A settings change, a
+   * command or a message with picks holds the queue: what comes after it would run on the choice it replaces, perhaps
+   * on another account. The caller has saved the reason and released the claim.
+   */
+  const holdFailedComposerRow = (item: QueuedSessionInput): void => {
+    const stored = deps.store.get(item.deliveryId);
+    if (stored && isHeldAlone(stored)) {
+      deps.store.bumpComposerRevision(item.sessionKey, now());
+    } else {
+      deps.store.setComposerQueuePaused({
+        sessionKey: item.sessionKey,
+        paused: true,
+        pauseReason: "error",
+        now: now(),
+      });
+    }
+    publishComposerSnapshot(item.sessionKey);
+    kick();
   };
 
   const itemNeedsAudioPreprocessing = (item: QueuedSessionInput): boolean =>
@@ -934,17 +1020,12 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
         sessionKey: item.sessionKey,
         owner,
         deliveryIssue: message,
+        attachmentAtFault: isAttachmentAtFault(error),
         bumpRevision: false,
         now: now(),
       });
       deps.store.releaseClaim({ deliveryId: item.deliveryId, owner, now: now() });
-      deps.store.setComposerQueuePaused({
-        sessionKey: item.sessionKey,
-        paused: true,
-        pauseReason: "error",
-        now: now(),
-      });
-      publishComposerSnapshot(item.sessionKey);
+      holdFailedComposerRow(item);
       return { ok: false, aborted: false };
     }
   };
@@ -1110,6 +1191,33 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
       // A broken notice writer must never wedge this queue. The compact receipt
       // keeps callback retries idempotent while the raw payload is removed.
       finish(item, "dropped");
+      if (item.composerItem) {
+        publishComposerSnapshot(item.sessionKey);
+      }
+    }
+  };
+
+  /** Drops an answer its card refused, without pausing the queue: what waits behind it goes on. */
+  const dropRefusedCardPress = async (
+    item: QueuedSessionInput,
+    refusal: SessionInputCardPressRefusedError,
+  ): Promise<void> => {
+    liveComposerStates.delete(item.deliveryId);
+    finish(item, "dropped");
+    publishComposerSnapshot(item.sessionKey);
+    const tell = deps.tellCardPressRefused;
+    if (!tell) {
+      return;
+    }
+    try {
+      await withTimeout(() => tell(item, refusal.undelivered), {
+        timeoutMs: deadLetterTimeoutMs,
+        label: "card answer notice",
+      });
+    } catch (error) {
+      deps.logger.warn(
+        `card answer notice could not be appended: deliveryId=${item.deliveryId} sessionKey=${item.sessionKey} ${errorText(error)}`,
+      );
     }
   };
 
@@ -1258,17 +1366,12 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
         sessionKey: item.sessionKey,
         owner,
         deliveryIssue: failure,
+        attachmentAtFault: isAttachmentAtFault(error),
         bumpRevision: false,
         now: now(),
       });
       deps.store.releaseClaim({ deliveryId: item.deliveryId, owner, now: now() });
-      deps.store.setComposerQueuePaused({
-        sessionKey: item.sessionKey,
-        paused: true,
-        pauseReason: "error",
-        now: now(),
-      });
-      publishComposerSnapshot(item.sessionKey);
+      holdFailedComposerRow(item);
       return;
     }
     if (cooldownResetAt !== undefined && nextAttempts < outagePolicy.maxAttempts) {
@@ -1333,17 +1436,12 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
           sessionKey: item.sessionKey,
           owner,
           deliveryIssue: failure,
+          attachmentAtFault: isAttachmentAtFault(error),
           bumpRevision: false,
           now: now(),
         });
         deps.store.releaseClaim({ deliveryId: item.deliveryId, owner, now: now() });
-        deps.store.setComposerQueuePaused({
-          sessionKey: item.sessionKey,
-          paused: true,
-          pauseReason: "error",
-          now: now(),
-        });
-        publishComposerSnapshot(item.sessionKey);
+        holdFailedComposerRow(item);
         return;
       }
       deps.logger.warn(
@@ -1423,6 +1521,9 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
       );
     }
     finish(item, "dropped");
+    if (item.composerItem) {
+      publishComposerSnapshot(item.sessionKey);
+    }
     deps.logger.info?.(
       `evt=session-input-dropped-before-halt deliveryId=${item.deliveryId} sessionKey=${item.sessionKey} attempts=${item.attempts}`,
     );
@@ -1562,13 +1663,7 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
       try {
         if (item.composerItem && item.itemKind === "session-settings") {
           if (deps.isComposerSessionBusy?.(item.sessionKey)) {
-            const at = now();
-            deps.store.deferComposerSettingsBarrier({
-              deliveryId: item.deliveryId,
-              owner,
-              availableAt: at + Math.max(pollMs * 5, 5_000),
-              now: at,
-            });
+            putBackWhileBusy(item);
             return;
           }
           setLiveComposerState(item, { state: "applying" });
@@ -1581,13 +1676,7 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
           }
           if (outcome === "busy") {
             liveComposerStates.delete(item.deliveryId);
-            const at = now();
-            deps.store.deferComposerSettingsBarrier({
-              deliveryId: item.deliveryId,
-              owner,
-              availableAt: at + Math.max(pollMs * 5, 5_000),
-              now: at,
-            });
+            putBackWhileBusy(item);
             publishComposerSnapshot(item.sessionKey);
             return;
           }
@@ -1602,13 +1691,7 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
               now: now(),
             });
             deps.store.releaseClaim({ deliveryId: item.deliveryId, owner, now: now() });
-            deps.store.setComposerQueuePaused({
-              sessionKey: item.sessionKey,
-              paused: true,
-              pauseReason: "error",
-              now: now(),
-            });
-            publishComposerSnapshot(item.sessionKey);
+            holdFailedComposerRow(item);
             return;
           }
           const latest = deps.store.get(item.deliveryId);
@@ -1674,13 +1757,24 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
           return;
         }
 
+        // A card's answer is checked against the card when it is sent on, so it waits here for the chat to be free, not
+        // behind the running turn: the agent may still change or close the card in that turn.
+        if (
+          item.composerItem &&
+          acceptedCardPressUiId(item.payload) !== undefined &&
+          deps.isComposerSessionBusy?.(item.sessionKey)
+        ) {
+          putBackWhileBusy(item);
+          return;
+        }
+
         // True while the steering handler holds this input for the next run on
         // the session rather than for a run that is streaming now.
         let armed = false;
         let composerSteerRefusal: string | undefined;
         let droppedReason: string | undefined;
         const composerBlockedByEarlier =
-          item.composerItem === true && deps.store.hasEarlierComposerSteerBlocker(item.sessionKey, item.deliveryId);
+          item.composerItem === true && waitsBehindComposerRow(item.sessionKey, item.deliveryId);
         const steerOutcome =
           item.payload.steerMode === "defer" || composerBlockedByEarlier
             ? "not-active"
@@ -1697,68 +1791,71 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
                   controller.signal.addEventListener("abort", () => settle("stopped"), {
                     once: true,
                   });
-                  try {
-                    let refusalReason: string | undefined;
-                    if (item.composerItem) {
-                      setLiveComposerState(item, { state: "delivering" });
-                    }
-                    const accepted = deps.trySteer(item, {
-                      onDrained: () => {
-                        if (item.composerItem) {
-                          setLiveComposerState(item, { state: "read", agentRead: true });
-                        }
-                        settle("drained");
-                      },
-                      onLost: (reason) => settle(reason),
-                      onQueued: () => {
-                        armedDeliveries.delete(item.deliveryId);
-                        dispatchedDeliveries.add(item.deliveryId);
-                        if (item.composerItem) {
-                          setLiveComposerState(item, { state: "steered" });
-                        }
-                      },
-                      onArmed: () => {
-                        armed = true;
-                        armedDeliveries.set(item.deliveryId, item);
-                      },
-                      onDropped: (reason) => {
-                        droppedReason = reason;
-                        settle("dropped");
-                      },
-                      // No run collected the armed steer, so this delivery starts
-                      // the turn it would have started had the handler refused.
-                      onExpired: () => settle("not-active"),
-                      onRefused: (reason) => {
-                        refusalReason = reason;
-                        composerSteerRefusal = reason;
-                      },
-                    });
-                    trace(
-                      "steer",
-                      item,
-                      "fifo",
-                      `accepted=${accepted} armed=${armed}${!accepted && refusalReason ? ` reason=${refusalReason}` : ""}`,
-                    );
-                    if (accepted) {
-                      // An armed steer has dispatched nothing yet, so it must stay
-                      // cancellable; its capacity slot is still freed, because it
-                      // is waiting on another session's run, not holding one.
-                      if (!armed) {
-                        dispatchedDeliveries.add(item.deliveryId);
-                        if (item.composerItem) {
-                          setLiveComposerState(item, { state: "steered" });
-                        }
+                  const offer = (): void => {
+                    try {
+                      let refusalReason: string | undefined;
+                      if (item.composerItem) {
+                        setLiveComposerState(item, { state: "delivering" });
                       }
-                      releaseCapacity(item.deliveryId);
-                    } else {
+                      const accepted = deps.trySteer(item, {
+                        onDrained: () => {
+                          if (item.composerItem) {
+                            setLiveComposerState(item, { state: "read", agentRead: true });
+                          }
+                          settle("drained");
+                        },
+                        onLost: (reason) => settle(reason),
+                        onQueued: () => {
+                          armedDeliveries.delete(item.deliveryId);
+                          dispatchedDeliveries.add(item.deliveryId);
+                          if (item.composerItem) {
+                            setLiveComposerState(item, { state: "steered" });
+                          }
+                        },
+                        onArmed: () => {
+                          armed = true;
+                          armedDeliveries.set(item.deliveryId, item);
+                        },
+                        onDropped: (reason) => {
+                          droppedReason = reason;
+                          settle("dropped");
+                        },
+                        // No run collected the armed steer, so this delivery starts
+                        // the turn it would have started had the handler refused.
+                        onExpired: (lastRefusal) => (offersAgain(item, lastRefusal) ? offer() : settle("not-active")),
+                        onRefused: (reason) => {
+                          refusalReason = reason;
+                          composerSteerRefusal = reason;
+                        },
+                      });
+                      trace(
+                        "steer",
+                        item,
+                        "fifo",
+                        `accepted=${accepted} armed=${armed}${!accepted && refusalReason ? ` reason=${refusalReason}` : ""}`,
+                      );
+                      if (accepted) {
+                        // An armed steer has dispatched nothing yet, so it must stay
+                        // cancellable; its capacity slot is still freed, because it
+                        // is waiting on another session's run, not holding one.
+                        if (!armed) {
+                          dispatchedDeliveries.add(item.deliveryId);
+                          if (item.composerItem) {
+                            setLiveComposerState(item, { state: "steered" });
+                          }
+                        }
+                        releaseCapacity(item.deliveryId);
+                      } else {
+                        settle("not-active");
+                      }
+                    } catch (error) {
+                      deps.logger.debug?.(
+                        `session input active steer failed; falling back to a queued turn: deliveryId=${item.deliveryId} ${errorText(error)}`,
+                      );
                       settle("not-active");
                     }
-                  } catch (error) {
-                    deps.logger.debug?.(
-                      `session input active steer failed; falling back to a queued turn: deliveryId=${item.deliveryId} ${errorText(error)}`,
-                    );
-                    settle("not-active");
-                  }
+                  };
+                  offer();
                 },
               );
         if (armed) {
@@ -1793,7 +1890,12 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
           return;
         }
         if (steerOutcome === "ended" || steerOutcome === "aborted" || steerOutcome === "timed_out") {
-          if (item.composerItem && deps.store.getComposerQueueState(item.sessionKey).paused) {
+          // A Stop took the turn away before the model read the message: that is
+          // no failed delivery, so it costs no attempt and no retry delay.
+          if (
+            item.composerItem &&
+            (steerOutcome === "aborted" || deps.store.getComposerQueueState(item.sessionKey).paused)
+          ) {
             liveComposerStates.delete(item.deliveryId);
             deps.store.releaseClaim({ deliveryId: item.deliveryId, owner, now: now() });
             publishComposerSnapshot(item.sessionKey);
@@ -1847,7 +1949,7 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
         }
 
         if (item.composerItem) {
-          setLiveComposerState(item, { state: "delivering" });
+          setLiveComposerState(item, { state: "delivering", ownTurn: true });
           composerTurnsAwaitingEntry.set(item.idempotencyKey, item);
         }
         trace("dispatch", item, "fifo");
@@ -1860,6 +1962,7 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
             releaseCapacity(item.deliveryId);
             if (!followersKicked) {
               followersKicked = true;
+              offerWaitingComposerRows(item.sessionKey);
               kickTurnFollowers(item);
             }
           });
@@ -1900,6 +2003,10 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
             }
             // Without durable proof, use the bounded retry path below.
           }
+          if (error instanceof SessionInputCardPressRefusedError) {
+            await dropRefusedCardPress(item, error);
+            return;
+          }
           if (item.composerItem && deps.store.getComposerQueueState(item.sessionKey).paused) {
             liveComposerStates.delete(item.deliveryId);
             deps.store.releaseClaim({ deliveryId: item.deliveryId, owner, now: now() });
@@ -1910,7 +2017,10 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
             liveComposerStates.delete(item.deliveryId);
             return;
           }
-          await fail(item, error, { confirmedUnpersisted });
+          await fail(item, error, {
+            confirmedUnpersisted,
+            ...(error instanceof SessionInputRefusedError ? { forceTerminal: true } : {}),
+          });
         }
       } finally {
         if (heartbeat) {
@@ -1972,7 +2082,7 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
         releaseInterrupt(item);
         return;
       }
-      if (deps.store.hasEarlierComposerSteerBlocker(item.sessionKey, item.deliveryId)) {
+      if (waitsBehindComposerRow(item.sessionKey, item.deliveryId)) {
         releaseInterrupt(item);
         kick();
         return;
@@ -2051,81 +2161,84 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
         controller.signal.addEventListener("abort", () => settle("stopped"), {
           once: true,
         });
-        try {
-          let refusalReason: string | undefined;
-          if (item.composerItem) {
-            setLiveComposerState(item, { state: "delivering" });
-          }
-          const accepted = deps.trySteer(item, {
-            onDrained: () => {
-              if (item.composerItem) {
-                setLiveComposerState(item, { state: "read", agentRead: true });
-              }
-              settle("drained");
-            },
-            onLost: (reason) => settle(reason),
-            // On pi's queue for a live run: this batch's place in that run is
-            // fixed, so the next interrupt worker for the session may push
-            // behind it. Waiting for the model to READ it instead costs a whole
-            // reply cycle per message (the 0.3.198 shakedown's A3).
-            // Also record `dispatchedDeliveries` so an armed steer promoted onto
-            // pi's queue stays withdrawable via `cancel()` until drained.
-            onQueued: () => {
-              armedDeliveries.delete(item.deliveryId);
-              dispatchedDeliveries.add(item.deliveryId);
-              if (item.composerItem) {
-                setLiveComposerState(item, { state: "steered" });
-              }
-              onSteerPushed?.();
-            },
-            // Between two back-to-back turns there is no steerable run for a
-            // second or two, and the retry budget used to be the only way
-            // across that gap. Arming crosses it exactly: the handler holds
-            // the batch and pushes it into the very next run on this session,
-            // whatever the depth of the turn queue behind it.
-            onArmed: () => {
-              armed = true;
-              armedDeliveries.set(item.deliveryId, item);
-            },
-            onDropped: (reason) => {
-              droppedReason = reason;
-              settle("dropped");
-            },
-            // Nothing collected it and the lane went quiet: this attempt
-            // refused, so the retry budget and the FIFO fallback run as before.
-            onExpired: () => settle("not-active"),
-            onRefused: (reason) => {
-              refusalReason = reason;
-              lastSteerRefusalReason = reason;
-            },
-          });
-          trace(
-            "steer",
-            item,
-            "interrupt",
-            `accepted=${accepted} armed=${armed}${!accepted && refusalReason ? ` reason=${refusalReason}` : ""}`,
-          );
-          if (accepted) {
-            // An armed steer has dispatched nothing yet, so it stays
-            // cancellable, exactly as on the FIFO path.
-            if (!armed) {
-              dispatchedDeliveries.add(item.deliveryId);
-              if (item.composerItem) {
-                setLiveComposerState(item, { state: "steered" });
-              }
+        const offer = (): void => {
+          try {
+            let refusalReason: string | undefined;
+            if (item.composerItem) {
+              setLiveComposerState(item, { state: "delivering" });
             }
-          } else {
-            // An origin_mismatch refusal (such as refuseOwnerTurn on a live owner turn)
-            // will not clear while that run is active; hand off immediately to the FIFO
-            // drain so it queues on the session lane right behind the active turn.
-            settle(refusalReason === "origin_mismatch" ? "rejected" : "not-active");
+            const accepted = deps.trySteer(item, {
+              onDrained: () => {
+                if (item.composerItem) {
+                  setLiveComposerState(item, { state: "read", agentRead: true });
+                }
+                settle("drained");
+              },
+              onLost: (reason) => settle(reason),
+              // On pi's queue for a live run: this batch's place in that run is
+              // fixed, so the next interrupt worker for the session may push
+              // behind it. Waiting for the model to READ it instead costs a whole
+              // reply cycle per message (the 0.3.198 shakedown's A3).
+              // Also record `dispatchedDeliveries` so an armed steer promoted onto
+              // pi's queue stays withdrawable via `cancel()` until drained.
+              onQueued: () => {
+                armedDeliveries.delete(item.deliveryId);
+                dispatchedDeliveries.add(item.deliveryId);
+                if (item.composerItem) {
+                  setLiveComposerState(item, { state: "steered" });
+                }
+                onSteerPushed?.();
+              },
+              // Between two back-to-back turns there is no steerable run for a
+              // second or two, and the retry budget used to be the only way
+              // across that gap. Arming crosses it exactly: the handler holds
+              // the batch and pushes it into the very next run on this session,
+              // whatever the depth of the turn queue behind it.
+              onArmed: () => {
+                armed = true;
+                armedDeliveries.set(item.deliveryId, item);
+              },
+              onDropped: (reason) => {
+                droppedReason = reason;
+                settle("dropped");
+              },
+              // Nothing collected it: this attempt refused, so the retry budget
+              // and the FIFO fallback run as before.
+              onExpired: (lastRefusal) => (offersAgain(item, lastRefusal) ? offer() : settle("not-active")),
+              onRefused: (reason) => {
+                refusalReason = reason;
+                lastSteerRefusalReason = reason;
+              },
+            });
+            trace(
+              "steer",
+              item,
+              "interrupt",
+              `accepted=${accepted} armed=${armed}${!accepted && refusalReason ? ` reason=${refusalReason}` : ""}`,
+            );
+            if (accepted) {
+              // An armed steer has dispatched nothing yet, so it stays
+              // cancellable, exactly as on the FIFO path.
+              if (!armed) {
+                dispatchedDeliveries.add(item.deliveryId);
+                if (item.composerItem) {
+                  setLiveComposerState(item, { state: "steered" });
+                }
+              }
+            } else {
+              // An origin_mismatch refusal (such as refuseOwnerTurn on a live owner turn)
+              // will not clear while that run is active; hand off immediately to the FIFO
+              // drain so it queues on the session lane right behind the active turn.
+              settle(refusalReason === "origin_mismatch" ? "rejected" : "not-active");
+            }
+          } catch (error) {
+            deps.logger.debug?.(
+              `session input interrupt steer failed; preserving FIFO fallback: deliveryId=${item.deliveryId} ${errorText(error)}`,
+            );
+            settle("rejected");
           }
-        } catch (error) {
-          deps.logger.debug?.(
-            `session input interrupt steer failed; preserving FIFO fallback: deliveryId=${item.deliveryId} ${errorText(error)}`,
-          );
-          settle("rejected");
-        }
+        };
+        offer();
       });
 
     try {
@@ -2140,7 +2253,7 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
           publishComposerSnapshot(item.sessionKey);
           return;
         }
-        if (deps.store.hasEarlierComposerSteerBlocker(item.sessionKey, item.deliveryId)) {
+        if (waitsBehindComposerRow(item.sessionKey, item.deliveryId)) {
           releaseInterrupt(item);
           kick();
           return;
@@ -2422,6 +2535,128 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
     inFlightInterrupts.set(deliveryId, task);
   };
 
+  /** The first message of a queue that has just gone on again, by delivery id, with its chat, until its worker ends. */
+  const resumedHeads = new Map<string, string>();
+
+  /**
+   * The operator's rows that wait for a free chat (`waitsForFreeChat`) and were in the queue when it went on again, by
+   * chat. The reply a Stop ended, or the turn of the message before such a row, may hold the chat a moment longer: while
+   * one of them is first, no other session's row starts there (`heldForOperator`). None is leased meanwhile, so the
+   * person can still take it back.
+   */
+  const resumedRows = new Map<string, Set<string>>();
+
+  /** A settings change or a card's answer that has not been tried. A retry has its own delay and holds nobody back. */
+  const waitsForFreeChat = (row: QueuedSessionInput): boolean =>
+    row.attempts === 0 &&
+    !isHeldAlone(row) &&
+    (row.itemKind === "session-settings" || acceptedCardPressUiId(row.payload) !== undefined);
+
+  const rememberResumedRows = (sessionKey: string): void => {
+    const waiting = deps.store.listComposerItems(sessionKey).filter(waitsForFreeChat);
+    if (waiting.length > 0) {
+      resumedRows.set(sessionKey, new Set(waiting.map((row) => row.deliveryId)));
+    } else {
+      resumedRows.delete(sessionKey);
+    }
+  };
+
+  /** Whether a row of `resumedRows` is first in this chat and waits for it to be free. Forgets the chat once none is left. */
+  const resumedRowWaits = (sessionKey: string, resumed: ReadonlySet<string>): boolean => {
+    const rows = deps.store.listComposerItems(sessionKey);
+    if (
+      deps.store.getComposerQueueState(sessionKey).paused ||
+      !rows.some((row) => resumed.has(row.deliveryId) && waitsForFreeChat(row))
+    ) {
+      resumedRows.delete(sessionKey);
+      return false;
+    }
+    const index = rows.findIndex(
+      (row) => !isHeldAlone(row) && liveComposerStates.get(row.deliveryId)?.state !== "entered",
+    );
+    const first = rows[index];
+    if (!first || !resumed.has(first.deliveryId) || !waitsForFreeChat(first)) {
+      return false;
+    }
+    // A settings change goes only with a message after it (`claimReadyHeads`), so alone it holds nobody back.
+    const goes =
+      first.itemKind !== "session-settings" || rows.slice(index + 1).some((row) => row.itemKind !== "session-settings");
+    return goes && deps.isComposerSessionBusy?.(sessionKey) === true;
+  };
+
+  /** Put a claimed row that waits for a free chat back: for some seconds, or with no delay while the chat is held for it. */
+  const putBackWhileBusy = (item: QueuedSessionInput): void => {
+    const at = now();
+    const resumed = resumedRows.get(item.sessionKey);
+    const chatIsHeld = resumed !== undefined && resumedRowWaits(item.sessionKey, resumed);
+    deps.store.deferComposerRowWhileBusy({
+      deliveryId: item.deliveryId,
+      owner,
+      availableAt: chatIsHeld ? at : at + Math.max(pollMs * 5, 5_000),
+      now: at,
+    });
+  };
+
+  /**
+   * Offer the first message of a queue that goes on again to the turn now running, or the next one. A worker that is
+   * still letting go of that message (its steer was just taken back) is waited for: a second one cannot start beside it.
+   */
+  const steerComposerHead = (sessionKey: string): void => {
+    const head = deps.store
+      .listComposerItems(sessionKey)
+      .find((row) => !isHeldAlone(row) && liveComposerStates.get(row.deliveryId)?.state !== "entered");
+    if (
+      !head ||
+      head.itemKind === "session-settings" ||
+      head.payload.steerMode !== "interrupt" ||
+      deps.store.getComposerQueueState(sessionKey).paused ||
+      waitsBehindComposerRow(sessionKey, head.deliveryId)
+    ) {
+      return;
+    }
+    const { deliveryId } = head;
+    const leaving = deliveryControllers.get(deliveryId)?.signal.aborted
+      ? (inFlightInterrupts.get(deliveryId) ?? inFlight.get(deliveryId))
+      : undefined;
+    if (!leaving) {
+      offerWaitingComposerRows(sessionKey);
+    }
+    const worker = leaving ?? inFlightInterrupts.get(deliveryId);
+    if (!worker) {
+      return;
+    }
+    resumedHeads.set(deliveryId, sessionKey);
+    void worker.then(() => {
+      resumedHeads.delete(deliveryId);
+      if (leaving && started && !stopped) {
+        steerComposerHead(sessionKey);
+      }
+      kick();
+    });
+  };
+
+  /**
+   * Offer the operator's waiting messages to their chat's running or coming turn, in their order, so what they wrote
+   * together is read together rather than a turn each. It stops at a settings change, and at a message that takes a turn
+   * of its own until that one is in the chat: what comes after those waits for them. A failed one is passed.
+   */
+  const offerWaitingComposerRows = (sessionKey: string): void => {
+    if (!started || stopped || isGatewayDraining() || deps.store.getComposerQueueState(sessionKey).paused) {
+      return;
+    }
+    for (const row of deps.store.listComposerItems(sessionKey)) {
+      if (isHeldAlone(row) || liveComposerStates.get(row.deliveryId)?.state === "entered") {
+        continue;
+      }
+      if (row.itemKind === "session-settings" || row.payload.steerMode !== "interrupt") {
+        return;
+      }
+      if (!inFlight.has(row.deliveryId)) {
+        kickInterrupt(row.deliveryId, sessionKey);
+      }
+    }
+  };
+
   const kick = (): void => {
     if (!started || stopped || kickHandle) {
       return;
@@ -2467,6 +2702,52 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
     entry.controller.abort(new Error("session input stream wait cancelled"));
   };
 
+  /** Give up on a row behind the one that waits for its computer: its own time is over. */
+  const giveUpBehindComputerWait = async (row: QueuedSessionInput, error: Error): Promise<void> => {
+    const item = deps.store.claimForInterrupt({ deliveryId: row.deliveryId, owner, now: now(), leaseMs });
+    if (!item) {
+      return;
+    }
+    const verdict = await checkDropBeforeDelivery(item);
+    if (verdict === "keep") {
+      await fail(item, error, { confirmedUnpersisted: true, forceTerminal: true });
+    } else if (verdict !== "dropped") {
+      deps.store.releaseClaim({ deliveryId: item.deliveryId, owner, now: now() });
+    }
+  };
+
+  const tendComputerWaits = (): void => {
+    for (const { computerChat } of streamWaiting.values()) {
+      if (!computerChat) {
+        continue;
+      }
+      try {
+        const started = tendComputerWait(computerChat, {
+          store: deps.store,
+          now: now(),
+          giveUp: giveUpBehindComputerWait,
+          ...(deps.tellComputerWait ? { tell: deps.tellComputerWait } : {}),
+        });
+        for (const work of started) {
+          const tracked: Promise<void> = work
+            .catch((error) => {
+              deps.logger.warn(
+                `session input computer wait step failed: sessionKey=${computerChat.sessionKey} ${errorText(error)}`,
+              );
+            })
+            .finally(() => {
+              settlingStreamWaits.delete(tracked);
+            });
+          settlingStreamWaits.add(tracked);
+        }
+      } catch (error) {
+        deps.logger.warn(
+          `session input computer wait check failed: sessionKey=${computerChat.sessionKey} ${errorText(error)}`,
+        );
+      }
+    }
+  };
+
   // The queue logged nothing while an item waited, so a 13-minute starvation
   // left no trace in the journal (old tracker #595). This makes the wait
   // visible without spamming: at most one line per interval while blocked.
@@ -2490,6 +2771,27 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
     }
     lastWaitLogAt = at;
     deps.logger.info?.(`session input waiting: ${waiting} ahead, held by [${[...inFlightSessions].join(", ")}]`);
+  };
+
+  /**
+   * Chats where the operator's queued message is first in line and a steer worker has it: armed for the next run, or
+   * just offered again by a resume. The drain starts no other row there meanwhile: another session's row never waits
+   * for the operator's, so it would take the turn the moment the running one ends, just before the armed message
+   * expires into a turn of its own. The wait ends with that worker: a run reads the message, or ends without it.
+   */
+  const heldForOperator = (): string[] => {
+    const held = [...resumedHeads.values()];
+    for (const [sessionKey, resumed] of resumedRows) {
+      if (resumedRowWaits(sessionKey, resumed)) {
+        held.push(sessionKey);
+      }
+    }
+    for (const item of armedDeliveries.values()) {
+      if (item.composerItem && deps.store.isFirstWaiting(item.sessionKey, item.deliveryId, now())) {
+        held.push(item.sessionKey);
+      }
+    }
+    return held;
   };
 
   const heldByHalt = (): readonly string[] => {
@@ -2620,6 +2922,7 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
     draining = true;
     try {
       const haltedSessions = heldByHalt();
+      const operatorFirst = heldForOperator();
       if (haltedSessions.length > 0 && streamWaiting.size > 0) {
         const haltedSet = new Set(haltedSessions.map((key) => key.toLowerCase()));
         for (const sessionKey of Array.from(streamWaiting.keys())) {
@@ -2644,7 +2947,13 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
             const readyHeads = deps.store.peekReadyHeads({
               now: now(),
               limit: needed,
-              excludeSessionKeys: [...inFlightSessions, ...haltedSessions, ...streamWaiting.keys(), ...checkedProceed],
+              excludeSessionKeys: [
+                ...inFlightSessions,
+                ...haltedSessions,
+                ...operatorFirst,
+                ...streamWaiting.keys(),
+                ...checkedProceed,
+              ],
               excludeDeliveryIds: [...inFlightReconciles.keys()],
             });
             if (readyHeads.length === 0) {
@@ -2652,6 +2961,10 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
             }
             let gatedAny = false;
             for (const head of readyHeads) {
+              // The operator's row and another session's can both be first in one chat: one wait covers both.
+              if (streamWaiting.has(head.sessionKey)) {
+                continue;
+              }
               if (
                 streamWaitFailure.has(head.deliveryId) ||
                 (head.composerItem && head.itemKind === "session-settings")
@@ -2661,7 +2974,7 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
               }
               let decision: ReturnType<NonNullable<typeof deps.streamGate>["check"]>;
               try {
-                decision = deps.streamGate.check(head.sessionKey);
+                decision = deps.streamGate.check(head.sessionKey, () => deps.store.get(head.deliveryId));
               } catch (error) {
                 deps.logger.warn(
                   `session input stream gate check failed, proceeding without pre-claim wait: sessionKey=${head.sessionKey} deliveryId=${head.deliveryId} ${errorText(error)}`,
@@ -2724,11 +3037,27 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
                 settlingStreamWaits.delete(trackedTask);
               });
               settlingStreamWaits.add(trackedTask);
+              if (decision.computer) {
+                deps.logger.info?.(
+                  `evt=session-input-waits-for-computer deliveryId=${head.deliveryId} sessionKey=${head.sessionKey}`,
+                );
+              }
               streamWaiting.set(head.sessionKey, {
                 deliveryId: head.deliveryId,
                 composerItem: head.composerItem,
                 controller,
                 task: trackedTask,
+                ...(decision.computer
+                  ? {
+                      computerChat: {
+                        sessionKey: head.sessionKey,
+                        deliveryId: head.deliveryId,
+                        computer: decision.computer,
+                        since: now(),
+                        told: new Set<string>(),
+                      },
+                    }
+                  : {}),
               });
             }
             if (!gatedAny) {
@@ -2741,7 +3070,7 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
           now: now(),
           leaseMs,
           limit: capacity,
-          excludeSessionKeys: [...inFlightSessions, ...haltedSessions, ...streamWaiting.keys()],
+          excludeSessionKeys: [...inFlightSessions, ...haltedSessions, ...operatorFirst, ...streamWaiting.keys()],
           excludeDeliveryIds: [...inFlightReconciles.keys()],
         });
         for (const item of claimed) {
@@ -2774,6 +3103,7 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
           inFlight.set(item.deliveryId, task);
         }
       }
+      tendComputerWaits();
       // Settle or release expired leases that FIFO did not claim (for example,
       // an interrupted turn's row sitting behind a busy restart continuation).
       reconcileExpiredLeases();
@@ -2943,6 +3273,7 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
       }
       streamWaitFailure.clear();
       steerRetries.clear();
+      resumedRows.clear();
     },
 
     /** Deterministic test/diagnostic seam; ordinary callers only use deliver(). */
@@ -2951,7 +3282,7 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
     },
 
     notifySessionTurnEnded(sessionKey: string): void {
-      deps.store.pullForwardComposerSettings(sessionKey, now());
+      deps.store.pullForwardComposerRowsWaitingForChat(sessionKey, now());
       kick();
     },
 
@@ -2969,6 +3300,8 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
       ownerTurnAuthorized?: true;
       steerProvenance?: InputProvenance;
       operatorConnection?: true;
+      gatewayClientScopes?: string[];
+      cardPressAccepted?: true;
       composerAuthor?: ComposerRowAuthor;
     }): {
       status: "queued" | "duplicate" | "processed" | "dropped";
@@ -2995,6 +3328,10 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
         ...(params.ownerTurnAuthorized ? { ownerTurnAuthorized: true } : {}),
         ...(params.steerProvenance ? { steerProvenance: params.steerProvenance } : {}),
         ...(params.operatorConnection ? { operatorConnection: true as const } : {}),
+        ...(params.operatorConnection && params.gatewayClientScopes?.length
+          ? { gatewayClientScopes: [...params.gatewayClientScopes] }
+          : {}),
+        ...(params.cardPressAccepted ? { cardPressAccepted: true as const } : {}),
         ...(params.composerAuthor ? { composerAuthor: params.composerAuthor } : {}),
         now: now(),
       });
@@ -3004,12 +3341,8 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
           : deps.store.readComposerSnapshot(sessionKey, liveComposerStates);
       if (result.status === "queued") {
         queueEnqueued(SESSION_INPUT_QUEUE_SERIES);
-        if (
-          effectiveSteerMode === "interrupt" &&
-          !deps.store.hasEarlierComposerSteerBlocker(sessionKey, result.deliveryId)
-        ) {
-          kickInterrupt(result.deliveryId, sessionKey);
-        }
+        // The ones refused or released before are offered again with it.
+        offerWaitingComposerRows(sessionKey);
         kick();
       }
       const item = queue.items.find((entry) => entry.deliveryId === result.deliveryId);
@@ -3074,6 +3407,7 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
       steerProvenance?: InputProvenance;
       /** The editor is the operator's own connection, so the new text is the operator's. */
       operatorConnection?: true;
+      gatewayClientScopes?: string[];
       /** The editor would mint the row's pool stamp itself (`pool-override-caller.ts`); only then does it stay. */
       keepsPoolStamp?: true;
       /** The editor would mint the row's model stamp itself (`canClientAuthorizeModelOverride`); only then does it stay. */
@@ -3083,7 +3417,7 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
       | { ok: true; item: ServerComposerQueueItem; queue: QueueSnapshot }
       | {
           ok: false;
-          reason: "started" | "read" | "processed" | "dropped" | "missing" | "not_author";
+          reason: "started" | "read" | "processed" | "dropped" | "missing" | "not_author" | "card_answer";
           queue: QueueSnapshot;
         } {
       const sessionKey = cleanRequiredString(params.sessionKey, "sessionKey");
@@ -3119,6 +3453,9 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
         displayText: params.displayText,
         ...(params.steerProvenance ? { steerProvenance: params.steerProvenance } : {}),
         ...(params.operatorConnection ? { operatorConnection: true as const } : {}),
+        ...(params.operatorConnection && params.gatewayClientScopes?.length
+          ? { gatewayClientScopes: [...params.gatewayClientScopes] }
+          : {}),
         ...(params.keepsPoolStamp ? { keepsPoolStamp: true as const } : {}),
         ...(params.keepsModelStamp ? { keepsModelStamp: true as const } : {}),
         editor: params.editor,
@@ -3259,6 +3596,8 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
       sessionKey: string;
       pauseReason?: ComposerQueuePauseReason;
       revertUnread?: boolean;
+      /** The queue goes on in the same step (a Stop): nobody is shown the pause. */
+      unannounced?: boolean;
     }): { ok: true; queue: QueueSnapshot } {
       const sessionKey = cleanRequiredString(params.sessionKey, "sessionKey");
       const pauseReason = params.pauseReason ?? "user";
@@ -3311,35 +3650,34 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
           now: now(),
         });
       }
-      const queue = publishComposerSnapshot(sessionKey);
+      const queue = params.unannounced
+        ? deps.store.readComposerSnapshot(sessionKey, liveComposerStates)
+        : publishComposerSnapshot(sessionKey);
       if (streamWaiting.get(sessionKey)?.composerItem) {
         abortStreamWait(sessionKey);
       }
       return { ok: true, queue };
     },
 
-    resumeComposerQueue(params: { sessionKey: string }): { ok: true; queue: QueueSnapshot } {
+    resumeComposerQueue(params: {
+      sessionKey: string;
+      /** A message that failed stays held: a Stop is no *Try again*. */
+      keepFailed?: boolean;
+    }): { ok: true; queue: QueueSnapshot } {
       const sessionKey = cleanRequiredString(params.sessionKey, "sessionKey");
       const at = now();
       deps.store.setComposerQueuePaused({
         sessionKey,
         paused: false,
         pauseReason: null,
+        ...(params.keepFailed ? { keepFailed: true } : {}),
         now: at,
       });
       deps.store.releaseCooldownWait(sessionKey, at);
+      deps.store.pullForwardComposerRowsWaitingForChat(sessionKey, at);
+      rememberResumedRows(sessionKey);
       const queue = publishComposerSnapshot(sessionKey);
-      const items = deps.store.listComposerItems(sessionKey);
-      const head = items[0];
-      if (
-        head &&
-        head.itemKind !== "session-settings" &&
-        head.payload.steerMode === "interrupt" &&
-        !head.steerRejectReason &&
-        !deps.store.hasEarlierComposerSteerBlocker(sessionKey, head.deliveryId)
-      ) {
-        kickInterrupt(head.deliveryId, sessionKey);
-      }
+      steerComposerHead(sessionKey);
       kick();
       return { ok: true, queue };
     },

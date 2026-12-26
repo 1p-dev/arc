@@ -334,4 +334,36 @@ describe("MediaStreamHandler security hardening", () => {
       await server.close();
     }
   });
+
+  it.each([true, false])("listens only once the line's pool has passed (%s)", async (mayListen) => {
+    let answer: (value: boolean) => void = () => {};
+    const connect = vi.fn(async () => {});
+    const onConnect = vi.fn(
+      () =>
+        new Promise<boolean>((resolve) => {
+          answer = resolve;
+        }),
+    );
+    const handler = new MediaStreamHandler({
+      sttProvider: {
+        createSession: () => ({ ...createStubSession(), connect }),
+      } as unknown as OpenAIRealtimeSTTProvider,
+      onConnect,
+    });
+    const server = await startWsServer(handler);
+    try {
+      const ws = await connectWs(server.url);
+      ws.send(JSON.stringify({ event: "start", streamSid: "MZ-wait", start: { callSid: "CA-wait" } }));
+      await vi.waitFor(() => expect(onConnect).toHaveBeenCalledWith("CA-wait", "MZ-wait"));
+      await flush();
+      expect(connect).not.toHaveBeenCalled();
+      answer(mayListen);
+      await flush();
+      expect(connect).toHaveBeenCalledTimes(mayListen ? 1 : 0);
+      ws.close();
+      await waitForClose(ws);
+    } finally {
+      await server.close();
+    }
+  });
 });

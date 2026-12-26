@@ -11,9 +11,11 @@ import {
   STANDARD_BOOTSTRAP_FILES,
   getEnabledCustomFiles,
   isBootstrapFileEnabled,
+  resolveWorkspaceCustomBootstrapPath,
   type PromptConfig,
 } from "../prompt-config/config.js";
 import { joinPromptFileBlocks, renderPromptFileBlock } from "./file-blocks.js";
+import { FIRST_RUN_SETUP_SKILL, renderOnboardingSkill } from "./onboarding-skills.js";
 
 // --- Bootstrap files (rendered ourselves under custom mode) ----------
 // Read each enabled bootstrap file from the workspace and concatenate them
@@ -48,8 +50,14 @@ export async function buildBootstrapBlock(params: {
   operatorBlock?: string;
   /** Omit `MEMORY.md` / `memory.md` (`withholdsMemoryNotes`, `./operator-section.ts`). */
   omitMemoryFile?: boolean;
+  /**
+   * Put `first-run-setup` beside BOOTSTRAP.md. Off unless asked for: the skill
+   * names host tools and renames the main agent, so it is only for the main
+   * agent on a turn its operator may drive (`builder-hook.ts`).
+   */
+  includeFirstRunSetup?: boolean;
 }): Promise<string> {
-  const { promptConfig, workspaceDir, rendersHierarchy, operatorBlock, omitMemoryFile } = params;
+  const { promptConfig, workspaceDir, rendersHierarchy, operatorBlock, omitMemoryFile, includeFirstRunSetup } = params;
   const parts: string[] = [];
   for (const filename of STANDARD_BOOTSTRAP_FILES) {
     const block = await readStandardFileBlock({
@@ -61,6 +69,14 @@ export async function buildBootstrapBlock(params: {
     });
     if (block) {
       parts.push(block);
+      // BOOTSTRAP.md marks a setup that is not saved yet, so the skill it names
+      // is here on exactly the turns the file is: `onboarding_complete` removes
+      // the file, and the skill goes with it.
+      const setupSkill =
+        includeFirstRunSetup && filename === "BOOTSTRAP.md" ? renderOnboardingSkill(FIRST_RUN_SETUP_SKILL) : "";
+      if (setupSkill) {
+        parts.push(setupSkill);
+      }
     }
     if (filename === "ROLE.md" && operatorBlock) {
       parts.push(operatorBlock);
@@ -71,7 +87,11 @@ export async function buildBootstrapBlock(params: {
     if (omitMemoryFile && isMemoryBootstrapFilename(customBase)) {
       continue;
     }
-    const content = await readFileCached(nodePath.join(workspaceDir, custom));
+    const safePath = await resolveWorkspaceCustomBootstrapPath(workspaceDir, custom);
+    if (!safePath) {
+      continue;
+    }
+    const content = await readFileCached(safePath);
     const trimmed = content?.trim();
     if (trimmed && hasMeaningfulContent(customBase, trimmed)) {
       parts.push(renderPromptFileBlock(custom, trimmed));

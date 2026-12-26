@@ -41,6 +41,7 @@ import {
   validateNodePairVerifyParams,
   validateNodeRenameParams,
 } from "../protocol/index.js";
+import { isInternalGatewayRuntimeCaller, isOwnerOperatorCaller } from "./agent-config-writer.js";
 import { handleNodeInvokeResult } from "./nodes.handlers.invoke-result.js";
 import {
   respondInvalidParams,
@@ -881,6 +882,14 @@ export const nodeHandlers: GatewayRequestHandlers = {
     );
   },
   "node.invoke": async ({ params, respond, context, client, req }) => {
+    if (client && !isOwnerOperatorCaller(client) && !isInternalGatewayRuntimeCaller(client)) {
+      respond(
+        false,
+        undefined,
+        errorShape(ErrorCodes.INVALID_REQUEST, "node.invoke requires an owner connection or internal runtime caller"),
+      );
+      return;
+    }
     if (!validateNodeInvokeParams(params)) {
       respondInvalidParams({
         respond,

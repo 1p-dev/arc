@@ -20,13 +20,17 @@ import type { GatewayClient } from "./types.js";
 type Response = { ok: boolean; payload?: unknown; error?: { message?: string } };
 
 /** A connection as its client names itself; the operator's page is the control UI. */
-function clientNamed(id: string, displayName?: string): GatewayClient {
+function clientNamed(
+  id: string,
+  displayName?: string,
+  scopes: string[] = ["operator.admin", "operator.read", "operator.write"],
+): GatewayClient {
   return {
     connect: {
       minProtocol: 1,
       maxProtocol: 1,
       role: "operator",
-      scopes: ["operator.read", "operator.write"],
+      scopes,
       client: { id, mode: "ui", version: "1", platform: "web", ...(displayName ? { displayName } : {}) },
     },
   } as GatewayClient;
@@ -327,6 +331,19 @@ describe("the harness scope", () => {
     expect(response.error?.message).toContain("instruction_file_too_large");
     expect(((await call("instructions.get", { scope: "harness" })).payload as { content: string }).content).toBe(
       "keep this\n",
+    );
+  });
+
+  it("refuses a write-only device without operator.admin and leaves the file unchanged", async () => {
+    await call("instructions.set", { scope: "site", content: "owner rule" });
+    const writeOnly = clientNamed(GATEWAY_CLIENT_IDS.CONTROL_UI, undefined, ["operator.read", "operator.write"]);
+
+    const response = await call("instructions.set", { scope: "site", content: "other rule" }, writeOnly);
+
+    expect(response.ok).toBe(false);
+    expect(response.error?.message).toContain("instruction_edit_needs_operator");
+    expect(((await call("instructions.get", { scope: "site" })).payload as { content: string }).content).toBe(
+      "owner rule\n",
     );
   });
 });

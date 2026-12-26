@@ -33,12 +33,12 @@ const SCOPE_CAPABILITIES: ReadonlyArray<{ scope: Exclude<McpScope, "mcp.owner">;
   {
     scope: "mcp.read",
     label: "Read",
-    can: "Read Player One's agents, its chats and the decisions waiting for the operator, and read your inbox.",
+    can: "Read Arc's agents, its chats and the decisions waiting for the operator, and read your inbox.",
   },
   { scope: "mcp.chat", label: "Chat", can: "Start chats with agents and add messages to chats." },
   { scope: "mcp.decide", label: "Decide", can: "Answer the decisions waiting for the operator." },
   { scope: "mcp.notify", label: "Notify", can: "Send the operator a notification." },
-  { scope: "mcp.memory", label: "Memory", can: "Search and read what Player One knows." },
+  { scope: "mcp.memory", label: "Memory", can: "Search and read what Arc knows." },
   {
     scope: "mcp.model",
     label: "Change a chat's model",
@@ -70,7 +70,7 @@ export function createSetupTool(allTools: () => readonly McpToolDefinition[]): M
   return defineMcpTool({
     name: MCP_SETUP_TOOL_NAME,
     description:
-      "Set yourself up for this Player One instance: who you are here, what your key lets you do, the instance's address and version, and the Player One skill with its version and where to save it. Call it the first time you connect, and again when the server instructions name a newer skill version than the one you saved.",
+      "Set yourself up for this Arc instance: who you are here, what your key lets you do, the instance's address and version, and the Arc skill with its version and where to save it. Call it the first time you connect, and again when the server instructions name a newer skill version than the one you saved.",
     scope: MCP_ANY_SCOPE,
     methods: [],
     inputSchema: {},
@@ -106,10 +106,10 @@ export function createSetupTool(allTools: () => readonly McpToolDefinition[]): M
       };
 
       const lines = [
-        `You are "${caller.displayName}"${contact ? `, contact ${contact},` : ""} on this Player One instance. What you say is shown as yours, never as the operator's.`,
+        `You are "${caller.displayName}"${contact ? `, contact ${contact},` : ""} on this Arc instance. What you say is shown as yours, never as the operator's.`,
         origin
-          ? `Instance: ${origin} (MCP at ${origin}/mcp), Player One ${VERSION}.`
-          : `Instance: Player One ${VERSION}, at the address you connected to.`,
+          ? `Instance: ${origin} (MCP at ${origin}/mcp), Arc ${VERSION}.`
+          : `Instance: Arc ${VERSION}, at the address you connected to.`,
         "",
         "You may:",
         ...can.map((line) => `- ${line}`),
@@ -117,7 +117,7 @@ export function createSetupTool(allTools: () => readonly McpToolDefinition[]): M
         "",
         `Your tools: ${tools.join(", ")}.`,
         "",
-        `The Player One skill is version ${skill.version} (sha-256 ${skill.sha256}). Save the text below, unchanged, as SKILL.md where your harness keeps skills, unless you already have this version:`,
+        `The Arc skill is version ${skill.version} (sha-256 ${skill.sha256}). Save the text below, unchanged, as SKILL.md where your harness keeps skills, unless you already have this version:`,
         ...HARNESS_SKILL_LOCATIONS.map(
           (location) => `- ${location.harness}: ${location.user} (every project) or ${location.project} (this project)`,
         ),

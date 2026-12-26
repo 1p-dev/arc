@@ -9,7 +9,12 @@ export type { AuthCredentialReasonCode, TokenExpiryState } from "./auth-profiles
 export type { AccountUnusableNowReason, AuthProfileEligibilityReasonCode } from "./auth-profiles/order.js";
 export { resolveAuthProfileDisplayLabel } from "./auth-profiles/display.js";
 export { formatAuthDoctorHint } from "./auth-profiles/doctor.js";
-export { apiKeySourceForProfile, resolveApiKeyForProfile, secretProviderForProfile } from "./auth-profiles/oauth.js";
+export {
+  apiKeySourceForProfile,
+  resolveApiKeyForProfile,
+  secretProviderForProfile,
+  vaultResolverForProfileSecret,
+} from "./auth-profiles/oauth.js";
 export {
   accountUnusableNowReason,
   resolveAuthProfileEligibility,

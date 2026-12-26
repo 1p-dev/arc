@@ -5,8 +5,9 @@ import {
   runsCode,
   SHELL_PROGRAMS,
 } from "../../canon/exec-permission-modes.js";
-import { linePinsNames, plainDelete } from "./pinned-arguments.js";
+import { linePinsNames, plainDelete, quotedNamesAreOneWord, removesOneQuotedName } from "./pinned-arguments.js";
 import { COMPOUND_KEYWORDS, programPlaces, wordsWithoutRedirects } from "./program-places.js";
+import { isRmSubcommand } from "./rm-subcommand.js";
 import { lexShellPieces, scanBacktick, scanBalanced, scanSingle, type ShellPiece } from "./shell-lex.js";
 
 /**
@@ -18,7 +19,8 @@ import { lexShellPieces, scanBacktick, scanBalanced, scanSingle, type ShellPiece
  * Each simple command is judged on its own, and only one that runs `rm` or
  * could run it counts. A literal `rm` anywhere in it (`sudo rm`, `xargs rm`,
  * `find -exec rm`) counts unless its words are a plain delete with the names
- * the line pins, read as strictly as for a parsed line (`pinned-arguments.ts`).
+ * the line pins, read as strictly as for a parsed line (`pinned-arguments.ts`),
+ * or it is another program's subcommand (`git rm`, `rm-subcommand.ts`).
  * Only the line's top level pins a name: inside a quoted string or a `$(...)`,
  * any expansion counts. Until 2026-10-30 this scan cleared an rm argument
  * through its own values, which a review found unfit for that (`read f`,
@@ -53,8 +55,8 @@ const MAX_DEPTH = 3;
 
 type Values = Map<string, Set<string>>;
 
-/** Where the line's top level pins names for an rm: its text, and whether it can pin any at all. */
-type Pinning = { text: string; pins: boolean };
+/** What the line's top level says for an rm: its text, whether it can pin names, and whether `"$f"` is one word. */
+type Pinning = { text: string; pins: boolean; oneWord: boolean };
 
 function bare(word: string): string {
   return word.replace(/['"\\]/gu, "");
@@ -215,6 +217,8 @@ function pieceDeletes(words: readonly string[], values: Values, pinning: Pinning
   for (const [index, word] of words.entries()) {
     if (
       programNameOf(bare(decodeDollarQuotes(word))) === "rm" &&
+      !isRmSubcommand(words, index) &&
+      !(start >= 0 && pinning.oneWord && removesOneQuotedName(words, index)) &&
       !plainDelete(pinning.text, start, words.slice(index + 1), pinning.pins)
     ) {
       return true;
@@ -463,14 +467,11 @@ function scan(text: string, outer: Values, depth: number, outputRunsAsCode = fal
       addValue(known, name, value);
     }
   }
+  const commands = pieces.map((words) => ({ argv: words }));
   const pinning: Pinning = {
     text: joined,
-    pins:
-      depth === 0 &&
-      linePinsNames(
-        joined,
-        pieces.map((words) => ({ argv: words })),
-      ),
+    pins: depth === 0 && linePinsNames(joined, commands),
+    oneWord: depth === 0 && quotedNamesAreOneWord(joined, commands),
   };
   const starts = depth === 0 ? pieceStarts(joined, pieces) : [];
   for (const [index, words] of pieces.entries()) {

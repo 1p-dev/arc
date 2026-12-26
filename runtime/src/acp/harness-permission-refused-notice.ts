@@ -12,8 +12,22 @@ import type { SessionEntry } from "../config/sessions.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { cleanTagLabel } from "../sessions/session-label.js";
 import type { RefusedPermission } from "./harness-client/connection.js";
+import { harnessNoticeStamp } from "./harness-notice-stamp.js";
 
 const log = createSubsystemLogger("acp");
+
+const KNOWN_TOOL_KINDS = new Set([
+  "read",
+  "edit",
+  "delete",
+  "move",
+  "search",
+  "execute",
+  "think",
+  "fetch",
+  "switch_mode",
+  "other",
+]);
 
 const REASONS: Record<RefusedPermission["reason"], string> = {
   "read-only": "the session is read-only and the call would change something",
@@ -21,13 +35,19 @@ const REASONS: Record<RefusedPermission["reason"], string> = {
   "no-allow-option": "the prompt offered no option that allows the one call",
 };
 
-/** Pure. What the lead reads. */
-export function refusedPermissionText(params: { name: string; refusal: RefusedPermission }): string {
-  const { name, refusal } = params;
-  const call = [refusal.title?.trim(), refusal.kind ? `(${refusal.kind})` : undefined].filter(Boolean).join(" ");
+/** Pure. What the lead reads, using runtime wording only (no harness-supplied tool title or free text). */
+export function refusedPermissionText(params: {
+  name: string;
+  sessionKey?: string;
+  refusal: RefusedPermission;
+}): string {
+  const { name, sessionKey, refusal } = params;
+  const kind = refusal.kind && KNOWN_TOOL_KINDS.has(refusal.kind) ? refusal.kind : undefined;
+  const call = kind ? `${/^[aeiou]/i.test(kind) ? "an" : "a"} ${kind} tool call` : "a tool call";
+  const where = sessionKey?.trim() ? ` Check its chat (${sessionKey.trim()}) for the tool call.` : "";
   return (
-    `${name} asked for permission to run ${call || "a tool call"}, and Arc refused it: ${REASONS[refusal.reason]}. ` +
-    `Arc's policy answered; nobody was asked. ${name} read it as the user refusing, and may have stopped to wait.`
+    `${name} asked for permission to run ${call}, and Arc refused it: ${REASONS[refusal.reason]}. ` +
+    `Arc's policy answered; nobody was asked. ${name} read it as the user refusing, and may have stopped to wait.${where}`
   );
 }
 
@@ -47,6 +67,7 @@ export async function tellLeadOfRefusedPermission(
   }
   const name = cleanTagLabel(params.entry?.label) || params.sessionKey;
   const call = params.refusal.toolCallId ?? `${params.refusal.kind ?? "call"}:${Date.now()}`;
+  const stamp = harnessNoticeStamp({ childSessionKey: params.sessionKey, targetSessionKey: lead });
   try {
     await (deps.deliver ?? deliverSystemSessionInput)({
       sessionKey: lead,
@@ -54,7 +75,8 @@ export async function tellLeadOfRefusedPermission(
       input: {
         kind: "system",
         type: "acp-progress",
-        text: refusedPermissionText({ name, refusal: params.refusal }),
+        ...stamp,
+        text: refusedPermissionText({ name, sessionKey: params.sessionKey, refusal: params.refusal }),
         data: { event: "error", childSessionKey: params.sessionKey },
       },
     });

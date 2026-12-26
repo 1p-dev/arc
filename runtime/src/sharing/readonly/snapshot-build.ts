@@ -30,6 +30,7 @@ import {
 import { normalizeInputProvenance } from "../../sessions/input-provenance.js";
 import { isAssistantMessageHidden } from "../../sessions/message-display.js";
 import { messageSpeakerKind, userSpeakerLabel } from "../../sessions/message-speaker.js";
+import { filterTranscriptMessageForNonOwner } from "../../sessions/owner-failure-redaction.js";
 import { isTypedSystemEntry } from "../../sessions/system-entry-reader.js";
 import { normalizeTeamChatRecord } from "../../sessions/team-chat.js";
 import { stripProgressNoteLines } from "../../shared/text/progress-notes.js";
@@ -189,7 +190,11 @@ export function buildReadonlyItems(
   };
 
   for (const raw of messages) {
-    const message = asRecord(raw);
+    const filtered = filterTranscriptMessageForNonOwner(raw);
+    if (filtered.drop) {
+      continue;
+    }
+    const message = asRecord(filtered.message);
     if (!message || isDivider(message) || isTypedSystemEntry(message)) {
       continue;
     }

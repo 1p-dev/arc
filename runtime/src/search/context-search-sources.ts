@@ -79,10 +79,8 @@ export async function handleSources(agentId: string, projectId?: string): Promis
     return formatError("current project is required for source management");
   }
   await ensureSourcesSynced();
-  const { sources, visible, visibleIds, selectedSourceIds, projectScope } = buildProjectSourceManagementSnapshot(
-    agentId,
-    projectId,
-  );
+  const { sources, resourceSourceIds, visible, visibleIds, selectedSourceIds, projectScope } =
+    buildProjectSourceManagementSnapshot(agentId, projectId);
   const selected = new Set(selectedSourceIds);
   const ownership = buildSourceAgentIndex();
   const ownSourceId = getAgentOwnFoldSourceId(agentId);
@@ -142,11 +140,14 @@ export async function handleSources(agentId: string, projectId?: string): Promis
     for (const source of unavailable) {
       const reason = source.availabilityReason ? ` -- ${source.availabilityReason}` : "";
       const since = source.availabilityCheckedAt ? ` (since ${source.availabilityCheckedAt})` : "";
-      lines.push(`    ${source.id}  | ${source.name}${reason}${since}`);
+      const kept = resourceSourceIds.has(source.id) ? " (kept)" : "";
+      lines.push(`    ${source.id}  | ${source.name}${reason}${since}${kept}`);
     }
     lines.push(
       '  Clear them with context_connections({ action: "remove_stale", kind: "sources" }), ' +
-        "or re-create the project in Fold. They are removed automatically after seven days.",
+        "or re-create the project in Fold. They are removed automatically after seven days. " +
+        "One marked (kept) is the index of a Workspace or Memory Space and stays: a Workspace needs nothing, " +
+        "and a Memory Space gets a new index with memory_system_attach_fold.",
     );
   }
 

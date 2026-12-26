@@ -821,6 +821,104 @@ describe("device revocation denylist", () => {
     await expect(isDeviceRevoked("device-1", baseDir)).resolves.toBe(true);
   });
 
+  test("revokeDeviceToken invalidates all roles and prevents token re-issuance or rotation", async () => {
+    const baseDir = await mkdtemp(join(tmpdir(), "player-one-device-pairing-"));
+    const first = await requestDevicePairing(
+      {
+        deviceId: "dual-role-device",
+        publicKey: "dual-role-pub",
+        role: "operator",
+        scopes: ["operator.read"],
+      },
+      baseDir,
+    );
+    await approveDevicePairing(first.request.requestId, baseDir);
+    const second = await requestDevicePairing(
+      {
+        deviceId: "dual-role-device",
+        publicKey: "dual-role-pub",
+        role: "node",
+        scopes: [],
+      },
+      baseDir,
+    );
+    await approveDevicePairing(second.request.requestId, baseDir);
+
+    const pairedBefore = await getPairedDevice("dual-role-device", baseDir);
+    const operatorCred = pairedBefore?.tokens?.operator?.token ?? "";
+    const nodeCred = pairedBefore?.tokens?.node?.token ?? "";
+    expect(operatorCred).toBeTruthy();
+    expect(nodeCred).toBeTruthy();
+
+    await revokeDeviceToken({ deviceId: "dual-role-device", role: "operator", baseDir });
+
+    await expect(
+      verifyDeviceToken({
+        deviceId: "dual-role-device",
+        token: operatorCred,
+        role: "operator",
+        scopes: ["operator.read"],
+        baseDir,
+      }),
+    ).resolves.toMatchObject({ ok: false });
+    await expect(
+      verifyDeviceToken({
+        deviceId: "dual-role-device",
+        token: nodeCred,
+        role: "node",
+        scopes: [],
+        baseDir,
+      }),
+    ).resolves.toMatchObject({ ok: false });
+    await expect(
+      ensureDeviceToken({
+        deviceId: "dual-role-device",
+        role: "operator",
+        scopes: ["operator.read"],
+        baseDir,
+      }),
+    ).resolves.toBeNull();
+    await expect(
+      rotateDeviceToken({
+        deviceId: "dual-role-device",
+        role: "operator",
+        baseDir,
+      }),
+    ).resolves.toEqual({ ok: false, reason: "device-revoked" });
+  });
+
+  test("revokeDeviceToken clears pending requests and approveDevicePairing refuses revoked devices", async () => {
+    const baseDir = await mkdtemp(join(tmpdir(), "player-one-device-pairing-"));
+    await setupPairedOperatorDevice(baseDir, ["operator.read"]);
+
+    const upgrade = await requestDevicePairing(
+      {
+        deviceId: "device-1",
+        publicKey: "pub-1",
+        role: "operator",
+        scopes: ["operator.admin"],
+      },
+      baseDir,
+    );
+    await revokeDeviceToken({ deviceId: "device-1", role: "operator", baseDir });
+    const afterRevoke = await listDevicePairing(baseDir);
+    expect(afterRevoke.pending.some((entry) => entry.deviceId === "device-1")).toBe(false);
+
+    const lateReq = await requestDevicePairing(
+      {
+        deviceId: "device-1",
+        publicKey: "pub-1",
+        role: "operator",
+        scopes: ["operator.read"],
+      },
+      baseDir,
+    );
+    await expect(approveDevicePairing(lateReq.request.requestId, baseDir)).resolves.toBeNull();
+    const afterAttempt = await listDevicePairing(baseDir);
+    expect(afterAttempt.pending.some((entry) => entry.requestId === upgrade.request.requestId)).toBe(false);
+    expect(afterAttempt.pending.some((entry) => entry.requestId === lateReq.request.requestId)).toBe(false);
+  });
+
   test("an unknown or empty deviceId is never revoked", async () => {
     const baseDir = await mkdtemp(join(tmpdir(), "player-one-device-pairing-"));
     await expect(isDeviceRevoked("never-seen", baseDir)).resolves.toBe(false);

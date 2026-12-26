@@ -10,7 +10,7 @@
  */
 
 import { ErrorCodes, errorShape } from "../gateway/protocol/index.js";
-import { isOperatorCaller } from "../gateway/server-methods/agent-config-writer.js";
+import { isOwnerOperatorCaller } from "../gateway/server-methods/agent-config-writer.js";
 import { invalidRequest, readRequestParams } from "../gateway/server-methods/request-params.js";
 import type { GatewayRequestHandlers } from "../gateway/server-methods/types.js";
 import type { ArcLiveDeps } from "./deps.js";
@@ -44,7 +44,7 @@ export function arcTargetOf(
 
 export function createArcTargetHandler(deps: () => ArcLiveDeps): GatewayRequestHandlers[string] {
   return ({ params: raw, respond, client }) => {
-    if (!isOperatorCaller(client)) {
+    if (!isOwnerOperatorCaller(client)) {
       return respond(
         false,
         undefined,

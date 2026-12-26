@@ -278,7 +278,7 @@ export const nextcloudTalkPlugin: ChannelPlugin<ResolvedNextcloudTalkAccount> = 
   pairing: {
     text: {
       idLabel: "nextcloudUserId",
-      message: "Player One: your access has been approved.",
+      message: "Arc: your access has been approved.",
       normalizeAllowEntry: createPairingPrefixStripper(/^(nextcloud-talk|nc-talk|nc):/i, (entry) =>
         entry.toLowerCase(),
       ),

@@ -7,7 +7,10 @@ import { loadWebMedia } from "../../media/web-media.js";
 import { resolveWorkspaceRelativeMediaPath } from "../../media/workspace-relative-path.js";
 import type { MediaUnderstandingProvider } from "../../plugin-sdk/media-understanding.js";
 import { resolveUserPath } from "../../utils.js";
+import { imageCallReporter } from "../media-read-usage.js";
 import { decideOneCallModel } from "../one-call-model.js";
+import { describeKindPoolLack, namedPoolKeepsKindOut } from "../routing/kind-pool-refusal.js";
+import { sessionSandboxedOrUnknown } from "../sandbox/runtime-status.js";
 import { errorResult, ToolInputError } from "./common.js";
 import {
   coerceImageAssistantText,
@@ -131,11 +134,14 @@ type ImageSandboxConfig = {
 async function runImagePrompt(params: {
   cfg?: PlayerOneConfig;
   agentDir: string;
+  /** The calling session is sandboxed: the sentences that name resting accounts name their stand-ins. */
+  sandboxed?: boolean;
   /** The list's models, or none when the call names its model: a named model has nothing behind it. */
   imageModelConfig: ImageModelConfig;
   modelOverride?: string;
   prompt: string;
   images: Array<{ buffer: Buffer; mimeType: string }>;
+  sessionKey?: string;
 }): Promise<{
   text: string;
   provider: string;
@@ -146,15 +152,22 @@ async function runImagePrompt(params: {
   const providerCfg: PlayerOneConfig = effectiveCfg ?? {};
   const providerRegistry = imageToolProviderDeps.buildProviderRegistry(undefined, providerCfg);
 
+  const onFinishedCall = imageCallReporter({ agentDir: params.agentDir, sessionKey: params.sessionKey });
+
   const result = await runWithImageModelFallback({
     cfg: effectiveCfg,
     modelOverride: params.modelOverride,
     agentDir: params.agentDir,
     // The kind the description provider's key pick names (media-understanding's image.ts).
     kind: "image-description",
+    ...(params.sandboxed ? { sandboxed: true } : {}),
     // The model the call named is chosen on purpose; one the operator allowed runs on a key kept out of describing
     // images only if it cannot bill; the list's other rows never run on one.
     onPurpose: allowedRowsOf(mediaKindOrder("image-description", { cfg: params.cfg ?? {}, agentDir: params.agentDir })),
+    listNow: () => {
+      const { primary, fallbacks = [] } = listedImageModelConfig(params.cfg, params.agentDir);
+      return primary ? [primary, ...fallbacks] : [];
+    },
     run: async (provider, modelId, attempt) => {
       const chosenOnPurpose = attempt.onPurpose;
       const imageProvider = imageToolProviderDeps.getMediaUnderstandingProvider(
@@ -180,6 +193,7 @@ async function runImagePrompt(params: {
           agentDir: params.agentDir,
           ...(chosenOnPurpose ? { onPurpose: true } : {}),
           ...(attempt.allowed ? { allowed: true } : {}),
+          onFinishedCall,
         });
         return { text: described.text, provider, model: described.model ?? modelId };
       }
@@ -201,6 +215,7 @@ async function runImagePrompt(params: {
           agentDir: params.agentDir,
           ...(chosenOnPurpose ? { onPurpose: true } : {}),
           ...(attempt.allowed ? { allowed: true } : {}),
+          onFinishedCall,
         });
         return { text: described.text, provider, model: described.model ?? modelId };
       }
@@ -220,6 +235,7 @@ async function runImagePrompt(params: {
           agentDir: params.agentDir,
           ...(chosenOnPurpose ? { onPurpose: true } : {}),
           ...(attempt.allowed ? { allowed: true } : {}),
+          onFinishedCall,
         });
         parts.push(`Image ${index + 1}:\n${described.text.trim()}`);
       }
@@ -265,8 +281,12 @@ export function createImageTool(options?: {
     }
     return null;
   }
-  // Offered only where a model can describe an image now; the list is asked again at each call.
-  if (!resolveImageModelConfigForTool({ cfg: options?.config, agentDir })) {
+  // Offered only where a model can describe an image now; the list is asked again at each call. When the chat's own
+  // account pool is why none can, it stays, so a call says why and how to fix that.
+  if (
+    !resolveImageModelConfigForTool({ cfg: options?.config, agentDir }) &&
+    !namedPoolKeepsKindOut("image-description", agentDir)
+  ) {
     return null;
   }
 
@@ -349,6 +369,12 @@ export function createImageTool(options?: {
         };
       }
 
+      // A check that cannot tell reads as sandboxed (`sessionSandboxedOrUnknown`).
+      const sandboxed =
+        Boolean(options?.sandbox) ||
+        (options?.sessionKey
+          ? sessionSandboxedOrUnknown({ cfg: options.config, sessionKey: options.sessionKey })
+          : false);
       const { prompt: promptRaw, modelOverride } = resolvePromptAndModelOverride(record, DEFAULT_PROMPT);
       // A model the agent names for this call goes through the one-call gate (agents/one-call-model.ts).
       const gate = modelOverride
@@ -357,6 +383,7 @@ export function createImageTool(options?: {
             named: modelOverride,
             order: mediaKindOrder("image-description", { cfg: options?.config ?? {}, agentDir }),
             caller: { cfg: options?.config, sessionKey: options?.sessionKey, runId: options?.runId },
+            ...(sandboxed ? { sandboxed: true } : {}),
           })
         : undefined;
       if (gate && !gate.go) {
@@ -493,7 +520,8 @@ export function createImageTool(options?: {
       const imageModelConfig = modelOverride ? {} : resolveImageModelConfigForTool({ cfg: options?.config, agentDir });
       if (!imageModelConfig) {
         throw new PlatformRefusalError(
-          "No model can describe an image now: no row of the Images list (Image Models, Vision) can serve. Connect a provider on the Accounts page, or name a model.",
+          describeKindPoolLack("image-description", { agentDir }) ??
+            "No model can describe an image now: no row of the Images list (Routing & Models → Other Uses → Vision & PDFs) can serve. Connect a provider on the Accounts page, or name a model.",
         );
       }
       let result: Awaited<ReturnType<typeof runImagePrompt>>;
@@ -501,10 +529,12 @@ export function createImageTool(options?: {
         result = await runImagePrompt({
           cfg: options?.config,
           agentDir,
+          sandboxed,
           imageModelConfig,
           modelOverride,
           prompt: promptRaw,
           images: loadedImages.map((img) => ({ buffer: img.buffer, mimeType: img.mimeType })),
+          ...(options?.sessionKey ? { sessionKey: options.sessionKey } : {}),
         });
       } catch (error) {
         const message = error instanceof Error && error.message ? error.message : String(error);

@@ -391,14 +391,19 @@ export async function loadRunOverflowCompactionHarness(): Promise<{
     })),
   }));
 
-  vi.doMock("../../process/command-queue.js", async () => ({
-    clearCommandLane: vi.fn(),
-    enqueueCommandInLane: mockedEnqueueCommandInLane,
-    isCommandLaneCancelled: vi.fn(() => false),
-    CommandLaneWithdrawnError: (
-      await vi.importActual<typeof import("../../process/command-queue.js")>("../../process/command-queue.js")
-    ).CommandLaneWithdrawnError,
-  }));
+  vi.doMock("../../process/command-queue.js", async () => {
+    const actual = await vi.importActual<typeof import("../../process/command-queue.js")>(
+      "../../process/command-queue.js",
+    );
+    return {
+      clearCommandLane: vi.fn(),
+      enqueueCommandInLane: mockedEnqueueCommandInLane,
+      isCommandLaneCancelled: vi.fn(() => false),
+      CommandLaneWithdrawnError: actual.CommandLaneWithdrawnError,
+      // A run that fails asks this, and so does the model walk around it.
+      isGatewayDrainingError: actual.isGatewayDrainingError,
+    };
+  });
 
   vi.doMock("../../utils/message-channel.js", async () => {
     const actual = await vi.importActual<typeof import("../../utils/message-channel.js")>(
@@ -436,10 +441,17 @@ export async function loadRunOverflowCompactionHarness(): Promise<{
     FailoverError: class extends Error {
       readonly reason?: string;
       readonly retryAfterMs?: number;
-      constructor(message: string, opts?: { reason?: string; retryAfterMs?: number }) {
+      readonly code?: string;
+      readonly profileId?: string;
+      constructor(
+        message: string,
+        opts?: { reason?: string; retryAfterMs?: number; code?: string; profileId?: string },
+      ) {
         super(message);
         this.reason = opts?.reason;
         this.retryAfterMs = opts?.retryAfterMs;
+        this.code = opts?.code;
+        this.profileId = opts?.profileId;
       }
     },
     // run.ts raises the no-provider refusal through model-fallback-failure,

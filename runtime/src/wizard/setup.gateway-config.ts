@@ -210,7 +210,7 @@ export async function configureGatewayForSetup(opts: ConfigureGatewayOptions): P
         copy: {
           modeMessage: "How do you want to provide the gateway password?",
           plaintextLabel: "Enter password now",
-          plaintextHint: "Stores the password directly in Player One config",
+          plaintextHint: "Stores the password directly in Arc config",
         },
       });
       if (selectedMode === "ref") {

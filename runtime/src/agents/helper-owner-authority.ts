@@ -44,8 +44,14 @@ export function helperInheritsOwnerAuthority(starter: HelperStarterAuthority): b
     return false;
   }
   // Its session must also pass an inside origin on: the owner's own message in a group, contact, hosted or sandboxed
-  // agent's chat is inside by its origin but is never the operator's own chat (`turnOriginHasOwnerFlag`).
-  return starter.origin !== undefined && starter.origin.sessionRefused !== true && turnIsInside(starter.origin);
+  // agent's chat is inside by its origin but is never the operator's own chat (`turnOriginHasOwnerFlag`), and a turn
+  // whose owner authority was withheld (e.g. a waking harness notice) never stamps a helper.
+  return (
+    starter.origin !== undefined &&
+    starter.origin.sessionRefused !== true &&
+    starter.origin.ownerAuthorityWithheld !== true &&
+    turnIsInside(starter.origin)
+  );
 }
 
 export type HelperOwnerAuthorityDeps = {

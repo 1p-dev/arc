@@ -16,9 +16,11 @@ import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { redactRunNoticeUrlInText } from "../../run-notice/redact.js";
 import { extractKeywords, isQueryStopWordToken } from "../../search/query-expansion.js";
 import { readStampedTurnNo } from "../../sessions/external-user-input.js";
+import { isCardOnlySystemEntry } from "../../sessions/system-entry-reader.js";
 import { applyAccountPlanCost } from "../account-plan-cost.js";
 import { runWithAuthProfileRotation } from "../auth-profile-rotation.js";
 import { placeMovingSession } from "../auth-profiles/place-moving-session.js";
+import { accountMoveFacts } from "../auth-profiles/plan-reset.js";
 import { loadAuthProfileStoreForRuntime } from "../auth-profiles/store.js";
 import type { AuthProfileStore } from "../auth-profiles/types.js";
 import {
@@ -85,6 +87,20 @@ function describeCompactionAccountsLeftOut(provider: string, agentDir: string | 
     return describePiCredentialsLeftOut(store, provider);
   } catch {
     return undefined;
+  }
+}
+
+/** What the move means for a later way back to a plan; nothing when the accounts can't be read. */
+function compactionMoveFacts(agentDir: string | undefined, from: string, to: string, modelId: string) {
+  try {
+    const store = loadAuthProfileStoreForRuntime(agentDir, {
+      readOnly: true,
+      allowKeychainPrompt: false,
+      mode: "canonical-no-external-sync",
+    });
+    return accountMoveFacts({ store, from, to, modelId });
+  } catch {
+    return {};
   }
 }
 
@@ -194,9 +210,11 @@ type MarkedCompactionSourceResult =
  *   attach/detach): live device lines are rewritten on the next eligible owner
  *   turn, and summarising them would carry paired-computer details into a
  *   compaction summary readable by later non-owner turns.
+ * - Cards for the person alone (`isCardOnlySystemEntry`): the agent never read
+ *   them, so its summary must not tell it.
  */
 function isExcludedFromCompactionSummary(message: AgentMessage): boolean {
-  return isRedeliveredContextMessage(message) || isOperatorDeviceEntry(message);
+  return isRedeliveredContextMessage(message) || isOperatorDeviceEntry(message) || isCardOnlySystemEntry(message);
 }
 
 /**
@@ -1285,6 +1303,7 @@ async function resolveConnectionAuth(
   runId: string | undefined,
   poolId: string | undefined,
   allowedProfileIds: readonly string[] | undefined,
+  operatorPickedModel: boolean,
 ): Promise<Awaited<ReturnType<typeof resolveApiKeyForProvider>> | undefined> {
   try {
     // The account is chosen for the turn this compaction is part of, unattended or from outside (T-1206).
@@ -1297,6 +1316,7 @@ async function resolveConnectionAuth(
       routableFor: "chat",
       ...(poolId ? { poolId } : {}),
       ...(allowedProfileIds !== undefined ? { allowedProfiles: allowedProfileIds } : {}),
+      ...(operatorPickedModel ? { use: "on-purpose" as const } : {}),
       ...(turnContext ? { turnContext } : {}),
     });
   } catch {
@@ -1456,6 +1476,7 @@ export default function compactionSafeguardExtension(api: ExtensionAPI): void {
         runtime?.runId,
         runtime?.poolId,
         runtime?.allowedProfileIds,
+        runtime?.operatorPickedModel === true,
       );
       if (!connection) {
         log.warn("Compaction safeguard: the compaction model's provider is not connected; cancelling compaction.");
@@ -1584,8 +1605,10 @@ export default function compactionSafeguardExtension(api: ExtensionAPI): void {
         agentDir: runtime?.agentDir,
         workspaceDir: runtime?.workspaceDir,
         preferredProfileId: runtime?.authProfileId,
+        ...(runtime?.authProfilePlaced ? { preferredPlaced: true } : {}),
         ...(runtime?.poolId ? { poolId: runtime.poolId } : {}),
         ...(runtime?.allowedProfileIds !== undefined ? { allowedProfiles: runtime.allowedProfileIds } : {}),
+        ...(runtime?.operatorPickedModel ? { use: "on-purpose" as const } : {}),
         chooseMove: (available: readonly string[], store: AuthProfileStore) =>
           placeMovingSession({
             cfg: runtime?.cfg,
@@ -1673,13 +1696,14 @@ export default function compactionSafeguardExtension(api: ExtensionAPI): void {
         },
       });
       const turnAccount = runtime?.authProfileId;
-      if (turnAccount && servedOn && servedOn !== turnAccount) {
+      if (turnAccount && servedOn && servedOn !== turnAccount && !runtime?.keepSessionAccount) {
         await compactionSafeguardDeps.persistSessionAccountMove({
           config: runtime?.cfg,
           sessionKey: runtime?.sessionKey,
           from: turnAccount,
           to: servedOn,
           cause: "compaction",
+          facts: compactionMoveFacts(runtime?.agentDir, turnAccount, servedOn, model.id),
         });
       }
       const summary = summaryArtifacts.checkpoint;

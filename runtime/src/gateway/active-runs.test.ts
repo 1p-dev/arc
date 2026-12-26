@@ -211,6 +211,42 @@ describe("gateway restart notices", () => {
     expect(readStoredRuns()).toEqual([]);
   });
 
+  it("leaves a one-time job's own session to its scheduler, and resumes an ordinary chat as before", async () => {
+    seedActiveRuns([
+      { sessionKey: "agent:main:cron:job-1", runId: "job-run", instanceId: "previous-gateway", startedAt: NOW + 123 },
+      { sessionKey: "agent:main:main", runId: "chat-run", instanceId: "previous-gateway", startedAt: NOW + 124 },
+    ]);
+    const deliver = vi.fn((_params: Parameters<RecoveryDelivery>[0]) => ({
+      deliveryId: "ordinary",
+      status: "queued" as const,
+    }));
+    const summary = await recoverInterruptedRuns({
+      deliver,
+      deliverWithRunAuthority: (params) => deliver(params),
+      scheduledJobDecides: (sessionKey) => sessionKey === "agent:main:cron:job-1",
+    });
+    expect(deliver).toHaveBeenCalledTimes(1);
+    expect(deliver).toHaveBeenCalledWith(expect.objectContaining({ sessionKey: "agent:main:main" }));
+    expect(summary).toMatchObject({ queued: 1, suppressed: 1 });
+    expect(readStoredRuns()).toEqual([]);
+  });
+
+  it("resumes the session as before when whether a job decides cannot be read", async () => {
+    seedInterruptedRun("agent:main:cron:job-2");
+    const deliver = vi.fn((_params: Parameters<RecoveryDelivery>[0]) => ({
+      deliveryId: "ordinary",
+      status: "queued" as const,
+    }));
+    await recoverInterruptedRuns({
+      deliver,
+      deliverWithRunAuthority: (params) => deliver(params),
+      scheduledJobDecides: () => {
+        throw new Error("cron store unreadable");
+      },
+    });
+    expect(deliver).toHaveBeenCalledTimes(1);
+  });
+
   it("treats a malformed stored authority marker as an ordinary run", async () => {
     seedActiveRuns([
       {

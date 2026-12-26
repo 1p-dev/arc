@@ -23,6 +23,7 @@
 import * as fs from "fs/promises";
 import * as path from "path";
 import { normalizeLegacySkillIds } from "../../canon/legacy-names.js";
+import { relativeWithin } from "../../canon/paths.js";
 import { writeFileAtomic, writeFileAtomicIfMissing } from "../../infra/atomic-write.js";
 import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
 import { runTasksWithConcurrency } from "../../utils/run-with-concurrency.js";
@@ -557,7 +558,7 @@ const SUPERSEDED_TOOL_DEFAULTS: readonly (readonly string[])[] = [
   [...OLD_DISCOVERY_KERNEL.filter((name) => name !== "tools_search"), ...extras],
 ]);
 
-function isSupersededToolDefault(stored: readonly string[]): boolean {
+export function isSupersededToolDefault(stored: readonly string[]): boolean {
   const key = [...new Set(stored)].toSorted().join(",");
   return SUPERSEDED_TOOL_DEFAULTS.some((old) => [...new Set(old)].toSorted().join(",") === key);
 }
@@ -1271,8 +1272,62 @@ export async function readPromptConfig(workspaceDir: string): Promise<PromptConf
   }
 }
 
+/**
+ * Lexical check for a custom bootstrap file path relative to an agent's workspace.
+ * Rejects empty paths, absolute paths, drive/UNC prefixes, NUL bytes, and any `..` escape.
+ */
+export function isSafeRelativeBootstrapPath(rawPath: string): boolean {
+  if (typeof rawPath !== "string") {
+    return false;
+  }
+  const trimmed = rawPath.trim();
+  if (!trimmed || trimmed.includes("\0") || path.isAbsolute(trimmed) || /^[A-Za-z]:|^\\/.test(trimmed)) {
+    return false;
+  }
+  const base = path.resolve(path.sep, "workspace-root");
+  const candidate = path.resolve(base, trimmed);
+  const rel = relativeWithin(base, candidate, { realpath: false });
+  return rel !== null && rel !== "";
+}
+
+/**
+ * Resolve a custom bootstrap file path strictly inside `workspaceDir`, verifying both
+ * lexical containment and canonical (`realpath`) containment so symlinks cannot escape.
+ * Returns null if the path is invalid, missing, or escapes the workspace.
+ */
+export async function resolveWorkspaceCustomBootstrapPath(
+  workspaceDir: string,
+  rawPath: string,
+): Promise<string | null> {
+  if (!isSafeRelativeBootstrapPath(rawPath)) {
+    return null;
+  }
+  const resolvedWorkspace = path.resolve(workspaceDir);
+  const candidate = path.resolve(resolvedWorkspace, rawPath.trim());
+  const rel = relativeWithin(resolvedWorkspace, candidate, { realpath: false });
+  if (!rel) {
+    return null;
+  }
+  try {
+    const [realWorkspace, realCandidate] = await Promise.all([fs.realpath(resolvedWorkspace), fs.realpath(candidate)]);
+    const realRel = relativeWithin(realWorkspace, realCandidate, { realpath: false });
+    if (!realRel) {
+      return null;
+    }
+    return realCandidate;
+  } catch {
+    return null;
+  }
+}
+
 /** Write prompt-config.json to a workspace directory atomically. Invalidates cache for that workspace. */
 export async function writePromptConfig(workspaceDir: string, config: PromptConfig): Promise<void> {
+  const customEntries = Array.isArray(config.bootstrap?.custom) ? config.bootstrap.custom : [];
+  for (const entry of customEntries) {
+    if (!isSafeRelativeBootstrapPath(entry?.path)) {
+      throw new Error(`invalid_custom_bootstrap_path: "${String(entry?.path ?? "")}" must stay inside the workspace`);
+    }
+  }
   await writeFileAtomic(path.join(workspaceDir, PROMPT_CONFIG_FILENAME), JSON.stringify(config, null, 2) + "\n");
   // Invalidate cache
   configCache.delete(workspaceDir);

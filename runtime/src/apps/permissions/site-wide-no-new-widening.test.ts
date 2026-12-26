@@ -5,6 +5,7 @@ import { listGatewayMethods } from "../../gateway/server-methods-list.js";
 import { DEFAULT_PROJECT_ID } from "../../projects/types.js";
 import type { AppConnectionMark } from "../app-credential.js";
 import {
+  APP_ANSWER_FAILED_METHOD,
   APP_METHOD_REFUSED_CODE,
   APP_PAGE_WRITE_METHODS,
   APP_SESSION_METHODS,
@@ -118,8 +119,13 @@ describe("site-wide scope opens no non-project-scoped method for any app", () =>
       expectSameFenceDecision(heldScope, wideScope, method);
     }
 
-    // Session mint/renew, siteWide.confirm, and page writes remain refused to EVERY app, held or site-wide.
-    for (const method of [...APP_SESSION_METHODS, APP_SITE_WIDE_CONFIRM_METHOD, ...APP_PAGE_WRITE_METHODS]) {
+    // Session mint/renew, siteWide.confirm, chat.answerFailed, and page writes remain refused to EVERY app, held or site-wide.
+    for (const method of [
+      ...APP_SESSION_METHODS,
+      APP_SITE_WIDE_CONFIRM_METHOD,
+      APP_ANSWER_FAILED_METHOD,
+      ...APP_PAGE_WRITE_METHODS,
+    ]) {
       expect(appMethodRefusal(method, baseMark, live)?.details, `held ${method}`).toEqual({
         code: APP_METHOD_REFUSED_CODE,
       });
@@ -147,7 +153,12 @@ describe("site-wide scope opens no non-project-scoped method for any app", () =>
       expectSameFenceDecision(heldScope, wideScope, method);
     }
 
-    for (const method of [...APP_SESSION_METHODS, APP_SITE_WIDE_CONFIRM_METHOD, ...APP_PAGE_WRITE_METHODS]) {
+    for (const method of [
+      ...APP_SESSION_METHODS,
+      APP_SITE_WIDE_CONFIRM_METHOD,
+      APP_ANSWER_FAILED_METHOD,
+      ...APP_PAGE_WRITE_METHODS,
+    ]) {
       expect(appMethodRefusal(method, baseMark, live)?.details, `downloaded held ${method}`).toEqual({
         code: APP_METHOD_REFUSED_CODE,
       });

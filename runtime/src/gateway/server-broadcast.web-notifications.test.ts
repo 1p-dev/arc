@@ -25,7 +25,7 @@ function connection(role: string, scopes: string[], opts?: { connId?: string; lo
 const SAMPLE_PAYLOAD = { type: "deliver", itemId: "op_1", kind: "question", level: "normal", ts: 1 };
 
 describe("notification.web.alert broadcast scope and role guards", () => {
-  test("reaches write- and admin-scoped operators and withholds from read-only, pairing, node, and local-runtime clients", () => {
+  test("reaches admin-scoped operators and withholds from write-only, read-only, pairing, node, and local-runtime clients", () => {
     const reader = connection("operator", ["operator.read"]);
     const pairing = connection("operator", ["operator.pairing"]);
     const writer = connection("operator", ["operator.write"]);
@@ -46,9 +46,9 @@ describe("notification.web.alert broadcast scope and role guards", () => {
     ]);
     const { broadcast, broadcastToConnIds } = createGatewayBroadcaster({ clients });
 
-    // Broadcast path: EVENT_SCOPE_GUARDS alone must block reader, pairing, node, and localRuntime.
+    // Broadcast path: EVENT_SCOPE_GUARDS alone must block writer, reader, pairing, node, and localRuntime.
     broadcast(WEB_UI_ALERT_EVENT, SAMPLE_PAYLOAD);
-    expect(writer.socket.send).toHaveBeenCalledTimes(1);
+    expect(writer.socket.send).not.toHaveBeenCalled();
     expect(admin.socket.send).toHaveBeenCalledTimes(1);
     expect(reader.socket.send).not.toHaveBeenCalled();
     expect(pairing.socket.send).not.toHaveBeenCalled();
@@ -58,7 +58,7 @@ describe("notification.web.alert broadcast scope and role guards", () => {
     // Targeted broadcastToConnIds path: even if all connIds are explicitly passed, guards still hold.
     const allIds = new Set([...clients].map((c) => c.connId));
     broadcastToConnIds(WEB_UI_ALERT_EVENT, SAMPLE_PAYLOAD, allIds);
-    expect(writer.socket.send).toHaveBeenCalledTimes(2);
+    expect(writer.socket.send).not.toHaveBeenCalled();
     expect(admin.socket.send).toHaveBeenCalledTimes(2);
     expect(reader.socket.send).not.toHaveBeenCalled();
     expect(pairing.socket.send).not.toHaveBeenCalled();

@@ -44,10 +44,43 @@ export function buildPoolFenceFallback(params: {
   };
 }
 
+/** Why another account answers while a picked one is unlisted. It also tells such a record from a pool's own. */
+const UNLISTED_ACCOUNT_REASON =
+  "the router doesn't list the account picked for this chat right now, so another account answers while one can. The pick is kept";
+
+/**
+ * The record for a pick passed over because its router doesn't list the account right now. Told as a pool's is: the
+ * pick stays saved, and the turn runs on another account. A chat with only an account picked has no model of its own:
+ * without `pinned` the route's stands on both sides.
+ */
+export function buildUnlistedAccountFallback(params: { pinned?: ModelRef; route: ModelRef }): PoolFenceFallback {
+  return {
+    active: true,
+    pinnedModel: refKey(params.pinned ?? params.route),
+    fallbackModel: refKey(params.route),
+    reason: UNLISTED_ACCOUNT_REASON,
+    poolFence: true,
+  };
+}
+
 /** The pool-fence fallback the entry holds, if any. */
 export function poolFenceFallbackOf(entry: SessionEntry | undefined): PoolFenceFallback | undefined {
   const fallback = entry?.temporaryFallback;
   return fallback?.active && fallback.poolFence === true ? (fallback as PoolFenceFallback) : undefined;
+}
+
+/**
+ * Clears the record of an unlisted account once no pick of the chat waits for its router. A pick of an account alone
+ * names no model that could serve again, so nothing else would clear it.
+ */
+export async function clearUnlistedAccountFallback(params: {
+  entry: SessionEntry | undefined;
+  storePath?: string;
+  sessionKey?: string;
+}): Promise<void> {
+  if (poolFenceFallbackOf(params.entry)?.reason === UNLISTED_ACCOUNT_REASON) {
+    await clearPoolFenceFallback(params);
+  }
 }
 
 function sameFallback(a: SessionEntry["temporaryFallback"], b: PoolFenceFallback): boolean {

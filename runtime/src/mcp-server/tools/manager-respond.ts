@@ -45,7 +45,7 @@ function refusalCode(reason: unknown): McpToolErrorCode {
 export const MANAGER_RESPOND_TOOL = defineMcpSessionTool({
   name: MANAGER_RESPOND_TOOL_NAME,
   description:
-    "Send a message to whoever started you in Player One: your manager, or the chat that started this session. " +
+    "Send a message to whoever started you in Arc: your manager, or the chat that started this session. " +
     "Use it for a result or for a question you cannot go on without, not for progress updates. It arrives in their " +
     "chat as from this session, never as the operator. Their answer comes to you as your next prompt, so after a " +
     "question, end your turn. Pass the same id to retry safely.",

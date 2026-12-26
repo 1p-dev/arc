@@ -22,6 +22,7 @@ import {
 import {
   DEFAULT_STUCK_SESSION_WARN_MS,
   getStuckTurnNotice,
+  noteTurnStarting,
   logMessageQueued,
   logSessionStateChange,
   noteDiagnosticSessionProgress,
@@ -273,6 +274,18 @@ describe("stuck-turn notice (#778)", () => {
     }
     expect(noticesOf("chat.reply.stuck")).toHaveLength(0);
     expect(getStuckTurnNotice(sessionKey)).toBeNull();
+  });
+
+  it("marks a turn that has not started yet, until its attempt registers", () => {
+    const starting = { sessionId: "s-starting", sessionKey: "agent:main:starting" };
+    noteTurnStarting(starting);
+    vi.advanceTimersByTime(FIVE_MINUTES + 30_000);
+    expect(getStuckTurnNotice(starting.sessionKey)).toMatchObject({ starting: true });
+
+    setActiveEmbeddedRun(starting.sessionId, handle, starting.sessionKey, "main");
+    expect(getStuckTurnNotice(starting.sessionKey)).toBeNull();
+    vi.advanceTimersByTime(FIVE_MINUTES + 30_000);
+    expect(getStuckTurnNotice(starting.sessionKey)).not.toHaveProperty("starting");
   });
 
   it("takes the notice down when the run ends", () => {

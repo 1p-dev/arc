@@ -42,7 +42,8 @@ const { makeModelFallbackCfg, resetModelFallbackFixture } =
 const poolsStore = await import("./routing/pools-store.js");
 const { setRoutingDbPathForTests } = await import("./routing/store.js");
 const poolFenceSeen = await import("./routing/pool-fence-seen.js");
-const { runInTurnUseScope } = await import("./turn-use-scope.js");
+const { sandboxedAccountRef } = await import("./tools/sandboxed-profile-ids.js");
+const { accountRefForReader, runInTurnUseScope } = await import("./turn-use-scope.js");
 
 const KIND = "image-description";
 const ANTHROPIC_DEFAULT = "anthropic:default";
@@ -140,5 +141,57 @@ describe("the media walk follows the turn's account pool", () => {
     expect(run.mock.calls.map(([provider]) => provider)).toEqual(["anthropic", "google"]);
     expect(result.provider).toBe("google");
     expect(disk.usageStats?.[ANTHROPIC_DEFAULT]?.errorCount ?? 0).toBeGreaterThan(0);
+  });
+});
+
+describe("the media walk's errors read by a sandboxed session", () => {
+  afterEach(() => {
+    resetModelFallbackFixture();
+    harness.disk = null;
+    vi.clearAllMocks();
+  });
+
+  it.each([true, false])("show an account id as its stand-in only there (sandboxed: %s)", async (sandboxed) => {
+    makeDisk();
+    const run = vi.fn(async () => {
+      throw new Error("The router account anthropic:sam@example.com isn't available right now.");
+    });
+    const failure = await runInTurnUseScope(INSIDE, () =>
+      runWithImageModelFallback({
+        cfg: mediaCfg(),
+        agentDir: "/agent",
+        kind: KIND,
+        run,
+        ...(sandboxed ? { sandboxed: true } : {}),
+      }),
+    ).then(
+      () => undefined,
+      (error: unknown) => error as Error,
+    );
+    const said = `${failure?.message} ${(failure?.cause as Error | undefined)?.message}`;
+    if (sandboxed) {
+      expect(said).toMatch(/anthropic:acct-[0-9a-f]{10}/);
+      expect(said).not.toContain("sam@example.com");
+    } else {
+      expect(said).toContain("anthropic:sam@example.com");
+    }
+  });
+
+  it("word an account by the stand-in the session's tools take", async () => {
+    makeDisk();
+    const shown: string[] = [];
+    await runInTurnUseScope(INSIDE, () =>
+      runWithImageModelFallback({
+        cfg: mediaCfg(),
+        agentDir: "/agent",
+        kind: KIND,
+        run: async () => {
+          shown.push(accountRefForReader("anthropic:sam@example.com"));
+          return "served";
+        },
+        sandboxed: true,
+      }),
+    );
+    expect(shown).toEqual([sandboxedAccountRef("anthropic:sam@example.com")]);
   });
 });

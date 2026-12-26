@@ -1496,13 +1496,16 @@ describe("device sign-in endpoints", () => {
 
     expect(await pairs(signedIn.bootstrapToken, "phone-2", "node")).toEqual(refused);
     expect(await pairs(signedIn.operatorBootstrapToken, "phone-2", "operator")).toEqual(refused);
-    expect(await pairs(signedIn.bootstrapToken, "phone-1", "node")).toEqual({ ok: true });
-    expect(await pairs(signedIn.operatorBootstrapToken, "phone-1", "operator")).toEqual({ ok: true });
+    expect(await pairs(signedIn.bootstrapToken, "phone-1", "node")).toEqual({ ok: true, userId: "seed-user" });
+    expect(await pairs(signedIn.operatorBootstrapToken, "phone-1", "operator")).toEqual({
+      ok: true,
+      userId: "seed-user",
+    });
 
     // The renewal key mints tokens for that phone alone too.
     const renewed = parseJson(await companionBootstrap(handler, signedIn.companionKey)) as { bootstrapToken: string };
     expect(await pairs(renewed.bootstrapToken, "phone-2", "operator")).toEqual(refused);
-    expect(await pairs(renewed.bootstrapToken, "phone-1", "operator")).toEqual({ ok: true });
+    expect(await pairs(renewed.bootstrapToken, "phone-1", "operator")).toEqual({ ok: true, userId: "seed-user" });
 
     // Revoke on the phone takes its renewal key with it.
     await pairDevice("phone-1");

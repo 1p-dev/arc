@@ -10,6 +10,7 @@ import { resolveAuthProfileStoreIdentity, withAuthProfileStoreLock } from "../ag
 import { resolveStateDir, type PlayerOneConfig } from "../config/config.js";
 import type { ConfigWriteOptions } from "../config/io.js";
 import type { SecretProviderConfig } from "../config/types.secrets.js";
+import { decodeUtf8ForEdit } from "../infra/utf8-text-edit.js";
 import { normalizeAgentId } from "../routing/session-key.js";
 import { resolveConfigDir, resolveUserPath } from "../utils.js";
 import { createSecretsConfigIO } from "./config-io.js";
@@ -653,13 +654,16 @@ function scrubEnvFiles(params: {
   if (!fs.existsSync(envPath)) {
     return { envRawByPath, removed: 0 };
   }
-  const current = fs.readFileSync(envPath, "utf8");
+  const currentBytes = fs.readFileSync(envPath);
+  const current = currentBytes.toString("utf8");
   const scrubbed = scrubEnvRaw(
     current,
     params.scrubbedValues,
     new Set([...listKnownSecretEnvVarNames(), ...(params.allowedEnvKeys ?? [])]),
   );
   if (scrubbed.removed > 0 && scrubbed.nextRaw !== current) {
+    // Lines go and the rest is written back: a file that is not UTF-8 is refused before anything is applied.
+    decodeUtf8ForEdit(currentBytes, envPath);
     envRawByPath.set(envPath, scrubbed.nextRaw);
     params.changedFiles.add(envPath);
   }

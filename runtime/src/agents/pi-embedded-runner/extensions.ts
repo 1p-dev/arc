@@ -26,8 +26,13 @@ export function buildEmbeddedExtensionFactories(params: {
   agentDir?: string;
   workspaceDir?: string;
   authProfileId?: string;
+  authProfilePlaced?: boolean;
   poolId?: string;
   allowedProfileIds?: readonly string[];
+  /** See CompactionSafeguardRuntimeValue. */
+  keepSessionAccount?: true;
+  /** See CompactionSafeguardRuntimeValue. */
+  operatorPickedModel?: true;
   /** Compactor correlation identity; see CompactionSafeguardRuntimeValue. */
   sessionKey?: string;
   runId?: string;
@@ -61,8 +66,11 @@ export function buildEmbeddedExtensionFactories(params: {
       agentDir: params.agentDir,
       workspaceDir: params.workspaceDir,
       authProfileId: params.authProfileId,
+      ...(params.authProfilePlaced ? { authProfilePlaced: true } : {}),
       ...(params.poolId ? { poolId: params.poolId } : {}),
       ...(params.allowedProfileIds !== undefined ? { allowedProfileIds: params.allowedProfileIds } : {}),
+      ...(params.keepSessionAccount ? { keepSessionAccount: true } : {}),
+      ...(params.operatorPickedModel ? { operatorPickedModel: true } : {}),
       sessionKey: params.sessionKey,
       runId: params.runId,
       recentTurnsPreserve: compactionCfg?.recentTurnsPreserve,

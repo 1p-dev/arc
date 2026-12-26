@@ -49,6 +49,19 @@ describe("resolveSessionOwnerAuthority", () => {
     expect(connectionCarriesOwnerAuthority({ scopes: [WRITE_SCOPE], senderIsOwner: false })).toBe(false);
   });
 
+  it("is never an owner turn when a trusted contact wrote the message, by any arm", () => {
+    for (const connection of [{ scopes: [ADMIN_SCOPE] }, { senderIsOwner: true }, { trustedRunAuthority: true }]) {
+      expect(
+        resolveSessionOwnerAuthority({
+          sessionOwnerAuthority: true,
+          connection,
+          senderProvenanceKind: "inter_session",
+          senderOrigin: "trusted",
+        }),
+      ).toEqual({ isOwner: false, source: "none" });
+    }
+  });
+
   it("is never an owner turn merely because the connection has operator.write", () => {
     // Every internal re-entry and every backend caller holds this scope, so
     // admitting it would make owner authority a property of being inside the
@@ -308,6 +321,30 @@ describe("the owner's own message in a chat another instance opened (owner-turn)
     // stamp, and the owner's turn never minted one.
     expect(
       resolveSessionOwnerAuthority({ sessionOwnerAuthority: undefined, connection: { scopes: [WRITE_SCOPE] } }),
+    ).toEqual({ isOwner: false, source: "none" });
+  });
+
+  it("does not apply a session stamp on hosted session keys", () => {
+    expect(
+      resolveSessionOwnerAuthority({
+        sessionKey: "agent:general:a2a:0123456789abcdef",
+        sessionOwnerAuthority: true,
+        connection: { scopes: [WRITE_SCOPE] },
+      }),
+    ).toEqual({ isOwner: false, source: "none" });
+    expect(
+      resolveSessionOwnerAuthority({
+        sessionKey: "AGENT:GENERAL:A2A:0123456789ABCDEF",
+        sessionOwnerAuthority: true,
+        connection: { scopes: [WRITE_SCOPE] },
+      }),
+    ).toEqual({ isOwner: false, source: "none" });
+    expect(
+      resolveSessionOwnerAuthority({
+        hostedChat: true,
+        sessionOwnerAuthority: true,
+        connection: { scopes: [WRITE_SCOPE] },
+      }),
     ).toEqual({ isOwner: false, source: "none" });
   });
 });

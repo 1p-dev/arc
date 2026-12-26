@@ -228,6 +228,30 @@ export function findSessionKeyForTrackedTarget(params: { targetId?: string; prof
 }
 
 /**
+ * Targets the calling chat holds on the profile, itself or through a session of the same chat (its helpers, or the
+ * chat a helper works for), most recently tracked first. With `heldAt`, only those it already held at that time.
+ */
+export function listTrackedTargetIdsForChat(params: {
+  sessionKey?: string;
+  profile?: string;
+  heldAt?: number;
+}): string[] {
+  const asking = params.sessionKey?.trim();
+  if (!asking) {
+    return [];
+  }
+  const chatOf = (sessionKey: string) => normalizeSessionKey(resolveRootSessionKey(sessionKey) ?? sessionKey);
+  const askingChat = chatOf(normalizeSessionKey(asking));
+  const heldAt = params.heldAt ?? Number.POSITIVE_INFINITY;
+  const held = [...trackedTabsBySession]
+    .filter(([sessionKey]) => chatOf(sessionKey) === askingChat)
+    .flatMap(([, trackedForSession]) => [...trackedForSession.values()])
+    .filter((tracked) => tracked.trackedAt <= heldAt && profileMatches(tracked, params.profile))
+    .toSorted((a, b) => b.trackedAt - a.trackedAt);
+  return [...new Set(held.map((tracked) => tracked.targetId))];
+}
+
+/**
  * The other chat that owns this target, when one does.
  *
  * Compared per chat rather than per session, so a chat and the sub-agents it

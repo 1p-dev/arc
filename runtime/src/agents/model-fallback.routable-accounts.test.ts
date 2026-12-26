@@ -4,13 +4,20 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { isOptionalAddonPresent } from "../../test/helpers/optional-addons.js";
 import { withStateDirEnv } from "../test-helpers/state-dir-env.js";
 import { saveAuthProfileStore } from "./auth-profiles.js";
+import { accountUseRefusalMessage } from "./auth-profiles/account-use-refusal.js";
 import type { AuthProfileStore } from "./auth-profiles/types.js";
 import { FailoverError } from "./failover-error.js";
-import { formatKeyThatCouldServeSentence, presentTerminalModelFailure } from "./model-fallback-failure.js";
+import {
+  ModelFallbackFailureError,
+  presentTerminalModelFailure,
+  serializeTerminalModelFailure,
+} from "./model-fallback-failure.js";
 import { passOverNotRoutableFallbacks, resolveKeysThatCouldServe } from "./model-fallback-routable.js";
 import { runWithModelFallback } from "./model-fallback.js";
 import { chatAccountFactsFromStore, chatRowJudge } from "./routing/chat-row-routability.js";
 import { makeModelFallbackCfg, resetModelFallbackFixture } from "./test-helpers/model-fallback-config-fixture.js";
+import { sandboxedAccountRef } from "./tools/sandboxed-profile-ids.js";
+import { accountRefForReader } from "./turn-use-scope.js";
 
 // Routable model lists, phase 1, the fallback walk: a subscription at its limit
 // ends the turn with a card that names the key that could answer, and never
@@ -56,7 +63,11 @@ function store(extra: Partial<AuthProfileStore> = {}, subCooled = true): AuthPro
 }
 
 function rateLimited(provider: string, model: string) {
-  return new FailoverError(`rate limited ${provider}/${model}`, { reason: "rate_limit", provider, model });
+  return new FailoverError(`429 usage limit reached for ${provider}/${model}`, {
+    reason: "rate_limit",
+    provider,
+    model,
+  });
 }
 
 describe("a subscription at its limit with an API key beside it", () => {
@@ -64,7 +75,11 @@ describe("a subscription at its limit with an API key beside it", () => {
     resetModelFallbackFixture();
   });
 
-  async function walk(accounts: AuthProfileStore, run: (provider: string, model: string) => Promise<string>) {
+  async function walk(
+    accounts: AuthProfileStore,
+    run: (provider: string, model: string) => Promise<string>,
+    sandboxed = false,
+  ) {
     return withStateDirEnv("routable-walk-", async ({ stateDir }) => {
       const agentDir = path.join(stateDir, "agent");
       fs.mkdirSync(agentDir, { recursive: true });
@@ -79,13 +94,14 @@ describe("a subscription at its limit with an API key beside it", () => {
         model: "claude-opus-5",
         agentDir,
         turnContext: { outside: false, unattended: false },
+        ...(sandboxed ? { sandboxed: true } : {}),
         run,
       });
     });
   }
 
   it.skipIf(!isOptionalAddonPresent("anthropic-subscription"))(
-    "ends the turn with a card that names the key, and the key is never the account in the order",
+    "ends the turn with a card that offers the key as the way that bills, never as the step it leads with",
     async () => {
       const run = vi.fn(async (provider: string, model: string) => {
         throw rateLimited(provider, model);
@@ -95,11 +111,51 @@ describe("a subscription at its limit with an API key beside it", () => {
         (error: unknown) => error as { presentation: ReturnType<typeof presentTerminalModelFailure> },
       );
       expect(failure?.presentation.reason).toBe("rate_limit");
-      const message = failure?.presentation.message ?? "";
-      expect(message).toContain("Claude (work)");
-      expect(message).toContain("used for chat only when you pick it");
-      expect(message).toContain(`/model anthropic/claude-opus-5@${KEY}`);
-      expect(message).toContain("switch Chat on in its Used for panel under Admin → Accounts");
+      const card = failure?.presentation.noAnswer;
+      expect(card?.paid).toMatchObject({
+        ref: "anthropic/claude-opus-5",
+        account: "work",
+        profileId: KEY,
+        bill: "bills",
+      });
+      expect(card?.use).toBeUndefined();
+      expect(card?.accounts).toContainEqual(expect.objectContaining({ profileId: SUB, reason: "limited_no_time" }));
+      expect(failure?.presentation.message).not.toContain("/model");
+    },
+  );
+
+  it.skipIf(!isOptionalAddonPresent("anthropic-subscription"))(
+    "gives a sandboxed session's walk no key to pick and no account's name or id",
+    async () => {
+      const run = vi.fn(async (provider: string, model: string) => {
+        throw rateLimited(provider, model);
+      });
+      const failure = await walk(store(), run, true).then(
+        () => undefined,
+        (error: unknown) => error as Error & { presentation: ReturnType<typeof presentTerminalModelFailure> },
+      );
+      expect(failure?.presentation.reason).toBe("rate_limit");
+      const said = `${failure?.presentation.message ?? ""} ${failure?.message ?? ""}`;
+      expect(said).not.toContain("Claude (work)");
+      expect(said).not.toContain(KEY);
+      expect(said).not.toContain(SUB);
+      expect(said).not.toContain("pick it with /model");
+    },
+  );
+
+  it.skipIf(!isOptionalAddonPresent("anthropic-subscription"))(
+    "words an account in a sandboxed session's run by the stand-in its tools take",
+    async () => {
+      const shown: string[] = [];
+      await walk(
+        store({}, false),
+        async () => {
+          shown.push(accountRefForReader("anthropic:sam@example.com"));
+          return "served";
+        },
+        true,
+      );
+      expect(shown).toEqual([sandboxedAccountRef("anthropic:sam@example.com")]);
     },
   );
 
@@ -136,6 +192,203 @@ describe("a subscription at its limit with an API key beside it", () => {
     });
     expect(result.result).toBe("served");
     expect(tried).toEqual(["anthropic/claude-opus-5"]);
+  });
+});
+
+describe("the account a resting provider's walk names", () => {
+  const SAMS = "anthropic:sam";
+  const STAND_IN = /anthropic:acct-[0-9a-f]{10}/;
+
+  afterEach(() => {
+    resetModelFallbackFixture();
+  });
+
+  function samsStore(stats: NonNullable<AuthProfileStore["usageStats"]>[string]): AuthProfileStore {
+    return {
+      version: 1,
+      profiles: {
+        [SAMS]: {
+          type: "api_key",
+          provider: "anthropic",
+          key: "sk-test", // secret-scan-ok
+          metadata: { displayName: "Sam" },
+        },
+        "openai:key": { type: "api_key", provider: "openai", key: "sk-o" }, // secret-scan-ok
+      },
+      accountPlace: { [SAMS]: "routable", "openai:key": "routable" },
+      usageStats: { [SAMS]: stats },
+    };
+  }
+
+  /** The operator's own turn, so the sandbox alone decides how the account is named. */
+  async function walk(params: {
+    accounts: AuthProfileStore;
+    fallbacks: string[];
+    sandboxed: boolean;
+    run: (provider: string, model: string) => Promise<string>;
+  }) {
+    return withStateDirEnv("resting-walk-", async ({ stateDir }) => {
+      const agentDir = path.join(stateDir, "agent");
+      fs.mkdirSync(agentDir, { recursive: true });
+      saveAuthProfileStore(params.accounts, agentDir);
+      return runWithModelFallback({
+        cfg: makeModelFallbackCfg({
+          agents: { defaults: { model: { primary: "anthropic/claude-opus-5" } } },
+        } as never),
+        provider: "anthropic",
+        model: "claude-opus-5",
+        agentDir,
+        fallbacksOverride: params.fallbacks,
+        turnContext: { outside: false, unattended: false },
+        sandboxed: params.sandboxed,
+        run: params.run,
+      });
+    });
+  }
+
+  it.each([{ sandboxed: true }, { sandboxed: false }])(
+    "on the attempt it passes over, by its stand-in for a sandboxed session (sandboxed: $sandboxed)",
+    async ({ sandboxed }) => {
+      const run = vi.fn(async (provider: string) => provider);
+      const served = await walk({
+        accounts: samsStore({
+          usageCooldownUntil: Date.now() + 3 * HOUR,
+          usageCooldownReason: "rate-limit-burst",
+        }),
+        fallbacks: ["openai/gpt-4.1-mini"],
+        sandboxed,
+        run,
+      });
+
+      expect(served.result).toBe("openai");
+      expect(run).toHaveBeenCalledTimes(1);
+      const said = served.attempts[0]?.error ?? "";
+      if (sandboxed) {
+        expect(said).toMatch(STAND_IN);
+        expect(said).not.toContain("Sam");
+        expect(said).not.toContain(SAMS);
+      } else {
+        expect(said).toContain("Sam");
+        expect(said).not.toMatch(STAND_IN);
+      }
+    },
+  );
+
+  it.each([{ sandboxed: true }, { sandboxed: false }])(
+    "on the card for one model's own limit, by its stand-in for a sandboxed session (sandboxed: $sandboxed)",
+    async ({ sandboxed }) => {
+      const run = vi.fn(async (provider: string) => provider);
+      const failure = await walk({
+        accounts: samsStore({
+          modelCooldowns: { "claude-opus-5": { until: Date.now() + 3 * HOUR, reason: "usage_limit_reached" } },
+        }),
+        fallbacks: [],
+        sandboxed,
+        run,
+      }).then(
+        () => undefined,
+        (error: unknown) => error as Error & { presentation: ReturnType<typeof presentTerminalModelFailure> },
+      );
+
+      expect(run).not.toHaveBeenCalled();
+      expect(failure?.presentation.title).toMatch(/can't answer right now$/);
+      const card = failure?.presentation.message ?? "";
+      if (sandboxed) {
+        expect(card).toMatch(STAND_IN);
+        expect(`${card} ${failure?.message}`).not.toContain("Sam");
+        expect(`${card} ${failure?.message}`).not.toContain(SAMS);
+      } else {
+        expect(card).toContain("Sam: usage limit for this model reached.");
+        expect(card).not.toMatch(STAND_IN);
+      }
+    },
+  );
+
+  it.each([
+    {
+      shown: "in its message",
+      stats: () => ({
+        modelCooldowns: { "claude-opus-5": { until: Date.now() + 3 * HOUR, reason: "usage_limit_reached" } },
+      }),
+      sandboxed: true,
+      where: "message",
+      inAttempts: true,
+    },
+    {
+      shown: "in its message, for a short pause",
+      stats: () => ({ usageCooldownUntil: Date.now() + 3 * HOUR, usageCooldownReason: "rate-limit-burst" }),
+      sandboxed: true,
+      where: "message",
+      inAttempts: true,
+    },
+    {
+      shown: "in its message alone, the attempt naming no account",
+      stats: () => ({}),
+      sandboxed: true,
+      where: "message",
+      inAttempts: false,
+    },
+    {
+      shown: "nowhere, the session having no sandbox",
+      stats: () => ({ usageCooldownUntil: Date.now() + 3 * HOUR, usageCooldownReason: "rate-limit-burst" }),
+      sandboxed: false,
+      where: undefined,
+      inAttempts: false,
+    },
+  ])(
+    "marks the failure whose words show an id in place of a name: $shown",
+    async ({ stats, sandboxed, where, inAttempts }) => {
+      const failure = await walk({
+        accounts: samsStore(stats()),
+        fallbacks: [],
+        sandboxed,
+        run: async (provider, model) => {
+          throw rateLimited(provider, model);
+        },
+      }).then(
+        () => undefined,
+        (error: unknown) => error as ModelFallbackFailureError,
+      );
+
+      expect(failure).toBeInstanceOf(ModelFallbackFailureError);
+      const sent = serializeTerminalModelFailure(failure!);
+      expect(sent.accountIdsShown).toBe(where);
+      expect(STAND_IN.test(sent.message)).toBe(where === "message");
+      expect(sent.attempts.some((attempt) => STAND_IN.test(attempt.error))).toBe(inAttempts);
+      // The card's "Why am I seeing this?" panel draws these: no stand-in is in them, so it needs no line of its own.
+      expect(JSON.stringify([sent.why, sent.errors, sent.trace, sent.remedy])).not.toMatch(STAND_IN);
+    },
+  );
+
+  it("wraps the candidate run in a sandboxed reader and rewrites account ids in its thrown errors", async () => {
+    const accounts = samsStore({});
+    const failure = await walk({
+      accounts,
+      fallbacks: [],
+      sandboxed: true,
+      run: async () => {
+        const refusal = accountUseRefusalMessage(accounts, SAMS, "not_for_unattended", {
+          outside: false,
+          unattended: true,
+        });
+        throw new FailoverError(`${refusal} (${SAMS})`, {
+          reason: "no_usable_account",
+          code: "not_for_unattended",
+          provider: "anthropic",
+          model: "claude-opus-5",
+        });
+      },
+    }).then(
+      () => undefined,
+      (error: unknown) => error as ModelFallbackFailureError,
+    );
+
+    expect(failure).toBeInstanceOf(ModelFallbackFailureError);
+    const said = `${failure?.presentation.message ?? ""} ${failure?.message ?? ""}`;
+    expect(said).toContain("This isn't used for unattended work.");
+    expect(said).toMatch(STAND_IN);
+    expect(said).not.toContain("Sam");
+    expect(said).not.toContain(SAMS);
   });
 });
 
@@ -270,34 +523,5 @@ describe("the key a limit card names", () => {
       profiles: { [KEY]: { type: "api_key", provider: "anthropic", key: "sk" } }, // secret-scan-ok
     };
     expect(resolveKeysThatCouldServe({ store: keysOnly, attempts: [attempt] })).toEqual([]);
-  });
-
-  it("says what to do in one sentence for one key, and for several", () => {
-    const one = formatKeyThatCouldServeSentence([
-      { provider: "anthropic", profileId: KEY, subject: "Anthropic (work)", ref: "anthropic/claude-opus-5" },
-    ]);
-    expect(one).toContain("Anthropic (work) is connected and could answer now");
-    expect(one).toContain("bills per use");
-    const many = formatKeyThatCouldServeSentence([
-      { provider: "anthropic", profileId: KEY, subject: "Anthropic (work)", ref: "anthropic/claude-opus-5" },
-      { provider: "openai", profileId: "openai:key", subject: "OpenAI", ref: "openai/gpt-6-sol" },
-    ]);
-    expect(many).toContain("Anthropic (work) and OpenAI are connected");
-    expect(many).toContain("switch Chat on in their Used for panels");
-    expect(formatKeyThatCouldServeSentence([])).toBeUndefined();
-  });
-
-  it("adds the sentence to a limit card and to no other", () => {
-    const keys = [
-      { provider: "anthropic", profileId: KEY, subject: "Anthropic (work)", ref: "anthropic/claude-opus-5" },
-    ];
-    const limit = presentTerminalModelFailure({ attempts: [attempt], keysThatCouldServe: keys });
-    expect(limit.message).toContain("Anthropic (work)");
-    expect(limit.why).toContain("Anthropic (work)");
-    const timeout = presentTerminalModelFailure({
-      attempts: [{ ...attempt, reason: "timeout" }],
-      keysThatCouldServe: keys,
-    });
-    expect(timeout.message).not.toContain("Anthropic (work)");
   });
 });

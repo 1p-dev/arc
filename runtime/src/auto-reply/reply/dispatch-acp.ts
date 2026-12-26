@@ -3,9 +3,10 @@ import { withHarnessTurnOrigin } from "../../acp/control-plane/harness-turn-orig
 import { getAcpSessionManager } from "../../acp/control-plane/manager.js";
 import type { AcpTurnAttachment } from "../../acp/control-plane/manager.types.js";
 import { readHarnessLockNote } from "../../acp/harness-lock-note.js";
-import { steerIntoHarnessTurn } from "../../acp/harness-steer.js";
+import { type HarnessSteerInput, steerIntoHarnessTurn } from "../../acp/harness-steer.js";
+import { harnessWaitOf, harnessWaitText } from "../../acp/harness-wait.js";
 import { formatAcpRuntimeErrorText } from "../../acp/runtime/error-text.js";
-import { toAcpRuntimeError } from "../../acp/runtime/errors.js";
+import { AcpRuntimeError, toAcpRuntimeError } from "../../acp/runtime/errors.js";
 import { resolveAcpThreadSessionDetailLines } from "../../acp/runtime/session-identifiers.js";
 import { isSessionIdentityPending, resolveSessionIdentityFromMeta } from "../../acp/runtime/session-identity.js";
 import { readAcpSessionEntry } from "../../acp/runtime/session-meta.js";
@@ -25,6 +26,7 @@ import { withSessionPassOnMark } from "../../agents/tools/policy/inside-session.
 import { withTurnPool } from "../../agents/turn-use-context-of-run.js";
 import { runInTurnUseScope } from "../../agents/turn-use-scope.js";
 import { appMessageIsOutside } from "../../apps/permissions/index.js";
+import { normalizeChatType } from "../../channels/chat-type.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import type { TtsAutoMode } from "../../config/types.tts.js";
 import { logVerbose } from "../../globals.js";
@@ -35,6 +37,7 @@ import { applyMediaUnderstanding } from "../../media-understanding/apply.js";
 import { normalizeAttachmentPath, normalizeAttachments } from "../../media-understanding/attachments.normalize.js";
 import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
 import { turnUseContext } from "../../sessions/turn-use-context.js";
+import { shareFilesHooks } from "../../sharing/files-hooks.js";
 import {
   recordOperatorParticipation,
   resolveInboundParticipationChannel,
@@ -42,12 +45,15 @@ import {
 } from "../../sidebar/operator-participation.js";
 import type { TtsSummarySession } from "../../tts/tts-core.js";
 import { maybeApplyTtsToPayload, resolveTtsConfig } from "../../tts/tts.js";
+import { isInternalMessageChannel } from "../../utils/message-channel.js";
 import { resolveCommandAuthorization } from "../command-auth.js";
 import { isCommandEnabled, maybeResolveTextAlias, shouldHandleTextCommands } from "../commands-registry.js";
 import type { FinalizedMsgContext } from "../templating.js";
 import { createAcpReplyProjector } from "./acp-projector.js";
 import { createAcpDispatchDeliveryCoordinator } from "./dispatch-acp-delivery.js";
 import { openDispatchTranscript } from "./dispatch-acp-transcript.js";
+import { CONTACT_FAILURE_TEXT, recordContactFailure } from "./failure-reply.js";
+import { inboundReaderIsContact } from "./inbound-turn-use.js";
 import { messageTurnChannel, readMessageTurnOrigin } from "./message-turn-origin.js";
 import type { ReplyDispatcher, ReplyDispatchKind } from "./reply-dispatcher.js";
 
@@ -183,6 +189,49 @@ export type AcpDispatchAttemptResult = {
   counts: Record<ReplyDispatchKind, number>;
 };
 
+/** The account limit a turn started at `since` failed on, with its reset and no computer's name; none for another failure. */
+function turnLimitText(params: {
+  error: AcpRuntimeError;
+  cfg: PlayerOneConfig;
+  sessionKey: string;
+  since: number;
+}): string | undefined {
+  const { error, cfg, sessionKey, since } = params;
+  const wait = harnessWaitOf(sessionKey, readAcpSessionEntry({ cfg, sessionKey })?.acp);
+  return wait && wait.since >= since ? harnessWaitText(wait) : error.limitText;
+}
+
+function generalChannelAcpError(error: AcpRuntimeError, limitText?: string): AcpRuntimeError {
+  if (limitText) {
+    return new AcpRuntimeError(error.code, limitText, { cause: error });
+  }
+  if (error.code === "ACP_SESSION_INIT_FAILED") {
+    return new AcpRuntimeError(
+      error.code,
+      "This chat's harness session could not be started right now. Check it in the dashboard, then send again.",
+      { cause: error },
+    );
+  }
+  if (error.code === "ACP_TURN_FAILED") {
+    return new AcpRuntimeError(
+      error.code,
+      "This chat's harness turn could not be completed. Check it in the dashboard, then send again.",
+      { cause: error },
+    );
+  }
+  return error;
+}
+
+/** Whether the session manager reads this chat as a coding harness's, one whose session cannot be opened included. */
+export function isHarnessChat(params: { cfg: PlayerOneConfig; sessionKey?: string }): boolean {
+  const sessionKey = params.sessionKey?.trim();
+  if (!sessionKey) {
+    return false;
+  }
+  const { kind } = getAcpSessionManager().resolveSession({ cfg: params.cfg, sessionKey });
+  return kind === "ready" || kind === "stale";
+}
+
 /**
  * Whether this message is the harness's alone: its chat runs on a coding
  * harness and its turn is from outside, or its origin cannot be read. Judged
@@ -195,7 +244,7 @@ export function isHarnessOnlyTurn(params: {
 }): boolean {
   const { ctx, cfg } = params;
   const sessionKey = params.sessionKey?.trim();
-  if (!sessionKey || getAcpSessionManager().resolveSession({ cfg, sessionKey }).kind === "none") {
+  if (!sessionKey || !isHarnessChat({ cfg, sessionKey })) {
     return false;
   }
   try {
@@ -244,7 +293,8 @@ export async function tryDispatchAcpReply(params: {
     cfg: params.cfg,
     sessionKey,
   });
-  if (acpResolution.kind === "none") {
+  // A chat stored on Arc is answered by Arc's own run, as one with no harness is.
+  if (acpResolution.kind === "none" || acpResolution.kind === "native") {
     return null;
   }
 
@@ -283,8 +333,15 @@ export async function tryDispatchAcpReply(params: {
           resolveAgentIdFromSessionKey(sessionKey)
         ).trim()
       : resolveAgentIdFromSessionKey(sessionKey);
+  const contact = inboundReaderIsContact({
+    ctx: params.ctx,
+    cfg: params.cfg,
+    sessionKey,
+    trigger: params.isHeartbeat ? "heartbeat" : "user",
+  });
   const projector = createAcpReplyProjector({
     cfg: params.cfg,
+    contact,
     shouldSendToolSummaries: params.shouldSendToolSummaries,
     deliver: delivery.deliver,
     provider: params.ctx.Surface ?? params.ctx.Provider,
@@ -301,6 +358,9 @@ export async function tryDispatchAcpReply(params: {
   };
 
   const acpDispatchStartedAt = Date.now();
+  let isPersonsOwnDashboardChat = false;
+  let isPersonsOwnDirectChat = false;
+  let runTurnFailed = false;
   try {
     const dispatchPolicyError = resolveAcpDispatchPolicyError(params.cfg);
     if (dispatchPolicyError) {
@@ -345,6 +405,11 @@ export async function tryDispatchAcpReply(params: {
     // An account whose "Let my agents use it" switch is off takes only a person's own chat (A-1127-11).
     const turnEntry = params.ctx.InputProvenance ? { inputProvenance: params.ctx.InputProvenance } : {};
     const personsOwnChat = isPersonsOwnChatTurn(turnOrigin, turnEntry);
+    isPersonsOwnDashboardChat =
+      personsOwnChat &&
+      params.isHeartbeat !== true &&
+      isInternalMessageChannel(turnMessageChannel) &&
+      (!params.shouldRouteToOriginating || isInternalMessageChannel(params.originatingChannel));
     // What the turn is for the accounts its harness's pool may use (unattended, from outside; T-1206).
     const useContext = withTurnPool(
       turnUseContext(withSessionPassOnMark(turnOrigin, sessionKey), {
@@ -353,9 +418,21 @@ export async function tryDispatchAcpReply(params: {
       }),
       sessionKey,
     );
+    // The owner's own direct chat on a channel. A dashboard message sent on to a channel says nothing of who reads there.
+    isPersonsOwnDirectChat =
+      personsOwnChat &&
+      !useContext.outside &&
+      params.isHeartbeat !== true &&
+      normalizeChatType(params.ctx.ChatType) === "direct" &&
+      !(params.shouldRouteToOriginating && isInternalMessageChannel(params.ctx.Provider ?? params.ctx.Surface));
     // Its replies are spoken by the same turn (T-1207).
     delivery.setTurnContext(useContext);
-    const agentUseRefusal = await harnessAgentUseRefusal({ sessionKey, origin: turnOrigin, ...turnEntry });
+    const agentUseRefusal = await harnessAgentUseRefusal({
+      sessionKey,
+      origin: turnOrigin,
+      ...turnEntry,
+      ...(!isPersonsOwnDashboardChat ? { redactLocations: true } : {}),
+    });
     if (agentUseRefusal) {
       throw new Error(agentUseRefusal);
     }
@@ -411,27 +488,41 @@ export async function tryDispatchAcpReply(params: {
 
     // The harness is working: the operator's message joins its running turn rather than cutting it, when its
     // harness offers that (`acp/harness-steer.ts`). Its row is written by that turn, with the page's client id, so the
-    // page sees it delivered; the turn's reply answers it. Anything else sends it as before: cancel and send.
-    if (attachments.length === 0 && acpManager.hasRunningTurn(sessionKey)) {
-      const steered = await steerIntoHarnessTurn({
-        cfg: params.cfg,
-        sessionKey,
-        text: promptText,
-        ...(params.ctx.ClientMessageId ? { clientMessageId: params.ctx.ClientMessageId } : {}),
-        ...(params.ctx.InputProvenance ? { inputProvenance: params.ctx.InputProvenance } : {}),
-        senderIsOwner: authorization.senderIsOwner,
-        ...(authorization.ownerAuthoritySource ? { ownerAuthoritySource: authorization.ownerAuthoritySource } : {}),
-        ...(turnMessageChannel ? { messageChannel: turnMessageChannel } : {}),
-      });
-      if (steered === "injected") {
-        params.onTurnWritten?.();
-        const counts = params.dispatcher.getQueuedCounts();
-        delivery.applyRoutedCounts(counts);
-        params.recordProcessed("completed", { reason: "acp_steered" });
-        params.markIdle("message_completed");
-        return { queuedFinal: false, counts };
-      }
+    // page sees it delivered; the turn's reply answers it. Anything else sends it as before: cancel and send. While the
+    // turn is still being set up there is nothing to join: the message takes its place on the session's queue, and joins
+    // that turn first once it takes messages (`AcpRunTurnInput.joinRunningTurn`).
+    const steer: HarnessSteerInput = {
+      cfg: params.cfg,
+      sessionKey,
+      text: promptText,
+      ...(params.ctx.ClientMessageId ? { clientMessageId: params.ctx.ClientMessageId } : {}),
+      ...(params.ctx.InputProvenance ? { inputProvenance: params.ctx.InputProvenance } : {}),
+      senderIsOwner: authorization.senderIsOwner,
+      ...(authorization.ownerAuthoritySource ? { ownerAuthoritySource: authorization.ownerAuthoritySource } : {}),
+      ...(turnMessageChannel ? { messageChannel: turnMessageChannel } : {}),
+    };
+    const joinedRunningTurn = (): AcpDispatchAttemptResult => {
+      params.onTurnWritten?.();
+      const counts = params.dispatcher.getQueuedCounts();
+      delivery.applyRoutedCounts(counts);
+      params.recordProcessed("completed", { reason: "acp_steered" });
+      params.markIdle("message_completed");
+      return { queuedFinal: false, counts };
+    };
+    const turnTakesMessages = acpManager.hasRunningTurn(sessionKey) && !acpManager.isSettingUpTurn(sessionKey);
+    if (attachments.length === 0 && turnTakesMessages && (await steerIntoHarnessTurn(steer)) === "injected") {
+      return joinedRunningTurn();
     }
+    const joining = { taken: false };
+    const joinRunningTurn =
+      attachments.length === 0 && !turnTakesMessages
+        ? {
+            join: async () => (await steerIntoHarnessTurn({ ...steer, waitedForTurn: true })) === "injected",
+            onJoined: () => {
+              joining.taken = true;
+            },
+          }
+        : undefined;
 
     try {
       await delivery.startReplyLifecycle();
@@ -462,6 +553,9 @@ export async function tryDispatchAcpReply(params: {
         });
       },
     });
+    // A harness's own slash command goes as typed; what waits in a share stays for the next message.
+    const shareTakeIn =
+      personsOwnChat && !promptText.startsWith("/") ? shareFilesHooks().readHarnessTakeIn(sessionKey) : null;
     const transcriptWritten = () => {
       if (transcript && (transcript.wroteUserTurn || transcript.hasOutput())) {
         params.onTurnWritten?.();
@@ -475,12 +569,16 @@ export async function tryDispatchAcpReply(params: {
           {
             cfg: params.cfg,
             sessionKey,
-            text: lockNote.withNote(promptText),
-            onPromptSending: () => lockNote.sent(),
+            text: lockNote.withNote(shareTakeIn?.note ? `${promptText}\n\n${shareTakeIn.note}`.trim() : promptText),
+            onPromptSending: async () => {
+              await lockNote.sent();
+              await shareTakeIn?.sent();
+            },
             attachments: attachments.length > 0 ? attachments : undefined,
             mode: "prompt",
             requestId: resolveAcpRequestId(params.ctx),
             ...(params.abortSignal ? { signal: params.abortSignal } : {}),
+            ...(joinRunningTurn ? { joinRunningTurn } : {}),
             onEvent: async (event) => {
               transcript?.onEvent(event);
               for (const shown of scrubbed.onEvent(event)) {
@@ -500,8 +598,14 @@ export async function tryDispatchAcpReply(params: {
           { personsOwnChat, useContext },
         ),
       );
+    } catch (runErr) {
+      runTurnFailed = true;
+      throw runErr;
     } finally {
       transcriptWritten();
+    }
+    if (joining.taken) {
+      return joinedRunningTurn();
     }
 
     await releaseHeld();
@@ -574,9 +678,26 @@ export async function tryDispatchAcpReply(params: {
       fallbackCode: "ACP_TURN_FAILED",
       fallbackMessage: "ACP turn failed before completion.",
     });
+    const reason = formatAcpRuntimeErrorText(acpError);
+    if (contact) {
+      recordContactFailure({ sessionKey, runId: params.runId ?? generateSecureUuid(), error: err, message: reason });
+    }
+    const limitText =
+      runTurnFailed && isPersonsOwnDirectChat
+        ? turnLimitText({ error: acpError, cfg: params.cfg, sessionKey, since: acpDispatchStartedAt })
+        : undefined;
+    const deliveredError =
+      runTurnFailed && !isPersonsOwnDashboardChat ? generalChannelAcpError(acpError, limitText) : acpError;
+    // A refusal Arc understands says all a person needs, so their own dashboard chat gets it without the code.
+    const plainRefusal = !contact && isPersonsOwnDashboardChat && acpError.knownRefusal === true;
     const delivered = await delivery.deliver("final", {
-      text: formatAcpRuntimeErrorText(acpError),
+      text: contact
+        ? CONTACT_FAILURE_TEXT
+        : plainRefusal
+          ? acpError.message
+          : formatAcpRuntimeErrorText(deliveredError),
       isError: true,
+      ...(plainRefusal ? { isHarnessRefusal: true as const } : {}),
     });
     queuedFinal = queuedFinal || delivered;
     const counts = params.dispatcher.getQueuedCounts();

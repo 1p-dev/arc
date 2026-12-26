@@ -1,0 +1,352 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { requireNodeSqlite } from "../../infra/node-sqlite.js";
+import { migratePlayerOneDb } from "../../player-one-db/schema.js";
+import { enqueueCommandInLane } from "../../process/command-queue.js";
+import type { InputProvenance } from "../../sessions/input-provenance.js";
+import { resolveSessionLane } from "../pi-embedded-runner/lanes.js";
+import { signalEmbeddedRunSteerabilityChange } from "../pi-embedded-runner/run-steerability-signal.js";
+import {
+  __testing,
+  beginPendingSessionTurn,
+  clearActiveEmbeddedRun,
+  type EmbeddedPiQueueHandle,
+  setActiveEmbeddedRun,
+} from "../pi-embedded-runner/runs.js";
+import { ARMED_STEER_MAX_WAIT_MS, __testingArmedSteers, cancelArmedSteer } from "../steering-armed.js";
+import { __testingPendingSteers, notifyMidTurnSteerDrained } from "../steering-pending.js";
+import { steerIntoActiveRun } from "../steering.js";
+import { createSessionInputDeliveryService } from "./service.js";
+import { createSessionInputQueueStore } from "./store.js";
+import { type QueuedSessionInput, SessionInputRefusedError } from "./types.js";
+
+/**
+ * What the operator writes joins the reply as soon as it can, and goes before what others have waiting. The store, the
+ * steering handler, the armed registry, the run registry and the session lane are the real ones; a turn is the double.
+ */
+
+const SESSION_KEY = "agent:main:webchat:operator-first";
+const SESSION_ID = "session-operator-first";
+const OPERATOR: InputProvenance = { kind: "external_user", sourceChannel: "webchat", origin: "operator" };
+
+/** `takes`: whether the turn can take a message now, which it cannot during a compaction. `read`: the ones it took. */
+type Turn = { key: string; takes: boolean; read: string[]; end: () => void };
+
+function textOf(message: { content?: unknown }): string {
+  return typeof message.content === "string" ? message.content : JSON.stringify(message.content);
+}
+
+function createChat(options: { failTurnOf?: string } = {}) {
+  const db = new (requireNodeSqlite().DatabaseSync)(":memory:");
+  migratePlayerOneDb(db);
+  const store = createSessionInputQueueStore(db);
+  const turns: Turn[] = [];
+  const written: string[] = [];
+  let turnsTake = true;
+  let failTurnOf = options.failTurnOf;
+
+  /** Hold the session's lane with a run until its `end`. */
+  const run = async (key: string): Promise<void> => {
+    await enqueueCommandInLane(resolveSessionLane(SESSION_KEY), async () => {
+      const turn: Turn = { key, takes: turnsTake, read: [], end: () => {} };
+      const take = <T extends { content?: unknown }>(message: T): T => {
+        const text = textOf(message);
+        turn.read.push(written.find((candidate) => text.includes(candidate)) ?? text);
+        setTimeout(() => notifyMidTurnSteerDrained(message), 0);
+        return message;
+      };
+      const handle = {
+        queueMessage: async () => {},
+        steerCustom: (message: { content?: unknown }) => take({ ...message }),
+        steerMessage: take,
+        isStreaming: () => turn.takes,
+        isCompacting: () => false,
+        abort: () => {},
+      } as unknown as EmbeddedPiQueueHandle;
+      setActiveEmbeddedRun(SESSION_ID, handle, SESSION_KEY, "main");
+      await new Promise<void>((resolve) => {
+        turn.end = resolve;
+        turns.push(turn);
+      });
+      clearActiveEmbeddedRun(SESSION_ID, handle, SESSION_KEY);
+    });
+  };
+
+  const newService = () =>
+    createSessionInputDeliveryService({
+      store,
+      hasPersisted: () => false,
+      trySteer: (item, callbacks) => {
+        const input = item.payload.input;
+        if (input.kind !== "user") {
+          return false;
+        }
+        const provenance = input.inputProvenance ?? item.payload.steerProvenance;
+        return steerIntoActiveRun(SESSION_ID, input.text, {
+          source: provenance?.kind === "inter_session" ? "inter_session" : "user",
+          sessionKey: item.sessionKey,
+          steerId: item.deliveryId,
+          clientMessageId: item.idempotencyKey,
+          displayText: input.text,
+          ...(provenance ? { inputProvenance: provenance } : {}),
+          ...(callbacks.onQueued ? { onQueued: callbacks.onQueued } : {}),
+          ...(callbacks.onRefused ? { onRejected: callbacks.onRefused } : {}),
+          onDrained: callbacks.onDrained,
+          onLost: callbacks.onLost,
+          ...(callbacks.onArmed
+            ? {
+                nextRun: {
+                  sessionKey: item.sessionKey,
+                  onArmed: callbacks.onArmed,
+                  ...(callbacks.onExpired ? { onExpired: callbacks.onExpired } : {}),
+                },
+              }
+            : {}),
+        });
+      },
+      releaseArmedSteer: (item: QueuedSessionInput) => void cancelArmedSteer(item.deliveryId),
+      runTurn: async (item, _signal, onDispatchStart) => {
+        const release = beginPendingSessionTurn(item.sessionKey);
+        onDispatchStart();
+        try {
+          if (item.idempotencyKey === failTurnOf) {
+            throw new SessionInputRefusedError("the file is too large");
+          }
+          await run(item.idempotencyKey);
+        } finally {
+          release();
+        }
+      },
+      applyComposerSessionSettings: async () => ({ failed: "that model is gone" }),
+      appendFailureNotice: async () => {},
+      logger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn() },
+      pollMs: 1_000,
+    });
+  let service = newService();
+
+  return {
+    db,
+    store,
+    turns,
+    /** Whether turns that start from now on can take a message. */
+    setTurnsTake: (takes: boolean) => {
+      turnsTake = takes;
+    },
+    get service() {
+      return service;
+    },
+    /** The next gateway process, on the same database. */
+    restart: () => {
+      service.stop();
+      service = newService();
+      service.start();
+    },
+    repair: () => {
+      failTurnOf = undefined;
+    },
+    operatorWrites: (key: string, steerMode: "interrupt" | "defer" = "interrupt") => {
+      written.push(key);
+      return service.enqueueComposerMessage({
+        delivery: { sessionKey: SESSION_KEY, idempotencyKey: key, input: { kind: "user", text: key }, steerMode },
+        displayText: key,
+        steerMode,
+        steerProvenance: OPERATOR,
+        operatorConnection: true,
+        composerAuthor: { ownerAuthority: true },
+      });
+    },
+    agentWrites: (key: string) => {
+      written.push(key);
+      return service.deliver({
+        sessionKey: SESSION_KEY,
+        idempotencyKey: key,
+        input: {
+          kind: "user",
+          text: key,
+          inputProvenance: { kind: "inter_session", sourceSessionKey: "agent:lead:main", origin: "operator" },
+        },
+        steerMode: "defer",
+      });
+    },
+    /** What a Stop does to the queue (`settleComposerQueueOnStop`). */
+    stopReply: () => {
+      service.pauseComposerQueue({
+        sessionKey: SESSION_KEY,
+        pauseReason: "user",
+        revertUnread: true,
+        unannounced: true,
+      });
+      service.resumeComposerQueue({ sessionKey: SESSION_KEY, keepFailed: true });
+      turns.at(-1)?.end();
+    },
+    snapshot: () => service.getComposerQueueSnapshot(SESSION_KEY),
+  };
+}
+
+let chat: ReturnType<typeof createChat>;
+const settle = (ms = 2_500) => vi.advanceTimersByTimeAsync(ms);
+
+function open(options: { failTurnOf?: string } = {}) {
+  chat = createChat(options);
+  chat.service.start();
+  return chat;
+}
+
+beforeEach(() => {
+  vi.useFakeTimers();
+});
+
+afterEach(async () => {
+  chat.service.stop();
+  for (const turn of chat.turns) {
+    turn.end();
+  }
+  await settle();
+  chat.db.close();
+  __testingArmedSteers.reset();
+  __testingPendingSteers.reset();
+  __testing.resetActiveEmbeddedRuns();
+  vi.useRealTimers();
+});
+
+describe("what the operator writes while a reply runs", () => {
+  it("joins that reply after a compaction of more than two minutes, with what they wrote after it", async () => {
+    open();
+    chat.setTurnsTake(false);
+    chat.agentWrites("turn-one");
+    await settle();
+
+    chat.operatorWrites("written-first");
+    await settle(ARMED_STEER_MAX_WAIT_MS + 15_000);
+    chat.agentWrites("from-an-agent");
+    chat.operatorWrites("written-second");
+    await settle(ARMED_STEER_MAX_WAIT_MS);
+    expect(chat.turns.map((turn) => turn.key)).toEqual(["turn-one"]);
+    expect(chat.turns[0]?.read).toEqual([]);
+
+    chat.turns[0].takes = true;
+    signalEmbeddedRunSteerabilityChange(SESSION_ID);
+    await settle();
+    expect(chat.turns[0]?.read).toEqual(["written-first", "written-second"]);
+    expect(chat.snapshot().items).toEqual([]);
+
+    chat.turns[0]?.end();
+    await settle();
+    expect(chat.turns.map((turn) => turn.key)).toEqual(["turn-one", "from-an-agent"]);
+  });
+
+  it("joins the reply to their own message, which found no reply to join when it was sent", async () => {
+    open();
+    chat.operatorWrites("written-before");
+    await settle();
+    chat.stopReply();
+    await settle();
+
+    chat.operatorWrites("written-a");
+    await settle();
+    chat.operatorWrites("written-b");
+    await settle();
+
+    expect(chat.turns.map((turn) => turn.key)).toEqual(["written-before", "written-a"]);
+    expect(chat.turns[1]?.read).toEqual(["written-b"]);
+  });
+});
+
+describe("a Stop with messages waiting", () => {
+  it("runs the operator's together, before an older one from an agent", async () => {
+    open();
+    chat.setTurnsTake(false);
+    chat.agentWrites("turn-one");
+    await settle();
+    chat.setTurnsTake(true);
+    chat.agentWrites("from-an-agent");
+    chat.operatorWrites("written-first");
+    chat.operatorWrites("written-second");
+    await settle();
+
+    chat.stopReply();
+    await settle();
+    expect(chat.turns.map((turn) => turn.key)).toEqual(["turn-one", "written-first"]);
+    expect(chat.turns[1]?.read).toEqual(["written-second"]);
+    expect(chat.snapshot().paused).toBe(false);
+
+    chat.turns[1]?.end();
+    await settle();
+    expect(chat.turns.map((turn) => turn.key)).toEqual(["turn-one", "written-first", "from-an-agent"]);
+  });
+});
+
+describe("messages waiting when the gateway restarts", () => {
+  it("runs one that was marked refused, and the ones behind it", async () => {
+    chat = createChat();
+    const refused = chat.operatorWrites("written-refused");
+    chat.store.updateComposerItemFields({
+      deliveryId: refused.deliveryId,
+      sessionKey: SESSION_KEY,
+      steerRejectReason: "not_streaming",
+    });
+    chat.operatorWrites("written-behind");
+
+    chat.restart();
+    await settle();
+    expect(chat.turns.map((turn) => turn.key)).toEqual(["written-refused"]);
+    expect(chat.turns[0]?.read).toEqual(["written-behind"]);
+    chat.turns[0]?.end();
+    await settle();
+    expect(chat.store.countQueued()).toBe(0);
+  });
+
+  it("keeps a paused queue paused until the operator writes again, then runs it in order", async () => {
+    chat = createChat();
+    chat.operatorWrites("held");
+    chat.service.pauseComposerQueue({ sessionKey: SESSION_KEY, pauseReason: "user" });
+
+    chat.restart();
+    await settle();
+    expect(chat.turns).toEqual([]);
+    expect(chat.snapshot().items.map((item) => item.state)).toEqual(["paused"]);
+
+    chat.operatorWrites("written-next");
+    await settle();
+    expect(chat.turns.map((turn) => turn.key)).toEqual(["held"]);
+    expect(chat.turns[0]?.read).toEqual(["written-next"]);
+  });
+});
+
+describe("a message that fails", () => {
+  it("holds only itself, also through a Stop, until it is tried again", async () => {
+    open({ failTurnOf: "broken" });
+    chat.operatorWrites("broken", "defer");
+    chat.operatorWrites("fine");
+    await settle();
+
+    expect(chat.turns.map((turn) => turn.key)).toEqual(["fine"]);
+    expect(chat.snapshot().paused).toBe(false);
+    const failed = chat.snapshot().items.find((item) => item.idempotencyKey === "broken");
+    expect(failed).toMatchObject({ state: "failed", deliveryIssue: "the file is too large", editable: true });
+
+    chat.stopReply();
+    await settle();
+    expect(chat.turns).toHaveLength(1);
+    expect(chat.snapshot().items.map((item) => item.state)).toEqual(["failed"]);
+
+    chat.repair();
+    chat.service.resumeComposerQueue({ sessionKey: SESSION_KEY });
+    await settle();
+    expect(chat.turns.map((turn) => turn.key)).toEqual(["fine", "broken"]);
+  });
+
+  it("a settings change that fails still holds what comes after it", async () => {
+    open();
+    chat.service.upsertComposerSessionSettings({
+      sessionKey: SESSION_KEY,
+      idempotencyKey: "settings",
+      patch: { model: "openai/gone" },
+      author: { ownerAuthority: true },
+    });
+    chat.operatorWrites("on-the-new-model");
+    await settle();
+
+    expect(chat.turns).toEqual([]);
+    expect(chat.snapshot()).toMatchObject({ paused: true, pauseReason: "error" });
+  });
+});

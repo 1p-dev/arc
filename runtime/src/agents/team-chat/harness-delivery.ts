@@ -13,6 +13,7 @@ import { loadSessionEntry } from "../../gateway/session-utils.lookup.js";
 import { getJournalDb } from "../../journal/database.js";
 import { countSessionJournalTasks } from "../../journal/open-waits.js";
 import { harnessSessionStarter } from "../../mcp-server/harness-session/standing.js";
+import { COMPUTER_WAIT_MAX_TEXT } from "../session-input/computer-wait.js";
 import { workerReuseAdvice } from "../worker-overload-check.js";
 
 export type QueuedDeliveryReason = "origin_mismatch" | "busy";
@@ -23,16 +24,27 @@ export type HarnessDeliveryOutlook =
   | "next-turn"
   | "own-turn"
   | { queued: QueuedDeliveryReason }
+  | { queued: "computer_away"; computerName: string }
   | { refused: string };
 
 export function harnessDeliveryFields(outlook: HarnessDeliveryOutlook): {
   harnessDelivery: string;
   harnessDeliveryNote: string;
-  queuedReason?: QueuedDeliveryReason;
+  queuedReason?: QueuedDeliveryReason | "computer_away";
 } {
   if (typeof outlook === "object") {
     if ("refused" in outlook) {
       return { harnessDelivery: "refused", harnessDeliveryNote: outlook.refused };
+    }
+    if (outlook.queued === "computer_away") {
+      return {
+        harnessDelivery: "queued",
+        queuedReason: "computer_away",
+        harnessDeliveryNote:
+          `${outlook.computerName}, the computer the harness runs on, is not connected. Your message is queued and ` +
+          `waits up to ${COMPUTER_WAIT_MAX_TEXT} for it: the harness gets it when the computer connects, and you are ` +
+          "told if it does not. Do not send it again.",
+      };
     }
     return outlook.queued === "origin_mismatch"
       ? {

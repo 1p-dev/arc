@@ -1,4 +1,5 @@
 import fs from "node:fs/promises";
+import { decodeUtf8ForEdit, isFileNotUtf8Error } from "../infra/utf8-text-edit.js";
 
 type UpdateFileChunk = {
   changeContext?: string;
@@ -8,7 +9,7 @@ type UpdateFileChunk = {
 };
 
 async function defaultReadFile(filePath: string): Promise<string> {
-  return fs.readFile(filePath, "utf8");
+  return decodeUtf8ForEdit(await fs.readFile(filePath), filePath);
 }
 
 export async function applyUpdateHunk(
@@ -18,6 +19,9 @@ export async function applyUpdateHunk(
 ): Promise<string> {
   const reader = options?.readFile ?? defaultReadFile;
   const originalContents = await reader(filePath).catch((err) => {
+    if (isFileNotUtf8Error(err)) {
+      throw err;
+    }
     throw new Error(`Failed to read file to update ${filePath}: ${err}`);
   });
 

@@ -99,8 +99,12 @@ function topLevelSegments(text: string): string[] {
   let depth = 0;
   let current = "";
   for (const char of text) {
-    if ("([{".includes(char)) depth += 1;
-    if (")]}".includes(char)) depth -= 1;
+    if ("([{".includes(char)) {
+      depth += 1;
+    }
+    if (")]}".includes(char)) {
+      depth -= 1;
+    }
     if (char === "," && depth === 0) {
       out.push(current.trim());
       current = "";
@@ -108,7 +112,9 @@ function topLevelSegments(text: string): string[] {
     }
     current += char;
   }
-  if (current.trim()) out.push(current.trim());
+  if (current.trim()) {
+    out.push(current.trim());
+  }
   return out;
 }
 
@@ -338,7 +344,7 @@ describe("the ui-cards skill", () => {
       expect(block.title, "an example's title").toEqual(expect.stringMatching(/\S/));
       expect(block.summary, `${String(block.title)}'s summary`).toEqual(expect.stringMatching(/\S/));
     }
-    const shownChoice = await run(tools.uiShow({ sessionKey: "agent:main:main" }), blocks[0]!);
+    const shownChoice = await run(tools.uiShow({ sessionKey: "agent:main:main" }), blocks[0]);
     expect(shownChoice).toMatchObject({ status: "waiting", final: ["choose"], message: UI_SHOW_WAITING_MESSAGE });
     const choiceCard = store.get(shownChoice.uiId as string)!;
     const fields = [...collectDeclaredFields(choiceCard.spec, choiceCard.data).keys()].toSorted();
@@ -347,7 +353,7 @@ describe("the ui-cards skill", () => {
       expect(section("Examples")).toContain(`\`${field}: `);
     }
 
-    const tiles = blocks[1]!;
+    const tiles = blocks[1];
     const shownTiles = await run(tools.uiShow({ sessionKey: "agent:main:main" }), tiles);
     expect(shownTiles).toMatchObject({ status: "shown", final: [] });
     const tilesCard = store.get(shownTiles.uiId as string)!;
@@ -602,17 +608,19 @@ describe("the ui-cards skill", () => {
 
     // The second example is the shape the Strip line names, so the words and the card cannot part.
     type Component = Record<string, unknown> & { id: string; component: string };
-    const tiles = jsonBlocks()[1]! as { components: Component[]; data: { stays: Array<Record<string, unknown>> } };
+    const tiles = jsonBlocks()[1] as { components: Component[]; data: { stays: Array<Record<string, unknown>> } };
     const byId = new Map(tiles.components.map((component) => [component.id, component]));
-    const repeated = (component: Component | undefined) =>
-      byId.get((component?.children as { componentId: string }).componentId);
+    const repeated = (component: Component | undefined) => {
+      const childId = (component?.children as { componentId?: string } | undefined)?.componentId;
+      return childId ? byId.get(childId) : undefined;
+    };
     const grid = byId.get("root")!;
     expect(grid).toMatchObject({ component: "Grid", columns: 2 });
     const tile = repeated(grid)!;
     expect(tile.component).toBe("Card");
     const body = byId.get(tile.child as string)!;
     expect(body.component).toBe("Column");
-    expect(byId.get((body.children as string[])[0]!)?.component, "the picture comes first").toBe("Image");
+    expect(byId.get((body.children as string[])[0])?.component, "the picture comes first").toBe("Image");
     const strip = tiles.components.find((component) => component.component === "List")!;
     expect(strip).toMatchObject({ direction: "horizontal" });
     expect(repeated(strip)).toMatchObject({ component: "Image", variant: "smallFeature" });

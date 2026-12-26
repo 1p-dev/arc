@@ -43,12 +43,17 @@ async function setup() {
   setShareFilesConsumer(fake);
 }
 
-async function call(method: string, params: Record<string, unknown>, mode?: string) {
+async function call(
+  method: string,
+  params: Record<string, unknown>,
+  mode?: string,
+  scopes: string[] = ["operator.admin", "operator.write"],
+) {
   const respond = vi.fn();
   await handlers[method]?.({
     params,
     respond,
-    client: { connect: { role: "operator", scopes: ["operator.write"], ...(mode ? { client: { mode } } : {}) } },
+    client: { connect: { role: "operator", scopes, ...(mode ? { client: { mode } } : {}) } },
   } as never);
   const [ok, result, error] = respond.mock.calls[0] ?? [];
   return { ok: ok === true, result: result as Record<string, unknown>, error: error as { code?: string } | undefined };

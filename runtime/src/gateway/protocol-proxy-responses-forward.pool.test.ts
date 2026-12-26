@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { Writable } from "node:stream";
 import type { Api, Model } from "@earendil-works/pi-ai";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { holdHarnessTurnOrigin } from "../acp/control-plane/harness-turn-origin.js";
 import type { AuthProfileStore } from "../agents/auth-profiles/types.js";
 import { __testing as usageTesting } from "../agents/auth-profiles/usage.js";
 import { resetCooldownCoordinatorForTests } from "../agents/cooldown/on-failure.js";
@@ -310,6 +311,31 @@ afterEach(() => {
 });
 
 describe("the Responses forward on a harness's pool", () => {
+  it("says which accounts can't serve, and how to change it, when it can try none, and not to somebody from outside", async () => {
+    world.store = makeStore({ operatorDisabled: { "acme-a": { setAt: 1 }, "acme-b": { setAt: 1 } } });
+    const sent = stubUpstream({});
+    const outside = await call();
+    expect(outside.statusCode).toBe(404);
+    expect(outside.text()).toContain("This chat can't be answered right now. Please contact the person who runs it.");
+    const release = holdHarnessTurnOrigin({
+      sessionKey: "agent:codex:acp:codex-1",
+      runId: "run-own",
+      origin: { origin: "operator", passedOn: false },
+      personsOwnChat: true,
+      useContext: { unattended: false, outside: false },
+    });
+    try {
+      const own = await call();
+      expect(own.statusCode).toBe(404);
+      expect(own.text()).toContain(
+        "No account in this harness's list can serve acme models now. Ask your main assistant to add one that can, or choose another model.",
+      );
+    } finally {
+      release();
+    }
+    expect(sent.accounts).toEqual([]);
+  });
+
   it("serves a harness's key its session's model for a model the endpoint does not serve, and only a harness's", async () => {
     // The safety net (roll 120): a harness naming a model the endpoint does not serve is served the model its session
     // was started on, and the call log names the model served.

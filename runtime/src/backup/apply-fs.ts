@@ -7,6 +7,7 @@
 import { randomUUID } from "node:crypto";
 import {
   chmodSync,
+  constants,
   copyFileSync,
   existsSync,
   mkdirSync,
@@ -40,8 +41,19 @@ import type { EntityType } from "./manifest.js";
  */
 export const RESTORED_FILE_MODE = 0o644;
 
-/** Copy every file under `srcDir` beneath `destDir`; with `fileMode`, each copied file is set to it. */
-export function copyTreeInto(srcDir: string, destDir: string, fileMode?: number): void {
+/**
+ * Copy every file under `srcDir` beneath `destDir`; with `fileMode`, each copied
+ * file is set to it, and with `takes`, only the files it says yes to are copied.
+ * With `onlyMissing`, a file that is there stays: the copy itself refuses it, so
+ * one that came a moment ago stays too.
+ */
+export function copyTreeInto(
+  srcDir: string,
+  destDir: string,
+  fileMode?: number,
+  takes?: (relPath: string) => boolean,
+  onlyMissing = false,
+): void {
   if (!existsSync(srcDir)) {
     return;
   }
@@ -55,17 +67,38 @@ export function copyTreeInto(srcDir: string, destDir: string, fileMode?: number)
       const rel = relative(srcDir, abs).split("\\").join("/");
       const target = join(destDir, rel);
       if (st.isDirectory()) {
-        mkdirSync(target, { recursive: true });
+        if (!takes) {
+          mkdirSync(target, { recursive: true });
+        }
         stack.push(abs);
-      } else if (st.isFile()) {
+      } else if (st.isFile() && (!takes || takes(rel))) {
         mkdirSync(dirname(target), { recursive: true });
-        copyFileSync(abs, target);
+        try {
+          copyFileSync(abs, target, onlyMissing ? constants.COPYFILE_EXCL : 0);
+        } catch (error) {
+          if (onlyMissing && (error as NodeJS.ErrnoException).code === "EEXIST") {
+            continue;
+          }
+          throw error;
+        }
         if (fileMode !== undefined) {
           chmodSync(target, fileMode);
         }
       }
     }
   }
+}
+
+/** Says no to every file in one of the folders to leave alone; "" is the whole tree. Undefined takes everything. */
+export function outsideFolders(leaves: readonly string[] | undefined): ((relPath: string) => boolean) | undefined {
+  if (!leaves || leaves.length === 0) {
+    return undefined;
+  }
+  // Windows and macOS find a folder whatever the case of its name.
+  const named = (path: string) => (process.platform === "linux" ? path : path.toLowerCase());
+  const isIn = (relPath: string, folder: string) =>
+    folder === "" || named(relPath.split("/").slice(0, folder.split("/").length).join("/")) === named(folder);
+  return (relPath) => !leaves.some((folder) => isIn(relPath, folder));
 }
 
 export function readJsonFromStaging<T>(stagingDir: string, relPath: string): T {
@@ -169,10 +202,15 @@ export function writeFileWithUndo(ctx: ApplyContext, filePath: string, content: 
   });
 }
 
-export function mergeDirWithUndo(ctx: ApplyContext, destDir: string, srcDir: string): void {
+export function mergeDirWithUndo(
+  ctx: ApplyContext,
+  destDir: string,
+  srcDir: string,
+  takes?: (relPath: string) => boolean,
+): void {
   if (!ctx.fsUndo) {
     mkdirSync(destDir, { recursive: true });
-    copyTreeInto(srcDir, destDir, RESTORED_FILE_MODE);
+    copyTreeInto(srcDir, destDir, RESTORED_FILE_MODE, takes, ctx.onlyMissing);
     return;
   }
   if (existsSync(destDir)) {
@@ -227,5 +265,5 @@ export function mergeDirWithUndo(ctx: ApplyContext, destDir: string, srcDir: str
     });
     mkdirSync(destDir, { recursive: true });
   }
-  copyTreeInto(srcDir, destDir, RESTORED_FILE_MODE);
+  copyTreeInto(srcDir, destDir, RESTORED_FILE_MODE, takes, ctx.onlyMissing);
 }

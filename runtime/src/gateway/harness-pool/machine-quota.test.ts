@@ -159,10 +159,12 @@ describe("machine quota start-hold evaluation (T-1214)", () => {
     if (geminiHold.held) {
       expect(geminiHold.remainingPercent).toBe(8);
       expect(geminiHold.windowLabel).toBe("5-hour");
-      expect(geminiHold.message).toContain("Gemini 5-hour quota is at 8% on studio-wsl");
-      expect(geminiHold.message).toContain("resets at 2026-12-15T00:45:16.000Z");
-      expect(geminiHold.message).toContain("new coders wait until then");
-      expect(geminiHold.message).toContain("Admin > Harnesses (quotaHoldPercent)");
+      expect(geminiHold.message).toBe(
+        "Antigravity CLI was not started: the Gemini 5-hour quota on studio-wsl has 8% left. " +
+          "New chats on Gemini models can't start until 2026-12-15T00:45:16.000Z. " +
+          "To start sooner, lower Quota hold in Admin > Harnesses.",
+      );
+      expect(geminiHold).not.toHaveProperty("namedMessage");
     }
 
     const claudeHold = evaluateMachineQuotaStartHold({
@@ -634,6 +636,98 @@ describe("refreshMachineQuota over Sidekick places (T-1214)", () => {
       now: NOW + MACHINE_QUOTA_HOLD_MAX_AGE_MS + 60_000,
     });
     expect(at16m[0]?.quotaState).toBe("ready");
+  });
+
+  it.each([
+    ["the read asked for on connect", { onConnect: true }],
+    ["the background poll", {}],
+    ["a refresh the operator asks for", { force: true }],
+  ])("reads a computer that was offline moments ago on %s, with no floor or wait", async (_name, asked) => {
+    let clock = NOW;
+    let connected = false;
+    let usageRuns = 0;
+    const deps = makeRunnerDeps({
+      nodeId: "node-restart",
+      platform: "linux",
+      now: () => clock,
+      onOpen: (launch) => {
+        if (launch.command === "/bin/sh") {
+          return fakeChannel("/home/test/.local/bin/agy");
+        }
+        usageRuns += 1;
+        return fakeChannel(SAMPLE_USAGE_JSON);
+      },
+    });
+    const connectedNode = deps.getNode;
+    deps.getNode = (id) => (connected ? connectedNode(id) : undefined);
+
+    // The sweep at gateway start runs before the computer has reconnected.
+    const atStart = await refreshMachineQuota({ harness: "antigravity", nodeId: "node-restart", deps });
+    expect(atStart.entry.reason).toBe("offline");
+
+    connected = true;
+    clock = NOW + 5_000;
+    const afterConnect = await refreshMachineQuota({
+      harness: "antigravity",
+      nodeId: "node-restart",
+      ...asked,
+      deps,
+    });
+    expect(afterConnect.refreshed).toBe(true);
+    expect(afterConnect.entry.status).toBe("ok");
+    expect(usageRuns).toBe(1);
+
+    // A read has run now, so the 60-second floor holds again.
+    clock = NOW + 10_000;
+    const again = await refreshMachineQuota({ harness: "antigravity", nodeId: "node-restart", onConnect: true, deps });
+    expect(again.throttled).toBe(true);
+    expect(usageRuns).toBe(1);
+  });
+
+  it("says offline only for a computer that is offline", async () => {
+    const deps = makeRunnerDeps({
+      nodeId: "node-back",
+      platform: "linux",
+      now: () => NOW,
+      onOpen: () => fakeChannel(""),
+    });
+    deps.getNode = () => undefined;
+    await refreshMachineQuota({ harness: "antigravity", nodeId: "node-back", deps });
+
+    const snapshot = (online: boolean) =>
+      buildMachineQuotaSnapshot({
+        harness: "antigravity",
+        nodeId: "node-back",
+        online,
+        thresholdPercent: DEFAULT_MACHINE_QUOTA_HOLD_PERCENT,
+        now: NOW,
+      });
+    expect(snapshot(false).reason).toBe("offline");
+    expect(snapshot(true).reason).toBe("not_read_yet");
+  });
+
+  it.each([
+    ["without full access", { caps: ["sidekick.mode:observe", SIDEKICK_PROCESS_STREAM_CAP] }],
+    ["that cannot run process streams", { caps: ["sidekick.mode:full-access"], commands: [] }],
+  ])("does not record a connected computer %s as offline, and runs nothing on it", async (_name, change) => {
+    const launches: AcpLaunch[] = [];
+    const deps = makeRunnerDeps({
+      nodeId: "node-limited",
+      platform: "linux",
+      now: () => NOW,
+      onOpen: (launch) => {
+        launches.push(launch);
+        return fakeChannel("");
+      },
+    });
+    const node = { ...deps.getNode("node-limited")!, ...change };
+    deps.getNode = () => node;
+
+    const outcome = await refreshMachineQuota({ harness: "antigravity", nodeId: "node-limited", force: true, deps });
+    expect(outcome.refreshed).toBe(false);
+    expect(outcome.entry.status).toBe("not_reported");
+    expect(outcome.entry.reason).toBe("not_read_yet");
+    expect(launches).toHaveLength(0);
   });
 
   it("records not_installed without falling back to bare PATH binary when findCli returns nothing", async () => {

@@ -1,7 +1,14 @@
 import { describe, expect, it, vi } from "vitest";
 import { installDiscordRegistryHooks } from "../auto-reply/test-helpers/command-auth-registry-fixture.js";
+import { CONTACT_FAILURE_TEXT } from "../canon/contact-failure.js";
 import type { PlayerOneConfig } from "../config/config.js";
-import { effectiveCronJobOrigin, isCronCreatorChannelOwner, scheduledRunOrigin } from "./creator-owner.js";
+import {
+  cronFailureTextFor,
+  effectiveCronJobOrigin,
+  isCronCreatorChannelOwner,
+  isSameNormalizedCronTarget,
+  scheduledRunOrigin,
+} from "./creator-owner.js";
 import { cronJobOrigin, cronJobsToStamp } from "./origin-migration.js";
 import { createCronServiceState } from "./service/state.js";
 import { executeJobCore } from "./service/timer.js";
@@ -136,5 +143,53 @@ describe("the origin an unstamped job's run acts as, and what a boot migration s
       { idempotencyKey: "timer:timer-owner:1", origin: "operator" },
       { idempotencyKey: "timer:timer-contact:1", origin: "contact" },
     ]);
+  });
+});
+
+describe("a failed job's words for the chat they go to", () => {
+  const said = (to: string | undefined, config = cfg) =>
+    cronFailureTextFor(config, { channel: "discord", ...(to ? { to } : {}) }, "why it failed");
+
+  it.each([OWNER, `user:${OWNER}`, `discord:${OWNER}`, `discord:user:${OWNER}`])(
+    "are the reason in the owner's own chat: %s",
+    (to) => {
+      expect(said(to)).toBe("why it failed");
+    },
+  );
+
+  it.each(["123", "user:123", `channel:${OWNER}`, `group:${OWNER}`, undefined])(
+    "are one fixed sentence anywhere else: %s",
+    (to) => {
+      expect(said(to)).toBe(CONTACT_FAILURE_TEXT);
+    },
+  );
+
+  it("are the fixed sentence when no owner list is set", () => {
+    expect(said(OWNER, { channels: { discord: { allowFrom: [OWNER] } } } as PlayerOneConfig)).toBe(
+      CONTACT_FAILURE_TEXT,
+    );
+  });
+});
+
+describe("cron target equivalence", () => {
+  it("treats distinct Telegram topics of one group as different targets", () => {
+    expect(
+      isSameNormalizedCronTarget(
+        { channel: "telegram", to: "-100123:topic:1" },
+        { channel: "telegram", to: "-100123:topic:2" },
+      ),
+    ).toBe(false);
+    expect(
+      isSameNormalizedCronTarget(
+        { channel: "telegram", to: "-100123", threadId: 1 },
+        { channel: "telegram", to: "-100123", threadId: 2 },
+      ),
+    ).toBe(false);
+    expect(
+      isSameNormalizedCronTarget(
+        { channel: "telegram", to: "telegram:-100123:topic:1" },
+        { channel: "telegram", to: "-100123", threadId: "1" },
+      ),
+    ).toBe(true);
   });
 });

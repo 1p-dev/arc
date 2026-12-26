@@ -259,6 +259,9 @@ export const TOOLS_PROVISIONING = [
   // A harness agent's settings (agents/agent-harness/update.ts): what its page
   // changes, less what only the operator may widen.
   "harness_agent_update",
+  // List and withdraw ordinary-agent paired-computer unsandboxed harness consents
+  // (agents/tools/harness-computer-consent.ts): owner-only, never grants access.
+  "harness_computer_consent",
   "agent_forge",
   "forge_pack_open",
   // avatar_browse / avatar_set moved to TOOLS_ANY_ACTIVE (2026-07-02): every

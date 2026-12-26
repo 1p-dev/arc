@@ -24,7 +24,7 @@ describe("canvas host state dir defaults", () => {
         expect(actualRoot).toBe(expectedRoot);
         const indexPath = path.join(expectedRoot, "index.html");
         const indexContents = await fs.readFile(indexPath, "utf8");
-        expect(indexContents).toContain("Player One Canvas");
+        expect(indexContents).toContain("Arc Canvas");
       } finally {
         await handler.close();
       }

@@ -1,3 +1,4 @@
+import { holdRoutersMovedByConfig } from "../agents/auth-profiles/router-moved.js";
 import { resetModelCatalogCache } from "../agents/model-catalog.js";
 import { flushModelProviderCaches } from "../agents/model-provider-cache.js";
 import { getActiveEmbeddedRunCount } from "../agents/pi-embedded-runner/runs.js";
@@ -84,11 +85,16 @@ export function createGatewayReloadHandlers(params: {
   // models.list. See private-repo/1p/plans/models/sections/10-catalogue-reloads.md.
   let catalogResetTimer: ReturnType<typeof setTimeout> | null = null;
   let pendingCatalogConfig: ReturnType<typeof loadConfig> | null = null;
+  // The router keeps its last catalogue until the new one is loaded: the automatic default is read from it, so a
+  // message sent meanwhile still finds a model. No rule, chain or Auto list loses an entry to it.
+  const reprimeRouter = (cfg: ReturnType<typeof loadConfig>) => {
+    flushRouterCaches({ keepPrimedCatalog: "outdated" });
+    void primeRouterCatalog(cfg).catch(() => {});
+  };
   const runCatalogReset = (cfg: ReturnType<typeof loadConfig>) => {
     resetModelCatalogCache();
     syncConfiguredModelMetadata(cfg);
-    flushRouterCaches();
-    void primeRouterCatalog(cfg).catch(() => {});
+    reprimeRouter(cfg);
   };
   const cancelPendingCatalogReset = () => {
     if (catalogResetTimer) {
@@ -146,6 +152,11 @@ export function createGatewayReloadHandlers(params: {
       updateSafeModeConfig(nextConfig);
     }
 
+    // A router addressed by the config alone asks the operator again when that address is another one. Never throws.
+    if (plan.changedPaths.some((changed) => changed === "models" || changed.startsWith("models."))) {
+      await holdRoutersMovedByConfig(nextConfig);
+    }
+
     if (plan.flushModelProviderCaches) {
       // AUTH change (provider connect/remove): must take effect IMMEDIATELY, so
       // do not debounce. flushModelProviderCaches also resets the model
@@ -153,8 +164,7 @@ export function createGatewayReloadHandlers(params: {
       // any pending debounced model reset -- this just did that work.
       cancelPendingCatalogReset();
       flushModelProviderCaches();
-      flushRouterCaches();
-      void primeRouterCatalog(nextConfig).catch(() => {});
+      reprimeRouter(nextConfig);
     } else if (plan.resetModelCatalog) {
       // MODELS change: debounce the catalogue reset + router re-prime so a
       // burst of boot writes does ONE rebuild with the latest config, instead

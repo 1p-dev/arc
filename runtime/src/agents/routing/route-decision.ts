@@ -9,6 +9,7 @@
  */
 
 import type { SessionEntry } from "../../config/sessions/types.js";
+import { readModelRule } from "../../sessions/model-initiated-by.js";
 import { DEFAULT_ACCOUNT_POOL_NAME } from "./pools-store.js";
 import type { ResolvedRoute, RoutedRoute } from "./router.js";
 
@@ -47,6 +48,8 @@ export type RepinNotice = {
   newModel: string;
   reason: string;
   at: number;
+  /** The chat keeps the choice it had, on another account: its pin still reads as chosen by whoever chose it. */
+  keepsChoice?: true;
 };
 
 type RuleDescriptor = {
@@ -55,6 +58,8 @@ type RuleDescriptor = {
   predicates?: ReadonlyArray<{ provider: string }>;
 };
 
+const AGENT_RULE_LABEL = "Agent model rule";
+
 function describeRuleLabel(ruleId: string | undefined, rules: readonly RuleDescriptor[] | undefined): string {
   if (!ruleId) {
     return "Routing rule";
@@ -62,7 +67,7 @@ function describeRuleLabel(ruleId: string | undefined, rules: readonly RuleDescr
   const rule = rules?.find((candidate) => candidate.id === ruleId);
   const preds = rule?.when ?? rule?.predicates;
   if (preds && preds.length === 1 && preds[0]?.provider === "agent") {
-    return "Agent model rule";
+    return AGENT_RULE_LABEL;
   }
   const readable = rule?.id?.trim() || ruleId;
   return `Rule: ${readable}`;
@@ -165,6 +170,9 @@ export function buildSessionRouteDecision(params: {
       const bareModel = atIdx > 0 ? model.slice(0, atIdx).trim() : model;
       const isSystemRepin =
         Boolean(entry?.repinNotice) &&
+        // With only the account cleared, the model is still the one that was picked.
+        !entry!.repinNotice!.accountOnly &&
+        entry!.repinNotice!.keepsChoice !== true &&
         entry!.repinNotice!.newModel.trim().toLowerCase() === `${provider}/${bareModel}`.toLowerCase();
       if (!isSystemRepin) {
         const label = params.resolveModelLabel?.(provider, model);
@@ -179,6 +187,13 @@ export function buildSessionRouteDecision(params: {
         }
         if (entry?.modelInitiatedBy === "agent") {
           return { source: "session_pin", label: "Pinned by agent", effectiveModel };
+        }
+        if (entry?.modelInitiatedBy === "rule") {
+          const rule = readModelRule(entry.modelRule);
+          const label = rule
+            ? describeRuleLabel(rule.ruleId, [{ id: rule.ruleId, when: rule.when }])
+            : AGENT_RULE_LABEL;
+          return { source: "rule", label, effectiveModel };
         }
         return { source: "session_pin", label: "Pinned by you", effectiveModel };
       }

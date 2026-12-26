@@ -29,6 +29,8 @@ const doubles = vi.hoisted(() => ({
   onPrepare: undefined as (() => void) | undefined,
   /** How many of the next turns are refused as they are dispatched, before anything of them is written. */
   refusedTurns: 0,
+  /** The files prepared for a turn are let go: nothing will come back for them. */
+  failAttachmentPreparation: vi.fn(async () => undefined),
   /** Called when a turn has its key, before its start is saved. */
   beforeStartSaved: undefined as (() => Promise<void>) | undefined,
   retryDelayMs: 1,
@@ -70,7 +72,7 @@ const { persistGatewaySessionLifecycleEvent, resolveTurnSenderSession } =
 const { loadSessionEntry } = await import("../../gateway/session-utils.js");
 const { resetHarnessSessionKeysForTests } = await import("../../seat-keys/harness-session-registry.js");
 const { ensureHarnessSessionKey } = await import("../../seat-keys/harness-session.js");
-const { fenceSessionForHalt, liftHaltFence } = await import("../halt-fence.js");
+const { fenceSessionForHalt, fenceSessionForRestart, liftHaltFence } = await import("../halt-fence.js");
 const { createGatewaySessionInputDeliveryService } = await import("./gateway.js");
 const { setResumedInputDelivery } = await import("./resumed-inputs.js");
 const { createSessionInputQueueStore } = await import("./store.js");
@@ -253,6 +255,9 @@ beforeEach(async () => {
     logger: { warn: vi.fn(), info: vi.fn(), debug: vi.fn() },
     subagent: { waitForRun: vi.fn(async () => ({ status: "ok" as const })) },
     runFromStoredAuthority: playTurn,
+    prepareAttachments: async ({ message }) => ({ message, attachments: [] }) as never,
+    completeAttachmentPreparation: async () => undefined as never,
+    failAttachmentPreparation: doubles.failAttachmentPreparation as never,
     retryDelayMs: () => doubles.retryDelayMs,
     beforeRunTurn: () => {
       doubles.onPrepare?.();
@@ -272,6 +277,7 @@ afterEach(() => {
   doubles.duringLift = undefined;
   doubles.onPrepare = undefined;
   doubles.refusedTurns = 0;
+  doubles.failAttachmentPreparation.mockClear();
   doubles.beforeStartSaved = undefined;
   doubles.retryDelayMs = 1;
   liftHaltFence(CODER);
@@ -418,6 +424,47 @@ describe("a halt newer than its lead's message", () => {
     expect(turns).toHaveLength(1);
     expect(newer).toBeDefined();
     expect(haltedAt()).toBe(newer);
+  });
+});
+
+describe("a message with a recording, held just before its turn is dispatched", () => {
+  const withRecording = (text: string): DeliverSessionInputParams => {
+    const message = messageFrom(LEAD, text);
+    const recording = { workspaceId: "w", path: "a/talk.m4a", fileName: "talk.m4a", mimeType: "audio/mp4", size: 9 };
+    return { ...message, input: { ...message.input, attachments: [recording] } as DeliverSessionInputParams["input"] };
+  };
+
+  it("keeps what was prepared for it when a steer's restart holds it, and is delivered once that is done", async () => {
+    let letGo: (() => void) | undefined;
+    doubles.duringLift = () => {
+      doubles.duringLift = undefined;
+      letGo = fenceSessionForRestart(CODER);
+    };
+    await service.deliver(withRecording("Listen to this."));
+    await vi.waitFor(async () => {
+      await settle();
+      expect(letGo).toBeDefined();
+    });
+    await settle();
+    expect(turns).toEqual([]);
+
+    letGo?.();
+    await settleTurns(1);
+    expect(turns).toEqual([expect.objectContaining({ text: expect.stringContaining("Listen to this.") })]);
+    expect(doubles.failAttachmentPreparation).not.toHaveBeenCalled();
+  });
+
+  it("lets it go when a stop holds it, whose halt drops the message", async () => {
+    doubles.duringLift = () => {
+      doubles.duringLift = undefined;
+      fenceSessionForHalt(CODER);
+    };
+    await service.deliver(withRecording("Listen to this."));
+    await vi.waitFor(async () => {
+      await settle();
+      expect(doubles.failAttachmentPreparation).toHaveBeenCalledTimes(1);
+    });
+    expect(turns).toEqual([]);
   });
 });
 

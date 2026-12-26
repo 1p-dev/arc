@@ -91,6 +91,29 @@ function dropLeadingPartialLine(content: string): string {
 }
 
 /**
+ * The trailing window as text, whole lines only, and whether it is the whole
+ * file. Throws when the transcript cannot be read: the caller decides what that
+ * means.
+ */
+export function readTranscriptTailSync(transcriptPath: string): { content: string; wholeFile: boolean } {
+  const size = fs.statSync(transcriptPath).size;
+  if (size <= IDEMPOTENCY_TAIL_BYTES) {
+    // turn-path: whole-read allowed because the branch is taken only when the
+    // whole file is smaller than the tail window, so the read is bounded by
+    // IDEMPOTENCY_TAIL_BYTES and not by the transcript.
+    return { content: readTranscriptFileSync(transcriptPath), wholeFile: true };
+  }
+  const fd = openTranscriptSync(transcriptPath);
+  try {
+    const buf = Buffer.allocUnsafe(IDEMPOTENCY_TAIL_BYTES);
+    const bytesRead = fs.readSync(fd, buf, 0, IDEMPOTENCY_TAIL_BYTES, size - IDEMPOTENCY_TAIL_BYTES);
+    return { content: dropLeadingPartialLine(buf.toString("utf-8", 0, bytesRead)), wholeFile: false };
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
+/**
  * The tail window, read synchronously. For callers that are themselves
  * synchronous (`gateway/system-entry.ts` is called from sync writers).
  *
@@ -102,24 +125,7 @@ export function findIdempotentEntryInTranscriptTailSync(
   idempotencyKey: string,
 ): TranscriptIdempotencyMatch | undefined {
   try {
-    const size = fs.statSync(transcriptPath).size;
-    if (size <= IDEMPOTENCY_TAIL_BYTES) {
-      // turn-path: whole-read allowed because the branch is taken only when the
-      // whole file is smaller than the tail window, so the read is bounded by
-      // IDEMPOTENCY_TAIL_BYTES and not by the transcript.
-      return scanWindow(readTranscriptFileSync(transcriptPath), carriesIdempotencyKey(idempotencyKey));
-    }
-    const fd = openTranscriptSync(transcriptPath);
-    try {
-      const buf = Buffer.allocUnsafe(IDEMPOTENCY_TAIL_BYTES);
-      const bytesRead = fs.readSync(fd, buf, 0, IDEMPOTENCY_TAIL_BYTES, size - IDEMPOTENCY_TAIL_BYTES);
-      return scanWindow(
-        dropLeadingPartialLine(buf.toString("utf-8", 0, bytesRead)),
-        carriesIdempotencyKey(idempotencyKey),
-      );
-    } finally {
-      fs.closeSync(fd);
-    }
+    return scanWindow(readTranscriptTailSync(transcriptPath).content, carriesIdempotencyKey(idempotencyKey));
   } catch {
     return undefined;
   }

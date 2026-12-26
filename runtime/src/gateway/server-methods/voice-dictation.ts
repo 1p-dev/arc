@@ -31,6 +31,7 @@ import { resolveHarnessCaller } from "../harness-pool/caller.js";
 import { proxyRequestTurnUseContext, sessionTurnUseContext } from "../harness-pool/key-turn-context.js";
 import { platformCallerSenderFields } from "../platform-caller.js";
 import { ErrorCodes, errorShape } from "../protocol/index.js";
+import { resolveNewChatPoolId } from "./new-chat-pool.js";
 import type { GatewayRequestHandlerOptions, GatewayRequestHandlers } from "./types.js";
 
 function readTrimmedString(value: unknown): string | undefined {
@@ -91,13 +92,16 @@ export function resolveCallerTurnUseContext(params: {
  * - Session half follows the chat turn's `withSessionPassOnMark` read through the shared
  *   `turnUseContext`, so group/channel, contact, hosted, or public/sandboxed sessions are judged
  *   as outside (`not_for_others`).
+ * - `newChatPoolId` is the pool of a chat that is not stored yet, as `resolveNewChatPoolId` answers it and never as a
+ *   request sends it; without one the pool is read from the session.
  */
 export function resolveDictationTurnUseContext(params: {
   client: GatewayRequestHandlerOptions["client"];
   sessionKey?: string;
   agentId?: string;
+  newChatPoolId?: string;
 }): TurnUseContext {
-  const { client, sessionKey, agentId } = params;
+  const { client, sessionKey, agentId, newChatPoolId } = params;
   if (!client) {
     return UNKNOWN_TURN_USE_CONTEXT;
   }
@@ -115,6 +119,7 @@ export function resolveDictationTurnUseContext(params: {
     return withTurnPool(
       turnUseContext(withSessionPassOnMark({ origin: "operator", passedOn: true }, trimmedKey)),
       trimmedKey,
+      newChatPoolId,
     );
   }
   const trimmedAgent = agentId?.trim();
@@ -142,12 +147,20 @@ export function createVoiceDictationHandlers(deps: DictationManagerDeps = {}): G
       // trigger paid keyterm add-ons (e.g. ElevenLabs ~20% surcharge) or inject prompts.
       // The typed `DictationContext` seam remains ready in `sessions.ts` & adapters.
 
-      const turnContext = resolveDictationTurnUseContext({ client, sessionKey, agentId });
+      const cfg = loadConfig();
+      const newChatPoolId = resolveNewChatPoolId({
+        client,
+        sessionKey,
+        poolId: readTrimmedString(params?.poolId),
+        projectId: readTrimmedString(params?.projectId),
+        config: cfg,
+      });
+      const turnContext = resolveDictationTurnUseContext({ client, sessionKey, agentId, newChatPoolId });
       try {
         const result = await startDictationSession(
           {
             connId,
-            cfg: loadConfig(),
+            cfg,
             sessionKey,
             agentId,
             sampleRate,

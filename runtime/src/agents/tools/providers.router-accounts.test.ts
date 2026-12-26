@@ -179,7 +179,12 @@ describe("providers list: account emails and identifiers", () => {
       expect(text).not.toContain(secret);
     }
     const accounts = (JSON.parse(text) as { accounts: Array<Record<string, unknown>> }).accounts;
-    expect(accounts.map((row) => row.id)).toEqual(["cliproxy:a1", "anthropic:me", "google-antigravity:pc"]);
+    // Ids that may name the person are stand-ins (sandboxed-profile-ids.ts); an Arc-named router account is not.
+    expect(accounts.map((row) => row.id)).toEqual([
+      "cliproxy:a1",
+      expect.stringMatching(/^anthropic:acct-[0-9a-f]{10}$/u),
+      expect.stringMatching(/^google-antigravity:acct-[0-9a-f]{10}$/u),
+    ]);
     expect(accounts[0]?.routerAccount).toEqual({ prefix: "a1", type: "claude", plan: "max" });
     expect(accounts[0]?.via).toEqual({
       adapter: "cliproxy",
@@ -203,6 +208,6 @@ describe("providers list: account emails and identifiers", () => {
       fetchedAt: 1,
       details: { hasClaudeMax: true },
     });
-    expect(accounts[2]?.machineSignIn).toEqual({ nodeId: "n1", status: "signed-in", statusAt: 1 });
+    expect(accounts[2]?.machineSignIn).toEqual({ status: "signed-in", statusAt: 1 });
   });
 });

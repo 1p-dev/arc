@@ -16,7 +16,7 @@ vi.mock("../../bash-tools.exec-approval-request.js", () => ({
   },
 }));
 
-const { clearTakeOnCardsForTest, raiseTakeOnCardPending } = await import("./take-on-card.js");
+const { clearTakeOnCardsForTest, raiseTakeOnApprovalCard, raiseTakeOnCardPending } = await import("./take-on-card.js");
 const { DEFAULT_APPROVAL_TIMEOUT_MS } = await import("../../bash-tools.exec-runtime.js");
 
 afterEach(() => {
@@ -30,11 +30,11 @@ const notes = {
   askingOrigin: () => ({ origin: "operator" as const, passedOn: false }),
 };
 
-async function answerFor(decision: string | null): Promise<string> {
+async function answerFor(decision: string | null, extra: { operatorOnly?: boolean } = {}): Promise<string> {
   gateway.decision = decision;
   let seen = "";
   void raiseTakeOnCardPending(
-    { line: "Turn on X?", turn: { sessionKey: "agent:main:main", agentId: "main" }, agentId: "main" },
+    { line: "Turn on X?", turn: { sessionKey: "agent:main:main", agentId: "main" }, agentId: "main", ...extra },
     async (answer) => {
       seen = answer;
       return { event: "completed", text: "" };
@@ -62,5 +62,22 @@ describe("a pending take-on card on the exec card", () => {
       timeoutMs: DEFAULT_APPROVAL_TIMEOUT_MS,
       sessionKey: "agent:main:main",
     });
+    expect(gateway.requests[0]).not.toHaveProperty("operatorOnly");
+  });
+
+  it("forwards operatorOnly when the caller marks a card as operator-only", async () => {
+    await answerFor("deny", { operatorOnly: true });
+    expect(gateway.requests[0]).toMatchObject({ openCommand: true, operatorOnly: true });
+
+    gateway.requests = [];
+    gateway.decision = "allow-once";
+    const answer = await raiseTakeOnApprovalCard({
+      line: "Turn on X?",
+      turn: { sessionKey: "agent:main:main", agentId: "main" },
+      agentId: "main",
+      operatorOnly: true,
+    });
+    expect(answer).toBe("yes");
+    expect(gateway.requests[0]).toMatchObject({ openCommand: true, operatorOnly: true });
   });
 });

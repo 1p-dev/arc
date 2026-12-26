@@ -21,7 +21,8 @@
  * the origin read here, at the two doors that deliver a harness's prompt.
  */
 
-import { holdRunTurnOrigin, reportTurnFor } from "../../agents/turn-origin.js";
+import { holdRunTurnOrigin, markRunFromOtherAgent, reportTurnFor } from "../../agents/turn-origin.js";
+import { clearOperatorAnswerRunGate, operatorJoinedRun } from "../../channels/operator/operator-answer-run-gate.js";
 import {
   type MessageOrigin,
   moreOutsideOrigin,
@@ -40,6 +41,7 @@ import * as turnStartTranscript from "../../sessions/turn-start-transcript.js";
 import type { TurnUseContext } from "../../sessions/turn-use-context.js";
 import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
 import type { AcpRunTurnInput } from "./manager.types.js";
+import { bindOperatorTurnReader } from "./operator-turn-slot.js";
 
 /**
  * A harness session's current turn: its run and its origin, as the MCP door reads them, and whether its door found it
@@ -199,7 +201,11 @@ export function holdHarnessTurnOrigin(params: {
   }
   // The turn's origin alone: a reader's `messageOrigin` is the message's, not the turn's.
   // With the scheduled jobs it descends from, so what the harness sends on its session MCP carries them too.
-  const origin: TurnOrigin = { ...turnProvenanceStamp(params.origin), passedOn: params.origin.passedOn };
+  const origin: TurnOrigin = {
+    ...turnProvenanceStamp(params.origin),
+    passedOn: params.origin.passedOn,
+    ...(params.origin.ownerAuthorityWithheld ? { ownerAuthorityWithheld: true as const } : {}),
+  };
   const releaseRun = holdRunTurnOrigin(runId, origin, params.sessionKey, params.useContext);
   const lastOrigin: TurnOrigin = {
     ...origin,
@@ -209,6 +215,13 @@ export function holdHarnessTurnOrigin(params: {
     ...(params.origin.unverifiedReason ? { unverifiedReason: params.origin.unverifiedReason } : {}),
   };
   rememberLastTurnOrigin(slot, lastOrigin);
+  if (params.origin.fromOtherAgent) {
+    markRunFromOtherAgent(runId);
+    // Left by an earlier turn under a run id the chat's turns share: the operator's word then is not one now.
+    if (operatorJoinedRun(runId)) {
+      clearOperatorAnswerRunGate(runId);
+    }
+  }
   const held = {
     runId,
     origin,
@@ -346,3 +359,10 @@ export function resetHarnessTurnOriginsForTests(): void {
   currentRunOfSession.clear();
   lastTurnOriginOfSession.clear();
 }
+
+// The start route reads whether a session's running turn is the operator's own through this slot (it words a
+// sign-in's refusal for the operator only): a held turn whose origin is the operator's, not passed on, and verified.
+bindOperatorTurnReader((sessionKey) => {
+  const { origin } = readHarnessTurnOrigin(sessionKey);
+  return origin.origin === "operator" && origin.passedOn === false && !origin.unverifiedReason;
+});

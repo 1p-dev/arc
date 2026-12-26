@@ -39,10 +39,11 @@ describe("telling a harness's lead that Arc refused one of its approval prompts"
     expect(sent.idempotencyKey).toBe(`harness-permission-refused:${HARNESS}:toolu_1`);
     expect(sent.input.data.childSessionKey).toBe(HARNESS);
     expect(sent.input.text).toBe(
-      "Ops worker asked for permission to run rm -rf build (execute), and Arc refused it: the session is read-only and " +
+      "Ops worker asked for permission to run an execute tool call, and Arc refused it: the session is read-only and " +
         "the call would change something. Arc's policy answered; nobody was asked. Ops worker read it as the user " +
-        "refusing, and may have stopped to wait.",
+        `refusing, and may have stopped to wait. Check its chat (${HARNESS}) for the tool call.`,
     );
+    expect(sent.input.text).not.toContain("rm -rf build");
   });
 
   it("tells nobody for a harness with no lead, or one whose lead is itself", async () => {

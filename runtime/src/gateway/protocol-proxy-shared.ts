@@ -19,6 +19,7 @@ import { readJsonBodyWithLimit } from "../infra/http-body.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { estimateBase64DecodedBytes } from "../media/base64.js";
 import { DEFAULT_INPUT_IMAGE_MAX_BYTES, DEFAULT_INPUT_IMAGE_MIMES } from "../media/input-files.js";
+import { CLAUDE_SIGN_IN_REFUSED, isClaudeSignInRefusal } from "./claude-sign-in-refusal.js";
 import { recordClientUsage } from "./client-usage-store.js";
 import { parseProtocolProxyModel } from "./protocol-proxy-endpoints.js";
 import { ProtocolRequestError } from "./protocol-proxy-errors.js";
@@ -35,6 +36,7 @@ import {
   type ProtocolProxyModel,
 } from "./protocol-proxy-inference.js";
 import { logProxyEventOnce, PROXY_LOG_EVENTS } from "./protocol-proxy-log-events.js";
+import { refuseSwitchedOffProvider } from "./protocol-proxy-provider-off.js";
 import { emptyPromptSummary, summarisePrompt, type PromptPart, type PromptSummary } from "./usage-db/prompt-summary.js";
 import { recordUsageEvent, type UsageOutcome } from "./usage-db/store.js";
 
@@ -524,7 +526,7 @@ export function recordProxyCall(params: {
       },
       ...(failure?.upstreamStatus !== undefined ? { upstreamStatus: failure.upstreamStatus } : {}),
       ...(failure
-        ? { errorReason: proxyFailureUsageReason(failure, [params.resolved.apiKey]) } // secret-scan-ok: runtime credential passed for redaction
+        ? { errorReason: failure.refusal ?? proxyFailureUsageReason(failure, [params.resolved.apiKey]) } // secret-scan-ok: runtime credential passed for redaction
         : {}),
       // The account that served (or, on a failure, was tried), the same one the failure line names; stored hashed.
       accountProfileId: params.failure?.profileId ?? params.resolved.profileId,
@@ -566,7 +568,7 @@ function classifyProxyCallFailure(
   resolved: ProtocolProxyModel,
   failure: ProxyCallFailure | undefined,
 ): ProxyFailureLogDetails {
-  return classifyProxyFailure({
+  const details = classifyProxyFailure({
     status: failure?.status,
     destination: failure?.destination,
     error: failure?.error,
@@ -574,6 +576,13 @@ function classifyProxyCallFailure(
     refusedLocally: failure?.error !== undefined && refusedLocally(failure.error),
     secrets: [resolved.apiKey], // secret-scan-ok: runtime credential passed for redaction
   });
+  const refused = isClaudeSignInRefusal({
+    ...failure,
+    provider: resolved.model.provider,
+    status: details.upstreamStatus,
+    profileId: failure?.profileId ?? resolved.profileId,
+  });
+  return refused ? { ...details, refusal: CLAUDE_SIGN_IN_REFUSED } : details;
 }
 
 function logFailedProxyCall(
@@ -596,7 +605,7 @@ function logFailedProxyCall(
   if (details.code) {
     parts.push(`code=${details.code}`);
   }
-  const line = parts.join(" ");
+  const line = [...parts, ...(details.refusal ? [`refusal=${details.refusal}`] : [])].join(" ");
   // A caller that hung up is routine; anything else is a failure someone may need to explain.
   if (outcome === "aborted") {
     log.info(line);
@@ -622,6 +631,9 @@ export function providerUpstreamStatus(error: unknown): number | undefined {
 }
 
 export function providerFailureRetryAfterHeader(error: unknown): string | undefined {
+  if (error instanceof ProtocolRequestError) {
+    return error.retryAfterSeconds === undefined ? undefined : String(error.retryAfterSeconds);
+  }
   return extractRetryAfterHeader(error);
 }
 
@@ -765,9 +777,11 @@ export async function resolveRequestModel(
     throw new ProtocolRequestError(400, "Request body must be a JSON object.");
   }
   const requested = requiredString(body.model, "model");
-  if (!parseProtocolProxyModel(requested)) {
+  const named = parseProtocolProxyModel(requested);
+  if (!named) {
     throw new ProtocolRequestError(400, "Model must be an exact qualified provider/model id.");
   }
+  refuseSwitchedOffProvider({ provider: named.provider, modelId: named.model });
   const resolved = await resolveProtocolProxyModel({
     requested,
     cfg,

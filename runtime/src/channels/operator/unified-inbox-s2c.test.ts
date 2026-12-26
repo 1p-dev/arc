@@ -58,7 +58,7 @@ function makeClient(overrides: Partial<GatewayClient> = {}): GatewayClient {
   return {
     connect: {
       role: "operator",
-      scopes: ["operator.write"],
+      scopes: ["operator.admin", "operator.write"],
       client: {
         id: GATEWAY_CLIENT_IDS.CONTROL_UI,
         mode: "webchat",

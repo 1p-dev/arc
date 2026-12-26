@@ -12,6 +12,7 @@ import {
   resetWindowsCliForTests,
   SidekickWindowsPlace,
   WINDOWS_CLI_PATHS_SCRIPT,
+  WINDOWS_ENSURE_AGENT_HOME_SCRIPT,
   WINDOWS_WHERE_EXE,
   WINDOWS_WRITE_PRIVATE_FILE_SCRIPT,
 } from "./sidekick-windows-place.js";
@@ -230,6 +231,8 @@ describe("SidekickWindowsPlace", () => {
     expect(launches[0]).not.toHaveProperty("cwd");
     expect(launches[1]).not.toHaveProperty("cwd");
     expect(launches[1]?.command).toBe("C:\\nvm4w\\nodejs\\node.exe");
+    // The real path, as the scripts that make folders there answer.
+    expect(launches[1]?.args.join(" ")).toContain("realpathSync");
 
     const ran = await place.run({ script: "1", args: [] }, { maxAnswerBytes: 64 });
     expect(ran).toEqual({ code: 0, answer: "line1\nline2\n" });
@@ -308,6 +311,19 @@ describe("SidekickWindowsPlace", () => {
       { answer: "C:\\Users\\sam\\AppData\\Roaming\\npm\\agy.cmd\r\n" },
     ]);
     await expect(shimOnly.place.findCli(ANTIGRAVITY_HARNESS)).rejects.toThrow(/\.cmd\/\.bat\/\.ps1 shim/u);
+  });
+
+  it("ensures Windows agent homes via the icacls-tightened helper script", async () => {
+    const { place, launches } = windowsPlace([
+      { answer: "C:\\nvm4w\\nodejs\\node.exe\r\n" },
+      { answer: "C:\\Users\\sam\\AppData\\Local\\.player-one\\agents\\robin\r\n" },
+    ]);
+    const dir = await place.ensureAgentHome("robin");
+    expect(dir).toBe("C:\\Users\\sam\\AppData\\Local\\.player-one\\agents\\robin");
+    expect(launches[1]).toMatchObject({
+      command: "C:\\nvm4w\\nodejs\\node.exe",
+      args: ["-e", WINDOWS_ENSURE_AGENT_HOME_SCRIPT, "robin"],
+    });
   });
 
   it("writes private files via stdin only under %USERPROFILE%\\.player-one using icacls script", async () => {

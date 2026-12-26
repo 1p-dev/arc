@@ -9,6 +9,8 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useFixtureCatalogue } from "../../../test/helpers/models.js";
+import { withTempHome } from "../../../test/helpers/temp-home.js";
+import { saveAuthProfileStore } from "../auth-profiles/store.js";
 
 const catalog = [
   { provider: "player-one-fixture-pin", id: "pin-flagship", name: "Fixture Pin Flagship" },
@@ -32,6 +34,17 @@ vi.mock("../../gateway/loopback/client.js", () => ({
 vi.mock("../../config/config.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../config/config.js")>()),
   loadConfig: () => ({ agents: { list: [{ id: "main", default: true }, { id: "helper" }] } }),
+}));
+
+// Whether the accounts behind a model can bill; undefined, no account tells.
+const billing = vi.hoisted(() => ({ canBill: undefined as boolean | undefined }));
+vi.mock("../availability/known-can-bill.js", () => ({ knownCanBill: () => billing.canBill }));
+
+// Whether allowing the model also switches its account on; undefined, one is on already.
+const account = vi.hoisted(() => ({ goesOn: undefined as "can_bill" | "cannot_bill" | undefined }));
+vi.mock("../auth-profiles/allowed-model-account.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../auth-profiles/allowed-model-account.js")>()),
+  accountGoesOnWithModel: () => account.goesOn,
 }));
 
 useFixtureCatalogue();
@@ -79,6 +92,8 @@ function ask(params: Record<string, unknown>): Promise<ToolResult> {
 let releaseText: () => void = () => {};
 
 beforeEach(() => {
+  billing.canBill = undefined;
+  account.goesOn = undefined;
   setRoutingDbPathForTests(":memory:");
   setModelNotRoutable(FLAGSHIP, true);
   // The operator lets agents ask for models outside routing; the switch's off state has its own cases below.
@@ -214,6 +229,39 @@ describe("models allow", () => {
     )("call", { action: "allow", ...params });
   }
 
+  /**
+   * An account that is on for chat, on which the model is set to Pay per use and waits for its own yes. Only inside a
+   * home of the test's own: the accounts file follows HOME, not the state dir, and would stay for the tests after it.
+   */
+  function saveWaitingAccount() {
+    const at = "2026-12-01T00:00:00.000Z";
+    const id = "player-one-fixture-pin:via:cliproxy:a1";
+    saveAuthProfileStore({
+      version: 1,
+      accountYesSince: 1,
+      profiles: {
+        [id]: {
+          type: "api_key",
+          provider: "player-one-fixture-pin",
+          key: "fixture-router", // secret-scan-ok -- test fixture
+          accountKind: "subscription",
+          servedKinds: ["chat"],
+          servedModels: ["pin-flagship"],
+          via: {
+            adapter: "cliproxy",
+            connectionProfileId: "cliproxy:default",
+            prefix: "a1",
+            ref: "a1",
+            label: "Shop Gateway",
+          },
+        },
+      },
+      accountPlace: { [id]: "routable" },
+      ownerBilling: { [id]: { models: { "pin-flagship": { mode: "pay_per_use", by: "operator", at } } } },
+    });
+    return { id, at };
+  }
+
   it("asks on the model-allow card, and the yes allows the model for the kind", async () => {
     const result = await allow({ model: FLAGSHIP, reason: "The operator wants it used automatically" });
     expect(result).toMatchObject({ status: "ok", asked: true, pending: true, kind: "chat", model: FLAGSHIP });
@@ -222,6 +270,50 @@ describe("models allow", () => {
     expect(request?.change).toMatchObject({ kind: "model-allow", routingKind: "chat", rowKey: FLAGSHIP });
     await resolvePermissionRequest({ id: request?.id ?? "", decision: "approve", resolvedBy: "operator" });
     expect(readModelSwitches("chat").allowed).toContain(FLAGSHIP);
+  });
+
+  it("names on the card the accounts a Pay per use model would bill on, and tells the agent none of them", async () => {
+    await withTempHome(async () => {
+      const { id, at } = saveWaitingAccount();
+      const result = await allow({ model: FLAGSHIP, reason: "The operator wants it used automatically" });
+      expect(result).toMatchObject({ status: "ok", asked: true });
+      const [request] = listPermissionRequests();
+      expect(request?.change).toMatchObject({
+        kind: "model-allow",
+        modelSwitch: "always",
+        accounts: [{ profileId: id, setAt: at }],
+      });
+      expect(JSON.stringify(result)).not.toContain("Shop Gateway");
+      expect(JSON.stringify(result)).not.toContain(id);
+    });
+  });
+
+  it("asks on a card that speaks of a bill unless no account behind the model can add to one", async () => {
+    expect((await allow({ model: FLAGSHIP, reason: "x" })).question).toContain("may bill per use");
+    billing.canBill = false;
+    const { question } = await allow({ model: FLAGSHIP, reason: "x" });
+    expect(question).toContain("although it is used only when picked");
+    expect(question).not.toMatch(/bill/);
+  });
+
+  it("asks on a card that says the account goes on too, when it does", async () => {
+    expect((await allow({ model: FLAGSHIP, reason: "x" })).question).not.toContain("switches the account on");
+    account.goesOn = "can_bill";
+    const { question } = await allow({ model: FLAGSHIP, reason: "x" });
+    expect(question).toContain("This also switches the account on for chat.");
+    expect(question).toContain("including any that bill");
+  });
+
+  it("asks on the card for a model that waits for its own yes, though the operator's message names it", async () => {
+    await withTempHome(async () => {
+      const { id } = saveWaitingAccount();
+      releaseText = holdRunOperatorText(RUN, "Let Player One use Fixture Pin Flagship by itself.");
+      const result = await allow({ model: FLAGSHIP });
+      expect(result).toMatchObject({ status: "ok", allowed: false, asked: true, pending: true });
+      expect(String(result.note)).toContain("needs a yes of its own");
+      expect(readModelSwitches("chat").allowed).not.toContain(FLAGSHIP);
+      expect(listPermissionRequests()[0]?.change).toMatchObject({ kind: "model-allow", accounts: [{ profileId: id }] });
+    });
   });
 
   it("allows it at once when the operator's message names it, and refuses with the switch off", async () => {
@@ -235,5 +327,29 @@ describe("models allow", () => {
       status: "error",
       error: "outside_routing_off",
     });
+  });
+
+  it.each([
+    { action: "allow", call: allow },
+    { action: "ask_pin", call: ask },
+  ])("$action warns and refuses with the bill unless every account is known to add none", async ({ call }) => {
+    const texts = async () => {
+      setAgentsMayAskOutsideRouting(true);
+      const { warning } = await call({ model: FLAGSHIP, reason: "x" });
+      setAgentsMayAskOutsideRouting(false);
+      const { message } = await call({ model: FLAGSHIP, reason: "x" });
+      return [String(warning), String(message)];
+    };
+    for (const canBill of [undefined, true]) {
+      billing.canBill = canBill;
+      for (const text of await texts()) {
+        expect(text).toContain("may bill per use");
+      }
+    }
+    billing.canBill = false;
+    for (const text of await texts()) {
+      expect(text).toContain("used only when picked");
+      expect(text).not.toMatch(/bill/);
+    }
   });
 });

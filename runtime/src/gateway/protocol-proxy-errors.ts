@@ -8,6 +8,8 @@ export class ProtocolRequestError extends Error {
   constructor(
     readonly status: number,
     message: string,
+    /** When to come back, for the `Retry-After` header. */
+    readonly retryAfterSeconds?: number,
   ) {
     super(message);
   }

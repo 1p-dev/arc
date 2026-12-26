@@ -569,15 +569,17 @@ describe("tellChatOperatorRequestWithdrawn origin stamping", () => {
     const cliGate = runDeliveredTurnThroughGate(captured.at(-1)!);
     assertOwnerToolsRefused(cliGate.runId, "main");
 
-    // 2. Non-owner app cancels owner chat's request -> explicit "api" -> refused.
+    // 2. Non-owner app cannot cancel the owner chat's request via operator.cancelRequest (operator_only).
     const qApp = await askOperator({
       question: "Non-owner app cancel?",
       source: { kind: "agent", agentId: "main", sessionKey: ownerChat },
     });
-    expect((await cancelViaRpc({ requestId: qApp.requestId, reason: "app" }, NON_OWNER_APP_CLIENT)).ok).toBe(true);
-    expect(captured.at(-1)?.input.origin).toBe("api");
-    const appGate = runDeliveredTurnThroughGate(captured.at(-1)!);
-    assertOwnerToolsRefused(appGate.runId, "main");
+    const capturedBeforeApp = captured.length;
+    const appCancel = await cancelViaRpc({ requestId: qApp.requestId, reason: "app" }, NON_OWNER_APP_CLIENT);
+    expect(appCancel.ok).toBe(false);
+    expect(appCancel.payload).toMatchObject({ ok: false, error: "operator_only" });
+    expect(captured).toHaveLength(capturedBeforeApp);
+    expect(getOperatorRequest(qApp.requestId)?.status).toBe("pending");
 
     // 3. Cross-session replyTo withdrawn -> explicit "api" -> refused.
     const qCross = await askOperator({

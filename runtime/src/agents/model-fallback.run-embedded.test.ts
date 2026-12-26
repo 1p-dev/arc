@@ -348,6 +348,9 @@ async function runEmbeddedFallback(params: {
     run: (provider, model, options) =>
       runEmbeddedPiAgent({
         fallbackTransition: options?.fallbackTransition,
+        // The chain has fallbacks on every candidate, a next one only while it is queued.
+        callerHasFallbacks: true,
+        ...(options?.hasNextCandidate ? { callerHasNextCandidate: true } : {}),
         sessionId: `session:${params.runId}`,
         sessionKey: params.sessionKey,
         sessionFile: path.join(params.workspaceDir, `${params.runId}.jsonl`),
@@ -801,6 +804,29 @@ describe("runWithModelFallback + runEmbeddedPiAgent tool-support policy", () => 
       // The tool-less candidate never ran: answering there is the failure this
       // guard exists to prevent, not a success.
       expect(attemptedCandidates()).toEqual(["openai/mock-1", "groq/mock-2"]);
+    });
+  });
+
+  it("lets a limited account go at once only while another model is queued", async () => {
+    await withAgentWorkspace(async ({ agentDir, workspaceDir }) => {
+      await writeAuthStore(agentDir);
+      mockChain({ "openai/mock-1": "fail", "groq/mock-2": "fail", "mistral/mock-3": "ok" });
+
+      await runEmbeddedFallback({
+        agentDir,
+        workspaceDir,
+        sessionKey: "agent:test:fallback-next-candidate",
+        runId: "run:fallback-next-candidate",
+        fallbacksOverride: ["groq/mock-2", "mistral/mock-3"],
+        includeFallbackTransition: true,
+      });
+
+      expect(attemptedCandidates()).toEqual(["openai/mock-1", "groq/mock-2", "mistral/mock-3"]);
+      expect(
+        runEmbeddedAttemptMock.mock.calls.map(
+          (call) => (call[0] as { canLeaveLimitedAccount?: boolean }).canLeaveLimitedAccount,
+        ),
+      ).toEqual([true, true, false]);
     });
   });
 

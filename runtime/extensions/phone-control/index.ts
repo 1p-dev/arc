@@ -25,6 +25,7 @@ type ArmStateFile = ArmStateFileV1 | ArmStateFileV2;
 
 const STATE_VERSION = 2;
 const STATE_REL_PATH = ["plugins", "phone-control", "armed.json"] as const;
+const MAX_ARM_DURATION_MS = 24 * 60 * 60 * 1000;
 
 const GROUP_COMMANDS: Record<Exclude<ArmGroup, "all">, string[]> = {
   camera: ["camera.snap", "camera.clip"],
@@ -239,7 +240,7 @@ function formatHelp(): string {
     "Groups:",
     `- ${formatGroupList()}`,
     "",
-    "Duration format: 30s | 10m | 2h | 1d (default: 10m).",
+    "Duration format: 30s | 10m | 2h | 1d (default: 10m, max: 24h).",
     "",
     "Notes:",
     "- This only toggles what the gateway is allowed to invoke on phone nodes.",
@@ -262,10 +263,11 @@ function formatStatus(state: ArmStateFile | null): string {
   if (!state) {
     return "Phone control: disarmed.";
   }
-  const until =
+  const effectiveExpiry =
     state.expiresAtMs == null
-      ? "manual disarm required"
-      : `expires in ${formatDuration(Math.max(0, state.expiresAtMs - Date.now()))}`;
+      ? state.armedAtMs + MAX_ARM_DURATION_MS
+      : Math.min(state.expiresAtMs, state.armedAtMs + MAX_ARM_DURATION_MS);
+  const until = `expires in ${formatDuration(Math.max(0, effectiveExpiry - Date.now()))}`;
   const cmds = uniqSorted(
     state.version === 1
       ? state.removedFromDeny
@@ -290,10 +292,12 @@ export default definePluginEntry({
         const statePath = resolveStatePath(ctx.stateDir);
         const tick = async () => {
           const state = await readArmState(statePath);
-          if (!state || state.expiresAtMs == null) {
+          if (!state) {
             return;
           }
-          if (Date.now() < state.expiresAtMs) {
+          const maxExpiry = state.armedAtMs + MAX_ARM_DURATION_MS;
+          const effectiveExpiry = state.expiresAtMs == null ? maxExpiry : Math.min(state.expiresAtMs, maxExpiry);
+          if (Date.now() < effectiveExpiry) {
             return;
           }
           await disarmNow({
@@ -379,7 +383,17 @@ export default definePluginEntry({
           if (!group) {
             return { text: `Usage: /phone arm <group> [duration]\nGroups: ${formatGroupList()}` };
           }
-          const durationMs = parseDurationMs(tokens[2]) ?? 10 * 60_000;
+          let durationMs = 10 * 60_000;
+          if (tokens[2] !== undefined) {
+            const parsed = parseDurationMs(tokens[2]);
+            if (parsed === null) {
+              return { text: `⚠️ Invalid duration "${tokens[2]}". Use e.g. 10m, 2h, or 1d (max 24h).` };
+            }
+            if (parsed > MAX_ARM_DURATION_MS) {
+              return { text: "⚠️ Maximum phone unlock duration is 24h (1d)." };
+            }
+            durationMs = parsed;
+          }
           const expiresAtMs = Date.now() + durationMs;
 
           const commands = resolveCommandsForGroup(group);

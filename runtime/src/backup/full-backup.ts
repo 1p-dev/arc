@@ -30,6 +30,7 @@ import { createHmac, randomBytes } from "node:crypto";
 import { getPlayerOneBuildInfo } from "../platform/build-info.js";
 import { archiveEntryLimit, tooManyFilesMessage } from "./entry-limit.js";
 import { estimateExport, preparedSetPlanner, sizingProgressOf } from "./estimate.js";
+import { exportProjectGraphFor } from "./export-project-graph.js";
 import { abandonClaim, claimExport, failClaim, launchExport } from "./export.js";
 import type { ExportEstimateProgress, ExportStartResponse, PassphraseRefusalCode } from "./full-contracts.js";
 import { notifyBackupJobEnded } from "./job-notice.js";
@@ -43,7 +44,6 @@ import {
 import { DEFAULT_PART_BYTES, preparedSetMode, type PreparedSetPlan } from "./prepared-set.js";
 import { listBuildingExports, type ExportRecord } from "./registry.js";
 import {
-  captureExportProjectGraph,
   exportSelectionFor,
   scopeEligibleIds,
   validateExportScope,
@@ -189,7 +189,7 @@ export async function startBackup(params: StartBackupParams): Promise<ExportStar
   try {
     validateExportScope(scope, selection);
     validateSelectionExclusions(selection, params.exclude);
-    scopeEligibleIds(scope, selection, captureExportProjectGraph(scope));
+    scopeEligibleIds(scope, selection, await exportProjectGraphFor(scope, selection));
   } catch (error) {
     throw new BackupStartError("invalid_scope", error instanceof Error ? error.message : String(error));
   }

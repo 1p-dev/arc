@@ -30,6 +30,7 @@ import {
 } from "../../sessions/transcript-tree.js";
 import { resolveExistingSessionTranscriptPath } from "../session-utils.fs.js";
 import { loadSessionEntry } from "../session-utils.js";
+import { isOwnerOperatorCaller } from "./agent-config-writer.js";
 import { harnessChatMutationRefusal } from "./harness-chat-mutation-refusal.js";
 import type { GatewayRequestHandlers } from "./types.js";
 
@@ -147,7 +148,11 @@ async function persistRewrittenTranscriptUsage(
 }
 
 export const chatMutationHandlers: GatewayRequestHandlers = {
-  "chat.fork": async ({ params, respond }) => {
+  "chat.fork": async ({ params, respond, client }) => {
+    if (client && !isOwnerOperatorCaller(client)) {
+      respond(false, { error: "owner_only", message: "Only an owner connection may fork a chat." });
+      return;
+    }
     const p = params as {
       sourceSessionKey?: string;
       /** Keep entries with seq <= transcriptSeq (default: all). */
@@ -294,7 +299,11 @@ export const chatMutationHandlers: GatewayRequestHandlers = {
     }
   },
 
-  "chat.deleteMessage": async ({ params, respond }) => {
+  "chat.deleteMessage": async ({ params, respond, client }) => {
+    if (client && !isOwnerOperatorCaller(client)) {
+      respond(false, { error: "owner_only", message: "Only an owner connection may delete chat messages." });
+      return;
+    }
     const p = params as {
       sessionKey?: string;
       /** Transcript seq number(s) to delete. */
@@ -387,7 +396,11 @@ export const chatMutationHandlers: GatewayRequestHandlers = {
    * markers; ids, parents and sequence are kept, so locators stay valid. No
    * value is ever read from the caller, returned, or logged.
    */
-  "chat.redactCredentials": async ({ params, respond }) => {
+  "chat.redactCredentials": async ({ params, respond, client }) => {
+    if (client && !isOwnerOperatorCaller(client)) {
+      respond(false, { error: "owner_only", message: "Only an owner connection may redact chat transcripts." });
+      return;
+    }
     const p = params as { sessionKey?: string; apply?: boolean };
     const { sessionKey } = p;
     const apply = p.apply === true;
@@ -430,7 +443,11 @@ export const chatMutationHandlers: GatewayRequestHandlers = {
     }
   },
 
-  "chat.rewind": async ({ params, respond }) => {
+  "chat.rewind": async ({ params, respond, client }) => {
+    if (client && !isOwnerOperatorCaller(client)) {
+      respond(false, { error: "owner_only", message: "Only an owner connection may rewind a chat." });
+      return;
+    }
     const p = params as {
       sessionKey?: string;
       /** Keep entries with seq <= transcriptSeq. Zero keeps only the header. */

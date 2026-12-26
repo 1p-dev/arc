@@ -1,11 +1,15 @@
 import type { PlayerOneConfig } from "../config/config.js";
+import { isChannelOperatorIdentity } from "../infra/exec-approval-chat-approver.js";
+import type { ExecApprovalDecision } from "../infra/exec-approvals.js";
 import { GATEWAY_CLIENT_MODES, GATEWAY_CLIENT_NAMES } from "../utils/message-channel.js";
 import { buildGatewayConnectionDetails } from "./call.js";
 import { GatewayClient, type GatewayClientOptions } from "./client.js";
 import { resolveGatewayConnectionAuth } from "./connection-auth.js";
 import { readInProcessGatewayCredential } from "./in-process-credential.js";
+import { grantDirectOperatorApproval } from "./server-methods/operator-exec-approval.js";
 
 const LOCAL_LOOPBACK_URL_SOURCE = "local loopback";
+export const DISCORD_EXEC_APPROVALS_CLIENT_DISPLAY_NAME = "Discord Exec Approvals";
 
 export async function createOperatorApprovalsGatewayClient(
   params: Pick<GatewayClientOptions, "clientDisplayName" | "onClose" | "onConnectError" | "onEvent" | "onHelloOk"> & {
@@ -73,5 +77,46 @@ export async function startExecApprovalHandlerSafely(params: {
       }`,
     );
     return false;
+  }
+}
+
+/**
+ * Resolve an exec approval over an operator-approvals gateway client on behalf
+ * of a channel button click, issuing a single-use in-process operator grant
+ * only when the pressing user matches `isChannelOperatorIdentity`.
+ */
+export async function resolveOperatorChannelExecApproval(params: {
+  client: GatewayClient;
+  cfg: PlayerOneConfig;
+  channel: string;
+  accountId?: string;
+  senderId: string;
+  isGroup?: boolean;
+  approvalId: string;
+  decision: ExecApprovalDecision;
+  clientDisplayName: string;
+}): Promise<void> {
+  const isOperator = isChannelOperatorIdentity({
+    cfg: params.cfg,
+    channel: params.channel,
+    accountId: params.accountId,
+    senderId: params.senderId,
+    isGroup: params.isGroup === true,
+  });
+  const revokeGrant =
+    isOperator && params.decision !== "deny"
+      ? grantDirectOperatorApproval({
+          id: params.approvalId,
+          decision: params.decision,
+          displayName: params.clientDisplayName,
+        })
+      : undefined;
+  try {
+    await params.client.request("exec.approval.resolve", {
+      id: params.approvalId,
+      decision: params.decision,
+    });
+  } finally {
+    revokeGrant?.();
   }
 }

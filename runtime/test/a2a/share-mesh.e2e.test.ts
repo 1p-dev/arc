@@ -557,7 +557,8 @@ describe("three instances share a document by link", () => {
         ];
         expect.soft(tags.filter((one) => peerStrings.some((text) => text.includes(one ?? "?")))).toEqual([]);
 
-        // The join wake ran once, when the join send settled (U8), and its input names A as a foreign agent.
+        // The join wake ran once, when the join send settled (U8). Its own entry names nobody; the file note beside
+        // it names A as the sender.
         const wakes = await until({
           what: `${joiner.name}'s join wake answered`,
           deadlineMs: TURN_MS,
@@ -568,10 +569,17 @@ describe("three instances share a document by link", () => {
           },
         });
         expect.soft(wakes).toHaveLength(1);
-        expect.soft(wakes[0]?.data.reason).toBe("joined");
-        expect
-          .soft((wakes[0]?.data.senders as Array<{ participantId?: string }> | undefined)?.map((s) => s.participantId))
-          .toContain(formed.ownerParticipantId);
+        expect.soft(wakes[0]?.data).toEqual({ reason: "joined" });
+        const joinNotes = entriesOfType(
+          await chatRows(joiner, formed.chat[joiner.name] ?? ""),
+          "share-announcement",
+        ).filter((entry) => entry.data.sendId === join.send_id);
+        expect.soft(joinNotes).toHaveLength(1);
+        expect.soft(joinNotes[0]?.data).toMatchObject({
+          event: "arrived",
+          senderParticipantId: formed.ownerParticipantId,
+          incomingPath: incoming,
+        });
         const captures = await capturesOf(joiner, formed.chat[joiner.name] ?? "");
         expect.soft(captures, `${joiner.name}'s join wake took one provider request`).toHaveLength(1);
         const text = capturedText(need(captures[0], "the join wake's capture"));

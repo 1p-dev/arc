@@ -54,11 +54,19 @@ export async function withLoopbackGateway<T>(
  * `agents/tools/sessions/session-recovery.ts` (old tracker #74).
  * Drop the `export` back to default visibility when those tools are removed.
  */
+export const DEFAULT_LOOPBACK_ADMIN_SCOPES = [
+  "operator.admin",
+  "operator.read",
+  "operator.write",
+  "operator.approvals",
+] as const;
+
 export async function connectGatewayClient(params: {
   url: string;
   token?: string;
   requestTimeoutMs: number;
   handshakeRetryBackoffMs?: number;
+  scopes?: readonly string[];
 }): Promise<LoopbackGatewayClient> {
   const client = new LoopbackGatewayClient(params);
   await client.connect();
@@ -75,6 +83,7 @@ export class LoopbackGatewayClient {
       token?: string;
       requestTimeoutMs: number;
       handshakeRetryBackoffMs?: number;
+      scopes?: readonly string[];
     },
   ) {}
 
@@ -134,7 +143,7 @@ export class LoopbackGatewayClient {
         clientVersion: "0.1.0",
         mode: "backend",
         role: "operator",
-        scopes: ["operator.admin", "operator.read", "operator.write", "operator.approvals"],
+        scopes: [...(this.options.scopes ?? DEFAULT_LOOPBACK_ADMIN_SCOPES)],
         caps: ["tool-events"],
         onHelloOk: () => finish(),
         onConnectError: (err) => finish(err),

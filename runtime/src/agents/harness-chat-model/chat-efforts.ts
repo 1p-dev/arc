@@ -14,6 +14,7 @@ import { HARNESS_EFFORT_CATEGORY, type HarnessDefinition, harnessDefinitionOf } 
 import type { SessionAcpMeta } from "../../config/sessions/types.js";
 import type { HarnessEndpointModels } from "../../seat-keys/harness-session-registry.js";
 import type { HarnessChatModels } from "./chat-models.js";
+import { displayHarnessModelRef } from "./model-ref.js";
 
 /** A level as a harness names one: one short lowercase word. */
 const LEVEL_NAME = /^[a-z][a-z0-9_-]{0,23}$/u;
@@ -122,7 +123,8 @@ export function harnessChatEffortRefusal(models: HarnessChatModels, level: strin
   }
   const model = ref ?? models.running ?? models.agentDefault;
   const levels = ref ? (models.efforts[ref] ?? []) : (models.effortLevels ?? []);
-  const which = model ? `${model} on ${name}` : name;
+  const shownModel = displayHarnessModelRef(model);
+  const which = shownModel ? `${shownModel} on ${name}` : name;
   if (levels.length === 0) {
     return `Effort not changed: ${which} takes no effort setting in this chat.`;
   }

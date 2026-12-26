@@ -8,10 +8,12 @@
  * every module that merely imports a tool (runtime/AGENTS.md, lazy loading).
  */
 
+import { CHAT_ROW_UNREADABLE_POOL_REFUSAL } from "../../canon/account-pools-unreadable.js";
 import { curatedJudgementModelIdsForProvider } from "../../catalog/curated-models.js";
 import { loadConfig, type PlayerOneConfig } from "../../config/config.js";
 import type { RoutingPredicate } from "../../config/types.model-routing.js";
 import { resolveJudgementTarget } from "../../judge/service.js";
+import { judgementTurnRefusal } from "../../judge/turn-refusal.js";
 import { accountAllowsJob } from "../model-picks.js";
 import {
   type JobAccount,
@@ -22,7 +24,8 @@ import {
 } from "../model-selection.js";
 import { effectiveTurnUseContext, runInTurnUseScope } from "../turn-use-scope.js";
 import { chooseHelperModel, type HelperChoice, type HelperEntry, type RoutedChain } from "./helper-model.js";
-import type { ResolvedPoolRef } from "./session-pool-rule.js";
+import { ROUTING_STORE_UNAVAILABLE_POOL_REFUSAL } from "./pool-fence-seen.js";
+import { assignedPayingPoolIdOf, type ResolvedPoolRef } from "./session-pool-rule.js";
 import { resolveSessionPoolScope } from "./session-pool-scope.js";
 import { readRoutingTable } from "./store.js";
 
@@ -45,10 +48,13 @@ export type HelperModelContext = {
   now?: () => number;
 };
 
-/** Resolve the active Account Pool scope for a helper job from explicit ctx, session row, agent pool, or project pool. */
+/**
+ * Resolve the active Account Pool scope for a helper job from explicit ctx, session row, agent pool, or project pool.
+ * Pools that cannot be read give the id that refuses every stored account (`payingPoolIdOf`).
+ */
 export function resolveHelperPoolScope(ctx: HelperModelContext): { poolId?: string; projectId?: string } {
   const { resolved, projectId } = resolveSessionPoolScope(ctx);
-  const poolId = resolved.source === "default" ? undefined : resolved.poolId;
+  const poolId = assignedPayingPoolIdOf(resolved);
   return {
     ...(poolId ? { poolId } : {}),
     ...(projectId ? { projectId } : {}),
@@ -117,20 +123,28 @@ export type HelperModelChooser = {
    * Used when an automatic decision-model pick fails at runtime.
    */
   chooseChatFallback?: () => HelperChoice | null;
-  /** Why `choose` found nothing, when the account's terms are the reason. */
+  /**
+   * Why `choose` found nothing, when the account's terms, its refusal for this turn or pools that cannot be read are
+   * the reason.
+   */
   noModelReason: () => string | undefined;
 };
 
 export function createHelperModelChooser(ctx: HelperModelContext, job: HelperJob): HelperModelChooser {
   const cfg = () => ctx.config ?? loadConfig();
   const poolScope = () => {
-    const { resolved, projectId } = resolveSessionPoolScope(ctx);
-    const resolvedPool: ResolvedPoolRef = { poolId: resolved.poolId, source: resolved.source };
-    const poolId = resolved.source === "default" ? undefined : resolved.poolId;
+    const { resolved, projectId, rowUnreadable } = resolveSessionPoolScope(ctx);
+    const resolvedPool: ResolvedPoolRef = {
+      poolId: resolved.poolId,
+      source: resolved.source,
+      ...(resolved.storeUnavailableFenced ? { storeUnavailableFenced: true as const } : {}),
+    };
+    const poolId = assignedPayingPoolIdOf(resolved);
     return {
       resolvedPool,
       ...(poolId ? { poolId } : {}),
       ...(projectId ? { projectId } : {}),
+      ...(rowUnreadable ? { rowUnreadable } : {}),
     };
   };
   /** The job's account (`jobAccount`): the model the calling turn runs on,
@@ -153,6 +167,15 @@ export function createHelperModelChooser(ctx: HelperModelContext, job: HelperJob
     }
   };
   let refusedReason: string | undefined;
+  /** Pools that cannot be read: the job has no model, on an account that needs no sign-in either. */
+  const poolsUnreadable = (): boolean => {
+    const { resolvedPool, rowUnreadable } = poolScope();
+    if (!resolvedPool.storeUnavailableFenced) {
+      return false;
+    }
+    refusedReason = rowUnreadable ? CHAT_ROW_UNREADABLE_POOL_REFUSAL : ROUTING_STORE_UNAVAILABLE_POOL_REFUSAL;
+    return true;
+  };
   /** The session's own model: the last resort. A call no person watches never
    *  runs on an account whose terms rule out background use. */
   const turnModel = (): { provider: string; model: string } | null => {
@@ -194,9 +217,29 @@ export function createHelperModelChooser(ctx: HelperModelContext, job: HelperJob
       return null;
     }
   };
+  /** The decision model's refusal for this turn, for a job no model was left for. */
+  const decisionRefusal = (): string | undefined => {
+    if (job.judgement === false) {
+      return undefined;
+    }
+    try {
+      const scope = poolScope();
+      const message = judgementTurnRefusal({
+        cfg: ctx.config,
+        agentDir: ctx.agentDir,
+        ...(scope.poolId ? { poolId: scope.poolId } : {}),
+      });
+      return message ? `the decision model is refused for this turn: ${message.replace(/\.$/, "")}` : undefined;
+    } catch {
+      return undefined;
+    }
+  };
   return {
     choose: () => {
       refusedReason = undefined;
+      if (poolsUnreadable()) {
+        return null;
+      }
       return chooseHelperModel({
         // The router's answer for the job (`resolveModelForJob`), taken only
         // when the rule that chose it names the job's scope.
@@ -240,6 +283,8 @@ export function createHelperModelChooser(ctx: HelperModelContext, job: HelperJob
             cfg: ctx.config,
             agentDir: ctx.agentDir,
             ...(scope.poolId ? { poolId: scope.poolId } : {}),
+            // The job is being done now: with its decision model at rest it goes to a chat model and never asks again.
+            forCall: true,
           });
         },
         // The fast pick on the job's own account (`fastestFor` through
@@ -251,13 +296,15 @@ export function createHelperModelChooser(ctx: HelperModelContext, job: HelperJob
       });
     },
     chooseChatFallback: () =>
-      chooseHelperModel({
-        ruleModel: () => null,
-        isJudgementModel: () => false,
-        judgementTarget: () => null,
-        fastPick,
-        sessionModel: turnModel,
-      }),
-    noModelReason: () => refusedReason,
+      poolsUnreadable()
+        ? null
+        : chooseHelperModel({
+            ruleModel: () => null,
+            isJudgementModel: () => false,
+            judgementTarget: () => null,
+            fastPick,
+            sessionModel: turnModel,
+          }),
+    noModelReason: () => refusedReason ?? decisionRefusal(),
   };
 }

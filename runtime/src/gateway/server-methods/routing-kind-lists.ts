@@ -1,7 +1,13 @@
 import {
+  AccountWaitsForAnswerError,
+  ModelBillingChangedError,
+  NamedAccountsChangedError,
+  ModelYesNoRoomError,
+  ModelYesNotAskedError,
   NoMatchingAccountForModelError,
   placeAccountForAllowedModel,
 } from "../../agents/auth-profiles/account-place.js";
+import { AccountsNotSavedError } from "../../agents/auth-profiles/save-accounts.js";
 import { billingPhraseServingKind } from "../../agents/model-billing.js";
 import { canonicalModelKey } from "../../agents/model-key.js";
 import { emitCatalogChanged } from "../../agents/providers/events.js";
@@ -26,6 +32,11 @@ import {
 } from "../protocol/index.js";
 import { isOperatorCaller } from "./agent-config-writer.js";
 import { forgetProviderOrders } from "./kind-positions.js";
+import {
+  ASKED_ACCOUNTS_CHANGED_MESSAGE,
+  BILLING_CHANGED_MESSAGE,
+  OUTDATED_PAGE_BILLING_MESSAGE,
+} from "./shown-billing-messages.js";
 import type { GatewayRequestHandlers } from "./types.js";
 
 const placeLog = createSubsystemLogger("gateway/providers");
@@ -59,7 +70,7 @@ const OPERATOR_TURNS_BACK_ON =
   "turning a model back on is the operator's: they do it under Turned off on the kind's page. An agent may turn a model off, not on";
 
 const CHAT_HAS_NO_OFF =
-  "chat has no Turn off: a chat model the operator never wants is ignored (Agent Models), which is off for every kind";
+  "chat has no Turn off: a chat model the operator never wants is ignored (Routing & Models → Chat & Rules), which is off for every kind";
 
 /** A row's key as the stores keep it: a `provider/model` key canonical, a provider id as it is. */
 function canonicalKey(key: string): string {
@@ -180,13 +191,35 @@ export const routingKindListsHandlers: GatewayRequestHandlers = {
             ...(rowModelId ? { modelId: rowModelId } : {}),
             rowPhrase: billingPhraseServingKind(rowProvider, kind, rowModelId),
             via: "page",
+            named: (params.accounts ?? []).map(({ id, ...shown }) => ({ profileId: id, ...shown })),
             commit: () => {
               changed = setModelSwitch(kind, key, modelSwitch);
             },
           });
         } catch (err) {
-          if (err instanceof NoMatchingAccountForModelError) {
+          if (
+            err instanceof NoMatchingAccountForModelError ||
+            err instanceof AccountWaitsForAnswerError ||
+            err instanceof ModelYesNoRoomError
+          ) {
             respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, err.message));
+            return;
+          }
+          if (err instanceof NamedAccountsChangedError) {
+            respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, ASKED_ACCOUNTS_CHANGED_MESSAGE));
+            return;
+          }
+          if (err instanceof ModelBillingChangedError || err instanceof ModelYesNotAskedError) {
+            const message =
+              err instanceof ModelYesNotAskedError ? OUTDATED_PAGE_BILLING_MESSAGE : BILLING_CHANGED_MESSAGE;
+            respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, message));
+            return;
+          }
+          if (err instanceof AccountsNotSavedError) {
+            // The account may have stayed on: an open page has to show that, since the message sends the person there.
+            forgetProviderOrders();
+            emitCatalogChanged("routing.model.setSwitch");
+            respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, err.message));
             return;
           }
           throw err;

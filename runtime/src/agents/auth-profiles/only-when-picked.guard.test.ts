@@ -24,6 +24,16 @@ const CHOOSES: Record<string, string> = {
   "src/agents/auth-profiles/session-override.ts": "a session's override and its auto account: routableFor chat",
   "src/agents/auth-profiles/place-session-account.ts": "a new session's account: routableFor chat",
   "src/agents/auth-profiles/place-moving-session.ts": "the move off an account at its limit: routableFor chat",
+  "src/agents/auth-profiles/return-to-plan.ts": "the plan account a chat goes back to: routableFor chat",
+  "src/agents/auth-profiles/operator-router-pick.ts":
+    "the accounts of a router model the operator picked, for a compaction: routableFor chat",
+  "src/agents/auth-profiles/drop-agent-named-account.ts":
+    "whether another account can take the place of one a move to the default brought: routableFor chat, automatic use",
+  "src/agents/auth-profiles/picked-account-hold.ts":
+    "whether another account may answer for a picked one that can't be used: routableFor chat",
+  "src/agents/auth-profiles/another-account.ts":
+    "whether a start may go ahead on another account than the named one at its limit: routableFor chat",
+  "src/agents/btw.ts": "a side question's account while the chat's own rests: routableFor chat",
   "src/agents/claude-cli-provision.ts": "a CLI harness's sign-in: partitionRoutableProfiles with only sign-ins",
   "src/agents/compaction-account.ts": "compaction's account: routableFor chat",
   "src/agents/model-auth.ts":
@@ -34,8 +44,13 @@ const CHOOSES: Record<string, string> = {
     "pi's per-provider credential (compaction's fallback key): partitionRoutableProfiles",
   "src/agents/pi-embedded-runner/run.ts":
     "the run's account candidates (cron, btw, scheduled payloads): routableFor chat",
+  "src/agents/auth-profiles/leave-out-unserving-pick.ts":
+    "whether a side question may use the chat's picked account for its model: routableFor chat",
   "src/auto-reply/reply/model-selection.ts": "a session's account for a picked model: routableFor chat",
   "src/commands/agent.ts": "the agent command's account for a model: routableFor chat",
+  "src/gateway/harness-pool/picked-account.ts":
+    "the accounts that may stand in for a harness chat's picked one: routableFor chat, automatic use only",
+  "src/gateway/harness-pool/pool.ts": "the accounts a pool-bound API key is served by: routableFor chat",
   "src/gateway/harness-pool/seed.ts": "a harness pool's first accounts: routableFor chat",
   "src/gateway/harness-pool/standing.ts": "a harness pool's standing: routableFor chat (listed pools name theirs)",
   "src/gateway/protocol-proxy-account-walk.ts": "the endpoint's account walk for harness requests: routableFor chat",
@@ -90,13 +105,19 @@ const READS_ONLY: Record<string, string> = {
   "src/agents/providers/model-declined-by-accounts.ts":
     "whether the accounts the walk would use decline a model; picks none and sends nothing",
   "src/agents/session-model-authority.ts": "whether a provider is connected at all; sends nothing",
+  "src/gateway/default-model-move.ts":
+    "the accounts a chat may use by itself, to tell whether one offers the newer model: routableFor chat; sends nothing",
   "src/auto-reply/reply/directive-handling.auth.ts": "the /model status lines; sends nothing",
   "src/commands/auth-choice.apply.api-key-providers.ts": "setup: orders a just-added key; sends nothing",
   "src/commands/models/list.probe.ts": "the operator's own models probe from the CLI, account by account",
   "src/commands/onboard-non-interactive/api-keys.ts": "onboarding: finds a stored key; sends nothing",
   "src/infra/provider-usage.auth.ts": "usage reads, which skip accounts off in Arc by their own check",
+  "src/sessions/model-pool-refusal.ts":
+    "whether the pool leaves a picked model any account, before the pick is written; picks none and sends nothing",
   "src/vault/migration/auth-profiles.ts": "the Vault migration of stored credentials; sends nothing",
   "src/vault/migration/provider-credentials.ts": "the Vault migration of provider credentials; sends nothing",
+  "src/voice/phone-line-pool.ts":
+    "whether a phone line's pool has an account for the call's model, to say why a reply failed; sends nothing",
 };
 
 function sourceFiles(): string[] {

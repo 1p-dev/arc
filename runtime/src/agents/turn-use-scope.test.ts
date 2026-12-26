@@ -2,9 +2,13 @@ import { describe, expect, it } from "vitest";
 import { UNKNOWN_TURN_USE_CONTEXT } from "../sessions/turn-use-context.js";
 import {
   OUTSIDE_ANY_TURN,
+  accountRefForReader,
   currentTurnUseScope,
   effectiveTurnUseContext,
   isOutsideAnyTurn,
+  isSandboxedReader,
+  refusalMayNameAccounts,
+  runForSandboxedReader,
   runInTurnUseScope,
   withoutTurnUseScope,
 } from "./turn-use-scope.js";
@@ -82,5 +86,58 @@ describe("effectiveTurnUseContext", () => {
       });
       expect(currentTurnUseScope()).toEqual(OUTSIDER);
     });
+  });
+});
+
+describe("refusalMayNameAccounts", () => {
+  it("lets a refusal name accounts to the operator's own turn and to a call for no turn, never to an outsider", () => {
+    expect(refusalMayNameAccounts(INSIDE)).toBe(true);
+    expect(refusalMayNameAccounts(UNATTENDED)).toBe(true);
+    expect(refusalMayNameAccounts(OUTSIDE_ANY_TURN)).toBe(true);
+    expect(refusalMayNameAccounts(OUTSIDER)).toBe(false);
+    expect(refusalMayNameAccounts(undefined)).toBe(false);
+  });
+
+  it("names none to a sandboxed reader, awaited work included, and leaves the turn it is judged by as it is", async () => {
+    expect(isSandboxedReader()).toBe(false);
+    await runInTurnUseScope(UNATTENDED, async () => {
+      await runForSandboxedReader(async () => {
+        await Promise.resolve();
+        expect(isSandboxedReader()).toBe(true);
+        expect(refusalMayNameAccounts(undefined)).toBe(false);
+        expect(refusalMayNameAccounts(OUTSIDE_ANY_TURN)).toBe(false);
+        expect(effectiveTurnUseContext(undefined)).toEqual(UNATTENDED);
+      });
+      expect(isSandboxedReader()).toBe(false);
+      expect(refusalMayNameAccounts(undefined)).toBe(true);
+    });
+  });
+});
+
+describe("accountRefForReader", () => {
+  const ID = "openai:sam@example.com";
+
+  it("is the id itself to any reader but a sandboxed one", () => {
+    expect(accountRefForReader(ID)).toBe(ID);
+    expect(runInTurnUseScope(INSIDE, () => accountRefForReader(ID))).toBe(ID);
+  });
+
+  it("never is the id when the scope was handed no way to show one", async () => {
+    const [first, again, other, bare] = await runForSandboxedReader(async () => {
+      await Promise.resolve();
+      return [ID, ID, "openai:alex@example.com", "sam@example.com"].map(accountRefForReader);
+    });
+    expect(first).toMatch(/^openai:acct-[0-9a-f]{10}$/u);
+    expect(again).toBe(first);
+    expect(other).not.toBe(first);
+    expect(bare).toMatch(/^account:acct-[0-9a-f]{10}$/u);
+  });
+
+  it("is what the caller handed in, also in a scope inside it that hands in nothing", () => {
+    const shown = runForSandboxedReader(
+      () => [accountRefForReader(ID), runForSandboxedReader(() => accountRefForReader(ID))],
+      () => "openai:acct-handed-in",
+    );
+    expect(shown).toEqual(["openai:acct-handed-in", "openai:acct-handed-in"]);
   });
 });

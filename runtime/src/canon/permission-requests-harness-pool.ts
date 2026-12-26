@@ -12,11 +12,23 @@
 
 import { HARNESS_NAME_PATTERN } from "../agents/harness-scope.js";
 import { BILLING_PHRASE_LABELS, isBillingPhrase, phraseCanBill, type BillingPhrase } from "./billing-phrase.js";
+import { harnessDisplayName, ownSignInHarnessOfProvider } from "./harnesses/index.js";
 import {
   DEFAULT_MACHINE_QUOTA_HOLD_PERCENT,
   MAX_MACHINE_QUOTA_HOLD_PERCENT,
   normalizeQuotaHoldPercent,
 } from "./harnesses/quota-hold.js";
+import { machineSignInHarnessOfProvider } from "./machine-sign-in.js";
+
+/** Stands for the project of an account that is in no pool, or whose pools can't be read: Arc can't tell whose it is. */
+export const UNRESOLVED_ACCOUNT_PROJECT = "an unresolved project";
+
+/**
+ * What the account is, for what a person can do about it: a router's own connection has no Use in Arc switch (each
+ * account synced behind it has one), nor has a sign-in held on a computer, which only its own harness runs on.
+ */
+export const HARNESS_POOL_ACCOUNT_FORMS = ["account", "router-connection", "computer-sign-in"] as const;
+export type HarnessPoolAccountForm = (typeof HARNESS_POOL_ACCOUNT_FORMS)[number];
 
 export type HarnessPoolRequestChange = {
   kind: "harness-pool";
@@ -29,6 +41,8 @@ export type HarnessPoolRequestChange = {
   label: string;
   /** How the account bills (canon billing phrase); non-billing phrases are valid when `otherProject` is set. */
   phrase: BillingPhrase;
+  /** What the account is, read from its credential; absent on a card raised before it was recorded. */
+  accountForm?: HarnessPoolAccountForm;
   /** Where it goes in the list, from 0; absent: the end. */
   position?: number;
   /** Which credential the account held when the card was raised (a fingerprint, never the key): another one under the same id changes nothing. */
@@ -39,7 +53,7 @@ export type HarnessPoolRequestChange = {
   routerLabel?: string;
   /** Cross-project refusal/confirm code when adding another project's account. */
   code?: "harness_pool_account_in_other_project";
-  /** Display name of the account's project/pool (or "an unresolved project") when adding from another project. */
+  /** Display name of the account's project/pool (or `UNRESOLVED_ACCOUNT_PROJECT`) when adding from another project. */
   otherProject?: string;
   /** Display name of this harness's project/pool when adding from another project. */
   harnessProject?: string;
@@ -140,6 +154,10 @@ export function normalizeHarnessPoolRequestChange(
   ) {
     return { ok: false, reason: "position is a place in the list, from 0" };
   }
+  const accountForm = HARNESS_POOL_ACCOUNT_FORMS.find((form) => form === raw.accountForm);
+  if (raw.accountForm !== undefined && !accountForm) {
+    return { ok: false, reason: `accountForm is one of ${HARNESS_POOL_ACCOUNT_FORMS.join(", ")}` };
+  }
   const fingerprint = raw.fingerprint;
   if (fingerprint !== undefined && !(typeof fingerprint === "string" && FINGERPRINT.test(fingerprint))) {
     return { ok: false, reason: "fingerprint is the fingerprint harnesses.pool.get gives" };
@@ -162,6 +180,7 @@ export function normalizeHarnessPoolRequestChange(
       provider,
       label,
       phrase: raw.phrase,
+      ...(accountForm ? { accountForm } : {}),
       ...(position !== undefined ? { position } : {}),
       ...(fingerprint !== undefined ? { fingerprint } : {}),
       ...(routerType ? { routerType } : {}),
@@ -181,24 +200,77 @@ function billingWords(phrase: BillingPhrase): string {
   return phrase === "pay_per_use" ? "bills per use" : `is ${BILLING_PHRASE_LABELS[phrase].toLowerCase()}`;
 }
 
+/**
+ * What the card can truly say of an account that is not in the harness's own pool:
+ * - `own-sign-in`: held on a computer, for the harness that runs on it. The pool that pays for a chat can still refuse it.
+ * - `other-harness-sign-in`: held on a computer, for another harness (`runner`), so this one can't use it.
+ * - `unknown-project`: in no pool, so its project can't be told, and no pool offers it to a chat.
+ * - `other-pool`: only a chat paid by a pool that has it uses it; for one that can bill, the yes given here can count
+ *   there (`accountConsentedForHarnessPool`).
+ */
+type OutsideAccount =
+  | { use: "own-sign-in" | "unknown-project" | "other-pool" }
+  | { use: "other-harness-sign-in"; runner?: string };
+
+function outsideAccount(change: HarnessPoolRequestChange): OutsideAccount | undefined {
+  if (!change.otherProject) {
+    return undefined;
+  }
+  if (change.accountForm === "computer-sign-in") {
+    const provider = change.provider.toLowerCase();
+    const runner = ownSignInHarnessOfProvider(provider) ?? machineSignInHarnessOfProvider(provider);
+    return runner === change.harness.toLowerCase()
+      ? { use: "own-sign-in" }
+      : { use: "other-harness-sign-in", ...(runner ? { runner: harnessDisplayName(runner) } : {}) };
+  }
+  return { use: change.otherProject === UNRESOLVED_ACCOUNT_PROJECT ? "unknown-project" : "other-pool" };
+}
+
+/** Why a harness can't use a sign-in that another one runs on, as a sentence of its own. */
+function cannotUseSignIn(harnessLabel: string, runner: string | undefined): string {
+  return `${runner ? `Only ${runner}` : "Another harness"} runs on it, so ${harnessLabel} can't use it`;
+}
+
 /** What the change does, as the end of "Nova asks to <this>". */
 export function describeHarnessPoolChangeAsked(change: HarnessPoolRequestChange): string {
-  const projectNote =
-    change.otherProject && change.harnessProject
-      ? ` (from ${change.otherProject}, not ${change.harnessProject})`
-      : change.otherProject
-        ? ` (from ${change.otherProject})`
-        : "";
-  // Another project's account is stored, but a harness uses only its own pool's accounts (Default Pool's side when it
-  // is bound to none), so the card does not promise it is used.
-  const notUsed = `; while it belongs to another project, ${change.harnessLabel} uses only its own pool's accounts, so it may never be used`;
-  if (change.otherProject && !phraseCanBill(change.phrase)) {
-    return `add the account ${change.label}${projectNote} to ${change.harnessLabel}'s list${notUsed}`;
+  const { harnessLabel, label } = change;
+  const accounts = `${harnessLabel}'s accounts`;
+  const canBill = phraseCanBill(change.phrase);
+  const billing = canBill ? `, which ${billingWords(change.phrase)},` : "";
+  const outside = outsideAccount(change);
+  switch (outside?.use) {
+    case "own-sign-in":
+      return `add the sign-in ${label} to ${accounts}. Chats can start on it where their account pool allows it`;
+    case "other-harness-sign-in":
+      return `add the sign-in ${label} to ${accounts}. ${cannotUseSignIn(harnessLabel, outside.runner)}`;
+    case "unknown-project":
+      return `add the account ${label}${billing} to ${accounts}. Arc can't tell which project it belongs to, and a chat paid by a pool uses only the accounts in that pool`;
+    case "other-pool":
+      return canBill
+        ? `add the account ${label}, which ${billingWords(change.phrase)} and belongs to ${change.otherProject}, to ${accounts}, so that ${harnessLabel} can use it by itself in chats paid by a pool that has it`
+        : `add the account ${label}, which belongs to ${change.otherProject}, to ${accounts}. ${harnessLabel} uses it only in chats paid by a pool that has it`;
+    case undefined:
+      return `add the account ${label}, which ${billingWords(change.phrase)}, to ${accounts}, so that ${harnessLabel} uses it by itself in the list's order`;
   }
-  if (change.otherProject) {
-    return `add the account ${change.label}${projectNote}, which ${billingWords(change.phrase)}, to ${change.harnessLabel}'s list${notUsed}`;
+}
+
+/** What the asking agent is told of an allowed account: when it is used, never whose it is. */
+function describeAllowedUse(change: HarnessPoolRequestChange): string {
+  const { harnessLabel } = change;
+  const billing = phraseCanBill(change.phrase) ? `; it ${billingWords(change.phrase)}` : "";
+  const outside = outsideAccount(change);
+  switch (outside?.use) {
+    case "own-sign-in":
+      return "and chats can start on it where their account pool allows it";
+    case "other-harness-sign-in":
+      return `but not used. ${cannotUseSignIn(harnessLabel, outside.runner)}`;
+    case "unknown-project":
+      return `and a chat paid by a pool uses only the accounts in that pool${billing}`;
+    case "other-pool":
+      return `and ${harnessLabel} can use it only in chats paid by a pool that has it${billing}`;
+    case undefined:
+      return `and ${harnessLabel} uses it in the list's order; it ${billingWords(change.phrase)}`;
   }
-  return `add the account ${change.label}${projectNote}, which ${billingWords(change.phrase)}, to ${change.harnessLabel}'s accounts, so that ${change.harnessLabel} uses it by itself in the list's order`;
 }
 
 /** What the asking agent is told once the card is settled. */
@@ -207,13 +279,10 @@ export function describeHarnessPoolRequestOutcome(
   status: "approved" | "denied" | "expired",
 ): string {
   // Never leak another project's name back to the asking agent; only the operator's card names it.
-  const fromProject = change.otherProject ? " (from another project)" : "";
+  const fromProject = outsideAccount(change)?.use === "other-pool" ? " (from another project)" : "";
   switch (status) {
     case "approved":
-      if (change.otherProject) {
-        return `The operator approved your request: ${change.label}${fromProject} is in ${change.harnessLabel}'s list, but ${change.harnessLabel} uses only its own pool's accounts, so it may never be used. Continue the task.`;
-      }
-      return `The operator approved your request: ${change.label}${fromProject} is in ${change.harnessLabel}'s accounts, and ${change.harnessLabel} uses it in the list's order; it ${billingWords(change.phrase)}. Continue the task.`;
+      return `The operator approved your request: ${change.label}${fromProject} is in ${change.harnessLabel}'s accounts, ${describeAllowedUse(change)}. Continue the task.`;
     case "denied":
       return `The operator said no to adding ${change.label}${fromProject} to ${change.harnessLabel}'s accounts. Nothing changed. Continue the task without it.`;
     case "expired":

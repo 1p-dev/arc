@@ -55,13 +55,13 @@ function providerDefaults(provider: string): VoiceProviderDefaults | undefined {
 /** What get_config and follow_lists say about where the agent's voice comes from. */
 function voiceSource(ownVoice: boolean): string {
   return ownVoice
-    ? "This agent has a voice of its own: its calls, and its spoken replies when a speech provider is stored, use it whatever the Voice Models lists say. follow_lists clears it so the lists decide."
-    : "This agent follows the voice lists: spoken replies and audio_say speak on the first provider of Speech that can serve; a chained call speaks on the first row of Speech that can serve a call and listens on the first of Listening on calls; a realtime call runs on the first row of Realtime that can serve, unless its Realtime with names a provider (Admin > Voice Models). set_voice gives it a voice of its own.";
+    ? "This agent has a voice of its own: its calls, and its spoken replies when a speech provider is stored, use it whatever the lists on Admin > Voice > Services say. follow_lists clears it so the lists decide."
+    : "This agent follows the voice lists: spoken replies and audio_say speak on the first provider of Speech that can serve; a chained call speaks on the first row of Speech that can serve a call and listens on the first of Listening on calls; a realtime call runs on the first row of Realtime that can serve, unless its Realtime with names a provider (Admin > Voice > Services). set_voice gives it a voice of its own.";
 }
 
 /** What set_voice's result says about the models it did not store. */
 const MODELS_FOLLOW_DEFAULTS =
-  "Models this call did not name are not stored: the agent follows the installation's voice defaults (Admin > Voice Models), then the model catalogue's.";
+  "Models this call did not name are not stored: the agent follows the installation's voice defaults (Admin > Voice > Services), then the model catalogue's.";
 
 const VoiceSetupInput = {
   type: "object",
@@ -71,7 +71,7 @@ const VoiceSetupInput = {
       type: "string",
       enum: ["list_voices", "set_voice", "follow_lists", "get_config", "get_voice", "get_account"],
       description:
-        "list_voices | set_voice (gives the agent a voice of its own) | follow_lists (clears the agent's own provider, voice and model pins, so the Voice Models lists decide; speed, language and the call mode stay) | get_config (the agent's voice, whether it has its own or follows the lists, and which voice providers are connected) | get_voice (ElevenLabs: the models and accents a voice is verified on, and its stored settings) | get_account (ElevenLabs: plan and characters left)",
+        "list_voices | set_voice (gives the agent a voice of its own) | follow_lists (clears the agent's own provider, voice and model pins, so the lists on Admin > Voice > Services decide; speed, language and the call mode stay) | get_config (the agent's voice, whether it has its own or follows the lists, and which voice providers are connected) | get_voice (ElevenLabs: the models and accents a voice is verified on, and its stored settings) | get_account (ElevenLabs: plan and characters left)",
     },
     provider: { type: "string", enum: ["elevenlabs", "openai"] },
     agentId: {
@@ -86,7 +86,7 @@ const VoiceSetupInput = {
     ttsModel: {
       type: "string",
       description:
-        "The speech model this agent speaks with (set_voice). Leave it out to follow the installation's voice defaults (Admin > Voice Models), then the model catalogue's. A model live calls cannot stream is stored, and the result's liveCalls says what calls speak with instead.",
+        "The speech model this agent speaks with (set_voice). Leave it out to follow the installation's voice defaults (Admin > Voice > Services), then the model catalogue's. A model live calls cannot stream is stored, and the result's liveCalls says what calls speak with instead.",
     },
     ttsInstructions: { type: "string" },
     ttsSpeed: { type: "number", description: "TTS speed (0.7-1.2). set_voice only." },
@@ -415,7 +415,7 @@ export function createVoiceSetupTool(ctx?: VoiceCaller) {
     name: "voice_setup",
     label: "Voice Setup",
     description:
-      "The older name of the voice tool's agent actions, kept so skills and flows that name it keep working: prefer the voice tool. Lists a voice provider's voices, inspects a voice or the ElevenLabs account, and sets per-agent voice defaults, including the narration model audio_say uses for expressive delivery. An agent either has a voice of its own (set_voice), which its calls and spoken replies use whatever the Voice Models lists say, or follows those lists (follow_lists). An agent changes its own voice; the main agent any agent's. Voice runs on the provider's connection: connect OpenAI or ElevenLabs on the Accounts page (or with the providers tool); this tool takes no key.",
+      "The older name of the voice tool's agent actions, kept so skills and flows that name it keep working: prefer the voice tool. Lists a voice provider's voices, inspects a voice or the ElevenLabs account, and sets per-agent voice defaults, including the narration model audio_say uses for expressive delivery. An agent either has a voice of its own (set_voice), which its calls and spoken replies use whatever the lists on Admin > Voice > Services say, or follows those lists (follow_lists). An agent changes its own voice; the main agent any agent's. Voice runs on the provider's connection: connect OpenAI or ElevenLabs on the Accounts page (or with the providers tool); this tool takes no key.",
     parameters: VoiceSetupInput,
     async execute(_id: string, params: Record<string, unknown>) {
       return runVoiceSetupAction(params.action as string, params, ctx);

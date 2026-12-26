@@ -25,6 +25,7 @@
  */
 
 import { AsyncLocalStorage } from "node:async_hooks";
+import { createHmac, randomBytes } from "node:crypto";
 import { type TurnUseContext, UNKNOWN_TURN_USE_CONTEXT } from "../sessions/turn-use-context.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 
@@ -93,6 +94,53 @@ export function withoutTurnUseScope<T>(fn: () => T): T {
   return turnUseScope.exit(fn);
 }
 
+const sandboxedReaderScope = resolveGlobalSingleton(
+  Symbol.for("player-one.sandboxedReaderScope"),
+  () => new AsyncLocalStorage<{ accountRef: (profileId: string) => string }>(),
+);
+
+/**
+ * Runs `fn` with a sandboxed session as the reader of every refusal worded in it, awaited work included. Wording only:
+ * which accounts may serve is still judged by the turn (`effectiveTurnUseContext`), which this leaves as it is.
+ *
+ * `accountRef` is how that reader is shown an account (`sandboxedAccountRef`, `tools/sandboxed-profile-ids.ts`). The
+ * caller hands it in because its key comes from the gateway's device identity, which would bring the whole runtime into
+ * the files a provider plugin loads. Left out, it is the outer scope's, else `unlinkedAccountRef`: never the id.
+ */
+export function runForSandboxedReader<T>(fn: () => T, accountRef?: (profileId: string) => string): T {
+  const shown = accountRef ?? sandboxedReaderScope.getStore()?.accountRef ?? unlinkedAccountRef;
+  return sandboxedReaderScope.run({ accountRef: shown }, fn);
+}
+
+const unlinkedRefKey = resolveGlobalSingleton(Symbol.for("player-one.unlinkedAccountRefKey"), () => randomBytes(32));
+
+/** A stand-in in the usual form that no tool maps back to its account, for a scope that was handed no `accountRef`. */
+function unlinkedAccountRef(profileId: string): string {
+  const id = profileId.trim();
+  const cut = id.indexOf(":");
+  const tail = createHmac("sha256", unlinkedRefKey).update(id).digest("hex").slice(0, 10);
+  return `${cut > 0 ? id.slice(0, cut) : "account"}:acct-${tail}`;
+}
+
+/** An account's id as whoever reads the words made here may see it: its stand-in for a sandboxed session. */
+export function accountRefForReader(profileId: string): string {
+  const reader = sandboxedReaderScope.getStore();
+  return reader ? reader.accountRef(profileId) : profileId;
+}
+
+/** True inside `runForSandboxedReader`: a sandboxed session reads refusals and errors worded here. */
+export function isSandboxedReader(): boolean {
+  return sandboxedReaderScope.getStore() !== undefined;
+}
+
+/**
+ * Whether a refusal may name the operator's accounts to whoever reads it: not to an outsider's turn or an unknown one,
+ * and not to a sandboxed session (`runForSandboxedReader`), whatever its turn.
+ */
+export function refusalMayNameAccounts(input: TurnContextInput | undefined): boolean {
+  return !isSandboxedReader() && !effectiveTurnUseContext(input).outside;
+}
+
 /** The turn context of the run this call is made in, or undefined outside any run. */
 export function currentTurnUseScope(): TurnUseContext | undefined {
   const scoped = turnUseScope.getStore();
@@ -110,6 +158,15 @@ function joinTurnUseContexts(a: TurnUseContext, b: TurnUseContext): TurnUseConte
     outside: a.outside || b.outside,
     ...(poolId ? { poolId } : {}),
   };
+}
+
+/**
+ * The account pool a call pays from: the turn's own (the run's scope, else the context the call passes), else the pool a
+ * caller outside any turn names for its chat, else none, which reads Default Pool. The rule the provider access seam
+ * judges an account by, for what chooses a provider before the seam is asked.
+ */
+export function poolIdOfCall(call: { turnContext?: TurnContextInput; poolId?: string } = {}): string | undefined {
+  return normalizedPoolId(effectiveTurnUseContext(call.turnContext).poolId) ?? normalizedPoolId(call.poolId);
 }
 
 /** Pure. A pool id as the pool store keys it, or undefined when there is none. */

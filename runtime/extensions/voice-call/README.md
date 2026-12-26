@@ -89,7 +89,7 @@ Notes:
 
 ## TTS for calls
 
-Voice Call uses the core `messages.tts` configuration for streaming speech on calls. OpenAI and ElevenLabs speak on their provider's connection (Admin → Accounts): the plugin keeps no speech key or endpoint of its own.
+Voice Call uses the core `messages.tts` configuration for streaming speech on calls. OpenAI and ElevenLabs speak on their provider's connection (Admin → Accounts & Pools): the plugin keeps no speech key or endpoint of its own.
 
 ## CLI
 
@@ -129,8 +129,13 @@ Actions:
 - Adds replay protection for Twilio and Plivo webhooks (valid duplicate callbacks are ignored safely).
 - Twilio speech turns include a per-turn token so stale/replayed callbacks cannot complete a newer turn.
 - `responseModel` / `responseSystemPrompt` control AI auto-responses.
+- `responsePoolId` names the account pool calls pay from: auto-responses, listening and speech. A named pool pays even where the project of the call's chat doesn't allow it.
+- With `responsePoolId` unset, a call pays from the pool of the project its chat is in: the project's default pool, else the first pool it allows, else the Default Pool. A new caller's chat is in Default Project. A pool set on the chat or on its agent doesn't pay for calls.
+- The pool is settled when the call connects and holds to its end, for replies, listening and speech. A call is never moved to another pool. A helper chat the agent starts during a call takes over the pool that the line or the project names; where neither names one, the helper follows the caller's chat like any other helper. A helper that took over the call's pool keeps it after the call, also when the project's pools change. The call's record keeps it in `metadata.accountPool`.
+- Pools that can't be read are read again for a few seconds; if they still can't be, or the call's pool is deleted, has chat turned off, or has no account that can answer, listen or speak on calls, the caller hears one sentence in the carrier's voice, the call ends, and the operator is told the line, the pool (where it is known) and, with `responsePoolId` unset, the project. To fix it, change the project's Account pools or set `responsePoolId`. The call's record keeps the line, the pool, the project and the reason in `metadata.accountPoolRefusal` (`voicecall tail`).
+- A reply that fails for another reason is answered with the same sentence, and the call goes on.
 - Voice-call auto-responses enforce a spoken JSON contract (`{"spoken":"..."}`) and filter reasoning/meta output before playback.
 - While a Twilio stream is active, playback does not fall back to TwiML `<Say>`; stream-TTS failures fail the playback request.
 - Outbound conversation calls suppress barge-in only while the initial greeting is actively speaking, then re-enable normal interruption.
 - Twilio stream disconnect auto-end uses a short grace window so quick reconnects do not end the call.
-- Media streaming requires `ws` and an OpenAI connection with an API key (Admin → Accounts); its Realtime transcription runs on that connection.
+- Media streaming requires `ws` and an OpenAI connection with an API key (Admin → Accounts & Pools); its Realtime transcription runs on that connection. While no account of the call's pool can listen, callers are told that the line can't answer.

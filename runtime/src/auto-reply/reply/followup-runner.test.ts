@@ -155,6 +155,8 @@ describe("createFollowupRunner compaction", () => {
     const queued = createQueuedRun({
       run: {
         verboseLevel: "on",
+        senderIsOwner: true,
+        ownerAuthoritySource: "connection",
       },
     });
 
@@ -164,6 +166,43 @@ describe("createFollowupRunner compaction", () => {
     const firstCall = (onBlockReply.mock.calls as unknown as Array<Array<{ text?: string }>>)[0];
     expect(firstCall?.[0]?.text).toContain("Auto-compaction complete");
     expect(sessionStore.main.compactionCount).toBe(1);
+  });
+
+  it("omits verbose auto-compaction notice for an outside contact", async () => {
+    const storePath = path.join(
+      await fs.mkdtemp(path.join(tmpdir(), "player-one-compaction-contact-")),
+      "sessions.json",
+    );
+    const sessionEntry: SessionEntry = {
+      sessionId: "session",
+      updatedAt: Date.now(),
+    };
+    const sessionStore: Record<string, SessionEntry> = {
+      main: sessionEntry,
+    };
+    const onBlockReply = vi.fn(async () => {});
+
+    mockCompactionRun({
+      willRetry: true,
+      result: { payloads: [{ text: "final" }], meta: {} },
+    });
+
+    const runner = createFollowupRunner({
+      opts: { onBlockReply },
+      typing: createMockTypingController(),
+      typingMode: "instant",
+      sessionEntry,
+      sessionStore,
+      sessionKey: "main",
+      storePath,
+      defaultModel: "anthropic/claude-opus-4-5",
+    });
+
+    await runner(createQueuedRun({ run: { verboseLevel: "on" } }));
+
+    expect(onBlockReply).toHaveBeenCalled();
+    const sentTexts = (onBlockReply.mock.calls as unknown as Array<Array<{ text?: string }>>).map((c) => c[0]?.text);
+    expect(sentTexts).toEqual(["final"]);
   });
 
   it("tracks auto-compaction from embedded result metadata even when no compaction event is emitted", async () => {
@@ -203,6 +242,8 @@ describe("createFollowupRunner compaction", () => {
     const queued = createQueuedRun({
       run: {
         verboseLevel: "on",
+        senderIsOwner: true,
+        ownerAuthoritySource: "connection",
       },
     });
 

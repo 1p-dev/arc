@@ -62,6 +62,14 @@ export function sessionTurnUseContext(sessionKey: string): TurnUseContext {
 }
 
 /**
+ * Whether a harness session's turn is from outside (`sessionTurnUseContext`), for a caller that only chooses what to
+ * say. It answers yes or no and hands out no turn, so no key can be taken with it.
+ */
+export function isSessionTurnOutside(sessionKey: string): boolean {
+  return sessionTurnUseContext(sessionKey).outside;
+}
+
+/**
  * The turn a request on Arc's endpoint is for, for the accounts its key may be handed (T-1207): the harness session's
  * held turn, else what its key is (`unheldKeyTurnContext`); a request with no key is from outside.
  */

@@ -5,8 +5,9 @@
  *   - "api": an API key, billed per token by the provider;
  *   - "subscription": a plan or sign-in, not a pay-per-token key (ChatGPT,
  *     Claude Pro or Max, SuperGrok, the coding and token plans);
- *   - "included": provided with Player One, at no cost to the customer (Player One
- *     Provider, the platform's own voice-only provider).
+ *   - "included": provided with Player One (Player One Voice, the voice-only
+ *     provider). The platform pays on an installation it hosts; where the owner
+ *     set their own `GROQ_API_KEY`, that key pays for the transcription.
  *
  * On mai (2026-09-25) the chat's model picker listed the OpenAI API group
  * above the ChatGPT subscription, with the same logo, and the operator pinned
@@ -65,7 +66,7 @@ export const ACCOUNT_KIND_LABELS: Readonly<Record<AccountKind, string>> = {
 export const ACCOUNT_KIND_MEANINGS: Readonly<Record<AccountKind, string>> = {
   api: "an API key, billed per token by the provider",
   subscription: "a plan or sign-in, not a pay-per-token key",
-  included: "provided with Player One, at no cost to you",
+  included: "provided with Player One",
 };
 
 /** The label's tooltip: "API: an API key, billed per token by the provider." */

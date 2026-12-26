@@ -166,7 +166,7 @@ export const MICROSOFT_365_CONNECTION_MANIFEST: ConnectionManifest = {
         form: {
           title: "Connect Microsoft 365",
           description:
-            "Player One signs in to the mailbox through an app registration in your Microsoft Entra tenant. Enter the registration's details.",
+            "Arc signs in to the mailbox through an app registration in your Microsoft Entra tenant. Enter the registration's details.",
           fields: [
             {
               type: "text",
@@ -414,7 +414,7 @@ function assertClientSource(item: VaultStoredItem): ClientSource {
   }
   // The capture's own provenance is the proof; tags are an agent's to choose (exec vaultImport once could set them).
   if (!hasUserPromptCaptureSource(item.metadata)) {
-    throw new Error("credentialRef must come from Player One secure browser capture");
+    throw new Error("credentialRef must come from Arc secure browser capture");
   }
   return "captured-secret";
 }

@@ -1,8 +1,9 @@
 import crypto from "node:crypto";
+import { resolveSessionStorePathForAcp } from "../../acp/runtime/session-meta.js";
 import { isCanonicalSubagentKey, isMailHookSessionKey } from "../../canon/outside-relay-targets.js";
 import { sessionIndexGet } from "../../chat-catalog/session-index.js";
 import type { CompactionSettings } from "../../config/compaction-settings.js";
-import type { SessionEntry } from "../../config/sessions/types.js";
+import type { HarnessChosenBy, SessionEntry } from "../../config/sessions/types.js";
 import type { callGateway } from "../../gateway/call.js";
 import {
   extractInlineUserTextForLimit,
@@ -13,6 +14,7 @@ import {
 } from "../../gateway/inline-user-turn-limit.js";
 import { stampReportToLead } from "../../gateway/session-report-stamp.js";
 import { loadSessionEntry } from "../../gateway/session-utils.js";
+import { resolveSessionStoreKey } from "../../gateway/session-utils.lookup.js";
 import { formatErrorMessage } from "../../infra/errors.js";
 import { readJobOriginForSession } from "../../jobs/store/job-origin.js";
 import { redactSensitiveText } from "../../logging/redact.js";
@@ -50,6 +52,7 @@ import {
   normalizeSessionKey,
   parseAgentSessionKey,
 } from "../../sessions/session-key-utils.js";
+import { cleanTagLabel } from "../../sessions/session-label.js";
 import { leadKeyOf, starterKeyOf } from "../../sessions/session-lineage.js";
 import { originOfSessionRow } from "../../sessions/session-origin.js";
 import { writeSessionTarget } from "../../sessions/session-target-store.js";
@@ -59,14 +62,19 @@ import type { TeamChatCausalChain, TeamChatRecord, TeamChatRunContext } from "..
 import { type ScheduledJobsCarrier, scheduledJobsStamp } from "../../sessions/turn-scheduled-jobs.js";
 import type { PlacementAnswer, PlacementRequest, TeamRef } from "../../teams/placement/types.js";
 import type { Team } from "../../teams/types.js";
+import { phoneLineCallPool } from "../../voice/phone-line-calls.js";
+import { keepStartAuto, type StartAutoAnswer } from "../agent-harness/auto-before-start.js";
 import { resolveAgentProfileId } from "../agent-profiles/resolve.js";
 import { resolveAgentProjectScope } from "../agent-project-scope.js";
 import type { HaltedInput } from "../halted-inputs.js";
 import { harnessDriverStamp, isAuthorizedAcpSession } from "../harness-permissions/index.js";
 import { type HelperStarterAuthority, stampHelperOwnerAuthority } from "../helper-owner-authority.js";
+import { neutralizeOutsideText } from "../outside-text.js";
 import { childStartBlockedByUnconfirmedPool, resolveInheritedPoolIdToStore } from "../routing/active-pool.js";
 import { rowPoolInheritedFromOperator } from "../routing/session-pool-rule.js";
+import { starterPoolRow } from "../routing/starter-pool-row.js";
 import type { ApplySessionHandOver, HandOverNotes } from "../session-hand-over-apply.js";
+import type { SessionInputRunDelivery } from "../session-input/types.js";
 import type { HaltedWake } from "../session-wakes.js";
 import { resolveSubagentReach, type SubagentReach } from "../subagent-reach.js";
 import { jsonResult } from "../tools/common.js";
@@ -96,6 +104,7 @@ import {
   resolveAgentChatTarget,
   type AgentChatRuntimeOptions,
   type AgentChatToolContext,
+  OUTSIDE_TEAM_CHAT_TARGET_REFUSAL,
 } from "./target.js";
 import {
   enqueueTeamChatPost,
@@ -107,6 +116,19 @@ import {
   type TeamChatThread,
   withTeamChatThreadLock,
 } from "./thread-store.js";
+import {
+  isOperatorsOwnChat,
+  TRUSTED_PERSON_CHAT_REFUSAL,
+  type TrustedRoute,
+  trustedPersonChatTakes,
+  trustedRouteOf,
+} from "./trusted-contact.js";
+import {
+  claimTrustedQuestion,
+  forgetTrustedQuestion,
+  recordTrustedQuestion,
+  reopenTrustedQuestion,
+} from "./trusted-questions.js";
 
 const log = createSubsystemLogger("agents/team-chat");
 
@@ -269,7 +291,7 @@ function rejectUnavailableProjectAgent(params: {
  * has no use for.
  */
 function outgoingCopy(incoming: TeamChatRecord): TeamChatRecord {
-  return { ...incoming, direction: "outgoing", fromPlace: undefined };
+  return { ...incoming, direction: "outgoing", fromPlace: undefined, fromContact: undefined };
 }
 
 export type StartedTeamChatExchange = {
@@ -294,6 +316,8 @@ export type StartedTeamChatExchange = {
   coreTeam?: TeamRef;
   /** Paired partner session key when started with `pairWith`. */
   pairedWith?: string;
+  /** The send took a trusted contact's own path into one of the operator's chats (`trusted-contact.ts`). */
+  trustedOutside?: true;
   /** The provenance actually delivered to the target session (differs from sender's only on approved hook relays). */
   deliveredProvenance?: InputProvenance;
 };
@@ -457,6 +481,39 @@ function wrapRelayedWebhookMessage(redactedMessage: string, senderSessionKey: st
     sender: senderSessionKey,
     includeWarning: true,
   });
+}
+
+/**
+ * A trusted contact's words as the operator's chat keeps them: fenced as somebody else's in the stored message itself,
+ * so every later reader of the chat sees the fence, not only the turn they start.
+ */
+function wrapTrustedContactMessage(redactedMessage: string, name: string): string {
+  return wrapExternalContent(neutralizeOutsideText(redactedMessage), {
+    source: "chat",
+    sender: name,
+    includeWarning: true,
+  });
+}
+
+/** Where the turn a trusted path starts sends its reply: a question's to the person themselves, any other nowhere. */
+function trustedDelivery(route: TrustedRoute): SessionInputRunDelivery {
+  return route.kind === "question"
+    ? {
+        deliver: true,
+        channel: route.trust.channel,
+        to: route.trust.address,
+        ...(route.trust.account ? { accountId: route.trust.account } : {}),
+      }
+    : { deliver: false };
+}
+
+/** What a trusted path adds to the record of its message (`TeamChatRecord`). */
+function trustedRecordFields(route: TrustedRoute | undefined): Pick<TeamChatRecord, "fromContact" | "toContact"> {
+  if (!route) {
+    return {};
+  }
+  const contact = { id: route.trust.contactId, name: cleanTagLabel(route.trust.displayName) || "Contact" };
+  return route.kind === "question" ? { toContact: contact } : { fromContact: contact };
 }
 
 export function teamChatThreadStatus(thread: TeamChatThread) {
@@ -738,6 +795,10 @@ async function createTeamChatSession(params: {
   pairWith?: ResolvedPairTarget;
   /** True when a harness agent is starting natively on Arc (`harness=arc`): stamps native sessionTarget. */
   nativeSessionTarget?: true;
+  /** What chose Arc for it, recorded with that target. */
+  harnessChosenBy?: HarnessChosenBy;
+  /** Auto's answer before the chat's place was settled on Arc, for its row (`agent-harness/auto-before-start.ts`). */
+  startAuto?: StartAutoAnswer;
   loadSessionEntry?: AgentChatToolContext["loadSessionEntry"];
   cfg: AgentChatToolContext["cfg"];
   /** How far the starter reaches below it: whether it may take a label from an ended session there. */
@@ -794,7 +855,21 @@ async function createTeamChatSession(params: {
   }
   // A replacement goes where its position is, under the holder's own manager;
   // any other new session goes under its starter.
-  const parentKey = takeover.kind === "planned" ? takeover.parentKey : params.oriented.senderSessionKey;
+  const starterKey = params.oriented.senderSessionKey;
+  const plannedParentKey = takeover.kind === "planned" ? takeover.parentKey : starterKey;
+  const onLinePool = phoneLineCallPool(starterKey) !== undefined;
+  // A call's chat starts helpers under its bare key, and the holder's row names it by the canonical one.
+  const parentKey =
+    onLinePool && plannedParentKey === resolveSessionStoreKey({ cfg: params.cfg, sessionKey: starterKey })
+      ? starterKey
+      : plannedParentKey;
+  // What a phone line's call starts is paid by the call's pool. Under another manager it would take that one's.
+  if (takesOver && onLinePool && parentKey !== starterKey) {
+    throw new LabelHeldError(
+      `The label ${label} is a position under another manager, and a helper started during this phone call is paid by the call's own account pool. Give it another label. Nothing was started.`,
+      takeover.holderKey,
+    );
+  }
   // Its division and role (arc): named, else its position's, else the division
   // its manager leads or, leading none, belongs to. A new id founds a division
   // the new session leads, as its manager, or, from a session above a division
@@ -839,25 +914,34 @@ async function createTeamChatSession(params: {
   if (lead && lead !== parentKey) {
     throw new Error(`${divisionIdTakenRefusal(placed.team ?? "", lead)} No session was created.`);
   }
+  const readProjectOf = (sessionKey: string): { projectId?: string; unreadable: boolean } => {
+    try {
+      return { projectId: getSessionProjectId(sessionKey)?.trim() || undefined, unreadable: false };
+    } catch {
+      return { unreadable: true };
+    }
+  };
+  const parentProject = readProjectOf(parentKey);
+  // The new chat is filed in its starter's project below, which on a take-over needn't be its parent's.
+  const childProject = params.projectId
+    ? { projectId: params.projectId, unreadable: false }
+    : readProjectOf(params.oriented.senderSessionKey);
+  const startsInAnotherProject =
+    !parentProject.unreadable && !childProject.unreadable && parentProject.projectId !== childProject.projectId;
   // A parent whose inherited pool can't be confirmed (its own starting chat
   // couldn't be read) passes on no pool: the start is refused before
-  // `sessions.create`, never moved to another payer.
-  if (!params.poolId) {
+  // `sessions.create`, never moved to another payer. A chat filed in another
+  // project takes no pool from its parent, so there is nothing to confirm.
+  if (!params.poolId && !startsInAnotherProject) {
     const startParent = (() => {
       try {
-        return (params.loadSessionEntry ?? loadSessionEntry)(parentKey).entry;
+        const { entry } = (params.loadSessionEntry ?? loadSessionEntry)(parentKey);
+        return starterPoolRow({ sessionKey: parentKey, row: entry });
       } catch {
         return undefined;
       }
     })();
-    const startProjectId = (() => {
-      try {
-        return params.projectId ?? getSessionProjectId(parentKey)?.trim();
-      } catch {
-        return undefined;
-      }
-    })();
-    if (childStartBlockedByUnconfirmedPool(startParent, startProjectId)) {
+    if (childStartBlockedByUnconfirmedPool(startParent, parentProject.projectId)) {
       throw new Error(
         "The pool of the chat starting this one can't be confirmed right now (its starting chat couldn't be read), so nothing was started. Try again.",
       );
@@ -879,6 +963,8 @@ async function createTeamChatSession(params: {
         parentSessionKey: parentKey,
         label: takeover.kind === "planned" ? takeover.claimLabel : label,
         failIfExists: true,
+        // On the row from the start: `sessions.patch` below judges the chat by it.
+        ...(params.nativeSessionTarget ? { nativeTarget: true } : {}),
       },
       timeoutMs: 10_000,
     });
@@ -920,23 +1006,12 @@ async function createTeamChatSession(params: {
     }
     const parentEntry = (() => {
       try {
-        return (params.loadSessionEntry ?? loadSessionEntry)(parentKey).entry;
+        const { entry } = (params.loadSessionEntry ?? loadSessionEntry)(parentKey);
+        return starterPoolRow({ sessionKey: parentKey, row: entry });
       } catch {
         return undefined;
       }
     })();
-    const readProjectOf = (sessionKey: string): { projectId?: string; unreadable: boolean } => {
-      try {
-        return { projectId: getSessionProjectId(sessionKey)?.trim() || undefined, unreadable: false };
-      } catch {
-        return { unreadable: true };
-      }
-    };
-    const parentProject = readProjectOf(parentKey);
-    // The new chat is filed in its starter's project below, which on a take-over needn't be its parent's.
-    const childProject = params.projectId
-      ? { projectId: params.projectId, unreadable: false }
-      : readProjectOf(params.oriented.senderSessionKey);
     const childPoolId =
       params.poolId ??
       resolveInheritedPoolIdToStore({
@@ -1030,11 +1105,20 @@ async function createTeamChatSession(params: {
         sessionKey: params.oriented.recipientSessionKey,
         expectedSessionId,
         target: nativeTarget.target,
+        ...(params.harnessChosenBy ? { harnessChosenBy: params.harnessChosenBy } : {}),
         cfg: params.cfg,
       });
       if (!written.ok) {
         throw new Error(written.error);
       }
+    }
+    if (params.startAuto) {
+      await keepStartAuto({
+        storePath: resolveSessionStorePathForAcp({ cfg: params.cfg, sessionKey: params.oriented.recipientSessionKey })
+          .storePath,
+        sessionKey: params.oriented.recipientSessionKey,
+        answer: params.startAuto,
+      });
     }
     // The operator's owner flag, when the turn starting it is the operator's own (`helper-owner-authority.ts`):
     // before its tools are handed over, so the hand-over and its first turn both see it. A harness agent running
@@ -1302,6 +1386,9 @@ export async function startTeamChatExchange(params: {
   poolAssignedBy?: "operator" | "agent" | "inherited";
   /** True when a harness agent is starting natively on Arc (`harness=arc`). */
   nativeSessionTarget?: true;
+  harnessChosenBy?: HarnessChosenBy;
+  /** Auto's answer before the chat's place was settled on Arc, for its row (`agent-harness/auto-before-start.ts`). */
+  startAuto?: StartAutoAnswer;
   message: string;
   context: AgentChatToolContext;
   options: AgentChatRuntimeOptions;
@@ -1342,6 +1429,31 @@ export async function startTeamChatExchange(params: {
         result: jsonResult({ status: "forbidden", error: "This session is not a participant." }),
       };
     }
+    // Read again here, under the thread's lock: the card may have changed since the send was allowed.
+    const trustedRoute = shouldCreateSession
+      ? undefined
+      : trustedRouteOf(params.context, oriented.recipientSessionKey, params.replyTo ?? []);
+    const trustedOutside = trustedRoute?.kind === "message" || trustedRoute?.kind === "answer";
+    const refusedTrusted = () => ({
+      ok: false as const,
+      result: jsonResult({ status: "forbidden", error: OUTSIDE_TEAM_CHAT_TARGET_REFUSAL }),
+    });
+    if (
+      !shouldCreateSession &&
+      !trustedOutside &&
+      params.context.outsideTurn &&
+      isOperatorsOwnChat(oriented.recipientSessionKey, params.context)
+    ) {
+      return refusedTrusted();
+    }
+    if (!shouldCreateSession && !trustedPersonChatTakes(params.context, oriented.recipientSessionKey)) {
+      return { ok: false, result: jsonResult({ status: "forbidden", error: TRUSTED_PERSON_CHAT_REFUSAL }) };
+    }
+    // A trusted path is a person's words, never a job's task: its guidance is its own.
+    const { jobId, taskId } = trustedRoute ? {} : params;
+    // Carry only the matched question id on a trusted contact's answer, and none on a new message.
+    const replyTo =
+      trustedRoute?.kind === "answer" ? [trustedRoute.question.replyId] : trustedOutside ? undefined : params.replyTo;
     const replyId = crypto.randomUUID();
     const idempotencyKey = params.idempotencyKey?.trim() || crypto.randomUUID();
     const senderPlace = readSenderPlace(oriented.senderSessionKey, params.deps.arcTeams.read);
@@ -1351,11 +1463,11 @@ export async function startTeamChatExchange(params: {
         threadId: current.threadId,
         threadKind: current.kind,
         recipientSessionKey: oriented.recipientSessionKey,
-        jobId: params.jobId,
-        taskId: params.taskId,
+        jobId,
+        taskId,
       }),
       replyId,
-      replyTo: params.replyTo,
+      replyTo,
       fromAgentId: oriented.senderAgentId,
       fromSessionKey: oriented.senderSessionKey,
       // Where the sender sits, so the receiver knows who is writing and where.
@@ -1364,8 +1476,8 @@ export async function startTeamChatExchange(params: {
       toSessionKey: oriented.recipientSessionKey,
       deliveryMode: "wake",
       direction: "incoming",
-      jobId: params.jobId,
-      taskId: params.taskId,
+      jobId,
+      taskId,
       // Masked as the message is (`redactTeamChatMessage`), so the record, the delivery and a take-on card agree.
       ...(params.headline ? { headline: redactSensitiveText(params.headline) } : {}),
       ...(shouldCreateSession && params.pairWith
@@ -1374,6 +1486,7 @@ export async function startTeamChatExchange(params: {
             ...(params.pairWith.label ? { replyTargetLabel: params.pairWith.label } : {}),
           }
         : {}),
+      ...trustedRecordFields(trustedRoute),
       chain: params.chain,
     };
     const approvedHookRelay = shouldKeepOperatorRightsForApprovedHookRelay({
@@ -1384,21 +1497,25 @@ export async function startTeamChatExchange(params: {
     });
     const deliveredOriginStamp = approvedHookRelay
       ? { origin: "operator" as const }
-      : turnProvenanceStamp(params.senderOrigin);
+      : trustedOutside
+        ? { origin: "trusted" as const }
+        : turnProvenanceStamp(params.senderOrigin);
     const provenance: InputProvenance = {
       kind: "inter_session" as const,
       sourceSessionKey: oriented.senderSessionKey,
       sourceChannel: params.options.agentChannel,
       sourceTool: "teammate",
       ...deliveredOriginStamp,
-      ...harnessDriverStamp(oriented.senderSessionKey, oriented.recipientSessionKey),
+      ...harnessDriverStamp(oriented.senderSessionKey, oriented.recipientSessionKey, params.context.cfg),
     };
     const redactedMessage = redactTeamChatMessage(params.message).text;
     const baseMessageText = approvedHookRelay
       ? wrapRelayedWebhookMessage(redactedMessage, oriented.senderSessionKey)
-      : redactedMessage;
+      : trustedOutside
+        ? wrapTrustedContactMessage(redactedMessage, incoming.fromContact?.name ?? "Contact")
+        : redactedMessage;
     const reposReport =
-      !shouldCreateSession && !approvedHookRelay
+      !shouldCreateSession && !approvedHookRelay && !trustedOutside
         ? resolveTeamChatReposReport({
             senderSessionKey: oriented.senderSessionKey,
             senderAgentId: oriented.senderAgentId,
@@ -1439,11 +1556,17 @@ export async function startTeamChatExchange(params: {
           result: jsonResult({
             status: "error",
             error: formatAgentInlineUserTurnRejection(inlineRejection),
-            threadId: current.threadId,
-            ...(!shouldCreateSession ? { sessionKey: oriented.recipientSessionKey } : {}),
+            ...(!trustedOutside ? { threadId: current.threadId } : {}),
+            ...(!shouldCreateSession && !trustedOutside ? { sessionKey: oriented.recipientSessionKey } : {}),
           }),
         };
       }
+    }
+
+    // An answer uses its question up before it is delivered, so two at once never both go; a failed one gives it back.
+    const claimed = trustedRoute?.kind === "answer" ? trustedRoute.question.replyId : undefined;
+    if (claimed && !claimTrustedQuestion(claimed)) {
+      return refusedTrusted();
     }
 
     // Set once the new session is created and kept: a failure after it (its
@@ -1463,7 +1586,10 @@ export async function startTeamChatExchange(params: {
             ...(params.projectId ? { projectId: params.projectId } : {}),
             ...(params.poolId ? { poolId: params.poolId, poolAssignedBy: params.poolAssignedBy } : {}),
             ...(params.pairWith ? { pairWith: params.pairWith } : {}),
-            ...(params.nativeSessionTarget ? { nativeSessionTarget: true as const } : {}),
+            ...(params.nativeSessionTarget
+              ? { nativeSessionTarget: true as const, harnessChosenBy: params.harnessChosenBy }
+              : {}),
+            ...(params.startAuto ? { startAuto: params.startAuto } : {}),
             loadSessionEntry: params.context.loadSessionEntry,
             cfg: params.context.cfg,
             origin: originToRecord(params.senderOrigin),
@@ -1496,6 +1622,15 @@ export async function startTeamChatExchange(params: {
             team: { ...created.coreTeam, ...(created.coreTeamRole ? { role: created.coreTeamRole } : {}) },
           }
         : incoming;
+      if (trustedRoute?.kind === "question") {
+        // Before it is delivered: the turn it starts reads the question back.
+        recordTrustedQuestion({
+          replyId,
+          askerSessionKey: oriented.senderSessionKey,
+          contactSessionKey: oriented.recipientSessionKey,
+          askedAt: Date.now(),
+        });
+      }
       const delivery = await params.deps.deliverSessionInput({
         sessionKey: oriented.recipientSessionKey,
         idempotencyKey,
@@ -1514,7 +1649,10 @@ export async function startTeamChatExchange(params: {
         // it for the next one when there is no steerable run yet; a reply that
         // cannot be steered is released back into FIFO order and takes its own
         // turn exactly where it would have.
-        steerMode: "interrupt",
+        // A trusted path never joins a running turn: each message takes one of its own. A question's goes out to the
+        // person on their channel; the other two stay in the operator's chat.
+        steerMode: trustedRoute ? "defer" : "interrupt",
+        ...(trustedRoute ? { delivery: trustedDelivery(trustedRoute) } : {}),
       });
       if (delivery.status === "dropped") {
         throw new Error("Team chat target input was dropped before it could start.");
@@ -1555,10 +1693,16 @@ export async function startTeamChatExchange(params: {
           ...(created?.role ? { role: created.role } : {}),
           ...(created?.coreTeam ? { coreTeam: created.coreTeam } : {}),
           ...(shouldCreateSession && params.pairWith ? { pairedWith: params.pairWith.sessionKey } : {}),
+          ...(trustedOutside ? { trustedOutside: true as const } : {}),
           deliveredProvenance: provenance,
         },
       };
     } catch (error) {
+      if (claimed) {
+        reopenTrustedQuestion(claimed);
+      } else if (trustedRoute?.kind === "question") {
+        forgetTrustedQuestion(replyId);
+      }
       // A refused start never kept its new session, so its key names nothing:
       // the result names the session holding the label when the refusal is
       // over one, and no session otherwise (protocol test 5b). A send, and a
@@ -1573,6 +1717,15 @@ export async function startTeamChatExchange(params: {
           newSession: oriented.recipientSessionKey,
           count: notDelivered.length,
         });
+      }
+      if (trustedOutside) {
+        return {
+          ok: false,
+          result: jsonResult({
+            status: "error",
+            error: "The message to the operator was not delivered.",
+          }),
+        };
       }
       return {
         ok: false,
@@ -1780,7 +1933,7 @@ export async function queueTeamChatPost(params: {
             sourceSessionKey: oriented.senderSessionKey,
             sourceTool: "teammate",
             ...deliveredOriginStamp,
-            ...harnessDriverStamp(oriented.senderSessionKey, oriented.recipientSessionKey),
+            ...harnessDriverStamp(oriented.senderSessionKey, oriented.recipientSessionKey, params.context.cfg),
           },
         },
       });

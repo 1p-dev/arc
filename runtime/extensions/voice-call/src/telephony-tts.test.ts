@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { VoiceCallTtsConfig } from "./config.js";
 import type { CoreConfig } from "./core-bridge.js";
 import { createTelephonyTtsProvider } from "./telephony-tts.js";
@@ -27,6 +27,7 @@ async function mergeOverride(override: unknown): Promise<Record<string, unknown>
   const provider = createTelephonyTtsProvider({
     coreConfig: createCoreConfig(),
     ttsOverride: override as VoiceCallTtsConfig,
+    poolOfCall: async () => undefined,
     runtime: {
       textToSpeechTelephony: async ({ cfg }) => {
         mergedConfig = cfg;
@@ -39,12 +40,43 @@ async function mergeOverride(override: unknown): Promise<Record<string, unknown>
     },
   });
 
-  await provider.synthesizeForTelephony("hello");
+  await provider.synthesizeForTelephony("hello", "CA-1");
   return requireMergedTtsConfig(mergedConfig);
 }
 
 afterEach(() => {
   delete (Object.prototype as Record<string, unknown>).polluted;
+});
+
+describe("createTelephonyTtsProvider and the call's account pool", () => {
+  it.each([["reception"], [undefined]])("speaks from the pool the call was settled on (%s)", async (poolId) => {
+    let turn: unknown;
+    const provider = createTelephonyTtsProvider({
+      coreConfig: createCoreConfig(),
+      poolOfCall: async (providerCallId) => (providerCallId === "CA-1" ? poolId : "another-call"),
+      runtime: {
+        textToSpeechTelephony: async ({ turnContext }) => {
+          turn = turnContext;
+          return { success: true, audioBuffer: Buffer.alloc(2), sampleRate: 8000 };
+        },
+      },
+    });
+    await provider.synthesizeForTelephony("hello", "CA-1");
+    expect(turn).toEqual({ outside: true, unattended: false, poolId: poolId ?? "default" });
+  });
+
+  it("says nothing on any account when the call's pool can't be told", async () => {
+    const textToSpeechTelephony = vi.fn();
+    const provider = createTelephonyTtsProvider({
+      coreConfig: createCoreConfig(),
+      poolOfCall: async () => {
+        throw new Error("not read");
+      },
+      runtime: { textToSpeechTelephony },
+    });
+    await expect(provider.synthesizeForTelephony("hello", "CA-1")).rejects.toThrow("not read");
+    expect(textToSpeechTelephony).not.toHaveBeenCalled();
+  });
 });
 
 describe("createTelephonyTtsProvider deepMerge hardening", () => {

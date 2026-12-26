@@ -37,16 +37,16 @@ export function emitComposerQueueChanged(snapshot: QueueSnapshot): void {
 }
 
 function errorHeldSignature(snapshot: QueueSnapshot): string | null {
-  if (!snapshot.paused || snapshot.pauseReason !== "error") {
-    return null;
-  }
-  const failed = snapshot.items.find(
-    (item) => typeof item.deliveryIssue === "string" && item.deliveryIssue.trim().length > 0,
-  );
+  // The whole queue is held, or one message that failed while the rest goes on.
+  const items =
+    snapshot.paused && snapshot.pauseReason === "error"
+      ? snapshot.items
+      : snapshot.items.filter((item) => item.state === "failed");
+  const failed = items.find((item) => typeof item.deliveryIssue === "string" && item.deliveryIssue.trim().length > 0);
   if (!failed) {
     return null;
   }
-  return `${snapshot.items.length}:${failed.idempotencyKey}:${failed.deliveryIssue}`;
+  return `${items.length}:${failed.idempotencyKey}:${failed.deliveryIssue}`;
 }
 
 export function wireComposerQueueEvents(params: {

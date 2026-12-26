@@ -612,7 +612,8 @@ export type FinishChecklistKind =
   | "installedTools"
   | "restartForPlugins"
   | "reindexing"
-  | "customDomain";
+  | "customDomain"
+  | "chooseAccountPools";
 
 /** One line of the Finish setting up checklist. */
 export interface FinishChecklistItem {
@@ -1203,6 +1204,25 @@ export interface ImportPartStatus {
   state: "waiting" | "receiving" | "received" | "verified" | "consumed" | "failed";
 }
 
+/** A project that was already here when chosen items were imported into it. Its account pools were left as they are. */
+export interface ImportExistingProject {
+  /** The project's id here. */
+  projectId: string;
+  /** Its name here. */
+  name: string;
+  /** Its default Workspace: its own (`kept`), one this import set because it had none it could use (`set`), or still none. */
+  defaultWorkspace: "kept" | "set" | "none";
+  /** With `set`: that Workspace's name here. It came with the backup or was already here. */
+  defaultWorkspaceName?: string;
+}
+
+/**
+ * What a full restore that stopped left on an instance that can't take a full restore any more: `items` when nothing
+ * but the items came across, `most` when only some of the steps after the restart failed, `unknown` when it was cut
+ * short, could not be undone whole, or its outcome was not recorded.
+ */
+export type StoppedRestoreLeft = "items" | "most" | "unknown";
+
 /** `backup.import.status` response, changed: progress, parts, preview, hold and checklist. */
 export interface ImportStatusResponse {
   /** Import id. */
@@ -1231,6 +1251,12 @@ export interface ImportStatusResponse {
   unlockedBefore?: boolean;
   /** For a pull: the old instance's host, with its port when not the default (`new URL(origin).host` of the pasted code's origin, kept on the pull's row), which the code proves. Absent for an upload. The Restore tab shows this for a pull, never the summary's self-reported `sourceInstanceLabel`. */
   sourceHost?: string;
+  /** Once chosen items are imported: the projects already here that they went into, for the result screen. Absent for a full restore and when there are none. */
+  existingProjects?: ImportExistingProject[];
+  /** Set only while both are certain: this full restore began and stopped, and the fresh check refuses another one here. */
+  stoppedRestoreLeft?: StoppedRestoreLeft;
+  /** Set when an agent started this full restore, it stopped, and `stoppedRestoreLeft` is absent: that chat can try again, while the page's stricter fresh check counts the chat itself. */
+  tryAgainInChat?: true;
 }
 
 /** What an import waits for from the operator, as `backup.import.status` reports it. */
@@ -1305,6 +1331,46 @@ export interface ImportPlanRequest {
   resolution: ImportResolutionV7;
 }
 
+/** The pools a project that chosen items create will be set to, by their names here. */
+export interface ImportCreatedProjectPools {
+  /** The project's id in the backup. */
+  sourceProjectId: string;
+  /** The name it will have here. */
+  name: string;
+  /** This Arc's pool its chats use unless their agent or they themselves have another; null when that pool is not on this Arc. */
+  mainPool: string | null;
+  /** The other pools it allows that are on this Arc. */
+  alsoAllows: string[];
+  /** True when it also allows a pool that is not on this Arc. */
+  alsoAllowsMissing: boolean;
+}
+
+/** Chats that go to Default Project because their project will not exist here. */
+export interface ImportDefaultProjectChats {
+  /** Their project's id in the backup; null for those whose project the backup does not name. */
+  sourceProjectId: string | null;
+  /** Its name in the backup. */
+  name: string | null;
+  /** How many chats. */
+  chats: number;
+}
+
+/** What importing chosen items does to who pays, said before it runs. */
+export interface ImportAccountPools {
+  /** False while this Arc's pools cannot be read; `createdProjects` is then empty. */
+  poolsReadable: boolean;
+  /** Created projects with something to say about their pools. */
+  createdProjects: ImportCreatedProjectPools[];
+  /** Created projects, by the name they will have here, whose allowed pools could not be read when they were backed up: until somebody chooses again, only a pool a person picked for a single chat pays. */
+  unreadableProjects: string[];
+  /** Chats that go to Default Project. */
+  defaultProjectChats: ImportDefaultProjectChats[];
+  /** True when this Arc has a project besides Default Project to match those chats' projects to. */
+  canMatchProjects: boolean;
+  /** True when at least one chat is added: an account or pool of its own may not come with it. */
+  addsChats: boolean;
+}
+
 /** `backup.import.plan` response: the digest apply must present, and the counts to show. */
 export interface ImportPlanResponse {
   /** Digest of the server-held plan. */
@@ -1322,8 +1388,12 @@ export interface ImportPlanResponse {
   warnings: ImportWarning[];
   /** Source ids of the projects the apply creates here: every project an item the plan brings or keeps belongs to, when none with its target id exists yet. */
   createdProjects: string[];
+  /** What it does to who pays; absent when it changes nothing about that, and for a full restore. */
+  accountPools?: ImportAccountPools;
   /** Chats left out by `exceptChatKinds` (including their child chats), counted by kind; absent when none were left out. */
   excludedChatKinds?: Partial<Record<ImportChatKind, number>>;
+  /** Present for a version 1 backup, which is imported whole and without a plan, so `counts` counts nothing. */
+  wholeBackup?: true;
 }
 
 /** `backup.import.apply` request, changed: the plan digest, the password check, and background apply. */
@@ -1877,6 +1947,8 @@ export interface BackupStatusToolOutput {
     error: string | null;
     /** What the import waits for from the operator, typed (`ImportStatusResponse.errorCode`); null when nothing. */
     errorCode: ImportStatusErrorCode | null;
+    /** What a stopped full restore left here, while this instance refuses another one (`ImportStatusResponse.stoppedRestoreLeft`); null otherwise. */
+    stoppedRestoreLeft: StoppedRestoreLeft | null;
     /** Items the backup lists that the restore leaves out, each with why: one page (pass `unrestorableCursor` with the `importId` for the next) and how many in all. */
     unrestorable: Page<PreviewItemProblem>;
     /** Chats in this previewed backup counted by kind (`cron`, `helper`, `user`), or null before preview. */

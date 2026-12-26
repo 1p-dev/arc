@@ -14,12 +14,14 @@
  */
 
 import type { AccountKind } from "../../canon/account-kind.js";
+import { authProfileDeclinedPlan, authProfileOnPlan } from "../../canon/account-plan.js";
 import {
   type AccountPlace,
   type AccountRoutability,
   type AccountYes,
   type NewAccountPlacement,
   type NotRoutableReason,
+  lastStepIsOpen,
   placementsForNewAccount,
   placeOfUnstoredKind,
   placeWithOperatorYes,
@@ -36,21 +38,35 @@ import {
 import { isFixtureProvider } from "../../canon/fixture-providers.js";
 import { isMachineSignInProvider } from "../../canon/machine-sign-in.js";
 import { type DecidingLevel, resolveRowRoutability } from "../../canon/model-routability.js";
+import { findOwnerBillingModelEntry } from "../../canon/owner-billing.js";
+import { isPlayerOnePlanAccount, isPlayerOneTrialAccount } from "../../canon/player-one-plans.js";
 import { isVoiceOnlyProvider } from "../../canon/player-one-voice.js";
+import { providerConsumerLabel } from "../../canon/provider-account-subject.js";
 import { accountUseOf, isLiveDiscoveredChatProvider } from "../../canon/routing-kinds.js";
-import { curatedAutoModelRows, curatedProviderBillingFacts } from "../../catalog/curated-models.js";
+import {
+  curatedAutoModelRows,
+  curatedProviderAccount,
+  curatedProviderBillingFacts,
+  curatedProviderIds,
+} from "../../catalog/curated-models.js";
 import { kindsServedByAccount } from "../../catalog/provider-offers.js";
 import { accountKindForCredential } from "../account-plan-predicate.js";
 import { isNonSecretApiKeyMarker } from "../model-auth-markers.js";
-import { normalizeProviderIdForAuth } from "../provider-id.js";
+import { runsOnOllamaCloud } from "../ollama-defaults.js";
+import { normalizeProviderId, normalizeProviderIdForAuth } from "../provider-id.js";
 import { describeConnectionUnavailable } from "../providers/provider-access-message.js";
 import { isRouterParentProvider } from "../providers/router-parent.js";
-import { type TurnContextInput, effectiveTurnUseContext } from "../turn-use-scope.js";
+import { type TurnContextInput, refusalMayNameAccounts } from "../turn-use-scope.js";
 import { accountUseRefusal, accountUseSubject, isRouterConnectionAccount } from "./account-use-refusal.js";
 import { writeYesInStore, yesRecord, type YesSource } from "./account-yes.js";
 import { evaluateStoredCredentialEligibility, isManagedInfrastructureCredential } from "./credential-state.js";
-import { isCredentialExtensionInstalled } from "./extension-ready.js";
-import { accountOwnerBillingSetting, resolveStoredProfileOwnerBilling } from "./owner-billing-read.js";
+import { mayCredentialExtensionServe } from "./extension-ready.js";
+import {
+  accountOwnerBillingSetting,
+  modelYesOf,
+  resolveStoredProfileOwnerBilling,
+  supportsOwnerBillingProvider,
+} from "./owner-billing-read.js";
 import type { AuthProfileStore } from "./types.js";
 import {
   isProfileDisabledUpstream,
@@ -68,20 +84,33 @@ import {
  * decided: the canon answers for it (`placeOfUnstoredKind`), held while it bills.
  * Once the instance keeps the operator's yes (`accountYesSince`), a use that bills
  * is automatic only with one recorded (canon `placeWithOperatorYes`).
+ *
+ * `provider` is the one the model runs on. A coding plan and the vendor's ordinary models can share one key, stored under
+ * either name (`normalizeProviderIdForAuth`): a yes given to the plan covers the plan's models only, and with no yes the
+ * use waits when either of them bills. A caller that asks about a model must name its provider: left out, the key is
+ * judged as the provider it is stored under bills.
+ *
+ * A model that bills on an account that otherwise adds nothing to a bill (set to Pay per use there, or one a local Ollama
+ * passes on to Ollama Cloud) has a yes of its own ({@link modelBillsApart}): with it the model follows its account,
+ * without it the model waits.
  */
 export function readAccountPlace(
   store: AuthProfileStore,
   profileId: string,
   kind: RoutableKind,
   modelId?: string,
+  provider?: string,
 ): AccountPlace | undefined {
   // A call's lists are read under the account's Live calls use (canon `accountUseOf`).
   const use = accountUseOf(kind);
-  const beforeYes = placeBeforeYes(store, profileId, use, modelId);
+  const allowed = modelBillsApart(store, profileId, modelId, provider) && modelYesOf(store, profileId, modelId, use);
+  const judged = allowed ? undefined : modelId;
+  const beforeYes = placeBeforeYes(store, profileId, use, judged);
+  const yes = readAccountYes(store, profileId, use);
   return placeWithOperatorYes({
     place: beforeYes,
     yesKept: store.accountYesSince !== undefined,
-    yes: readAccountYes(store, profileId, use),
+    yes,
     // D-1130 + Astra review conservative ruling:
     // - For unplaced uses (including unplaced chat and gained non-chat kinds),
     //   take the MORE conservative of base credential billing and effective
@@ -92,9 +121,52 @@ export function readAccountPlace(
     //   clear their billing hold unless authoritative `paidExtra` is on).
     canBill: () =>
       beforeYes === undefined
-        ? storedProfileConservativeCanBill(store, profileId, modelId)
-        : storedProfileCanBill(store, profileId, modelId),
+        ? storedProfileConservativeCanBill(store, profileId, judged) ||
+          storedProfileCanBill(store, profileId, judged, provider)
+        : yes
+          ? storedProfileCanBill(store, profileId, judged, provider)
+          : storedProfileCanBillEitherWay(store, profileId, judged, provider),
   });
+}
+
+/** Whether this model can bill on an account that otherwise adds nothing to a bill: the yes for it is the model's own. */
+export function modelBillsApart(
+  store: AuthProfileStore,
+  profileId: string,
+  modelId: string | undefined,
+  provider?: string,
+): boolean {
+  return (
+    modelId !== undefined &&
+    store.profiles?.[profileId] !== undefined &&
+    supportsOwnerBillingProvider(store.profiles[profileId].provider, store.profiles[profileId]) &&
+    storedProfileCanBill(store, profileId, modelId, provider) &&
+    !storedProfileCanBillEitherWay(store, profileId, undefined, provider)
+  );
+}
+
+/**
+ * Whether such a model still waits for the operator's yes for a use. Where nobody set the model's billing, a yes to the
+ * account's use that was given to uses that bill covers it.
+ */
+export function modelWaitsForYes(
+  store: AuthProfileStore,
+  profileId: string,
+  kind: RoutableKind,
+  modelId: string | undefined,
+  provider?: string,
+): boolean {
+  if (!modelBillsApart(store, profileId, modelId, provider) || modelYesOf(store, profileId, modelId, kind)) {
+    return false;
+  }
+  const yes = readAccountYes(store, profileId, kind);
+  const setForModel = findOwnerBillingModelEntry(accountOwnerBillingSetting(store, profileId), modelId) !== undefined;
+  return setForModel || !yes || !phraseCanBill(yes.phrase);
+}
+
+/** The operator has a router's plain connection on. Whether it serves anything: `routing/plain-connection-serves.ts`. */
+export function isPlainConnectionOn(store: AuthProfileStore, connectionProfileId: string): boolean {
+  return store.accountPlace?.[connectionProfileId] === "routable";
 }
 
 /** The operator's yes recorded for an account's use, if any (canon `AccountYes`); a call's lists read Live calls'. */
@@ -103,7 +175,7 @@ export function readAccountYes(store: AuthProfileStore, profileId: string, kind:
 }
 
 /** Whether one stored account can bill from its credential and catalogue alone (ignoring ownerBilling). */
-function storedProfileBaseCanBill(store: AuthProfileStore, profileId: string): boolean {
+function storedProfileBaseCanBill(store: AuthProfileStore, profileId: string, modelId?: string): boolean {
   const entry = store.profiles?.[profileId];
   if (!entry) {
     return true;
@@ -111,7 +183,7 @@ function storedProfileBaseCanBill(store: AuthProfileStore, profileId: string): b
   return phraseCanBill(
     billingPhraseOfRow({
       accountKind: accountKindForCredential(entry.provider, entry),
-      keyless: isKeylessStoredProfile(store, profileId),
+      keyless: isKeylessStoredProfile(store, profileId, modelId),
       chargedApart: credentialDrawsPaidExtra(entry),
     }),
   );
@@ -124,7 +196,7 @@ function storedProfileBaseCanBill(store: AuthProfileStore, profileId: string): b
  * still holds unplaced/gained uses behind operator consent.
  */
 function storedProfileConservativeCanBill(store: AuthProfileStore, profileId: string, modelId?: string): boolean {
-  return storedProfileBaseCanBill(store, profileId) || storedProfileCanBill(store, profileId, modelId);
+  return storedProfileBaseCanBill(store, profileId, modelId) || storedProfileCanBill(store, profileId, modelId);
 }
 
 /** The place the stored entries give, before the operator's yes is asked: the stored place, or the gained-kind answer. */
@@ -134,11 +206,12 @@ function placeBeforeYes(
   kind: RoutableKind,
   modelId?: string,
 ): AccountPlace | undefined {
+  const unstored = everyUseWaits(store, profileId) ? "not_routable" : undefined;
   if (kind === "chat") {
-    return store.accountPlace?.[profileId];
+    return store.accountPlace?.[profileId] ?? unstored;
   }
   const record = store.accountKindPlaces?.[profileId];
-  const stored = record?.places?.[kind];
+  const stored = record?.places?.[kind] ?? unstored;
   if (stored !== undefined || !record) {
     return stored;
   }
@@ -164,6 +237,77 @@ export function storedAccountPlace(
 /** Whether the last step of adding this account is still open: its uses that can bill are held off. */
 export function isPlaceStepOpen(store: AuthProfileStore, profileId: string): boolean {
   return store.accountKindPlaces?.[profileId]?.stepOpenAt !== undefined;
+}
+
+/** Whether every use of this account waits for the operator's answer in the open step, one that cannot bill included. */
+export function everyUseWaits(store: AuthProfileStore, profileId: string): boolean {
+  return isPlaceStepOpen(store, profileId) && store.accountKindPlaces?.[profileId]?.everyUseWaits === true;
+}
+
+/** Whether coding harnesses leave this account alone while Chat on it is off (`AccountKindPlaces.harnessesWaitForChat`). */
+export function harnessesWaitForChat(store: AuthProfileStore, profileId: string): boolean {
+  return (
+    store.accountKindPlaces?.[profileId]?.harnessesWaitForChat === true &&
+    readAccountPlace(store, profileId, "chat") === "not_routable"
+  );
+}
+
+/**
+ * Whether the operator has still to say if this account is on a plan: an agent connected it, on a provider whose
+ * accounts are on one unless declined, and every use of it waits for that answer.
+ */
+export function planQuestionOpen(authStore: AuthProfileStore, profileId: string): boolean {
+  const credential = authStore.profiles?.[profileId]; // secret-scan-ok -- typed runtime value, not a literal secret
+  return (
+    credential !== undefined &&
+    everyUseWaits(authStore, profileId) &&
+    curatedProviderAccount(credential.provider)?.planUnlessDeclined === true &&
+    !authProfileOnPlan(credential) &&
+    !authProfileDeclinedPlan(credential)
+  );
+}
+
+/**
+ * What is saved about this account being on a plan, for a key whose provider asks the operator: an account never
+ * answered reads as it counts (`planUnlessDeclined`: on one). Undefined where nobody is asked, and while the question
+ * is still open ({@link planQuestionOpen}).
+ */
+export function savedPlanAnswer(authStore: AuthProfileStore, profileId: string): boolean | undefined {
+  const credential = authStore.profiles?.[profileId]; // secret-scan-ok -- typed runtime value, not a literal secret
+  if (
+    credential?.type !== "api_key" ||
+    isVirtualAccountCredential(credential) ||
+    isPlayerOnePlanAccount(profileId) ||
+    planQuestionOpen(authStore, profileId)
+  ) {
+    return undefined;
+  }
+  const account = curatedProviderAccount(credential.provider);
+  if (account?.planUnlessDeclined === true) {
+    return !authProfileDeclinedPlan(credential);
+  }
+  return account?.accountPlan === true ? authProfileOnPlan(credential) : undefined;
+}
+
+/**
+ * The plan accounts that would cover each use of this account if it were not on a plan itself, by kind. The free trial
+ * is no cover for chat: it gives way to the person's own account.
+ */
+export function planAccountsCovering(
+  store: AuthProfileStore,
+  profileId: string,
+  now?: number,
+): Partial<Record<RoutableKind, string[]>> {
+  const coverage = planCoverage({ store, excludeProfileId: profileId, now });
+  const routerParents = routerParentProfileIds(store.profiles ?? {});
+  return Object.fromEntries(
+    servedKindsOfStoredProfile(store, profileId).flatMap((kind) => {
+      const ids = (coverage.get(kind) ?? []).filter(
+        (id) => !routerParents.has(id) && !(kind === "chat" && isPlayerOneTrialAccount(id)),
+      );
+      return ids.length > 0 ? [[kind, ids]] : [];
+    }),
+  );
 }
 
 /** The kinds a stored account serves: a key every kind its provider offers, a sign-in the kinds a plan runs. */
@@ -212,16 +356,28 @@ export function profileIdsOfProvider(store: AuthProfileStore, provider: string):
     .map(([profileId]) => profileId);
 }
 
-/** The kind of one stored account ("api", "subscription" or "included"), or undefined when the rule has no answer. */
+/**
+ * The kind of one stored account ("api", "subscription" or "included"), or undefined when the rule has no answer. For a
+ * model of `provider`, when that provider runs on this account's key (a coding plan on the vendor's ordinary key).
+ */
 export function accountKindOfStoredProfile(
   store: AuthProfileStore,
   profileId: string,
   modelId?: string,
+  provider?: string,
 ): AccountKind | undefined {
   const credential = store.profiles?.[profileId]; // secret-scan-ok -- typed runtime value, not a literal secret
-  return credential
-    ? accountKindForCredential(credential.provider, credential, accountOwnerBillingSetting(store, profileId), modelId)
-    : undefined;
+  if (!credential) {
+    return undefined;
+  }
+  const sharesKey =
+    provider !== undefined && normalizeProviderIdForAuth(provider) === normalizeProviderIdForAuth(credential.provider);
+  return accountKindForCredential(
+    sharesKey ? normalizeProviderId(provider) : credential.provider,
+    credential,
+    accountOwnerBillingSetting(store, profileId),
+    modelId,
+  );
 }
 
 /**
@@ -252,7 +408,7 @@ function servingProfileIds(store: AuthProfileStore, provider: string, now: numbe
       return false;
     }
     const credential = store.profiles[profileId]; // secret-scan-ok -- typed runtime value, not a literal secret
-    if (!isCredentialExtensionInstalled(credential)) {
+    if (!mayCredentialExtensionServe(credential)) {
       return false;
     }
     const eligibility = evaluateStoredCredentialEligibility({ credential, now });
@@ -278,7 +434,7 @@ export function resolveProviderAccountRoutability(params: {
       profileId,
       resolveAccountRoutability({
         kind: params.kind,
-        place: readAccountPlace(params.store, profileId, params.kind, params.modelId),
+        place: readAccountPlace(params.store, profileId, params.kind, params.modelId, params.provider),
       }),
     );
   }
@@ -343,6 +499,8 @@ export function partitionRoutableProfiles(params: {
   /** The order to filter, as `resolveAuthProfileOrder` built it. */
   order: readonly string[];
   named?: readonly string[];
+  /** The account named for the call is switched off (`named-account-off.ts`): no kept-out account serves in its place. */
+  namedOff?: boolean;
   use?: AccountUse;
   /** The provider's usable accounts the order leaves out, in the order to try them. Absent: none is considered. */
   outside?: readonly string[];
@@ -381,12 +539,12 @@ export function partitionRoutableProfiles(params: {
       const cred = params.store.profiles?.[profileId];
       if (
         cred &&
-        isCredentialExtensionInstalled(cred) &&
+        mayCredentialExtensionServe(cred) &&
         evaluateStoredCredentialEligibility({ credential: cred, now: params.now }).eligible
       ) {
         verdict = resolveAccountRoutability({
           kind: params.kind,
-          place: readAccountPlace(params.store, profileId, params.kind, params.modelId),
+          place: readAccountPlace(params.store, profileId, params.kind, params.modelId, params.provider),
         });
       }
     }
@@ -426,9 +584,14 @@ export function partitionRoutableProfiles(params: {
   if (onlyWhenPicked) {
     return { routable: [], keptOut, refused: true, onlyWhenPicked };
   }
+  if (params.namedOff) {
+    return { routable: [], keptOut };
+  }
   if (params.use === "allowed") {
     // A row the operator allowed, chosen by itself: only a kept-out account that cannot bill may serve it.
-    const free = order.filter((profileId) => !storedProfileCanBill(params.store, profileId, params.modelId));
+    const free = order.filter(
+      (profileId) => !storedProfileCanBillEitherWay(params.store, profileId, params.modelId, params.provider),
+    );
     return free.length > 0 ? { routable: free, keptOut } : { routable: [], keptOut, refused: true };
   }
   return { routable: [...order], keptOut: [] };
@@ -454,7 +617,7 @@ export function placedAccountsForKind(params: {
     }
     return resolveAccountRoutability({
       kind: params.kind,
-      place: readAccountPlace(params.store, profileId, params.kind, params.modelId),
+      place: readAccountPlace(params.store, profileId, params.kind, params.modelId, params.provider),
     }).routable;
   });
 }
@@ -497,7 +660,7 @@ export function onlyWhenPickedRefusal(params: {
     (profileId) =>
       resolveAccountRoutability({
         kind: params.kind,
-        place: readAccountPlace(params.store, profileId, params.kind, params.modelId),
+        place: readAccountPlace(params.store, profileId, params.kind, params.modelId, params.provider),
       }).routable === false,
   );
   if (keptOut.length === 0) {
@@ -540,9 +703,9 @@ export function onlyWhenPickedMessage(
   turn?: TurnContextInput,
 ): string {
   // Worded for whoever reads it (T-1207 Done Gate), the turn joined with the run's scope as the doors judge it: an
-  // outsider's turn, or an unknown one, is told the reason only, never the operator's account labels, the picker or the
-  // Used for panel, which only the operator can use.
-  if (effectiveTurnUseContext(turn).outside) {
+  // outsider's turn, an unknown one, or a sandboxed session is told the reason only, never the operator's account
+  // labels, the picker or the Used for panel, which only the operator can use.
+  if (!refusalMayNameAccounts(turn)) {
     return refusal.kind === "chat" ? ONLY_WHEN_PICKED_FOR_OUTSIDER_CHAT : ONLY_WHEN_PICKED_FOR_OUTSIDER;
   }
   const placedId = (refusal.namedPlaced ?? refusal.placed)[0];
@@ -565,10 +728,10 @@ export function onlyWhenPickedMessage(
   const otherName = accountUseSubject(store, keptOutId);
   const prefix = why ? `${why} ` : "";
   // Labels only, never a profile id (an id can hold an email), and no ready-made pick: a pay-per-use account is the
-  // operator's own choice (D-1206, 7 Dec 00:14).
+  // operator's own choice (D-1206, 7 Dec 00:14). The model picker chooses a model, never an account, so it isn't named.
   return (
     `${prefix}${otherName} is used for ${kind} only when you pick it, so Arc won't fall back to it.` +
-    ` To use it, pick ${otherName} in the model picker, or switch ${kind === "chat" ? "Chat" : "it"} on in its Used for panel under Admin → Accounts.`
+    ` To let Arc use it, switch ${kind === "chat" ? "Chat" : "it"} on in its Used for panel under Admin → Accounts & Pools.`
   );
 }
 
@@ -587,16 +750,20 @@ export type ProviderRoutability =
       notUsedInArc?: true;
     };
 
-/** How one stored account (or one model on it) bills: explicit owner billing first, else its kind's phrase. */
+/**
+ * How one stored account (or one model on it) bills: explicit owner billing first, else its kind's phrase. `provider`
+ * is the one the model runs on, when that is not the account's own ({@link accountKindOfStoredProfile}).
+ */
 export function billingPhraseOfStoredProfile(
   store: AuthProfileStore,
   profileId: string,
   modelId?: string,
+  provider?: string,
 ): BillingPhrase {
   const resolvedOwner = resolveStoredProfileOwnerBilling(store, profileId, modelId);
   return billingPhraseOfRow({
-    accountKind: accountKindOfStoredProfile(store, profileId, modelId),
-    keyless: isKeylessStoredProfile(store, profileId),
+    accountKind: accountKindOfStoredProfile(store, profileId, modelId, provider),
+    keyless: isKeylessStoredProfile(store, profileId, modelId),
     // A plan account whose provider said usage past the plan bills (canon `PAID_EXTRA_METADATA_KEY`).
     chargedApart: credentialDrawsPaidExtra(store.profiles?.[profileId]),
     ...(resolvedOwner.mode !== "not_set" ? { ownerBilling: resolvedOwner.mode } : {}),
@@ -611,15 +778,42 @@ export function needsOkAccountOf(
   store: AuthProfileStore,
   answer: ProviderRoutability,
   modelId?: string,
+  provider?: string,
 ): string | undefined {
   return answer.routable
     ? undefined
-    : answer.keptOut.find((profileId) => storedProfileCanBill(store, profileId, modelId));
+    : answer.keptOut.find((profileId) => storedProfileCanBillEitherWay(store, profileId, modelId, provider));
 }
 
 /** Whether one stored account (or model on it) can add to a bill. Unknown accounts fail closed as able to bill. */
-export function storedProfileCanBill(store: AuthProfileStore, profileId: string, modelId?: string): boolean {
-  return store.profiles?.[profileId] ? phraseCanBill(billingPhraseOfStoredProfile(store, profileId, modelId)) : true;
+export function storedProfileCanBill(
+  store: AuthProfileStore,
+  profileId: string,
+  modelId?: string,
+  provider?: string,
+): boolean {
+  return store.profiles?.[profileId]
+    ? phraseCanBill(billingPhraseOfStoredProfile(store, profileId, modelId, provider))
+    : true;
+}
+
+/**
+ * Whether a use with no yes behind it can bill: as the provider the key is stored under, or as the one the model runs
+ * on. For an account that is kept out, so that allowing a plan's model never lifts a key that is switched off, and a
+ * plan's key never serves the vendor's per-use models unasked. An account whose every use waits for the operator counts
+ * as one that can, so allowing a model never lifts it either.
+ */
+export function storedProfileCanBillEitherWay(
+  store: AuthProfileStore,
+  profileId: string,
+  modelId?: string,
+  provider?: string,
+): boolean {
+  return (
+    everyUseWaits(store, profileId) ||
+    storedProfileCanBill(store, profileId, modelId) ||
+    storedProfileCanBill(store, profileId, modelId, provider)
+  );
 }
 
 /**
@@ -634,6 +828,8 @@ export function providerRoutability(params: {
   provider: string;
   kind: RoutableKind;
   modelId?: string;
+  /** The accounts of the pool the chat pays from: no other account has a say. Absent: every account of the provider. */
+  poolAccounts?: ReadonlySet<string>;
   now?: number;
 }): ProviderRoutability {
   // A fixture provider has no account to judge and is never used by itself (canon/fixture-providers.ts). It bills
@@ -642,6 +838,13 @@ export function providerRoutability(params: {
     return { routable: false, reason: "placed_not_routable", keptOut: [], canBill: false };
   }
   const verdicts = resolveProviderAccountRoutability(params);
+  if (params.poolAccounts) {
+    for (const profileId of verdicts.keys()) {
+      if (!params.poolAccounts.has(profileId)) {
+        verdicts.delete(profileId);
+      }
+    }
+  }
   // An account serves a call's own lists as its Live calls use (canon `accountUseOf`).
   const use = accountUseOf(params.kind);
   let droppedRouterConnection = false;
@@ -716,9 +919,31 @@ export function providerRoutability(params: {
       return { routable: true };
     }
     keptOut.push(profileId);
-    canBill ||= storedProfileCanBill(params.store, profileId, params.modelId);
+    canBill ||= storedProfileCanBillEitherWay(params.store, profileId, params.modelId, params.provider);
   }
   return { routable: false, reason: "placed_not_routable", keptOut, canBill };
+}
+
+/**
+ * The vendor's per-use provider whose models of `kind` run on a key stored as its coding plan's (`volcengine` on a
+ * `volcengine-plan` key), or undefined for any other account. The key's own billing says nothing of those models.
+ */
+export function perUseProviderOnPlanKey(
+  store: AuthProfileStore,
+  profileId: string,
+  kind: RoutableKind,
+): string | undefined {
+  const own = store.profiles?.[profileId]?.provider;
+  if (!own) {
+    return undefined;
+  }
+  const vendor = normalizeProviderIdForAuth(own);
+  return vendor !== normalizeProviderId(own) &&
+    !storedProfileCanBill(store, profileId) &&
+    storedProfileCanBill(store, profileId, undefined, vendor) &&
+    kindsServedByAccount({ provider: vendor, signIn: false }).includes(accountUseOf(kind))
+    ? vendor
+    : undefined;
 }
 
 /**
@@ -836,12 +1061,36 @@ export function gainedBillingKinds(
   });
 }
 
-/** Whether a stored API key is a local endpoint's stand-in: it bills nothing. */
-export function isKeylessStoredProfile(store: AuthProfileStore, profileId: string): boolean {
+/**
+ * Whether a stored API key is a local endpoint's stand-in: it bills nothing. Asked about a model, it is false for one the
+ * endpoint passes on to Ollama Cloud, which bills whatever the key here says.
+ */
+export function isKeylessStoredProfile(store: AuthProfileStore, profileId: string, modelId?: string): boolean {
+  if (runsOnOllamaCloud(modelId)) {
+    return false;
+  }
   const credential = store.profiles?.[profileId]; // secret-scan-ok -- typed runtime value, not a literal secret
   return (
     credential?.type === "api_key" && typeof credential.key === "string" && isNonSecretApiKeyMarker(credential.key)
   );
+}
+
+/**
+ * The kinds a plan covers for an account being added. The free trial gives way to the person's own account, so it does
+ * not count for chat where the last step of adding asks them (`asks`): chat is proposed on there, and held until they
+ * confirm it. An add with no such step counts the trial, so it never makes a key that bills automatic by itself.
+ */
+function planCoveredKindsForNewAccount(params: {
+  store: AuthProfileStore;
+  profileId: string;
+  asks: boolean;
+  now?: number;
+}): Set<RoutableKind> {
+  const coverage = planCoverage({ store: params.store, excludeProfileId: params.profileId, now: params.now });
+  if (params.asks && coverage.get("chat")?.every((profileId) => isPlayerOneTrialAccount(profileId))) {
+    coverage.delete("chat");
+  }
+  return new Set(coverage.keys());
 }
 
 /**
@@ -866,7 +1115,12 @@ export function newAccountPlacements(params: {
     keyless: isKeylessStoredProfile(params.store, params.profileId),
     chargedApart: credentialDrawsPaidExtra(credential),
     servedKinds: servedKindsOfStoredProfile(params.store, params.profileId),
-    planCoveredKinds: planCoveredKinds({ store: params.store, excludeProfileId: params.profileId, now: params.now }),
+    planCoveredKinds: planCoveredKindsForNewAccount({
+      store: params.store,
+      profileId: params.profileId,
+      asks: params.holdBillingUses === true,
+      now: params.now,
+    }),
     holdBillingUses: params.holdBillingUses === true,
   });
 }
@@ -880,11 +1134,14 @@ export function newAccountPlacements(params: {
  * connect for the operator's own connection, the command line's and the setup
  * flows' adds. Any other add (a plugin through the SDK, the managed platform
  * key) records none, so a use of it that bills waits for the operator's OK.
+ * With `holdEveryUse` every use waits for the operator's answer in the last
+ * step, one that cannot bill included: how the account bills is theirs to say.
  */
 export function writeNewAccountPlacements(params: {
   store: AuthProfileStore;
   profileId: string;
   holdBillingUses?: boolean;
+  holdEveryUse?: boolean;
   /** The add is the operator's own: the uses it switches on carry their yes. */
   yes?: YesSource;
   now?: number;
@@ -897,21 +1154,31 @@ export function writeNewAccountPlacements(params: {
   const places: Partial<Record<Exclude<RoutableKind, "chat">, AccountPlace>> = {};
   let chatPlace: AccountPlace = "routable";
   for (const placement of placements) {
+    const place = params.holdEveryUse ? "not_routable" : placement.place;
     if (placement.kind === "chat") {
-      chatPlace = placement.place;
+      chatPlace = place;
     } else {
-      places[placement.kind] = placement.place;
+      places[placement.kind] = place;
     }
   }
+  const stepOpen =
+    params.holdEveryUse === true ||
+    lastStepIsOpen({
+      placements,
+      holdBillingUses: params.holdBillingUses === true,
+      routerConnection: isRouterConnectionProfile(store, profileId),
+    });
   store.accountPlace = { ...store.accountPlace, [profileId]: chatPlace };
   store.accountKindPlaces = {
     ...store.accountKindPlaces,
     [profileId]: {
       places,
-      ...(placements.some((placement) => placement.held) ? { stepOpenAt: params.now ?? Date.now() } : {}),
+      ...(stepOpen ? { stepOpenAt: params.now ?? Date.now() } : {}),
+      ...(params.holdEveryUse ? { everyUseWaits: true as const } : {}),
+      settledAt: params.now ?? Date.now(),
     },
   };
-  if (params.yes) {
+  if (params.yes && !params.holdEveryUse) {
     const source = { ...params.yes, now: params.yes.now ?? params.now ?? Date.now() };
     const phrase = billingPhraseOfStoredProfile(store, profileId);
     for (const placement of placements) {
@@ -940,11 +1207,13 @@ export function profileRoutabilityOfKind(params: {
   profileId: string;
   kind: RoutableKind;
   modelId?: string;
+  /** The provider the model runs on ({@link readAccountPlace}). */
+  provider?: string;
 }): ProfileKindRoutability | undefined {
   if (!params.store.profiles?.[params.profileId]) {
     return undefined;
   }
-  const place = readAccountPlace(params.store, params.profileId, params.kind, params.modelId);
+  const place = readAccountPlace(params.store, params.profileId, params.kind, params.modelId, params.provider);
   if (accountUseRefusal(params.store, params.profileId)) {
     return {
       kind: params.kind,
@@ -1002,6 +1271,8 @@ export type AccountUsedForRow = {
   proposed?: AccountPlace;
   /** The use is held off until the last step of adding confirms it. */
   held?: true;
+  /** The last step is open beside the free trial, which ends once this account is on for chat. */
+  endsTrial?: true;
   reason?: NotRoutableReason;
   /** The level of the rule that decided the row (canon `DecidingLevel`): the account's place, or nothing above it. */
   decidedBy?: Extract<DecidingLevel, "account" | "nothing">;
@@ -1015,7 +1286,38 @@ export type AccountUsedForRow = {
   coveredBy?: string[];
   /** The operator's yes to this use, when one is recorded: who, when, from where and how it billed then. */
   allowed?: AccountYes;
+  /**
+   * The plan whose models run on this key and are used automatically for the kind, while the key's other models bill
+   * per use and wait for a yes. For the page's words and switch only: `routable`, `phrase` and `canBill` stay the
+   * key's own, and every check of a yes reads those.
+   */
+  planInUse?: PlanInUse;
+  /**
+   * The key is stored as this plan's, and the vendor's per-use models on it have no yes: switching the use on asks
+   * about those apart, since the row itself cannot bill.
+   */
+  perUseAsk?: { plan: string };
 };
+
+/** A plan that runs on a key stored under the vendor's ordinary provider: its provider id and the name people see. */
+export type PlanInUse = { provider: string; label: string };
+
+/** The plan of {@link AccountUsedForRow.planInUse} for one account and kind, if one is in use. */
+function planInUseOnKey(store: AuthProfileStore, profileId: string, kind: RoutableKind): PlanInUse | undefined {
+  const own = store.profiles?.[profileId]?.provider;
+  if (!own || !readAccountYes(store, profileId, kind)) {
+    return undefined;
+  }
+  const provider = curatedProviderIds().find(
+    (id) =>
+      normalizeProviderId(id) !== normalizeProviderId(own) &&
+      normalizeProviderIdForAuth(id) === normalizeProviderIdForAuth(own) &&
+      kindsServedByAccount({ provider: id, signIn: false }).includes(kind) &&
+      !storedProfileCanBill(store, profileId, undefined, id) &&
+      readAccountPlace(store, profileId, kind, undefined, id) === "routable",
+  );
+  return provider ? { provider, label: providerConsumerLabel(provider) } : undefined;
+}
 
 /**
  * Why a use is off: the last step of adding holds it; it can bill and waits for the operator's OK (placed, or never
@@ -1043,11 +1345,16 @@ export function accountUsedFor(params: {
     return undefined;
   }
   const stepOpen = isPlaceStepOpen(store, profileId);
-  const phrase = billingPhraseOfStoredProfile(store, profileId);
-  const canBill = phraseCanBill(phrase);
+  const ownPhrase = billingPhraseOfStoredProfile(store, profileId);
   const proposals = stepOpen
-    ? new Map(newAccountPlacements({ store, profileId, now: params.now }).map((entry) => [entry.kind, entry.proposed]))
+    ? new Map(
+        newAccountPlacements({ store, profileId, holdBillingUses: true, now: params.now }).map((entry) => [
+          entry.kind,
+          entry.proposed,
+        ]),
+      )
     : undefined;
+  const endsTrial = stepOpen && Object.keys(store.profiles).some((id) => isPlayerOneTrialAccount(id));
   const coverage = planCoverage({ store, excludeProfileId: profileId, now: params.now });
   const routerParents = routerParentProfileIds(store.profiles ?? {});
   // An account off in Arc is used for nothing, automatically or not (T-1207: `used_for` said "used automatically"
@@ -1055,15 +1362,38 @@ export function accountUsedFor(params: {
   const offInArc = accountUseRefusal(store, profileId) !== undefined;
   return servedKindsOfStoredProfile(store, profileId).map((kind) => {
     const place = readAccountPlace(store, profileId, kind) ?? "routable";
+    const yes = readAccountYes(store, profileId, kind);
+    // A plan's key the person also allowed for the vendor's per-use models bills for those.
+    const phrase =
+      yes && phraseCanBill(yes.phrase) && place === "routable" && perUseProviderOnPlanKey(store, profileId, kind)
+        ? yes.phrase
+        : ownPhrase;
+    const canBill = phraseCanBill(phrase);
     const placeVerdict = resolveAccountRoutability({ kind, place });
     const verdict: AccountRoutability =
       offInArc && placeVerdict.routable ? { routable: false, reason: "placed_not_routable" } : placeVerdict;
     const proposed = proposals?.get(kind);
-    const held = stepOpen && canBill && proposed === "routable" && place === "not_routable";
+    const held =
+      stepOpen && (canBill || everyUseWaits(store, profileId)) && proposed === "routable" && place === "not_routable";
     // Off only for want of the operator's yes: nothing stored keeps it out, and it can bill.
     const needsOk =
       !verdict.routable && !held && canBill && storedAccountPlace(store, profileId, kind) !== "not_routable";
-    const allowed = readAccountYes(store, profileId, kind);
+    // A key stored as the plan's: whether the vendor's per-use models on it still wait for a yes of their own.
+    const perUse = perUseProviderOnPlanKey(store, profileId, kind);
+    const perUseWaits =
+      perUse !== undefined &&
+      !resolveAccountRoutability({ kind, place: readAccountPlace(store, profileId, kind, undefined, perUse) }).routable;
+    const ownPlan = {
+      provider: normalizeProviderId(credential.provider),
+      label: providerConsumerLabel(credential.provider),
+    };
+    const planInUse = offInArc
+      ? undefined
+      : verdict.routable
+        ? perUseWaits
+          ? ownPlan
+          : undefined
+        : planInUseOnKey(store, profileId, kind);
     // The rule's own answer for the row at the account's level: its place decides, or nothing above it does.
     const decidedBy = resolveRowRoutability({
       kind,
@@ -1099,11 +1429,14 @@ export function accountUsedFor(params: {
       canBill,
       ...(proposed ? { proposed } : {}),
       ...(held ? { held: true as const } : {}),
+      ...(endsTrial && kind === "chat" && place === "not_routable" ? { endsTrial: true as const } : {}),
       ...(placeVerdict.routable ? {} : { reason: placeVerdict.reason }),
       decidedBy,
       ...(why ? { why } : {}),
       ...(why === "plan_covers" ? { coveredBy } : {}),
-      ...(allowed ? { allowed } : {}),
+      ...(yes ? { allowed: yes } : {}),
+      ...(planInUse ? { planInUse } : {}),
+      ...(perUseWaits ? { perUseAsk: { plan: ownPlan.label } } : {}),
     };
   });
 }

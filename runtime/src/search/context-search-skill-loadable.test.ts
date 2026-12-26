@@ -68,7 +68,7 @@ function workspace(agentId: string): string {
   return join(resolvePlayerOneWorkspacesDir(), agentId);
 }
 
-async function search(agentId: string) {
+async function search(agentId: string, sessionKey?: string) {
   return await searchFts5(
     "written style",
     ALL_FTS5_TYPES,
@@ -78,7 +78,7 @@ async function search(agentId: string) {
     undefined,
     undefined,
     undefined,
-    { agentId, workspaceDir: workspace(agentId) },
+    { agentId, workspaceDir: workspace(agentId), sessionKey },
     { requesterAgentId: agentId, publicChats: false },
   );
 }
@@ -176,6 +176,22 @@ describe("full-text skill rows are the ones the caller's skills_load accepts", (
       }
     }
     expect(skillNames(await search("main"))).toEqual(["writing-style", "british-writing-style"]);
+  });
+});
+
+describe("full-text skill rows in a chat on a coding harness", () => {
+  it("leave out a skill written for Arc's own prompt, and keep another nano skill", async () => {
+    for (const name of ["nano-misc", "nano-boundaries"]) {
+      place(join(resolvePlayerOneManagedSkillsDir(), name), name);
+    }
+    stubs.querySearchIndex.mockImplementation(async (params: { q: string }) => ({
+      hits: [skillRow("nano-misc"), skillRow("nano-boundaries")],
+      query: params.q,
+      processingTimeMs: 1,
+    }));
+
+    expect(skillNames(await search("pip", "agent:pip:acp:4f1c"))).toEqual(["nano-boundaries"]);
+    expect(skillNames(await search("pip", "agent:pip:main"))).toEqual(["nano-misc", "nano-boundaries"]);
   });
 });
 

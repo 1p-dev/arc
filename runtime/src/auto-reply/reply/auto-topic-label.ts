@@ -15,6 +15,7 @@
 import { jobAccount } from "../../agents/model-selection.js";
 import { resolveActivePoolForContext, sessionRowPoolInput } from "../../agents/routing/active-pool.js";
 import { AUTO_TITLE_ROUTING_SCOPE } from "../../agents/routing/needs.js";
+import { assertSessionPoolKnown, POOL_SETTINGS_UNREAD } from "../../agents/routing/session-pool-known.js";
 import { completeSimpleText } from "../../agents/simple-completion.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import type { SessionPoolAssignedBy } from "../../config/sessions/types.js";
@@ -69,11 +70,16 @@ export async function generateTopicLabel(params: {
   // throws: no label is made rather than one paid from another pool.
   const sessionKey = params.sessionKey?.trim();
   const projectId = sessionKey ? getSessionProjectId(sessionKey) : undefined;
+  assertSessionPoolKnown({ cfg, sessionKey, poolId: params.session?.poolId });
   const resolvedPool = resolveActivePoolForContext({
     ...sessionRowPoolInput(params.session),
     ...(agentId ? { agentId } : {}),
     ...(projectId ? { projectId } : {}),
   });
+  // The same for pool settings that cannot be read: the Default Pool resolved then only stands in for the chat's own.
+  if (resolvedPool.storeUnavailableFenced) {
+    throw new Error(POOL_SETTINGS_UNREAD);
+  }
   const poolId = resolvedPool.source === "default" ? undefined : resolvedPool.poolId;
   // The pool as resolved, with why, so the label's model is chosen under the chat's pool rather than judged again
   // without the chat's row.

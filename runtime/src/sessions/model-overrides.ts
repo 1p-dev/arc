@@ -1,5 +1,6 @@
+import { isDeepStrictEqual } from "node:util";
 import type { SessionEntry } from "../config/sessions.js";
-import type { ModelInitiatedBy } from "../config/sessions/types.js";
+import type { ModelInitiatedBy, ModelRule } from "../config/sessions/types.js";
 
 export type ModelOverrideSelection =
   | {
@@ -31,6 +32,8 @@ export function applyModelOverrideToSessionEntry(params: {
    * attribution and the divider would keep blaming the agent (#331).
    */
   initiatedBy?: ModelInitiatedBy;
+  /** The rule the model is from, with `initiatedBy: "rule"`; any other pick clears the one stored. */
+  modelRule?: ModelRule;
 }): { updated: boolean } {
   const { entry, selection, profileOverride, initiatedBy } = params;
   const profileOverrideSource = params.profileOverrideSource ?? "user";
@@ -61,6 +64,13 @@ export function applyModelOverrideToSessionEntry(params: {
     }
   }
 
+  // Another model picked on the one account fast mode was turned on for: it counts on, for the account that model is
+  // placed on. With others among them it may have been left out here, and the pick doesn't turn it on.
+  const account = entry.authProfileOverride?.trim();
+  if (selectionUpdated && !initiatedBy && entry.fastModeFor?.accounts.every((id) => id === account)) {
+    entry.fastModeFor = undefined;
+  }
+
   // Stamp (or clear) the actor alongside the selection itself, so the two can
   // never drift apart: whoever writes the model writes who chose it.
   if (initiatedBy) {
@@ -70,6 +80,15 @@ export function applyModelOverrideToSessionEntry(params: {
     }
   } else if (entry.modelInitiatedBy !== undefined) {
     delete entry.modelInitiatedBy;
+    updated = true;
+  }
+  const modelRule = initiatedBy === "rule" ? params.modelRule : undefined;
+  if (!isDeepStrictEqual(entry.modelRule, modelRule)) {
+    if (modelRule) {
+      entry.modelRule = modelRule;
+    } else {
+      delete entry.modelRule;
+    }
     updated = true;
   }
   // What Auto decided describes Auto's own choice: anyone else's pick ends it.
@@ -86,6 +105,12 @@ export function applyModelOverrideToSessionEntry(params: {
   // The same for a promoted fallback's record: the promotion stamps it again after this call.
   if (entry.modelPromotedFrom !== undefined) {
     delete entry.modelPromotedFrom;
+    updated = true;
+  }
+
+  // And for an account a move to the default wrote in the model: the move stamps it again after this call.
+  if (entry.modelAccountByArc !== undefined) {
+    delete entry.modelAccountByArc;
     updated = true;
   }
 
@@ -194,6 +219,8 @@ export function splitExplicitModelRef(ref: string): { provider: string; model: s
 export function applyModelRefOverrideToSessionEntry(params: {
   entry: SessionEntry;
   ref: string;
+  /** The account a person named with the model; none clears the one the session had. */
+  profileOverride?: string;
   initiatedBy?: ModelInitiatedBy;
 }): { updated: boolean } {
   const selection = splitExplicitModelRef(params.ref);
@@ -203,6 +230,7 @@ export function applyModelRefOverrideToSessionEntry(params: {
   return applyModelOverrideToSessionEntry({
     entry: params.entry,
     selection,
+    ...(params.profileOverride ? { profileOverride: params.profileOverride } : {}),
     ...(params.initiatedBy ? { initiatedBy: params.initiatedBy } : {}),
   });
 }

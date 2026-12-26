@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const state = vi.hoisted(() => ({
   candidateSignal: undefined as AbortSignal | undefined,
+  hasNextCandidate: undefined as true | undefined,
   runEmbeddedPiAgentMock: vi.fn(),
 }));
 
@@ -23,9 +24,16 @@ vi.mock("../../agents/model-fallback.js", () => ({
   runWithModelFallback: async (params: {
     provider: string;
     model: string;
-    run: (provider: string, model: string, options?: { signal?: AbortSignal }) => Promise<unknown>;
+    run: (
+      provider: string,
+      model: string,
+      options?: { signal?: AbortSignal; hasNextCandidate?: true },
+    ) => Promise<unknown>;
   }) => ({
-    result: await params.run(params.provider, params.model, { signal: state.candidateSignal }),
+    result: await params.run(params.provider, params.model, {
+      signal: state.candidateSignal,
+      hasNextCandidate: state.hasNextCandidate,
+    }),
     provider: params.provider,
     model: params.model,
     attempts: [],
@@ -52,6 +60,7 @@ describe("follow-up fallback candidate signals", () => {
   beforeEach(() => {
     vi.resetModules();
     state.candidateSignal = undefined;
+    state.hasNextCandidate = undefined;
     state.runEmbeddedPiAgentMock.mockReset();
   });
 
@@ -90,5 +99,26 @@ describe("follow-up fallback candidate signals", () => {
     expect(embeddedSignal?.aborted).toBe(true);
     expect(embeddedSignal?.reason).toBe("candidate_timeout");
     expect(caller.signal.aborted).toBe(false);
+  });
+
+  it.each([true, undefined] as const)("tells the run whether a model is queued behind it (%s)", async (queuedNext) => {
+    const [{ createFollowupRunner }, { createMockFollowupRun, createMockTypingController }] = await Promise.all([
+      import("./followup-runner.js"),
+      import("./test-helpers.js"),
+    ]);
+    state.hasNextCandidate = queuedNext;
+    state.runEmbeddedPiAgentMock.mockResolvedValueOnce({ payloads: [{ text: "handled" }], meta: { agentMeta: {} } });
+    const runner = createFollowupRunner({
+      opts: { onBlockReply: vi.fn(async () => {}) },
+      typing: createMockTypingController(),
+      typingMode: "instant",
+      defaultModel: "anthropic/claude-opus-4-5",
+    });
+
+    await runner(createMockFollowupRun());
+
+    expect(state.runEmbeddedPiAgentMock).toHaveBeenCalledOnce();
+    const params = state.runEmbeddedPiAgentMock.mock.calls[0]?.[0] as { callerHasNextCandidate?: boolean };
+    expect(params.callerHasNextCandidate).toBe(queuedNext);
   });
 });

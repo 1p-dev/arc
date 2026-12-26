@@ -15,6 +15,7 @@ import {
 import { writeAccountPool } from "../../agents/routing/pools-store.js";
 import { setRoutingDbPathForTests } from "../../agents/routing/store.js";
 import { guardSessionManager } from "../../agents/session-tool-result-guard-wrapper.js";
+import { holdRunTurnOrigin, resetRunTurnOriginsForTest } from "../../agents/turn-origin.js";
 import { runInTurnUseScope } from "../../agents/turn-use-scope.js";
 import { PLAYER_ONE_AI_MODEL_ID, PLAYER_ONE_TRIAL_PROVIDER_ID } from "../../canon/player-one-plans.js";
 import { redactIdentifier } from "../../logging/redact-identifier.js";
@@ -515,6 +516,46 @@ describe("recordSessionTurn pool_id for Engram sleep sessions", () => {
       { event_key: "turn:msg-sleep-backfill", pool_id: null },
     ]);
   });
+
+  // A run holds its own context and enters it as its scope (`pi-embedded-runner/run.ts`); entered inside another
+  // turn's scope, the outer pool is the one the scope keeps.
+  it.each([
+    { launchedFrom: "default", paidFrom: "g1" },
+    { launchedFrom: "g1", paidFrom: "default" },
+  ])(
+    "records the sleep's own pool ($paidFrom) when a turn on $launchedFrom launched it",
+    async ({ launchedFrom, paidFrom }) => {
+      const sessionKey = "agent:engram:sleep:north-arc-memory:run-6";
+      const flags = { outside: false, unattended: true };
+      const own = { ...flags, poolId: paidFrom };
+      const record = (messageId: string) => recordSessionTurn({ sessionKey, messageId, message: assistantMessage() });
+      try {
+        await runInTurnUseScope({ ...flags, poolId: launchedFrom }, async () => {
+          const release = holdRunTurnOrigin("sleep-run-6", { passedOn: false }, sessionKey, own);
+          await runInTurnUseScope(own, async () => {
+            await Promise.resolve();
+            expect(record("msg-sleep-launched")).toBe(true);
+          });
+          release();
+          // The launching session's own turn keeps its own label.
+          expect(
+            recordSessionTurn({
+              sessionKey: "agent:main:main",
+              messageId: "msg-launcher",
+              message: assistantMessage(),
+            }),
+          ).toBe(true);
+        });
+      } finally {
+        resetRunTurnOriginsForTest();
+      }
+
+      expect(poolColumns()).toEqual([
+        { event_key: "turn:msg-sleep-launched", pool_id: paidFrom },
+        { event_key: "turn:msg-launcher", pool_id: launchedFrom },
+      ]);
+    },
+  );
 });
 
 // Which account served a turn: the hash the route log prints (`redactIdentifier(profileId)`), read from process memory

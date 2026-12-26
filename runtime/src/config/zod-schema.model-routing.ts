@@ -91,6 +91,8 @@ export const ModelRoutingSchema = z
     default: RoutingListRefSchema.optional(),
     providerOrder: z.array(ProviderOrderEntrySchema).optional(),
     autoNote: z.string().max(AUTO_NOTE_MAX_CHARS).optional(),
+    defaultFromOffer: z.string().min(1).optional(),
+    agentNamed: z.record(z.string(), z.array(z.string())).optional(),
     migratedFrom: z.string().optional(),
   })
   .strict();

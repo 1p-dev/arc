@@ -18,6 +18,7 @@ import { getPlayerOneBuildInfo as getBuildInfo } from "../../platform/build-info
 import { ensureGatewayWarmup, getGatewayWarmupState, type GatewayWarmupHost } from "../../platform/gateway-warmup.js";
 import { ensureOnboardingKickoffRouteReady } from "../../platform/onboarding-kickoff-route.js";
 import { ensureOnboardingKickoff } from "../../platform/onboarding-kickoff.js";
+import { declareWelcomeTools } from "../../platform/onboarding-welcome-tools.js";
 import {
   clearUpdateGate,
   compareSemver,
@@ -26,6 +27,7 @@ import {
   updateDbPath,
 } from "../../update-gate/index.js";
 import { resolvePlayerOneShippedUpdatesDir } from "../../update-gate/shipped-updates-dir.js";
+import { isOwnerOperatorCaller } from "./agent-config-writer.js";
 import type { GatewayRequestHandlers } from "./types.js";
 
 /**
@@ -160,7 +162,11 @@ export const platformStatusHandlers: GatewayRequestHandlers = {
     respond(true, { onboarded: await isOnboardingCompletedAsync() });
   },
 
-  "onboarding.kickoff": async ({ params, respond }) => {
+  "onboarding.kickoff": async ({ params, respond, client }) => {
+    if (client && !isOwnerOperatorCaller(client)) {
+      respond(false, { error: "owner_only", message: "Only an owner connection may trigger onboarding kickoff." });
+      return;
+    }
     if (isOnboardingCompleted()) {
       respond(true, { ensured: false, reason: "completed" });
       return;
@@ -181,6 +187,7 @@ export const platformStatusHandlers: GatewayRequestHandlers = {
         await ensureOnboardingKickoff({
           retry,
           ensureRouteReady: () => ensureOnboardingKickoffRouteReady(),
+          declareTools: () => declareWelcomeTools(),
           ...(languageCheck?.ok ? { languageHint: languageCheck.language } : {}),
           ...(timezoneCheck?.ok ? { timezoneHint: timezoneCheck.timeZone } : {}),
         }),

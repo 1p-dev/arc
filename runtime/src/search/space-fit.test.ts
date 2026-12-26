@@ -31,6 +31,7 @@ describe("choosing spaces by how well their descriptions fit", () => {
       embedQuery: vi.fn(),
       embedDocuments: vi.fn(),
       now: () => 0,
+      accountsStamp: () => "same",
     } as SpaceFitDeps);
     expect(order).toEqual(candidates.map((candidate) => candidate.sourceId));
     expect(open).not.toHaveBeenCalled();
@@ -44,6 +45,7 @@ describe("choosing spaces by how well their descriptions fit", () => {
       embedQuery: async () => [1, 0],
       embedDocuments: async (_result, texts) => texts.map(vectorOf),
       now: () => 0,
+      accountsStamp: () => "same",
     };
     const order = await orderSpacesByFit("how do we charge", candidates, deps);
     expect(order.slice(0, 2).toSorted()).toEqual(["fold:s17", "fold:s19"]);
@@ -57,10 +59,30 @@ describe("choosing spaces by how well their descriptions fit", () => {
       embedQuery: async () => [1, 0],
       embedDocuments,
       now: () => 0,
+      accountsStamp: () => "same",
     };
     await orderSpacesByFit("a", candidates, deps);
     await orderSpacesByFit("b", candidates, deps);
     expect(embedDocuments).toHaveBeenCalledTimes(1);
+  });
+
+  it("opens the model again once an account, a provider or a list has changed", async () => {
+    let stamp: string | undefined = "a";
+    const open = vi.fn(async () => embedder);
+    const deps: SpaceFitDeps = {
+      open,
+      embedQuery: async () => [1, 0],
+      embedDocuments: async (_result, texts) => texts.map(() => [0, 1]),
+      now: () => 0,
+      accountsStamp: () => stamp,
+    };
+    const candidates = spaces(12);
+    await orderSpacesByFit("a", candidates, deps);
+    await orderSpacesByFit("b", candidates, deps);
+    expect(open).toHaveBeenCalledTimes(1);
+    stamp = "b";
+    await orderSpacesByFit("c", candidates, deps);
+    expect(open).toHaveBeenCalledTimes(2);
   });
 
   it("falls back to shared words when no embedding model can serve", async () => {
@@ -70,6 +92,7 @@ describe("choosing spaces by how well their descriptions fit", () => {
       embedQuery: vi.fn(),
       embedDocuments: vi.fn(),
       now: () => 0,
+      accountsStamp: () => "same",
     };
     const order = await orderSpacesByFit("pricing decisions", candidates, deps);
     expect(order[0]).toBe("fold:s11");
@@ -130,6 +153,7 @@ describe("the instance's own spaces among equal fits", () => {
       embedDocuments: async (_result, texts) =>
         texts.map((text) => (text.startsWith("Launches") ? at(0.52) : at(0.58))),
       now: () => 0,
+      accountsStamp: () => "same",
     };
     const order = await orderSpacesByFit("when is the launch", candidates, deps);
     expect(order.slice(0, MAX_SEARCH_SOURCES)).toContain("fold:launches");

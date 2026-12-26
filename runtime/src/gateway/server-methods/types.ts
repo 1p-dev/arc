@@ -4,6 +4,7 @@ import type { createDefaultDeps } from "../../cli/deps.js";
 import type { HealthSummary } from "../../commands/health.js";
 import type { CronService } from "../../cron/service.js";
 import type { createSubsystemLogger } from "../../logging/subsystem.js";
+import type { VerifiedInboundFileReadGrant } from "../../sessions/inbound-read-grants.js";
 import type { WizardSession } from "../../wizard/session.js";
 import type { ApiKeyCaller } from "../api-key-caller.js";
 import type { ChatAbortControllerEntry } from "../chat-abort.js";
@@ -29,6 +30,10 @@ export type GatewayClient = {
   canvasCapabilityExpiresAtMs?: number;
   /** Internal-only auth context that cannot be supplied through runtime RPC payloads. */
   internal?: {
+    /** In-process only. Set by `createSyntheticOperatorClient` for runtime/plugin dispatches. */
+    syntheticOperator?: true;
+    /** Server-issued only. Direct local host CLI connection with admin scope. */
+    localHostOperator?: boolean;
     allowModelOverride?: boolean;
     /**
      * In-process only. The durable queue is dispatching a row whose account pool override the gateway stamped on an
@@ -41,6 +46,22 @@ export type GatewayClient = {
      * owner authority: the turn's owner tools are decided as for any queued row.
      */
     operatorQueuedMessage?: true;
+    /**
+     * In-process only. Re-verified workspace files carried by one queued turn
+     * (e.g. an operator Inbox reply) that `read` / `workspace_read_file` may open
+     * on an outside turn, for that turn only. Never wire-settable, never inherited.
+     */
+    inboundReadGrants?: readonly VerifiedInboundFileReadGrant[];
+    /**
+     * In-process only. Runtime-authored Inbox entry context and missing/unavailable
+     * attachment lines for an ACP coding-app turn. Never wire-settable, never inherited.
+     */
+    harnessReplyNote?: string;
+    /**
+     * In-process only. The durable queue is dispatching a card's answer that the card's door accepted when it was queued
+     * (`cardPressAccepted`): the door takes this one card's press again, under the key it was queued with.
+     */
+    queuedCardPress?: { uiId: string; pressKey: string };
     allowInternalSystemEntry?: boolean;
     allowEphemeralSessionDelete?: boolean;
     /** Trusted ACP bridge may initialize a missing ACP session before metadata is attached. */
@@ -75,6 +96,11 @@ export type GatewayClient = {
      * this one card's press as the operator's chat UI's would.
      */
     uiCardChannelPress?: { uiId: string; channel: string; senderId: string };
+    /**
+     * In-process only. Set exclusively by verified direct-operator channel approval button
+     * dispatch (`resolveExecApprovalAsChatButton`) after checking `isChannelOperatorIdentity`.
+     */
+    operatorDirectApproval?: true;
     /**
      * In-process only. The durable queue is dispatching the owner's own message
      * in a chat another instance opened, and its row carries the gateway's

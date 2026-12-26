@@ -79,7 +79,7 @@
      */
     var sourceTab = "";
     var tabsKey = "";
-    var srcTabs = h("div", { class: "tabs rc-srcs", role: "tablist", "aria-label": "Decisions by where they are filed", hidden: true });
+    var srcTabs = h("div", { class: "tabs rc-srcs", role: "tablist", "aria-label": "Decisions by where they are filed", hidden: true, "data-arc-overlay-scrollbar-box": "x" });
     function chooseSource(repo) {
       if (sourceTab === repo) return;
       sourceTab = repo;
@@ -149,7 +149,7 @@
       }, 0);
       return [{ repo: "", name: "All", count: all }].concat(list);
     }
-    var box = h("div", { class: "rc-lists" }, srcTabs, settledPart, openPart);
+    var box = h("div", { class: "rc-lists" }, h("div", { class: "tabs-frame" }, srcTabs), settledPart, openPart);
     var hold = dom.held(
       box,
       function (rows) {

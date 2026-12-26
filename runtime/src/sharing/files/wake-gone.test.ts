@@ -16,8 +16,11 @@
 
 import { afterEach, describe, expect, it } from "vitest";
 import { loadA2aInstanceIdentity } from "../../a2a/identity.js";
+import { getPlayerOneDb } from "../../player-one-db/database.js";
 import { shareJoinedBellKey } from "../bell.js";
 import { settleShareDeliveries } from "../deliveries.js";
+import { keepShareMessage } from "../kept-messages.js";
+import { shareMemberProvenance } from "../labels.js";
 import { closeOwnedShare, removeOwnedShareMember } from "../membership.js";
 import { ownerShareRow, rosterRow, shareUuid } from "../sharing.test-helpers.js";
 import { listShareRoster } from "../store-roster.js";
@@ -115,6 +118,42 @@ describe("a gone member's wake bell comes down with its card (the second live jo
       [jakeBell, otherBell].toSorted(),
     );
     expect(bellSinceBySender()).toMatchObject({ [MEMBER_KEY]: null, [OTHER_KEY]: null });
+  });
+});
+
+describe("a gone member's words that were still kept go with it", () => {
+  // The members' words only: the share's own lines are kept beside them (`entry_json`).
+  const keptOf = () =>
+    getPlayerOneDb()
+      .prepare("SELECT idempotency_key AS id FROM share_messages_kept WHERE entry_json IS NULL ORDER BY id")
+      .all();
+
+  it("its own when it is removed, and everyone's when the share ends", async () => {
+    world = await setupShareFilesWorld({ memberCount: 2 });
+    installHooks();
+    const share = world.share();
+    const members = listShareRoster(share.localId).filter((member) => !member.isSelf);
+    for (const member of members) {
+      await keepShareMessage(
+        {
+          shareLocalId: share.localId,
+          sessionKey: world.sessionKey,
+          text: "words",
+          provenance: shareMemberProvenance(share.shareId, member),
+          idempotencyKey: member.participantId,
+        },
+        T0,
+      ).save();
+    }
+    expect(keptOf()).toHaveLength(2);
+
+    await removeOwnedShareMember(share, MEMBER_ID, "operator", T0 + 1_000);
+    expect(keptOf()).toEqual(
+      members.filter((member) => member.participantId !== MEMBER_ID).map((member) => ({ id: member.participantId })),
+    );
+
+    await closeOwnedShare(world.share(), "ended", "operator", T0 + 2_000);
+    expect(keptOf()).toEqual([]);
   });
 });
 

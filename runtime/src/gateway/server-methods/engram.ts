@@ -1,6 +1,7 @@
 import { getEngramCoordinator } from "../../engram/coordinator.js";
 import type { EngramCoordinatorSettings, EngramMemorySettings } from "../../engram/types.js";
 import { ErrorCodes, errorShape } from "../protocol/index.js";
+import { isOwnerOperatorCaller } from "./agent-config-writer.js";
 import type { GatewayRequestHandlers, RespondFn } from "./types.js";
 
 function fail(respond: RespondFn, error: unknown): void {
@@ -150,7 +151,11 @@ export const engramHandlers: GatewayRequestHandlers = {
     }
   },
 
-  "engram.memory.settings.update": ({ params, respond }) => {
+  "engram.memory.settings.update": ({ params, respond, client }) => {
+    if (client && !isOwnerOperatorCaller(client)) {
+      respond(false, { error: "owner_only", message: "Only an owner connection may update Engram memory settings." });
+      return;
+    }
     try {
       respond(true, {
         settings: getEngramCoordinator().updateMemorySettings(text(params.slug, "slug"), memoryPatch(params.patch)),
@@ -174,7 +179,11 @@ export const engramHandlers: GatewayRequestHandlers = {
     }
   },
 
-  "engram.queue.cancel": ({ params, respond }) => {
+  "engram.queue.cancel": ({ params, respond, client }) => {
+    if (client && !isOwnerOperatorCaller(client)) {
+      respond(false, { error: "owner_only", message: "Only an owner connection may cancel Engram queue items." });
+      return;
+    }
     try {
       const id = text(params.id, "id");
       const cancelled = getEngramCoordinator().cancelQueueItem(id);
@@ -202,7 +211,11 @@ export const engramHandlers: GatewayRequestHandlers = {
     }
   },
 
-  "engram.trigger": async ({ params, respond }) => {
+  "engram.trigger": async ({ params, respond, client }) => {
+    if (client && !isOwnerOperatorCaller(client)) {
+      respond(false, { error: "owner_only", message: "Only an owner connection may trigger Engram sleep." });
+      return;
+    }
     try {
       respond(true, await getEngramCoordinator().trigger(text(params.slug, "slug")));
     } catch (error) {

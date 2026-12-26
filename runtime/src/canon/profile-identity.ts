@@ -9,10 +9,15 @@
  * (`preferredProfileId`) is honoured only when the row is FREE; (3) a
  * superseded terminal-dead origin is retired with its name carried (rulings
  * 8b/8c). The allocation mechanism (`chooseOAuthProfileId`) stays in
- * auth-profiles/accounts.ts, store-coupled; the COMPARATORS and the slug
- * derivation live here as the fact's canonical rules, and the seam pins are
+ * auth-profiles/accounts.ts, store-coupled; the COMPARATORS live here as the
+ * fact's canonical rules, and the seam pins are
  * platform-tests/unit/onboard-second-account-connect.test.ts ("reconnect intent
  * (#485)").
+ *
+ * A profile id is a row handle, not an identity: a new row beyond a
+ * provider's first gets an opaque `<provider>:acct-<8 hex>` id, and an
+ * existing row keeps the id it has.
+ * Allocation reads identity from the stored account fields, never from the id.
  *
  * Three comparators, three deliberate postures:
  * - `sameOAuthAccount`   — fail-CLOSED: partial identity proves nothing.
@@ -41,27 +46,6 @@ function normalizedIdentityValue(value?: string): string | undefined {
 
 function normalizedEmail(value?: string): string | undefined {
   return normalizedIdentityValue(value)?.toLowerCase();
-}
-
-/** A profile-name-safe slug from the strongest available OAuth identity. */
-export function profileSlugFromOAuthAccount(account?: OAuthAccountIdentity): string | undefined {
-  const accountUserId = normalizedIdentityValue(account?.accountUserId);
-  const userId = normalizedIdentityValue(account?.userId);
-  const accountId = normalizedIdentityValue(account?.accountId);
-  const raw =
-    accountUserId ||
-    (userId && accountId ? `${userId}-${accountId}` : undefined) ||
-    userId ||
-    accountId ||
-    normalizedIdentityValue(account?.email);
-  if (!raw) {
-    return undefined;
-  }
-  const slug = raw
-    .toLowerCase()
-    .replace(/[^a-z0-9._-]+/g, "-")
-    .replace(/^[-._]+|[-._]+$/g, "");
-  return slug || undefined;
 }
 
 /**

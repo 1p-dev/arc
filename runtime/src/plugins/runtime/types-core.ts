@@ -28,6 +28,13 @@ export type PluginRuntimeCore = {
     resolveDefaultModelRef: (
       cfg: import("../../config/config.js").PlayerOneConfig,
     ) => import("../../agents/model-selection.js").ModelRef | undefined;
+    /**
+     * After a run on the default model failed: the model to ask once more when the connection refused the first, in
+     * the same pool. Undefined for any other failure, and for a model anyone chose.
+     */
+    defaultModelAfterRefusal: (
+      params: Parameters<typeof import("../../agents/model-refusal.js").defaultModelAfterRefusal>[0],
+    ) => Promise<import("../../agents/model-selection.js").ModelRef | undefined>;
     resolveAgentDir: typeof import("../../agents/agent-scope.js").resolveAgentDir;
     resolveAgentWorkspaceDir: typeof import("../../agents/agent-scope.js").resolveAgentWorkspaceDir;
     resolveAgentIdentity: typeof import("../../agents/identity.js").resolveAgentIdentity;
@@ -44,6 +51,7 @@ export type PluginRuntimeCore = {
       getSessionEntry: typeof import("../../config/sessions.js").getSessionEntry;
       upsertSessionStoreEntry: typeof import("../../config/sessions.js").upsertSessionStoreEntry;
       resolveSessionFilePath: typeof import("../../config/sessions.js").resolveSessionFilePath;
+      tellOperatorChatIsDamaged?: typeof import("../../sessions/damaged-chat-notice.js").tellOperatorChatIsDamaged;
     };
   };
   system: {

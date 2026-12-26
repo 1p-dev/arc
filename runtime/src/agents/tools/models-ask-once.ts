@@ -14,6 +14,7 @@ import { withLoopbackGateway } from "../../gateway/loopback/client.js";
 import type { PurposeListRow } from "../../gateway/server-methods/model-purpose-lists.js";
 import type { ModelPurposesPayload } from "../../gateway/server-methods/model-purposes.js";
 import { resolveAgentModelChoice } from "../agent-model-choice.js";
+import { knownCanBill } from "../availability/known-can-bill.js";
 import { accountKindServed } from "../model-billing.js";
 import { oneCallGrantHolders, oneCallGrantKey } from "../one-call-grant.js";
 import {
@@ -33,7 +34,7 @@ import {
 } from "../routing/kind-resolver.js";
 import { kindAccountFacts } from "../routing/kind-sources.js";
 import { hasModelPinGrant, isRoutingStoreReadable } from "../routing/store.js";
-import { kindListsOf } from "./models-kinds.js";
+import { kindListsOf, purposesCaller } from "./models-kinds.js";
 import { askForAccess } from "./permission-request-tool.js";
 import type { OperatorDeviceTurn } from "./policy/operator-devices.js";
 import {
@@ -76,7 +77,12 @@ export async function executeAskOnce(params: {
   }
   const named = oneCallDispatchName(kind, params.requested, loadConfig());
   const lists = await withLoopbackGateway(async (client) =>
-    kindListsOf(await client.request<ModelPurposesPayload>("models.purposes", {}), kind),
+    kindListsOf(
+      await client.request<ModelPurposesPayload>("models.purposes", {
+        ...purposesCaller(params.sessionKey, params.operatorDeviceTurn?.runId ?? undefined),
+      }),
+      kind,
+    ),
   );
   const rows = lists ? [...lists.routable, ...lists.notRoutable, ...lists.off] : [];
   const found: NamedRow = lists
@@ -127,16 +133,18 @@ export async function executeAskOnce(params: {
     honourExplicitPickWhenSwitchOff: true,
   });
   const nextTime = oneCallNextTime(kind, row.key);
+  const canBill = knownCanBill(kind, { provider: row.provider, model: row.id ?? "" });
   if (choice.outcome === "refused") {
     return err(
       "outside_routing_off",
-      `${outsideRoutingSwitchOffRefusal(row.key, { page: LISTED_KIND_PAGES[kind] })} ${nextTime}`,
+      `${outsideRoutingSwitchOffRefusal(row.key, { canBill, page: LISTED_KIND_PAGES[kind] })} ${nextTime}`,
     );
   }
   const warning = outsideRoutingWarning({
     subject: row.key,
     agentsMayAsk: choice.agentsMayAsk,
     ...(choice.toldBy ? { toldBy: choice.toldBy } : {}),
+    canBill,
   });
   if (
     oneCallGrantHolders(params.sessionKey, params.agentId).some((holder) =>
@@ -170,6 +178,7 @@ export async function executeAskOnce(params: {
       routingKind: kind,
       rowKey: row.key,
       page: LISTED_KIND_PAGES[kind],
+      ...(canBill === false ? { cannotBill: true as const } : {}),
     },
     reason: params.reason,
     sessionKey: params.sessionKey,

@@ -3,8 +3,8 @@ import { CONFIRM_TOKEN_PREFIX, CONFIRM_TOKEN_TTL_MS, type ConfirmRefusal } from 
 /**
  * A tool call's part in the confirm step (A-1126-37), and the words of the step, for every tool that confirms a call
  * this way: the workspace tools' cross-project reach and the harness settings (A-1127-07). One shape and one set of
- * sentences, so an agent meets the same step wherever it is asked to confirm. (exec's recursive delete answers with
- * its own facts as JSON, `exec-confirm/result.ts`, and is bound by the same tokens.)
+ * sentences, so an agent meets the same step wherever it is asked to confirm. (exec's held commands answer with
+ * their own facts as JSON, `exec-confirm/result.ts`, and are bound by the same tokens.)
  *
  * The tool's schema takes only `confirm` and `reason`, in a few words each: the step is never described on the tool
  * surface (Frank, 26 Nov 2026 20:14). The `confirm_required` answer carries everything: what is unusual, the token,
@@ -67,6 +67,11 @@ const REFUSED_BECAUSE: Record<Exclude<ConfirmRefusal["refusal"], "facts-changed"
   "other-kind": "that token was issued for something else",
 };
 
+/** Why a token that was sent was not taken, in words. `factsChanged` says what changed when the facts did. */
+export function confirmRefusalWords(refused: ConfirmRefusal, factsChanged: string): string {
+  return refused.refusal === "facts-changed" ? factsChanged : REFUSED_BECAUSE[refused.refusal];
+}
+
 /**
  * The `confirm_required` sentence: what is unusual (`facts`), why a token sent was not taken, and the exact way to
  * send the call again. `factsChanged` says what changed for a token refused because the facts did.
@@ -80,11 +85,7 @@ export function confirmRequiredMessage(params: {
   factsChanged: string;
   refused?: ConfirmRefusal;
 }): string {
-  const because = params.refused
-    ? params.refused.refusal === "facts-changed"
-      ? params.factsChanged
-      : REFUSED_BECAUSE[params.refused.refusal]
-    : undefined;
+  const because = params.refused ? confirmRefusalWords(params.refused, params.factsChanged) : undefined;
   const why = because ? ` The token sent was not taken: ${because}.` : "";
   return (
     `confirm_required: ${params.facts}.${why} If you mean to ${params.intent}, send the same ${params.tool} call again ` +

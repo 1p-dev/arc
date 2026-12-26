@@ -6,6 +6,8 @@ import { writeAccountPool } from "../agents/routing/pools-store.js";
 import { grantPoolSpawn, hasPoolSpawnGrant, setRoutingDbPathForTests } from "../agents/routing/store.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import type { SessionEntry } from "../config/sessions.js";
+import { DEFAULT_PROJECT_ID } from "../projects/types.js";
+import { holdPhoneLineCall } from "../voice/phone-line-calls.js";
 
 const projectWorld = vi.hoisted(() => ({
   projectBySession: new Map<string, string>(),
@@ -163,6 +165,44 @@ describe("sessions-patch cross-payer pool guard (defense in depth)", () => {
     expect(store[CHILD]?.poolId).toBe("client-b");
     expect(store[CHILD]?.poolAssignedBy).toBe("inherited");
   });
+
+  it.each(["voice:15550001111", "voice:call:call-1"])(
+    "lets a helper take over the phone line's pool only while a reply runs on that call (%s)",
+    async (caller) => {
+      const store: Record<string, SessionEntry> = {};
+      projectWorld.projectBySession.set(CHILD, DEFAULT_PROJECT_ID);
+      const start = async (spawnedBy: string) => {
+        // As `sessions.create` leaves it: the parent's canonical key.
+        store[CHILD] = {
+          sessionId: "s-child",
+          updatedAt: 1,
+          parentSessionKey: `agent:main:${caller}`,
+          reportsTo: `agent:main:${caller}`,
+        } as SessionEntry;
+        return await applySessionsPatchToStore({
+          cfg: EMPTY_CFG,
+          store,
+          storeKey: CHILD,
+          patch: { key: CHILD, spawnedBy, poolId: "client-b", poolAssignedBy: "inherited", initiatedBy: "agent" },
+        });
+      };
+
+      expect((await start(caller)).ok).toBe(false);
+      const release = holdPhoneLineCall(caller, "client-b");
+      try {
+        expect((await start("voice:0")).ok).toBe(false);
+        expect((await start(caller)).ok).toBe(true);
+      } finally {
+        release();
+      }
+      expect(store[CHILD]).toMatchObject({
+        poolId: "client-b",
+        poolAssignedBy: "inherited",
+        poolInheritedFromOperator: true,
+      });
+      expect((await start(caller)).ok).toBe(false);
+    },
+  );
 
   it("blocks spoofed inherited pool on new child, respects poolCoversChildren=false, and guards poolId=null fallback (P1-1, P1-4)", async () => {
     const store: Record<string, SessionEntry> = {

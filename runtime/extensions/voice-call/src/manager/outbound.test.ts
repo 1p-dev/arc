@@ -22,6 +22,7 @@ const {
 
 vi.mock("./state.js", () => ({
   addTranscriptEntry: addTranscriptEntryMock,
+  isRefusedByPool: () => false,
   transitionState: transitionStateMock,
 }));
 

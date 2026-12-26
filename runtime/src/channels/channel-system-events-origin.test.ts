@@ -1,9 +1,16 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { Readable } from "node:stream";
-import { ChannelType } from "discord-api-types/v10";
+import { ChannelType, MessageType } from "discord-api-types/v10";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AgentComponentButton, AgentSelectMenu } from "../../extensions/discord/src/monitor/agent-components.js";
 import { DiscordReactionListener } from "../../extensions/discord/src/monitor/listeners.js";
+import { preflightDiscordMessage } from "../../extensions/discord/src/monitor/message-handler.preflight.js";
+import {
+  createDiscordMessage,
+  createDiscordPreflightArgs,
+  createGuildEvent,
+  createGuildTextClient,
+} from "../../extensions/discord/src/monitor/message-handler.preflight.test-helpers.js";
 import { handleInboundMatrixReaction } from "../../extensions/matrix/src/matrix/monitor/reaction-events.js";
 import type { MattermostClient, MattermostPost } from "../../extensions/mattermost/src/mattermost/client.js";
 import {
@@ -11,6 +18,7 @@ import {
   generateInteractionToken,
   setInteractionSecret,
 } from "../../extensions/mattermost/src/mattermost/interactions.js";
+import { monitorMattermostProvider } from "../../extensions/mattermost/src/mattermost/monitor.js";
 import { setMattermostRuntime } from "../../extensions/mattermost/src/runtime.js";
 import { createSignalEventHandler } from "../../extensions/signal/src/monitor/event-handler.js";
 import type { SlackMonitorContext } from "../../extensions/slack/src/monitor/context.js";
@@ -29,7 +37,7 @@ import { registerChannelChatOwnerCheck, withSessionPassOnMark } from "../agents/
 import { holdRunTurnOrigin, readTurnOrigin, resetRunTurnOriginsForTest } from "../agents/turn-origin.js";
 import { resolveCommandAuthorization } from "../auto-reply/command-auth.js";
 import { drainSystemEventsEntry } from "../auto-reply/reply/session-system-events.js";
-import type { PlayerOneConfig } from "../config/config.js";
+import { clearRuntimeConfigSnapshot, setRuntimeConfigSnapshot, type PlayerOneConfig } from "../config/config.js";
 import { enqueueSystemEvent, peekSystemEventEntries, resetSystemEventsForTest } from "../infra/system-events.js";
 import { setOrchestrationDbPathForTests } from "../player-one-db/orchestration-store.js";
 import type { PluginRuntime } from "../plugins/runtime/types.js";
@@ -354,6 +362,78 @@ describe("channel extension system-event origin stamping (T-1208)", () => {
       const text = assertAllLinesUntrusted(drained?.text);
       expect(text).toContain("[Discord component: btn-1 clicked by evil_user");
       expect(text).toContain("[Discord select menu: sel-1 interacted by evil_user");
+    });
+
+    describe("a Discord system message, such as a pin", () => {
+      const cfg: PlayerOneConfig = {
+        commands: { ownerAllowFrom: ["discord:disc-owner"] },
+        channels: { discord: { dmPolicy: "open", groupPolicy: "open" } },
+      };
+
+      beforeEach(() => setRuntimeConfigSnapshot(cfg));
+      afterEach(() => clearRuntimeConfigSnapshot());
+
+      function pinnedBy(authorId: string, channelId: string): ReturnType<typeof createDiscordMessage> {
+        const message = createDiscordMessage({
+          id: `pin-${channelId}`,
+          channelId,
+          content: "",
+          author: { id: authorId, bot: false, username: authorId },
+        });
+        (message as unknown as { type: MessageType }).type = MessageType.ChannelPinnedMessage;
+        return message;
+      }
+
+      it.each([
+        { author: "disc-outsider-3", origin: "direct" },
+        { author: "disc-owner", origin: "operator" },
+      ])("in a direct chat from $author is stamped $origin", async ({ author, origin }) => {
+        const channelId = `dm-pin-${author}`;
+        const message = pinnedBy(author, channelId);
+        const turn = await preflightDiscordMessage(
+          createDiscordPreflightArgs({
+            cfg,
+            discordConfig: cfg.channels?.discord,
+            data: { channel_id: channelId, author: message.author, message } as never,
+            client: { fetchChannel: async () => ({ id: channelId, type: ChannelType.DM }) } as never,
+          }),
+        );
+
+        expect(turn).toBeNull();
+        const { sessionKey } = resolveAgentRoute({
+          cfg,
+          channel: "discord",
+          accountId: "default",
+          peer: { kind: "direct", id: author },
+        });
+        const pending = peekSystemEventEntries(sessionKey);
+        expect(pending.map((entry) => entry.origin)).toEqual([origin]);
+        expect(pending[0]?.text).toContain("pinned a message");
+      });
+
+      it("in a server is the group's, the owner's own pin included", async () => {
+        const channelId = "guild-pin-channel";
+        const message = pinnedBy("disc-owner", channelId);
+        const turn = await preflightDiscordMessage({
+          ...createDiscordPreflightArgs({
+            cfg,
+            discordConfig: cfg.channels?.discord,
+            data: createGuildEvent({ channelId, guildId: "guild-pin", author: message.author, message }),
+            client: createGuildTextClient(channelId),
+          }),
+          guildEntries: { "guild-pin": { requireMention: false } },
+        });
+
+        expect(turn).toBeNull();
+        const { sessionKey } = resolveAgentRoute({
+          cfg,
+          channel: "discord",
+          accountId: "default",
+          guildId: "guild-pin",
+          peer: { kind: "channel", id: channelId },
+        });
+        expect(peekSystemEventEntries(sessionKey).map((entry) => entry.origin)).toEqual(["group"]);
+      });
     });
 
     it("stamps outside sender DM DiscordReactionListener events as untrusted", async () => {
@@ -780,6 +860,99 @@ describe("channel extension system-event origin stamping (T-1208)", () => {
       });
       const text = assertAllLinesUntrusted(drained?.text);
       expect(text).toContain('Mattermost button click: action="approve" by mm_outsider');
+    });
+
+    describe("a reaction, through the monitor and its socket", () => {
+      const cfg: PlayerOneConfig = {
+        // No prefix: the shared test registry holds no Mattermost plugin to read one by.
+        commands: { ownerAllowFrom: ["mm-owner"] },
+        channels: {
+          mattermost: { baseUrl: "https://mattermost.example", dmPolicy: "open", groupPolicy: "open" },
+        },
+      };
+
+      afterEach(() => vi.unstubAllGlobals());
+
+      /** Run the monitor against a stand-in server, and hand it one reaction. */
+      async function react(params: { userId: string; channelId: string; channelType: "D" | "O" }) {
+        const answers: Record<string, unknown> = {
+          "/users/me": { id: "mm-bot", username: "arc" },
+          [`/users/${params.userId}`]: { id: params.userId, username: params.userId },
+          [`/channels/${params.channelId}`]: { id: params.channelId, type: params.channelType },
+        };
+        vi.stubGlobal("fetch", async (url: string) =>
+          Response.json(answers[new URL(url).pathname.replace("/api/v4", "")] ?? {}),
+        );
+        setMattermostRuntime({
+          system: { enqueueSystemEvent },
+          logging: { shouldLogVerbose: () => false, getChildLogger: () => ({ debug: vi.fn() }) },
+          channel: {
+            routing: { resolveAgentRoute },
+            pairing: { readAllowFromStore: async () => [] },
+            debounce: {
+              resolveInboundDebounceMs: () => 0,
+              createInboundDebouncer: () => ({ enqueue: async () => {} }),
+            },
+          },
+        } as unknown as PluginRuntime);
+
+        const listeners: Record<string, (...args: unknown[]) => unknown> = {};
+        const abort = new AbortController();
+        let connected = () => {};
+        const socketOpen = new Promise<void>((resolve) => {
+          connected = resolve;
+        });
+        const monitor = monitorMattermostProvider({
+          config: cfg,
+          botToken: "mm-bot-token",
+          abortSignal: abort.signal,
+          runtime: { log: vi.fn(), error: vi.fn(), exit: vi.fn() } as never,
+          webSocketFactory: () => {
+            // The monitor adds its listeners right after this returns.
+            setTimeout(connected, 0);
+            return {
+              on: (event: string, listener: (...args: unknown[]) => unknown) => {
+                listeners[event] = listener;
+              },
+              send: vi.fn(),
+              close: vi.fn(),
+              terminate: () => listeners.close?.(1000, Buffer.alloc(0)),
+            } as never;
+          },
+        });
+        await Promise.race([socketOpen, monitor]);
+        listeners.open?.();
+        await listeners.message?.(
+          Buffer.from(
+            JSON.stringify({
+              event: "reaction_added",
+              data: { reaction: JSON.stringify({ user_id: params.userId, post_id: "post-9", emoji_name: "tada" }) },
+              broadcast: { channel_id: params.channelId },
+            }),
+          ),
+        );
+        abort.abort();
+        await monitor;
+      }
+
+      it.each([
+        { userId: "mm-outsider-2", channelType: "D" as const, origin: "direct" },
+        { userId: "mm-owner", channelType: "D" as const, origin: "operator" },
+        { userId: "mm-owner", channelType: "O" as const, origin: "group" },
+      ])("from $userId in a chat of type $channelType is stamped $origin", async ({ userId, channelType, origin }) => {
+        const channelId = `mm-chat-${channelType}`;
+        await react({ userId, channelId, channelType });
+
+        const { sessionKey } = resolveAgentRoute({
+          cfg,
+          channel: "mattermost",
+          accountId: "default",
+          peer: channelType === "D" ? { kind: "direct", id: userId } : { kind: "channel", id: channelId },
+        });
+        const pending = peekSystemEventEntries(sessionKey);
+        expect(pending.map((entry) => entry.origin)).toEqual([origin]);
+        expect(pending[0]?.text).toContain(`Mattermost reaction added: :tada: by @${userId}`);
+      });
     });
   });
 });

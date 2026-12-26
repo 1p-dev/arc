@@ -3709,7 +3709,7 @@ const PROP_HINTS = Object.freeze({
   "Rating.scale": `leave it out for ${RATING_DEFAULT_SCALE} stars; ${RATING_MAX_SCALE} for a score out of ${RATING_MAX_SCALE}`,
   "Stepper.progress": "a share from 0 to 1, such as 0.75 for 3 of 4 steps done",
   "Card.href":
-    'the page the card is about: "https://..." or a path in Player One such as /chat/..., or { "path": "href" } per item',
+    'the page the card is about: "https://..." or a path in Arc such as /chat/..., or { "path": "href" } per item',
   "Chart.kind":
     '"bar" for categories, "line" for values over time, "groupedBar" or "stackedBar" for multi-series bars, or "sparkline" for a mini KPI trend',
   "Chart.unit": 'a currency sign drawn before the figures ("£"), or what follows them ("%", "kg", "votes")',
@@ -4495,7 +4495,7 @@ function checkFlowNodes(nodes, at, ctx, written, refuse) {
     if (node.icon !== undefined) {
       if (typeof node.icon !== "string" || !ICONS.includes(node.icon)) {
         const reserved = typeof node.icon === "string" && RESERVED_ICONS.includes(node.icon);
-        const hint = reserved ? "that icon is reserved for Player One's own chrome; pick another" : iconHint(node.icon);
+        const hint = reserved ? "that icon is reserved for Arc's own chrome; pick another" : iconHint(node.icon);
         ctx.fail(
           nodeAt + pointer("icon"),
           reserved ? `icon "${node.icon}" is reserved` : `unknown icon "${String(node.icon)}"`,
@@ -5587,7 +5587,7 @@ function checkProps(component, spec, ctx, actions, generated) {
             );
           } else if (key === "icon" || key === "iconEnd" || key === "name") {
             const reserved = typeof value === "string" && RESERVED_ICONS.includes(value);
-            const hint = reserved ? "that icon is reserved for Player One's own chrome; pick another" : iconHint(value);
+            const hint = reserved ? "that icon is reserved for Arc's own chrome; pick another" : iconHint(value);
             ctx.fail(
               at,
               reserved ? `icon "${value}" is reserved` : `unknown icon "${String(value)}"`,
@@ -5686,8 +5686,8 @@ function checkProps(component, spec, ctx, actions, generated) {
   if (!failed && (name === "Link" || name === "Card") && typeof out.href === "string" && !isAllowedLinkHref(out.href)) {
     ctx.fail(
       propAt("href"),
-      `${name === "Card" ? "a card" : "a link"} opens ${LINK_PROTOCOLS.join(", ")}, a page in Player One (a path starting with /) or a workspace:// file`,
-      `allowed: ${LINK_PROTOCOLS.join(", ")}, a path in Player One such as /chat/..., or workspace://<id>/<path>`,
+      `${name === "Card" ? "a card" : "a link"} opens ${LINK_PROTOCOLS.join(", ")}, a page in Arc (a path starting with /) or a workspace:// file`,
+      `allowed: ${LINK_PROTOCOLS.join(", ")}, a path in Arc such as /chat/..., or workspace://<id>/<path>`,
     );
     failed = true;
   }

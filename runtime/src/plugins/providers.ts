@@ -8,8 +8,9 @@ import {
 } from "../canon/machine-sign-in.js";
 import {
   isRuntimeNativeProvider,
-  setProviderExtensionInstalledResolver,
+  setProviderExtensionInstalledStateResolver,
   type ProviderExtensionInstalledCredType,
+  type ProviderExtensionInstalledState,
 } from "../canon/provider-extension-installed.js";
 import { curatedCatalogueRevision, curatedProviderFileId } from "../catalog/curated-models.js";
 import { curatedProviderRoutingKinds } from "../catalog/provider-offers.js";
@@ -26,6 +27,7 @@ import {
 } from "./config-state.js";
 import type { PluginLoadOptions } from "./loader.js";
 import {
+  hasExtensionsDirReadError,
   loadPluginManifestRegistry,
   type PluginManifestRecord,
   type PluginManifestRegistry,
@@ -595,11 +597,12 @@ export function isProviderCatalogWithoutAuthFromManifests(params: {
 }
 
 /**
- * Manifest-only check for whether `providerId` (and optionally a specific
+ * 3-state manifest-only check for whether `providerId` (and optionally a specific
  * connection mode `credType`) is backed by an active installed extension or a
- * runtime-native built-in. Zero plugin JS is loaded.
+ * runtime-native built-in. Returns `"unknown"` when an extensions directory could
+ * not be read and no matching manifest was found, without caching a negative verdict.
  */
-export function isProviderExtensionInstalled(
+export function providerExtensionInstalledStateFromManifests(
   providerId: string,
   credType?: ProviderExtensionInstalledCredType,
   params: {
@@ -607,25 +610,33 @@ export function isProviderExtensionInstalled(
     workspaceDir?: string;
     env?: PluginLoadOptions["env"];
   } = {},
-): boolean {
+): ProviderExtensionInstalledState {
   const normalizedProvider = normalizeProviderId(providerId);
   if (!normalizedProvider) {
-    return false;
+    return "not_installed";
   }
   if (isRuntimeNativeProvider(normalizedProvider)) {
-    return credType === undefined || credType === "api_key";
+    return credType === undefined || credType === "api_key" ? "installed" : "not_installed";
   }
   const { selection, installedByKey } = selectActiveProviderManifestsSnapshot(params);
+  const hasDirReadError = hasExtensionsDirReadError(selection.registry.diagnostics);
   const cacheKey = credType ? `${normalizedProvider}\0${credType}` : normalizedProvider;
   const cachedVerdict = installedByKey?.get(cacheKey);
   if (cachedVerdict !== undefined) {
-    return cachedVerdict;
+    return cachedVerdict ? "installed" : hasDirReadError ? "unknown" : "not_installed";
   }
   const { orderedActive } = selection;
   const effective = resolveEffectiveManifestPluginsForProvider({ normalizedProvider, orderedActive });
-  const recordVerdict = (verdict: boolean): boolean => {
-    installedByKey?.set(cacheKey, verdict);
-    return verdict;
+  const recordVerdict = (verdict: boolean): ProviderExtensionInstalledState => {
+    if (verdict) {
+      installedByKey?.set(cacheKey, true);
+      return "installed";
+    }
+    if (hasDirReadError) {
+      return "unknown";
+    }
+    installedByKey?.set(cacheKey, false);
+    return "not_installed";
   };
   if (effective.length === 0) {
     return recordVerdict(false);
@@ -686,6 +697,23 @@ export function isProviderExtensionInstalled(
       effective.some((plugin) => plugin.providerCatalogWithoutAuth === true) ||
       !anyChoicesDeclared,
   );
+}
+
+/**
+ * Manifest-only check for whether `providerId` (and optionally a specific
+ * connection mode `credType`) is backed by an active installed extension or a
+ * runtime-native built-in. Zero plugin JS is loaded.
+ */
+export function isProviderExtensionInstalled(
+  providerId: string,
+  credType?: ProviderExtensionInstalledCredType,
+  params: {
+    config?: PluginLoadOptions["config"];
+    workspaceDir?: string;
+    env?: PluginLoadOptions["env"];
+  } = {},
+): boolean {
+  return providerExtensionInstalledStateFromManifests(providerId, credType, params) === "installed";
 }
 
 /**
@@ -1509,17 +1537,19 @@ setMachineSignInProviderResolver(() => {
 });
 
 let resolvingProviderInstalled = false;
-setProviderExtensionInstalledResolver((providerId, credType) => {
-  const nativeFallback = () =>
-    isRuntimeNativeProvider(providerId) && (credType === undefined || credType === "api_key");
+setProviderExtensionInstalledStateResolver((providerId, credType) => {
+  const nativeFallback = (): ProviderExtensionInstalledState =>
+    isRuntimeNativeProvider(providerId) && (credType === undefined || credType === "api_key")
+      ? "installed"
+      : "not_installed";
   if (resolvingProviderInstalled) {
     return nativeFallback();
   }
   resolvingProviderInstalled = true;
   try {
-    return isProviderExtensionInstalled(providerId, credType);
+    return providerExtensionInstalledStateFromManifests(providerId, credType);
   } catch {
-    return nativeFallback();
+    return "unknown";
   } finally {
     resolvingProviderInstalled = false;
   }

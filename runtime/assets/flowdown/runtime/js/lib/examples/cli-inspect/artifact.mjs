@@ -45,7 +45,8 @@ import { runTool } from "./cli.mjs";
 // --- defaultConfig: every operator-tunable knob lives here ---------------
 // The allowlist IS config. Each entry is { bin, args, label }. To permit a
 // new check, an operator edits bindings.json — they never touch code. The
-// args are a FIXED array; nothing the operator types is ever appended.
+// edit takes effect once a new build is accepted. The args are a FIXED
+// array; nothing the operator types is ever appended.
 
 export const defaultConfig = {
   logLevel: "info",

@@ -1,4 +1,4 @@
-import { cancelOperatorRequestByDedupeKey, VAULT_DECISION_CANCEL_REASONS } from "../../channels/operator/registry.js";
+import { cancelOperatorRequestByDedupeKey } from "../../channels/operator/registry.js";
 import {
   createVaultOperatorContext,
   isVaultManagementSurfaceAllowed,
@@ -57,6 +57,7 @@ import {
 } from "./oc-vault-manage-tool.params.js";
 import { errorResult, invalidRequest, jsonResult } from "./oc-vault-manage-tool.results.js";
 import { REGISTRY_PROBE_AGENT_ID } from "./registry/probe-context.js";
+import { vaultEntryCloseReason } from "./vault-decision-reason.js";
 
 type OcVaultManageDependencies = {
   broker?: Pick<VaultBrokerControlClient, "revoke">;
@@ -542,10 +543,7 @@ export function createOcVaultManageTool(context: VaultToolContext, dependencies:
           // better than an unwound approval.
           await cancelOperatorRequestByDedupeKey({
             dedupeKey: `vault-access:${requestId}`,
-            reason:
-              decision === "approve"
-                ? VAULT_DECISION_CANCEL_REASONS.accessApprove
-                : VAULT_DECISION_CANCEL_REASONS.accessDeny,
+            reason: vaultEntryCloseReason("access", request.status),
           }).catch(() => undefined);
           return jsonResult({ ok: true, request });
         }
@@ -617,14 +615,18 @@ export function createOcVaultManageTool(context: VaultToolContext, dependencies:
             decision,
             reason: nonEmptyString(raw.reason),
           });
+          // An approval that came too late returns no request, so its status is read. A failed read only leaves the
+          // entry's closing reason unsaid: the decision has been made.
+          const settled =
+            request ??
+            (await service.listCapabilityRequests(authorization).catch(() => [])).find(
+              (entry) => entry.id === requestId,
+            );
           // Settled, so the bell must stop asking, for the reason the item
           // decision gives above.
           await cancelOperatorRequestByDedupeKey({
             dedupeKey: `vault-capability:${requestId}`,
-            reason:
-              decision === "approve"
-                ? VAULT_DECISION_CANCEL_REASONS.capabilityApprove
-                : VAULT_DECISION_CANCEL_REASONS.capabilityDeny,
+            reason: vaultEntryCloseReason("capability", settled?.status),
           }).catch(() => undefined);
           return jsonResult({ ok: true, request });
         }

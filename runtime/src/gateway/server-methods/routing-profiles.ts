@@ -32,7 +32,8 @@ import { loadConfig } from "../../config/config.js";
 import type { ModelRoutingConfig } from "../../config/types.model-routing.js";
 import { isRoutingOnLimit } from "../../config/types.model-routing.js";
 import { ErrorCodes, errorShape } from "../protocol/index.js";
-import type { GatewayRequestHandlers, RespondFn } from "./types.js";
+import { isOperatorCaller } from "./agent-config-writer.js";
+import type { GatewayClient, GatewayRequestHandlers, RespondFn } from "./types.js";
 
 /** One write at a time, so two saves cannot read the same table and the later drop the earlier's change. */
 let writing: Promise<unknown> = Promise.resolve();
@@ -56,7 +57,12 @@ function invalid(respond: RespondFn, message: string): void {
 }
 
 /** Writes the table a profile write answered, through the one gate; answers the caller. */
-function commit(respond: RespondFn, result: ProfileWriteResult, answer: () => unknown): void {
+function commit(
+  respond: RespondFn,
+  client: GatewayClient | null | undefined,
+  result: ProfileWriteResult,
+  answer: () => unknown,
+): void {
   if (!result.ok) {
     respond(
       false,
@@ -65,11 +71,17 @@ function commit(respond: RespondFn, result: ProfileWriteResult, answer: () => un
     );
     return;
   }
-  const committed = commitRoutingTable(result.table);
+  const committed = commitRoutingTable(result.table, { byOperator: isOperatorCaller(client) });
   if (committed.ok) {
     respond(true, answer(), undefined);
   } else if (committed.reason === "invalid") {
     invalid(respond, `invalid routing profile: ${committed.message}`);
+  } else if (committed.reason === "agent-named-account") {
+    respond(
+      false,
+      { error: "operator_only", message: committed.message },
+      errorShape(ErrorCodes.INVALID_REQUEST, committed.message, { details: { error: "operator_only" } }),
+    );
   } else {
     const message = committed.introduced[0]?.message ?? "the change introduces new routing errors";
     respond(
@@ -107,7 +119,7 @@ export const routingProfilesHandlers: GatewayRequestHandlers = {
     }
   },
 
-  "routing.profiles.set": async ({ params, respond }) => {
+  "routing.profiles.set": async ({ params, respond, client }) => {
     const id = typeof params.id === "string" ? params.id.trim() : "";
     if (params.onLimit !== undefined && !isRoutingOnLimit(params.onLimit)) {
       invalid(respond, "onLimit is fallover or wait.");
@@ -130,14 +142,14 @@ export const routingProfilesHandlers: GatewayRequestHandlers = {
           },
           cfg,
         );
-        commit(respond, result, () => ({ profile: readRoutingProfile(id, { cfg }) }));
+        commit(respond, client, result, () => ({ profile: readRoutingProfile(id, { cfg }) }));
       });
     } catch (err) {
       respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, String(err)));
     }
   },
 
-  "routing.profiles.remove": async ({ params, respond }) => {
+  "routing.profiles.remove": async ({ params, respond, client }) => {
     const id = typeof params.id === "string" ? params.id.trim() : "";
     if (!isRoutingProfileId(id)) {
       invalid(respond, "id is a routing profile's id.");
@@ -147,7 +159,7 @@ export const routingProfilesHandlers: GatewayRequestHandlers = {
       await serially(() => {
         const cfg = loadConfig();
         const result = withoutRoutingProfile(readRoutingTable(), id, harnessRows(), cfg);
-        commit(respond, result, () => ({
+        commit(respond, client, result, () => ({
           id,
           ...(harnessOfBuiltInProfile(id)
             ? { reset: true, profile: readRoutingProfile(id, { cfg }) }
@@ -159,7 +171,7 @@ export const routingProfilesHandlers: GatewayRequestHandlers = {
     }
   },
 
-  "routing.profiles.assign": async ({ params, respond }) => {
+  "routing.profiles.assign": async ({ params, respond, client }) => {
     const agentId = typeof params.agentId === "string" ? params.agentId.trim() : "";
     const profile = params.profile === null || params.profile === "" ? null : params.profile;
     if (!agentId || (profile !== null && !isRoutingProfileId(profile))) {
@@ -168,6 +180,15 @@ export const routingProfilesHandlers: GatewayRequestHandlers = {
     }
     try {
       if (getAgentHarness(agentId)) {
+        if (!isOperatorCaller(client)) {
+          const message = "Only the operator can assign a harness agent's routing profile through this call.";
+          respond(
+            false,
+            { error: "operator_only", message },
+            errorShape(ErrorCodes.INVALID_REQUEST, message, { details: { error: "operator_only" } }),
+          );
+          return;
+        }
         const result = await updateHarnessAgent(
           { agentId, patch: { routingProfile: profile }, editor: { kind: "operator" } },
           defaultHarnessUpdateDeps(),
@@ -183,7 +204,7 @@ export const routingProfilesHandlers: GatewayRequestHandlers = {
         respond(true, { agentId, harness: rosterHarnessOf(result.harness), changed: result.changed }, undefined);
         return;
       }
-      await serially(() => assignAgentRoute(respond, agentId, profile));
+      await serially(() => assignAgentRoute(respond, client, agentId, profile));
     } catch (err) {
       respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, String(err)));
     }
@@ -195,7 +216,12 @@ export const routingProfilesHandlers: GatewayRequestHandlers = {
  * resolves as any list. Only a custom profile: a built-in one is a harness's rule, which no list names. Clearing it
  * removes the agent's own route only when that route is a profile, so a chain set on its Models tab is never lost.
  */
-function assignAgentRoute(respond: RespondFn, agentId: string, profile: string | null): void {
+function assignAgentRoute(
+  respond: RespondFn,
+  client: GatewayClient | null | undefined,
+  agentId: string,
+  profile: string | null,
+): void {
   const table = readRoutingTable();
   if (profile === null) {
     if (laneProfile(table, agentId) === undefined) {
@@ -204,6 +230,7 @@ function assignAgentRoute(respond: RespondFn, agentId: string, profile: string |
     }
     commit(
       respond,
+      client,
       { ok: true, table: withRouteAt(table, `agent:${agentId}`, { models: [] }) as ModelRoutingConfig },
       () => ({
         agentId,
@@ -225,6 +252,7 @@ function assignAgentRoute(respond: RespondFn, agentId: string, profile: string |
   }
   commit(
     respond,
+    client,
     { ok: true, table: withRouteAt(table, `agent:${agentId}`, { list: profile }) as ModelRoutingConfig },
     () => ({ agentId, profile, changed: ["routingProfile"] }),
   );

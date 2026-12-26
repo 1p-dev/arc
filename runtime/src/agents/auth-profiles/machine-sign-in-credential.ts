@@ -1,3 +1,4 @@
+import { authProfileDisplayName } from "../../canon/account-name.js";
 import {
   MACHINE_SIGN_IN_METADATA,
   isMachineSignInHome,
@@ -152,6 +153,29 @@ export function sameAccountSignIns(
     }
   }
   return siblings;
+}
+
+/**
+ * What tells a sign-in from the others of its provider on the same computer: the operator's name for it, else its
+ * email. None when it is the only one there, or has neither. For the operator's own eyes, since it can be an email.
+ */
+export function signInNameAmongSeveral(
+  store: Pick<AuthProfileStore, "profiles"> | null | undefined,
+  profileId: string,
+): string | undefined {
+  const self = store?.profiles?.[profileId];
+  if (!isMachineSignInCredential(self)) {
+    return undefined;
+  }
+  const others = Object.entries(store?.profiles ?? {}).some(
+    ([id, entry]) =>
+      id !== profileId &&
+      isMachineSignInCredential(entry) &&
+      entry.provider === self.provider &&
+      entry.nodeId === self.nodeId &&
+      machineSignInIdMatches(id, entry),
+  );
+  return others ? (authProfileDisplayName(self) ?? (self.email?.trim() || undefined)) : undefined;
 }
 
 /**

@@ -10,6 +10,7 @@ import {
   getPromptConfigCached,
   isBootstrapFileEnabled,
   isSelfOnboardingPlaybook,
+  resolveWorkspaceCustomBootstrapPath,
 } from "../prompt-config/config.js";
 import { rendersInstructionHierarchy } from "../prompt-config/instruction-files.js";
 import { resolveRoleHint } from "../prompt-config/roles.js";
@@ -48,11 +49,12 @@ export function installAgentBootstrapHook(api: PlayerOnePluginApi): void {
       // and engram agents skip the hierarchy and keep AGENTS.md here, which is
       // the only instruction file they ever see. Shared predicate so the two
       // call sites cannot disagree -- see instruction-files.ts.
-      const jailed = isAgentJailed(ctx.agentId);
+      const sessionKey = typeof ctx.sessionKey === "string" ? ctx.sessionKey : undefined;
+      const jailed = isAgentJailed(ctx.agentId, { sessionKey });
       // The prompt builder's own rule, so the two cannot disagree about which chats get the file.
       const omitMemoryFile = withholdsMemoryNotes({
         agentId: ctx.agentId,
-        sessionKey: typeof ctx.sessionKey === "string" ? ctx.sessionKey : undefined,
+        sessionKey,
         telephonyTurn: ctx.telephonyTurn === true ? true : undefined,
         senderIsOwner: typeof ctx.senderIsOwner === "boolean" ? ctx.senderIsOwner : undefined,
       });
@@ -118,10 +120,10 @@ export function installAgentBootstrapHook(api: PlayerOnePluginApi): void {
           continue;
         }
         try {
-          const absPath = nodePath.join(ctx.workspaceDir, customPath);
-          if (existingPaths.has(absPath)) {
+          const absPath = await resolveWorkspaceCustomBootstrapPath(ctx.workspaceDir, customPath);
+          if (!absPath || existingPaths.has(absPath)) {
             continue;
-          } // Already present
+          } // Outside workspace, missing, or already present
           const content = await fs.readFile(absPath, "utf-8");
           ctx.bootstrapFiles.push({
             name: nodePath.basename(customPath),

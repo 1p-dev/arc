@@ -1,5 +1,7 @@
 import { resolvePlayerOneCodingAgentDir } from "../../agents/agent-paths.js";
 import { accountUseRefusal } from "../../agents/auth-profiles/account-use-refusal.js";
+import { accountsModelYesCovers } from "../../agents/auth-profiles/allowed-model-account.js";
+import { type CoveredAccount, coveredAccounts } from "../../agents/auth-profiles/covered-accounts.js";
 import { isProfileUnavailableForModel, resolveAuthProfileOrderForUse } from "../../agents/auth-profiles/order.js";
 import {
   accountKindOfStoredProfile,
@@ -40,7 +42,7 @@ import type { AvailabilityVerdict } from "../../canon/availability-verdict.js";
 import { isOperatorDisableActive } from "../../canon/availability.js";
 import type { BillingPhrase } from "../../canon/billing-phrase.js";
 import { withoutPlanModelIdentity } from "../../canon/player-one-plans.js";
-import { describeProviderAccount } from "../../canon/provider-account-subject.js";
+import { accountNamingKind, describeProviderAccount } from "../../canon/provider-account-subject.js";
 import { selectProviderTestModel, type TestModelCandidate } from "../../canon/test-model.js";
 import {
   curatedCatalogueNews,
@@ -147,6 +149,22 @@ function billingOf(provider: string, id: string): { billing?: string } {
   }
 }
 
+/** The accounts allowing the model for chat covers, for a model that bills and waits for its own yes. */
+function allowAccountsOf(
+  store: AuthProfileStore | undefined,
+  provider: string,
+  modelId: string,
+): { allowAccounts?: CoveredAccount[] } {
+  try {
+    const rowPhrase = () => billingPhraseServingKind(provider, "chat", modelId);
+    const ids = store ? accountsModelYesCovers(store, { provider, kind: "chat", modelId, rowPhrase }) : [];
+    return store && ids.length > 0 ? { allowAccounts: coveredAccounts(store, ids, modelId) } : {};
+  } catch {
+    // The write asks again on the store itself: without the accounts here it refuses, and nothing bills.
+    return {};
+  }
+}
+
 const MODELS_LIST_CACHE_TTL_MS = 5_000;
 
 type ModelsListPayload = ReturnType<typeof listModels>;
@@ -178,7 +196,7 @@ function servingAccountLabel(store: AuthProfileStore, profileId: string): string
   const credential = store.profiles?.[profileId]; // secret-scan-ok -- typed runtime value, not a literal secret
   const explicitName = authProfileDisplayName(credential);
   const viaLabel = isVirtualAccountCredential(credential) ? credential.via.label : undefined;
-  const accountKind = credential ? (accountKindOfStoredProfile(store, profileId) ?? credential.type) : undefined;
+  const accountKind = accountNamingKind(accountKindOfStoredProfile(store, profileId), credential);
   return describeProviderAccount({
     profileId,
     ...(credential ? { provider: credential.provider } : {}),
@@ -276,7 +294,7 @@ function resolveChatServingAccount(params: {
       servedBy: {
         profileId,
         label: servingAccountLabel(store, profileId),
-        billing: billingPhraseOfStoredProfile(store, profileId, params.modelId),
+        billing: billingPhraseOfStoredProfile(store, profileId, params.modelId, params.provider),
       },
     };
   } catch {
@@ -497,6 +515,7 @@ function listModels(catalog: ModelCatalogEntry[], cfg: PlayerOneConfig, agentDir
       ...(notRoutable ? { notRoutable } : {}),
       billing: servedBy?.billing ?? decision.billing,
       decidedBy: decision.decidedBy,
+      ...allowAccountsOf(authStore, entry.provider, entry.id),
       verdict,
       off: !verdict.enabled,
       ...(servedBy ? { servedBy } : {}),

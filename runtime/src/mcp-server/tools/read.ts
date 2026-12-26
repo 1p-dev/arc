@@ -9,13 +9,16 @@ import {
   sanitizeHistoryMessage,
 } from "../../agents/tools/sessions-history-format.js";
 import {
+  containsEmbeddedUntrustedContent,
   fenceExternalSenderText,
   fencePublicChatListField,
   fencePublicChatText,
+  isPublicChatOwnerPrivateMessage,
   publicChatMessageLabel,
 } from "../../agents/tools/sessions-public-chat.js";
 import { gateChatRead } from "../../agents/tools/transcript-read-gate.js";
 import { truncateForModel } from "../../infra/truncate-for-model.js";
+import { filterTranscriptMessagesForNonOwner } from "../../sessions/owner-failure-redaction.js";
 import {
   createPublicChatAccess,
   PUBLIC_CHATS_PARAM_DESCRIPTION,
@@ -60,7 +63,7 @@ type AgentsProfilesPayload = {
 const agentsList = defineMcpTool({
   name: "agents_list",
   description:
-    "List the agents on this Player One instance: each agent's id (use it as `agent` elsewhere), its name, its role and what it is for. The default agent is marked.",
+    "List the agents on this Arc instance: each agent's id (use it as `agent` elsewhere), its name, its role and what it is for. The default agent is marked.",
   scope: "mcp.read",
   methods: ["agents.list", "agents.profiles"],
   inputSchema: {},
@@ -155,7 +158,10 @@ const chatsList = defineMcpTool({
     // A harness is no agent here: a public sandboxed agent's chats are left
     // out unless it opts in, and then their title and last message are fenced
     // (audit item A3).
-    const accessOf = createPublicChatAccess({ requesterAgentId: null, optIn: args.publicChats === true });
+    const accessOf = createPublicChatAccess({
+      requesterAgentId: null,
+      optIn: args.publicChats === true,
+    });
     const page = rawPage.filter((row) => accessOf(row.sessionKey) !== "hidden");
     const publicChatsHidden = rawPage.length - page.length;
     const visitorText = (row: (typeof page)[number], value: string, field: string) =>
@@ -247,7 +253,11 @@ const chatRead = defineMcpTool({
   async run(ctx, args) {
     // A public sandboxed agent's chat: refused before it is read unless the
     // harness opts in, and then every message fenced (audit item A3).
-    const gate = gateChatRead({ requesterAgentId: null, sessionKey: args.chat, optIn: args.publicChats === true });
+    const gate = gateChatRead({
+      requesterAgentId: null,
+      sessionKey: args.chat,
+      optIn: args.publicChats === true,
+    });
     if (gate.kind === "refused") {
       throw new McpToolError("invalid_argument", gate.error);
     }
@@ -265,9 +275,16 @@ const chatRead = defineMcpTool({
       );
     }
     const cursor = page.throughSeq ?? page.latestSeq ?? args.after ?? 0;
-    const rows = (page.messages ?? [])
+    const visibleMessages = ctx.caller.scopes.includes("mcp.owner")
+      ? (page.messages ?? [])
+      : filterTranscriptMessagesForNonOwner(page.messages ?? []);
+    const rows = visibleMessages
       .filter((message) =>
-        isChatHistoryMessage(message, { includeSystem: false, includeTools: false, includeRunRefusals: true }),
+        isChatHistoryMessage(message, {
+          includeSystem: false,
+          includeTools: false,
+          includeRunRefusals: true,
+        }),
       )
       .map((message) => sanitizeHistoryMessage(message, { includeReasoning: false, includeTurnInfo: false }))
       .filter((entry) => !entry.drop && historyMessageText(entry.message, false) !== NON_TEXT_HISTORY_MESSAGE)
@@ -279,16 +296,22 @@ const chatRead = defineMcpTool({
       // named by the chat's key and fenced too (review of A3, S2).
       const ordinary = historyMessageSpeaker(message, args.chat);
       const speaker = publicChatKey ? publicChatMessageLabel(message, publicChatKey) : ordinary.label;
+      const ownerPrivateInPublicChat = Boolean(
+        publicChatKey && isPublicChatOwnerPrivateMessage(message) && !containsEmbeddedUntrustedContent(text),
+      );
+      const fenced = Boolean((publicChatKey && !ownerPrivateInPublicChat) || (!publicChatKey && ordinary.untrusted));
       return {
         ...(marker ? { seq: marker.seq } : {}),
         speaker,
         // Cut first, fenced after, so no cut drops the fence's end.
         text: publicChatKey
-          ? fencePublicChatText(text, speaker, publicChatKey)
+          ? ownerPrivateInPublicChat
+            ? text
+            : fencePublicChatText(text, speaker, publicChatKey)
           : ordinary.untrusted
             ? fenceExternalSenderText(text, speaker, args.chat)
             : text,
-        ...(publicChatKey || ordinary.untrusted ? { fenced: true } : {}),
+        ...(fenced ? { fenced: true } : {}),
         ...(marker?.ts === undefined ? {} : { ts: marker.ts }),
       };
     });
@@ -321,7 +344,14 @@ type OperatorRequestRow = {
   id: string;
   question: string;
   context?: string;
-  source?: { kind?: string; agentId?: string; jobId?: string; cronId?: string; webhookId?: string; stepName?: string };
+  source?: {
+    kind?: string;
+    agentId?: string;
+    jobId?: string;
+    cronId?: string;
+    webhookId?: string;
+    stepName?: string;
+  };
   urgency?: string;
   createdAt: string;
   deadline?: string;

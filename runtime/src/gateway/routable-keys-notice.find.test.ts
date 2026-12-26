@@ -3,11 +3,14 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { saveAuthProfileStore } from "../agents/auth-profiles.js";
+import { resolveAuthStorePath } from "../agents/auth-profiles/paths.js";
+import { clearRuntimeAuthProfileStoreSnapshots, ensureAuthProfileStore } from "../agents/auth-profiles/store.js";
 import type { AuthProfileStore } from "../agents/auth-profiles/types.js";
 import { flushRouterCaches } from "../agents/routing/router.js";
 import { setRoutingDbPathForTests, writeRoutingTable } from "../agents/routing/store.js";
+import { playerOneStatePath } from "../canon/paths.js";
 import { withStateDirEnv } from "../test-helpers/state-dir-env.js";
-import { findKeysToPlace } from "./routable-keys-notice.js";
+import { findKeysToPlace, placeExistingKeys } from "./routable-keys-notice.js";
 
 // The upgrade places each API key that has no place, once, by the add-time rule;
 // a provider an operator-written chain names stays routable.
@@ -70,6 +73,32 @@ describe("the keys the upgrade finds", () => {
       saveAuthProfileStore({ version: 1, profiles: keys, accountPlace: { "google:key": "not_routable" } });
       const found = Object.fromEntries(findKeysToPlace().map((key) => [key.profileId, key.place]));
       expect(found).toEqual({ "anthropic:work": "routable", "openai:key": "routable" });
+    });
+  });
+
+  it("reads an accounts file it can't read as no answer, and places the keys at the next boot", async () => {
+    await withStateDirEnv("routable-find-unreadable-", async () => {
+      freshRouting();
+      saveAuthProfileStore({ version: 1, profiles: profiles() });
+      const file = resolveAuthStorePath();
+      const good = fs.readFileSync(file, "utf8");
+      const placed = () => {
+        const record = playerOneStatePath("routable-keys-notice.json");
+        return fs.existsSync(record) && JSON.parse(fs.readFileSync(record, "utf8")).placed === true;
+      };
+
+      fs.writeFileSync(file, "{ not json", "utf8");
+      clearRuntimeAuthProfileStoreSnapshots();
+      expect(() => findKeysToPlace()).toThrow("can't be read");
+      expect((await placeExistingKeys()).keptOut).toEqual([]);
+      expect(placed()).toBe(false);
+
+      fs.writeFileSync(file, good, "utf8");
+      clearRuntimeAuthProfileStoreSnapshots();
+      expect((await placeExistingKeys()).keptOut.map((key) => key.profileId)).toContain("google:key");
+      expect(placed()).toBe(true);
+      clearRuntimeAuthProfileStoreSnapshots();
+      expect(ensureAuthProfileStore().accountPlace?.["google:key"]).toBe("not_routable");
     });
   });
 });

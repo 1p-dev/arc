@@ -46,11 +46,17 @@ function shippedIn(tree: string): Shipped[] {
   }
   const out: Shipped[] = [];
   for (const entry of entries) {
-    if (!entry.isDirectory()) continue;
+    if (!entry.isDirectory()) {
+      continue;
+    }
     // The catalogue is generated at sync time and never indexed.
-    if (entry.name === "skill-catalogue" || entry.name.startsWith("skill-catalogue-")) continue;
+    if (entry.name === "skill-catalogue" || entry.name.startsWith("skill-catalogue-")) {
+      continue;
+    }
     const file = path.join(dir, entry.name, "SKILL.md");
-    if (!fs.existsSync(file)) continue;
+    if (!fs.existsSync(file)) {
+      continue;
+    }
     out.push({ rel: `${tree}/${entry.name}`, content: fs.readFileSync(file, "utf8") });
   }
   return out;
@@ -76,19 +82,25 @@ function runtimeEmoji(content: string): string | undefined {
 function readerBefore697(content: string): string | undefined {
   const normalised = content.replace(/\r\n/g, "\n");
   const block = normalised.match(/^---\n([\s\S]*?)\n---/)?.[1];
-  if (!block) return undefined;
+  if (!block) {
+    return undefined;
+  }
   const scalar = (name: string): string | undefined =>
     block.match(new RegExp(`^${name}:\\s*"([^"\\n]*)"`, "m"))?.[1]?.trim() ??
     block.match(new RegExp(`^${name}:\\s*'([^'\\n]*)'`, "m"))?.[1]?.trim() ??
     block.match(new RegExp(`^${name}:\\s*(.+)`, "m"))?.[1]?.trim();
   const top = scalar("emoji");
-  if (top) return top;
+  if (top) {
+    return top;
+  }
   const raw = scalar("metadata");
   if (raw) {
     try {
       const parsed = JSON.parse(raw) as Record<string, { emoji?: string } | undefined>;
       const found = parsed?.["player-one"]?.emoji;
-      if (found) return found;
+      if (found) {
+        return found;
+      }
     } catch {
       /* multi-line or JSON5 metadata -- the fallback below is what it fell to */
     }

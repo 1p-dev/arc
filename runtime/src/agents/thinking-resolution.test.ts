@@ -55,6 +55,26 @@ describe("resolveAttemptThinking", () => {
     });
   });
 
+  it("gives a stand-in the level written for the model it stands in for, and no other entry's", () => {
+    const asked = { provider: PROVIDER, model: "echo-64k" };
+    const level = (params: Partial<Parameters<typeof resolveAttemptThinking>[0]>) =>
+      resolveAttemptThinking({ ...base, requestedModel: asked, ...params }).level;
+    const written = { source: "default", thinking: { [OTHER]: "high" }, standInThinking: "high" } as const;
+    expect(level({ route: written, standIn: true })).toBe("high");
+    // A fallback that isn't a stand-in keeps its own default.
+    expect(level({ route: written })).toBe("off");
+    // The turn asked for a model the first entry doesn't name, such as one set for a channel.
+    const elsewhere = { ...written, thinking: { [`${PROVIDER}/echo-128k`]: "high" } } as const;
+    expect(level({ route: elsewhere, standIn: true })).toBe("off");
+    // The first entry's model was refused before this turn, so the turn asks for what stands in for it.
+    const moved = { route: elsewhere, requestedModel: { provider: PROVIDER, model: MODEL } };
+    expect(level({ ...moved, startsOnStandIn: true })).toBe("high");
+    expect(level(moved)).toBe("off");
+    // An entry of its own says its own level.
+    const own = { ...written, thinking: { ...written.thinking, [KEY]: "low" } } as const;
+    expect(level({ route: own, standIn: true })).toBe("low");
+  });
+
   it("takes the chain entry's level for the attempted model, by key, and reports the rule", () => {
     const route = {
       source: "rule",

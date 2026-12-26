@@ -169,7 +169,7 @@ function toNode(row: SessionTeamRow, parentKey: string | null, depth: number): S
   const title = row.displayName?.trim() || undefined;
   const description = row.description?.trim() || undefined;
   const statusLine = row.statusLine?.trim() || undefined;
-  const runActive = Boolean(row.sessionId && isEmbeddedPiRunActive(row.sessionId));
+  const runActive = Boolean(row.sessionId && isEmbeddedPiRunActive(row.sessionId, { orWaiting: true }));
   const hold = getTurnHoldForSession(row.key);
   const pauseReason = !row.acp && !runActive ? (hold?.pauseReason ?? row.pauseReason) : undefined;
   return {

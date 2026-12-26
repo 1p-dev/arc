@@ -683,12 +683,14 @@ describe("createTelegramBot", () => {
         getFile: async () => ({ download: async () => new Uint8Array() }),
       });
 
-      expect(replySpy).not.toHaveBeenCalled();
+      // The press is a typed `/model`: the command decides and answers, and the picker neither writes nor claims it.
+      expect(replySpy).toHaveBeenCalledTimes(1);
+      // The picker lists a provider under its canonical id, so `bedrock` is sent as `amazon-bedrock`.
+      expect(replySpy.mock.calls[0][0].CommandBody).toBe(`/model amazon-bedrock/${modelId}`);
       expect(editMessageTextSpy).toHaveBeenCalledTimes(1);
-      expect(editMessageTextSpy.mock.calls[0]?.[2]).toContain("✅ Model reset to default");
+      expect(editMessageTextSpy.mock.calls[0]?.[2]).toBe(`Picked: amazon-bedrock/${modelId}`);
 
       const entry = Object.values(loadSessionStore(storePath, "test", { skipCache: true }))[0];
-      expect(entry?.providerOverride).toBeUndefined();
       expect(entry?.modelOverride).toBeUndefined();
       expect(answerCallbackQuerySpy).toHaveBeenCalledWith("cbq-model-compact-1");
     } finally {
@@ -764,7 +766,7 @@ describe("createTelegramBot", () => {
     }
   });
 
-  it("resets overrides when selecting the configured default model", async () => {
+  it("sends the configured default model as /model when it is picked", async () => {
     onSpy.mockClear();
     replySpy.mockClear();
     editMessageTextSpy.mockClear();
@@ -824,12 +826,13 @@ describe("createTelegramBot", () => {
         getFile: async () => ({ download: async () => new Uint8Array() }),
       });
 
-      expect(replySpy).not.toHaveBeenCalled();
+      // The press is a typed `/model`: the command decides and answers, and the picker neither writes nor claims it.
+      expect(replySpy).toHaveBeenCalledTimes(1);
+      expect(replySpy.mock.calls[0][0].CommandBody).toBe(`/model ${defaultRef}`);
       expect(editMessageTextSpy).toHaveBeenCalledTimes(1);
-      expect(editMessageTextSpy.mock.calls[0]?.[2]).toContain("✅ Model reset to default");
+      expect(editMessageTextSpy.mock.calls[0]?.[2]).toBe(`Picked: ${defaultRef}`);
 
       const entry = Object.values(loadSessionStore(storePath, "test", { skipCache: true }))[0];
-      expect(entry?.providerOverride).toBeUndefined();
       expect(entry?.modelOverride).toBeUndefined();
       expect(answerCallbackQuerySpy).toHaveBeenCalledWith("cbq-model-default-1");
     } finally {

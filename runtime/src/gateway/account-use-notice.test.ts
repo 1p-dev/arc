@@ -1,15 +1,19 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import type { AccountOthersOff, AccountTurnedOff } from "../agents/auth-profiles/account-use-upgrade.js";
 import type { RemovedAccountsCleanup } from "../agents/routing/removed-account-entries.js";
-import {
-  cleanRoutingAfterAccountsRemoved,
-  setRoutingCleanedListener,
-} from "../agents/routing/removed-account-entries.js";
+import { setRoutingCleanedListener } from "../agents/routing/removed-account-entries.js";
+import { recordRemovedAccounts } from "../agents/routing/removed-accounts.js";
+import { flushRouterCaches, resolveRoute, setRemovedFallbackNoticeListener } from "../agents/routing/router.js";
+import { setRoutingDbPathForTests, writeRoutingTable } from "../agents/routing/store.js";
 import {
   type AccountUseNoticeDeps,
   type AccountUseNoticeRecord,
   announceAccountUse,
   announceRoutingCleanups,
+  noteRemovedProviderRowsSweep,
   runAccountUseUpgrade,
 } from "./account-use-notice.js";
 
@@ -166,29 +170,77 @@ describe("the account-use upgrade notice", () => {
     expect(cleanRouting).toHaveBeenCalledTimes(1);
   });
 
-  it("rings at once when the operator's removal cleans rules, not at the next boot", async () => {
-    const { d, notify, current } = deps({});
+  it("notifies the operator once when compile skips a removed fallback entry in a routing rule", async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "account-use-notice-fallback-"));
+    setRoutingDbPathForTests(path.join(dir, "routing.db"));
+    flushRouterCaches();
+    const { d, notify } = deps({});
     announceRoutingCleanups(d);
     try {
       const removed = "vendor-off:via:cliproxy:a2";
-      const cleaned = await cleanRoutingAfterAccountsRemoved([removed], {
-        readTable: () => ({
-          rules: [
-            { id: "coding", when: [{ provider: "agent", value: "x" }], use: { models: [`vendor-off/m@${removed}`] } },
-          ],
-        }),
-        rewriteChains: async () => 1,
-        clearFlags: () => [],
-        profileIdsInStore: () => new Set(["anthropic:default"]),
+      recordRemovedAccounts([removed], "operator", Date.UTC(2026, 11, 21));
+      writeRoutingTable({
+        rules: [
+          {
+            id: "coding",
+            when: [{ provider: "agent", value: "x" }],
+            use: { models: ["custom-ai/model-1", `vendor-off/m@${removed}`] },
+          },
+        ],
       });
-      expect(cleaned?.rules).toEqual(["coding"]);
+      const cfg = {
+        models: {
+          providers: {
+            "custom-ai": { baseUrl: "https://example.com", models: [{ id: "model-1", name: "Model 1" }] },
+          },
+        },
+      } as never;
+      resolveRoute({ cfg, context: { agentId: "x" } });
+      resolveRoute({ cfg, context: { agentId: "x" } });
+      await Promise.resolve();
       expect(notify).toHaveBeenCalledTimes(1);
-      expect(String((notify.mock.calls[0] as unknown[] | undefined)?.[0])).toBe(
-        "1 routing rule no longer names a vendor-off account, which was removed.",
-      );
-      expect(current()).toEqual({ version: 1 });
+      expect(String((notify.mock.calls[0] as unknown[] | undefined)?.[0])).toContain('Routing rule "coding"');
+      expect(String((notify.mock.calls[0] as unknown[] | undefined)?.[0])).toContain("Edit rule coding in Routing.");
     } finally {
       setRoutingCleanedListener();
+      setRemovedFallbackNoticeListener();
+      setRoutingDbPathForTests(null);
+      flushRouterCaches();
+      fs.rmSync(dir, { recursive: true, force: true });
     }
+  });
+
+  it("records one bell notice for the one-time removed-provider sweep and sends nothing when nothing was removed", async () => {
+    const { d, notify, current } = deps({});
+    await noteRemovedProviderRowsSweep(
+      {
+        status: "done",
+        providers: ["mistral"],
+        removals: [
+          { where: "default", entry: "mistral/mistral-large-fake" },
+          { where: "rule:rule-mistral", entry: "mistral/mistral-large-fake" },
+          { where: "rule:rule-mistral", entry: "mistral/mistral-small-fake@mistral:default" },
+          { where: "list:drafts", entry: "mistral/mistral-small-fake:high" },
+        ],
+        flagsCleared: [],
+      },
+      d,
+    );
+    await announceAccountUse(d);
+    expect(notify).toHaveBeenCalledTimes(1);
+    expect(String((notify.mock.calls[0] as unknown[] | undefined)?.[0])).toBe(
+      "1 routing rule, 1 routing list and the default order no longer name a Mistral account, which was removed.",
+    );
+    expect(current()).toEqual({ version: 1 });
+    // Calling announce again sends nothing.
+    await announceAccountUse(d);
+    expect(notify).toHaveBeenCalledTimes(1);
+
+    // Empty sweep or skipped/already_done sweep records no notice at all.
+    await noteRemovedProviderRowsSweep({ status: "done", providers: ["fal"], removals: [], flagsCleared: [] }, d);
+    await noteRemovedProviderRowsSweep({ status: "already_done" }, d);
+    await noteRemovedProviderRowsSweep({ status: "skipped", reason: "failed" }, d);
+    await announceAccountUse(d);
+    expect(notify).toHaveBeenCalledTimes(1);
   });
 });

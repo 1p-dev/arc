@@ -1,4 +1,5 @@
 import { resolveAgentWorkspaceDir, resolveDefaultAgentId } from "../agents/agent-scope.js";
+import { channelCanAnswerAsOperator } from "../channels/operator/inbound-authority.js";
 import { listChannelPluginCatalogEntries } from "../channels/plugins/catalog.js";
 import { resolveChannelDefaultAccountId } from "../channels/plugins/helpers.js";
 import { getChannelSetupPlugin, listChannelSetupPlugins } from "../channels/plugins/setup-registry.js";
@@ -8,6 +9,7 @@ import { formatCliCommand } from "../cli/command-format.js";
 import { isChannelConfigured } from "../config/channel-configured.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import type { DmPolicy } from "../config/types.js";
+import { appendOwnerAllowFromEntry } from "../gateway/server-methods/channel-pairing.js";
 import { enablePluginInConfig } from "../plugins/enable.js";
 import { DEFAULT_ACCOUNT_ID, normalizeAccountId } from "../routing/session-key.js";
 import type { RuntimeEnv } from "../runtime.js";
@@ -343,6 +345,16 @@ async function maybeConfigureDmPolicies(params: {
         prompter,
         accountId,
       });
+      if (channelCanAnswerAsOperator(policy.channel)) {
+        const ownerId = await prompter.text({
+          message: `Your ${policy.label} user id for owner commands (optional, leave blank to skip)`,
+          placeholder: "Leave blank to set later with /whoami",
+        });
+        const trimmedOwnerId = typeof ownerId === "string" ? ownerId.trim() : "";
+        if (trimmedOwnerId) {
+          cfg = appendOwnerAllowFromEntry(cfg, policy.channel, trimmedOwnerId).nextConfig;
+        }
+      }
     }
   }
 

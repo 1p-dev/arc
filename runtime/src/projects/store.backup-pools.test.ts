@@ -2,7 +2,8 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../player-one-db/database.js";
+import { closePlayerOneDb, getPlayerOneDb, setPlayerOneDbPathForTests } from "../player-one-db/database.js";
+import { readProjectPoolPolicyStrict } from "./pool-read.js";
 import {
   applyProjectGraph,
   createProject,
@@ -156,5 +157,69 @@ describe("project account pool fields in store, logical backup, and project grap
     });
     expect(getProject(DEFAULT_PROJECT_ID)?.allowedPools).toEqual(["default", "studio"]);
     expect(getProject(DEFAULT_PROJECT_ID)?.defaultPoolId).toBe("studio");
+  });
+});
+
+describe("a project whose stored allowed pools can't be read", () => {
+  function damagedProject(): string {
+    const { id } = createProject({ name: "Client work", allowedPools: ["studio"] });
+    getPlayerOneDb().prepare("UPDATE projects SET allowed_pools_json = '[' WHERE id = ?").run(id);
+    return id;
+  }
+
+  it("says so, and stays so when it is renamed or its default pool alone is changed", () => {
+    const id = damagedProject();
+    expect(getProject(id)).toMatchObject({ allowedPoolsUnreadable: true });
+    updateProject(id, { name: "Client work, renamed" });
+    updateProject(id, { defaultPoolId: "studio" });
+    expect(getProject(id)).toMatchObject({ name: "Client work, renamed", allowedPoolsUnreadable: true });
+    expect(readProjectPoolPolicyStrict(id).status).toBe("unavailable");
+  });
+
+  it.each([
+    ["a new list", ["studio"], { allowedPools: ["studio"] }],
+    ["no list", null, {}],
+  ])("reads again once %s is saved", (_label, allowedPools, expected) => {
+    const id = damagedProject();
+    const saved = updateProject(id, { allowedPools });
+    expect(saved).toMatchObject(expected);
+    expect(saved).not.toHaveProperty("allowedPoolsUnreadable");
+    expect(readProjectPoolPolicyStrict(id)).toEqual({ status: "present", ...expected });
+  });
+
+  it("is restored, and copied to another install, as unreadable", () => {
+    const id = damagedProject();
+    const graph = snapshotProjectGraph({ kind: "project", projectId: id });
+    restoreProjectsBackupState(exportProjectsBackupState());
+    expect(readProjectPoolPolicyStrict(id).status).toBe("unavailable");
+
+    const targetId = "aaaaaaaa-0000-4000-8000-000000000098";
+    applyProjectGraph({
+      projects: [
+        {
+          targetId,
+          name: "Copied",
+          description: null,
+          create: true,
+          allowedPoolsUnreadable: graph.projects[0]?.allowedPoolsUnreadable,
+        },
+      ],
+      memberships: [],
+    });
+    expect(readProjectPoolPolicyStrict(targetId).status).toBe("unavailable");
+  });
+
+  it("is given to a project already here, with its default pool, only when the graph says so", () => {
+    updateProject(DEFAULT_PROJECT_ID, { allowedPools: ["studio"], defaultPoolId: "studio" });
+    const project = { targetId: DEFAULT_PROJECT_ID, name: "Default Project", description: null, create: false };
+    applyProjectGraph({ projects: [project], memberships: [] });
+    expect(getProject(DEFAULT_PROJECT_ID)).toMatchObject({ allowedPools: ["studio"], defaultPoolId: "studio" });
+
+    applyProjectGraph({
+      projects: [{ ...project, allowedPoolsUnreadable: true, defaultPoolId: "client" }],
+      memberships: [],
+    });
+    expect(getProject(DEFAULT_PROJECT_ID)).toMatchObject({ allowedPoolsUnreadable: true, defaultPoolId: "client" });
+    expect(readProjectPoolPolicyStrict(DEFAULT_PROJECT_ID).status).toBe("unavailable");
   });
 });

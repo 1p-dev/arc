@@ -4,11 +4,18 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { isOptionalAddonPresent } from "../../../test/helpers/optional-addons.js";
 import { clearConfigCache } from "../../config/config.js";
+import {
+  buildMachineQuotaSnapshot,
+  resetMachineQuotaCacheForTests,
+  setCachedMachineQuotaEntry,
+} from "../../gateway/harness-pool/machine-quota-store.js";
 import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../../player-one-db/database.js";
 import { createProject, setSessionProjectId } from "../../projects/store.js";
 import { resolveAuthProfileOrder } from "../auth-profiles/order.js";
+import { recheckAuthSingleStoreEnabled } from "../auth-profiles/paths.js";
 import { clearRuntimeAuthProfileStoreSnapshots } from "../auth-profiles/store.js";
 import type { AuthProfileStore } from "../auth-profiles/types.js";
+import { setRouteEventSink } from "../routing/events.js";
 import { applyPoolAssignRequest } from "../routing/pool-assign-request.js";
 import {
   isPoolFenceSeen,
@@ -486,8 +493,15 @@ describe("project account pool end-to-end (assign_pool -> approve -> project_get
       allowedPools: ["g1"],
     });
 
-    // Operator approves card -> applied through the shared pools.assignProject writer.
-    await applyPoolAssignRequest(capturedChange as Parameters<typeof applyPoolAssignRequest>[0]);
+    // Operator approves card -> applied through the shared pools.assignProject writer, and open chats are told.
+    const events: string[] = [];
+    setRouteEventSink((event) => events.push(event.type));
+    try {
+      await applyPoolAssignRequest(capturedChange as Parameters<typeof applyPoolAssignRequest>[0]);
+    } finally {
+      setRouteEventSink(null);
+    }
+    expect(events).toEqual(["route.table_updated"]);
 
     // project_get shows defaultPoolId='g1' and allowedPools=['g1'].
     const afterGet = JSON.parse(
@@ -544,6 +558,182 @@ describe("project account pool end-to-end (assign_pool -> approve -> project_get
         allowedPools: ["g1"],
       },
     });
+  });
+});
+
+describe("project_resources for a sandboxed caller", () => {
+  const ref = "google-antigravity:studio-pc~pat";
+  const resources = async (sandboxed: boolean) => {
+    const asked: string[] = [];
+    const answer = await runRoutingPoolAction(
+      "project_resources",
+      {},
+      {
+        // The operator's own turn, which reads the full answer unless the caller's exec is sandboxed.
+        sessionKey: "agent:main:aa:chat-1",
+        operatorDeviceTurn: { sessionKey: "agent:main:aa:chat-1", origin: { origin: "operator", passedOn: false } },
+        senderIsOwner: true,
+        ...(sandboxed ? { sandboxed } : {}),
+        rpc: (async (method: string) => {
+          asked.push(method);
+          return method === "pools.list"
+            ? { pools: [{ ...STUDIO, accountCount: 1, harnessSignInRefs: [ref] }] }
+            : method === "harnesses.signIns.list"
+              ? {
+                  signIns: [
+                    {
+                      profileId: ref,
+                      harness: "antigravity",
+                      machine: "Pats-MacBook",
+                      nodeId: "studio-pc",
+                      storeId: "home:pat",
+                      customName: "Pat Work",
+                      signedIn: true,
+                      email: "pat@example.test", // pii-ok: fake address
+                      probeStatus: "ok",
+                    },
+                  ],
+                }
+              : {};
+        }) as unknown as NonNullable<Parameters<typeof runRoutingPoolAction>[2]["rpc"]>,
+        readPool: (id) => (id === "studio" ? STUDIO : undefined),
+        readSessionProject: () => ({
+          id: "proj-studio",
+          name: "Studio Project",
+          allowedPools: ["studio"],
+          defaultPoolId: "studio",
+        }),
+        listMachineViews: () => [],
+      },
+    );
+    return { answer, asked, text: JSON.stringify(answer) };
+  };
+
+  it("gives the redacted answer, and never asks who the sign-ins belong to", async () => {
+    const { answer, asked, text } = await resources(true);
+    expect(answer).toMatchObject({
+      status: "ok",
+      pairedComputersRedacted: true,
+      fixedSignIns: { redacted: true, count: 1 },
+    });
+    // Exact values: "all-compatible" is in the answer too.
+    const email = "pat@example.test"; // pii-ok: fake address
+    for (const secret of [ref, "studio-pc", "~pat", "home:pat", "Pats-MacBook", "Pat Work", email]) {
+      expect(text, secret).not.toContain(secret);
+    }
+    expect(asked).not.toContain("harnesses.signIns.list");
+  });
+
+  it("gives the operator's own unsandboxed turn the full answer", async () => {
+    const { answer, text } = await resources(false);
+    expect(answer).not.toHaveProperty("pairedComputersRedacted");
+    expect(text).toContain("Pat Work");
+  });
+});
+
+describe("routing tool pools for a sandboxed caller", () => {
+  const signIn = {
+    profileId: "google-antigravity:studio-pc~pat",
+    provider: "google-antigravity",
+    nodeId: "studio-pc",
+    home: "pat",
+    status: "signed-in",
+    available: true,
+  };
+  const ownerInsideContext = {
+    sessionKey: "agent:main:aa:chat-1",
+    senderIsOwner: true,
+    operatorDeviceTurn: {
+      sessionKey: "agent:main:aa:chat-1",
+      origin: { origin: "operator" as const, passedOn: false },
+    },
+  };
+  const list = (sandboxed?: boolean, extra?: Partial<Parameters<typeof runRoutingPoolAction>[2]>) =>
+    runRoutingPoolAction(
+      "pools",
+      {},
+      {
+        ...(sandboxed === undefined ? {} : { sandboxed }),
+        rpc: (async () => ({
+          pools: [{ ...STUDIO, accountCount: 1, harnessSignInRefs: [signIn.profileId], harnessSignIns: [signIn] }],
+        })) as unknown as NonNullable<Parameters<typeof runRoutingPoolAction>[2]["rpc"]>,
+        readPool: (id) => (id === "studio" ? STUDIO : undefined),
+        readSessionProject: () => null,
+        ...extra,
+      },
+    );
+  const signInsOf = (answer: Record<string, unknown>) =>
+    (answer.pools as Array<{ harnessSignIns?: unknown }>)[0]?.harnessSignIns;
+
+  it("gives a sign-in's provider and status without its profile id, computer id, or home when redacted", async () => {
+    const { profileId: _profileId, nodeId: _nodeId, home: _home, ...kept } = signIn;
+    const sandboxedRes = await list(true, ownerInsideContext);
+    expect(signInsOf(sandboxedRes)).toEqual([kept]);
+    expect(JSON.stringify(sandboxedRes)).not.toContain("studio-pc");
+    expect(JSON.stringify(sandboxedRes)).not.toContain("~pat");
+
+    const unstampedRes = await list();
+    expect(signInsOf(unstampedRes)).toEqual([kept]);
+    expect(JSON.stringify(unstampedRes)).not.toContain("studio-pc");
+  });
+
+  it("gives an owner inside turn the sign-in as it is", async () => {
+    expect(signInsOf(await list(false, ownerInsideContext))).toEqual([signIn]);
+  });
+
+  it("omits sign-in refs and computer identifiers for non-owner, outside, and unstamped turns while keeping them for owner inside turns", async () => {
+    const rawPool = {
+      ...STUDIO,
+      accountCount: 1,
+      harnessSignInRefs: [signIn.profileId],
+      harnessSignIns: [signIn],
+    };
+    const callPools = (extra: Partial<Parameters<typeof runRoutingPoolAction>[2]>) =>
+      runRoutingPoolAction(
+        "pools",
+        {},
+        {
+          sessionKey: "agent:main:aa:chat-1",
+          rpc: (async () => ({ pools: [rawPool] })) as unknown as NonNullable<
+            Parameters<typeof runRoutingPoolAction>[2]["rpc"]
+          >,
+          readPool: (id) => (id === "studio" ? STUDIO : undefined),
+          readSessionProject: () => null,
+          ...extra,
+        },
+      );
+    const { profileId: _profileId, nodeId: _nodeId, home: _home, ...kept } = signIn;
+
+    for (const restricted of [
+      {},
+      { sandboxed: true },
+      {
+        senderIsOwner: false,
+        operatorDeviceTurn: {
+          sessionKey: "agent:main:aa:chat-1",
+          origin: { origin: "operator" as const, passedOn: true },
+        },
+      },
+      {
+        senderIsOwner: true,
+        operatorDeviceTurn: {
+          sessionKey: "agent:main:aa:chat-1",
+          origin: { origin: "contact" as const, passedOn: false },
+        },
+      },
+    ]) {
+      const res = await callPools(restricted);
+      const poolRow = (res.pools as Array<Record<string, unknown>>)[0];
+      expect(poolRow?.harnessSignIns).toEqual([kept]);
+      expect(poolRow).not.toHaveProperty("harnessSignInRefs");
+      expect(JSON.stringify(res)).not.toContain("studio-pc");
+      expect(JSON.stringify(res)).not.toContain("~pat");
+    }
+
+    const ownerInside = await callPools(ownerInsideContext);
+    const ownerPoolRow = (ownerInside.pools as Array<Record<string, unknown>>)[0];
+    expect(ownerPoolRow?.harnessSignIns).toEqual([signIn]);
+    expect(ownerPoolRow?.harnessSignInRefs).toEqual([signIn.profileId]);
   });
 });
 
@@ -888,6 +1078,8 @@ describe("routing tool set_pool_placement", () => {
     process.env.PLAYER_ONE_STATE_DIR = tempDir;
     process.env.PLAYER_ONE_AGENT_DIR = tempDir;
     process.env.PLAYER_ONE_AUTH_SINGLE_STORE = "0";
+    // Decided once per process: an earlier case that read the auth store may have settled it already.
+    recheckAuthSingleStoreEnabled();
     clearRuntimeAuthProfileStoreSnapshots();
     resetRoutingDbDegradedWarnForTests();
     closeRoutingStore();
@@ -999,6 +1191,26 @@ describe("routing tool set_pool_placement", () => {
     }
   });
 
+  it("refuses set_pool_harness_sign_ins to a sandboxed caller, even in an operator turn, and raises no card", async () => {
+    const askAccess = vi.fn();
+    const rpc = vi.fn();
+    const res = await runRoutingPoolAction(
+      "set_pool_harness_sign_ins",
+      { poolId: "g1", harnessSignInRefs: ["anthropic:jane.doe@example.com"] },
+      {
+        sessionKey: operatorTurn.sessionKey,
+        operatorDeviceTurn: operatorTurn,
+        sandboxed: true,
+        rpc: rpc as never,
+        askAccess: askAccess as never,
+      },
+    );
+    expect(res).toMatchObject({ status: "error", error: "sandboxed" });
+    expect(JSON.stringify(res)).not.toContain("jane");
+    expect(askAccess).not.toHaveBeenCalled();
+    expect(rpc).not.toHaveBeenCalled();
+  });
+
   it("raises a pool-assign card for set_pool_harness_sign_ins and set_pool_allowed_harnesses, writing only on Approve and refusing non-operator turns", async () => {
     const tempDir = mkdtempSync(join(tmpdir(), "routing-pools-harness-card-"));
     const prevStateDir = process.env.PLAYER_ONE_STATE_DIR;
@@ -1099,7 +1311,7 @@ describe("routing tool set_pool_placement", () => {
       expect(clearRefs).toMatchObject({ status: "pending", harnessSignInRefs: null });
       expect(readAccountPool("g1")?.harnessSignInRefs).toEqual([refA]);
       await applyPoolAssignRequest(asked.at(-1) as Parameters<typeof applyPoolAssignRequest>[0]);
-      expect(readAccountPool("g1")?.harnessSignInRefs).toBeUndefined();
+      expect(readAccountPool("g1")?.harnessSignInRefs).toEqual([]);
 
       const clearAllowed = await runRoutingPoolAction(
         "set_pool_allowed_harnesses",
@@ -1268,8 +1480,8 @@ describe("routing tool set_pool_placement", () => {
       await expect(
         applyPoolAssignRequest(g1SignInChange as Parameters<typeof applyPoolAssignRequest>[0]),
       ).rejects.toThrow(/this pool changed since it was asked, ask again/i);
-      // A must NOT come back.
-      expect(readAccountPool("g1")?.harnessSignInRefs).toBeUndefined();
+      // A must NOT come back; clearing a set list stores explicit [] rather than NULL.
+      expect(readAccountPool("g1")?.harnessSignInRefs).toEqual([]);
 
       // Same for allowedHarnesses on G1.
       await runRoutingPoolAction(
@@ -1303,7 +1515,7 @@ describe("routing tool set_pool_placement", () => {
       await expect(
         applyPoolAssignRequest(defaultSignInChange as Parameters<typeof applyPoolAssignRequest>[0]),
       ).rejects.toThrow(/this pool changed since it was asked, ask again/i);
-      expect(readAccountPool(DEFAULT_ACCOUNT_POOL_ID)?.harnessSignInRefs).toBeUndefined();
+      expect(readAccountPool(DEFAULT_ACCOUNT_POOL_ID)?.harnessSignInRefs).toEqual([]);
 
       await runRoutingPoolAction(
         "set_pool_allowed_harnesses",
@@ -1741,6 +1953,8 @@ describe("routing tool set_pool_placement", () => {
         process.env.PLAYER_ONE_STATE_DIR = tempDir;
         process.env.PLAYER_ONE_AGENT_DIR = tempDir;
         process.env.PLAYER_ONE_AUTH_SINGLE_STORE = "0";
+        // Decided once per process: an earlier case that read the auth store may have settled it already.
+        recheckAuthSingleStoreEnabled();
         clearRuntimeAuthProfileStoreSnapshots();
         resetRoutingDbDegradedWarnForTests();
         closeRoutingStore();
@@ -1839,4 +2053,676 @@ describe("routing tool set_pool_placement", () => {
       }
     },
   );
+});
+
+describe("routing tool T1: project_resources and outside-turn gate on assign_pool", () => {
+  it("refuses assign_pool scope='session' on outside turns and harness sessions even when pool is within project allowedPools", async () => {
+    const rpc = vi.fn(async () => ({ ok: true }));
+    const askAccess = vi.fn();
+
+    for (const [label, sessionKey, turn] of [
+      [
+        "contact",
+        "agent:main:aa:chat-1",
+        { sessionKey: "agent:main:aa:chat-1", origin: { origin: "contact" as const, passedOn: false } },
+      ],
+      [
+        "cron",
+        "agent:main:aa:chat-1",
+        { sessionKey: "agent:main:aa:chat-1", origin: { origin: "cron" as const, passedOn: false } },
+      ],
+      [
+        "harness",
+        "agent:main:acp:harness-1",
+        { sessionKey: "agent:main:acp:harness-1", origin: { origin: "operator" as const, passedOn: false } },
+      ],
+    ] as const) {
+      const res = await runRoutingPoolAction(
+        "assign_pool",
+        { poolId: "studio" },
+        {
+          sessionKey,
+          operatorDeviceTurn: turn,
+          rpc: rpc as unknown as NonNullable<Parameters<typeof runRoutingPoolAction>[2]["rpc"]>,
+          askAccess,
+          readPool: (id) => (id === "studio" ? STUDIO : undefined),
+          readSessionProject: () => ({
+            id: "proj-1",
+            name: "Studio Project",
+            allowedPools: ["default", "studio"],
+            defaultPoolId: "studio",
+          }),
+        },
+      );
+      expect(res, label).toMatchObject({ status: "error", error: "operator_only" });
+    }
+    expect(rpc).not.toHaveBeenCalled();
+    expect(askAccess).not.toHaveBeenCalled();
+  });
+
+  it("project_resources scopes strictly to the project, distinguishes harness/machine/sign-in states, and redacts paired computers for non-owner/outside turns", async () => {
+    const rpc = vi.fn(async (method: string, params: Record<string, unknown> = {}) => {
+      if (method === "pools.list") {
+        return {
+          defaultPoolId: "default",
+          pools: [
+            {
+              id: "studio",
+              name: "Studio Pool",
+              isDefault: false,
+              accountOrder: ["anthropic:alice@example.com"],
+              strategy: { kind: "auto", models: ["anthropic/claude-sonnet-4-5@anthropic:bob@example.com"] },
+              accountCount: 1,
+              readyCount: 1,
+              allowedHarnesses: ["arc", "claude", "antigravity"],
+              allowedHarnessesPolicy: { mode: "restricted", harnesses: ["arc", "claude", "antigravity"] },
+              harnessSignInRefs: ["google-antigravity:node-pc~agy-studio", "claude-machine:node-pc~claude-studio"],
+              harnessSignIns: [
+                {
+                  profileId: "google-antigravity:node-pc~agy-studio",
+                  provider: "google-antigravity",
+                  nodeId: "node-pc",
+                  home: "agy-studio",
+                  status: "signed-in",
+                  available: true,
+                },
+                {
+                  profileId: "claude-machine:node-pc~claude-studio",
+                  provider: "claude-machine",
+                  nodeId: "node-pc",
+                  home: "claude-studio",
+                  status: "signed-in",
+                  available: true,
+                },
+              ],
+            },
+            {
+              id: "secret-other-project",
+              name: "Other Project Pool",
+              isDefault: false,
+              accountOrder: ["openai:other"],
+              strategy: { kind: "inherit" },
+              accountCount: 1,
+              readyCount: 1,
+              allowedHarnessesPolicy: { mode: "all-compatible" },
+              harnessSignInRefs: ["google-antigravity:node-secret~other"],
+              harnessSignIns: [
+                {
+                  profileId: "google-antigravity:node-secret~other",
+                  provider: "google-antigravity",
+                  nodeId: "node-secret",
+                  home: "other",
+                  status: "signed-in",
+                  available: true,
+                },
+              ],
+            },
+          ],
+        };
+      }
+      if (method === "routing.eligibleHarnesses") {
+        return {
+          pool: { id: "studio", name: "Studio Pool" },
+          harnesses: [
+            { harness: "arc", eligible: true },
+            {
+              harness: "claude",
+              eligible: false,
+              code: "ordinary_agent_no_gateway_shell",
+              reason: "Agent has no gateway shell.",
+            },
+            {
+              harness: "codex",
+              eligible: false,
+              code: "pool_harness_not_allowed",
+              reason: "Not allowed in Studio Pool.",
+            },
+            { harness: "antigravity", eligible: true },
+          ],
+        };
+      }
+      if (method === "models.list") {
+        return {
+          models: [
+            {
+              provider: "anthropic",
+              id: "claude-sonnet-4-5",
+              connected: true,
+              billing: "in_your_plan",
+              decidedBy: "nothing",
+              verdict: { automatic: true, reason: "ready" },
+            },
+            { provider: "openai", id: "gpt-5", connected: false, billing: "pay_per_use", decidedBy: "account" },
+          ],
+        };
+      }
+      if (method === "harnesses.signIns.list") {
+        return {
+          now: 1000,
+          harness: "antigravity",
+          signIns: [
+            {
+              id: "antigravity:node-pc:home:agy-studio",
+              storeId: "home:agy-studio",
+              harness: "antigravity",
+              machine: "dev-pc",
+              nodeId: "node-pc",
+              home: "agy-studio",
+              profileId: "google-antigravity:node-pc~agy-studio",
+              customName: "Studio Agy",
+              signedIn: true,
+              email: "studio@example.com",
+              plan: "Ultra",
+              probeStatus: "ok",
+              agentIds: [],
+              limitHitsToday: 0,
+            },
+            {
+              id: "claude:node-pc:home:claude-studio",
+              storeId: "home:claude-studio",
+              harness: "claude",
+              machine: "dev-pc",
+              nodeId: "node-pc",
+              home: "claude-studio",
+              profileId: "claude-machine:node-pc~claude-studio",
+              customName: "Studio Claude",
+              signedIn: true,
+              email: "studio-claude@example.com",
+              plan: "Max",
+              probeStatus: "ok",
+              agentIds: [],
+              limitHitsToday: 0,
+            },
+            {
+              id: "antigravity:node-secret:home:other",
+              storeId: "home:other",
+              harness: "antigravity",
+              machine: "secret-pc",
+              nodeId: "node-secret",
+              home: "other",
+              profileId: "google-antigravity:node-secret~other",
+              signedIn: true,
+              email: "other@example.com",
+              probeStatus: "ok",
+              agentIds: [],
+              limitHitsToday: 0,
+            },
+          ],
+        };
+      }
+      if (method === "harnesses.quota.get") {
+        const now = 1_700_000_000_000;
+        const requestedHarness = typeof params.harness === "string" ? params.harness : "";
+        if (requestedHarness === "claude") {
+          setCachedMachineQuotaEntry(
+            "claude",
+            { nodeId: "node-pc", home: "claude-studio" },
+            {
+              status: "ok",
+              observedAt: now,
+              readAt: now,
+              nextRefreshAt: now + 300_000,
+              groups: [
+                {
+                  id: "claude-models",
+                  name: "Claude models",
+                  buckets: [
+                    {
+                      id: "claude-5h",
+                      name: "5h",
+                      window: "5h",
+                      remainingFraction: 0.02,
+                      remainingPercent: 2,
+                      usedPercent: 98,
+                      resetAt: now + 3_600_000,
+                    },
+                  ],
+                },
+              ],
+            },
+          );
+          return {
+            harness: "claude",
+            now,
+            hold: { thresholdPercent: 3 },
+            machines: [
+              {
+                nodeId: "node-pc",
+                home: "claude-studio",
+                storeId: "home:claude-studio",
+                displayName: "dev-pc (~/claude-studio)",
+                online: true,
+                quota: buildMachineQuotaSnapshot({
+                  harness: "claude",
+                  nodeId: "node-pc",
+                  home: "claude-studio",
+                  online: true,
+                  thresholdPercent: 3,
+                  now,
+                }),
+              },
+            ],
+          };
+        }
+        setCachedMachineQuotaEntry(
+          "antigravity",
+          { nodeId: "node-pc", home: "agy-studio" },
+          {
+            status: "ok",
+            observedAt: now,
+            readAt: now,
+            nextRefreshAt: now + 300_000,
+            groups: [
+              {
+                id: "claude-models",
+                name: "Claude models",
+                buckets: [
+                  {
+                    id: "agy-claude-5h",
+                    name: "5h",
+                    window: "5h",
+                    remainingFraction: 0.02,
+                    remainingPercent: 2,
+                    usedPercent: 98,
+                    resetAt: now + 3_600_000,
+                  },
+                ],
+              },
+              {
+                id: "gemini-models",
+                name: "Gemini models",
+                buckets: [
+                  {
+                    id: "agy-gemini-5h",
+                    name: "5h",
+                    window: "5h",
+                    remainingFraction: 0.8,
+                    remainingPercent: 80,
+                    usedPercent: 20,
+                    resetAt: now + 3_600_000,
+                  },
+                ],
+              },
+            ],
+          },
+        );
+        return {
+          harness: "antigravity",
+          now,
+          hold: { thresholdPercent: 3 },
+          machines: [
+            {
+              nodeId: "node-pc",
+              home: "agy-studio",
+              storeId: "home:agy-studio",
+              displayName: "dev-pc (~/agy-studio)",
+              online: true,
+              quota: buildMachineQuotaSnapshot({
+                harness: "antigravity",
+                nodeId: "node-pc",
+                home: "agy-studio",
+                online: true,
+                thresholdPercent: 3,
+                now,
+              }),
+            },
+          ],
+        };
+      }
+      return {};
+    });
+
+    const machineViews = [
+      {
+        machine: { kind: "local" as const, name: "local", setup: [], notes: "", seatLimit: 4 },
+        seats: [],
+        queued: 0,
+      },
+      {
+        machine: { kind: "sidekick" as const, name: "dev-pc", nodeId: "node-pc", setup: [], notes: "", seatLimit: 2 },
+        seats: [
+          {
+            claimId: "claim-1",
+            session: "agent:other-proj:acp:secret",
+            sessionLabel: "secret-task",
+            agent: "other-proj",
+            task: "secret",
+            reason: "secret",
+            kind: "shared" as const,
+            expiresAt: 999999,
+          },
+          {
+            claimId: "claim-2",
+            session: "agent:other-proj:acp:secret-2",
+            sessionLabel: "secret-task-2",
+            agent: "other-proj",
+            task: "secret",
+            reason: "secret",
+            kind: "shared" as const,
+            expiresAt: 999999,
+          },
+        ],
+        queued: 0,
+      },
+      {
+        machine: { kind: "ssh" as const, name: "build-server", address: {}, setup: [], notes: "", seatLimit: 1 },
+        seats: [],
+        queued: 0,
+      },
+    ];
+
+    try {
+      const ownerRes = await runRoutingPoolAction(
+        "project_resources" as never,
+        { projectId: "Studio Project" },
+        {
+          sessionKey: "agent:main:aa:chat-1",
+          operatorDeviceTurn: { sessionKey: "agent:main:aa:chat-1", origin: { origin: "operator", passedOn: false } },
+          senderIsOwner: true,
+          rpc: rpc as unknown as NonNullable<Parameters<typeof runRoutingPoolAction>[2]["rpc"]>,
+          readPool: (id) => (id === "studio" ? STUDIO : undefined),
+          readProjectByIdOrName: () => ({
+            status: "found",
+            project: { id: "proj-studio", name: "Studio Project", allowedPools: ["studio"], defaultPoolId: "studio" },
+          }),
+          listMachineViews: () => machineViews as never,
+        },
+      );
+
+      expect(ownerRes.status).toBe("ok");
+      // Only Studio Pool is visible; other projects' pools and sign-ins are omitted.
+      expect((ownerRes.pools as Array<{ id: string }>).map((p) => p.id)).toEqual(["studio"]);
+      expect(JSON.stringify(ownerRes)).not.toContain("secret-other-project");
+      expect(JSON.stringify(ownerRes)).not.toContain("other@example.com");
+      expect(JSON.stringify(ownerRes)).not.toContain("secret-task");
+      expect(ownerRes.activePoolId).toBe("studio");
+      expect(ownerRes.activePoolSource).toBe("project");
+      // Harnesses distinguish available vs excluded (including ordinary_agent_no_gateway_shell).
+      const harnesses = ownerRes.harnesses as Array<{ harness: string; status: string }>;
+      expect(harnesses.find((h) => h.harness === "claude")?.status).toBe("excluded");
+      expect(harnesses.find((h) => h.harness === "codex")?.status).toBe("excluded");
+      expect(harnesses.find((h) => h.harness === "arc")?.status).toBe("available");
+      // Machines show seat capacity counts only; full machine is marked busy.
+      const machines = ownerRes.machines as Array<{
+        name: string;
+        status: string;
+        running: number;
+        limit: number | null;
+      }>;
+      expect(machines.find((m) => m.name === "dev-pc")).toMatchObject({ status: "busy", running: 2, limit: 2 });
+      // Compatible models for active pool included.
+      expect(ownerRes.compatibleModels).toEqual([
+        { model: "anthropic/claude-sonnet-4-5", billing: "In your plan", decidedBy: "nothing", routable: true },
+      ]);
+      // Fixed sign-ins for this project's pool included (never other project's), with real MachineQuotaSnapshot reads:
+      // partly held (1 group held, 1 free) stays available and names the held group; all groups held shows as busy.
+      const signIns = ownerRes.fixedSignIns as Array<{
+        profileId?: string;
+        machine?: string;
+        status: string;
+        quotaState?: string;
+        quotaHeld?: boolean;
+        quotaHeldGroups?: string[];
+      }>;
+      expect(signIns).toHaveLength(2);
+      expect(signIns[0]).toMatchObject({
+        profileId: "google-antigravity:node-pc~agy-studio",
+        machine: "dev-pc",
+        status: "available",
+        quotaState: "partial_hold",
+        quotaHeld: false,
+        quotaHeldGroups: ["Claude models"],
+      });
+      expect(signIns[1]?.status).not.toBe("available");
+      expect(signIns[1]).toMatchObject({
+        profileId: "claude-machine:node-pc~claude-studio",
+        machine: "dev-pc",
+        status: "busy",
+        quotaState: "held",
+        quotaHeld: true,
+        quotaHeldGroups: ["Claude models"],
+      });
+
+      // Non-owner / outside turn: paired computers, sign-in details, accountOrder, and strategy.models are redacted.
+      const nonOwnerRes = await runRoutingPoolAction(
+        "project_resources" as never,
+        { projectId: "Studio Project" },
+        {
+          sessionKey: "agent:main:aa:chat-1",
+          operatorDeviceTurn: { sessionKey: "agent:main:aa:chat-1", origin: { origin: "contact", passedOn: false } },
+          senderIsOwner: false,
+          rpc: rpc as unknown as NonNullable<Parameters<typeof runRoutingPoolAction>[2]["rpc"]>,
+          readPool: (id) => (id === "studio" ? STUDIO : undefined),
+          readProjectByIdOrName: () => ({
+            status: "found",
+            project: { id: "proj-studio", name: "Studio Project", allowedPools: ["studio"], defaultPoolId: "studio" },
+          }),
+          listMachineViews: () => machineViews as never,
+        },
+      );
+      expect(nonOwnerRes.status).toBe("ok");
+      expect(nonOwnerRes.pairedComputersRedacted).toBe(true);
+      expect(machines.map((m) => m.name)).toEqual(["local", "dev-pc", "build-server"]);
+      expect((nonOwnerRes.machines as Array<{ name: string }>).map((m) => m.name)).toEqual(["local"]);
+      const redactedPool = (nonOwnerRes.pools as Array<Record<string, unknown>>)[0];
+      expect(redactedPool?.accountOrder).toBeUndefined();
+      expect((redactedPool?.strategy as Record<string, unknown> | undefined)?.models).toBeUndefined();
+      expect(JSON.stringify(nonOwnerRes)).not.toContain("alice@example.com");
+      expect(JSON.stringify(nonOwnerRes)).not.toContain("bob@example.com");
+      expect(JSON.stringify(nonOwnerRes)).not.toContain("dev-pc");
+      expect(JSON.stringify(nonOwnerRes)).not.toContain("node-pc");
+      expect(JSON.stringify(nonOwnerRes)).not.toContain("studio@example.com");
+      expect(JSON.stringify(nonOwnerRes)).not.toContain("agy-studio");
+      expect(JSON.stringify(nonOwnerRes)).not.toContain("secret-other-project");
+    } finally {
+      resetMachineQuotaCacheForTests();
+    }
+  });
+});
+
+describe("routing tool: pool lifecycle, agent unassign, and alreadyAsked forwarding", () => {
+  it("forwards alreadyAsked and message on set_pool_placement and set_placement_stop pending replies", async () => {
+    const askAccess = vi.fn(async () => ({
+      ok: true as const,
+      requestId: "req-dup-1",
+      question: "Already waiting for operator",
+      message: "An identical request is already waiting for the operator.",
+      alreadyAsked: true,
+    }));
+
+    const placementRes = await runRoutingPoolAction(
+      "set_pool_placement",
+      { poolId: "studio", placement: "fill" },
+      {
+        sessionKey: "agent:main:aa:chat-1",
+        operatorDeviceTurn: { sessionKey: "agent:main:aa:chat-1", origin: { origin: "operator", passedOn: false } },
+        readPool: (id) => (id === "studio" ? STUDIO : undefined),
+        askAccess,
+      },
+    );
+    expect(placementRes).toMatchObject({
+      status: "pending",
+      requiresConfirmation: true,
+      requestId: "req-dup-1",
+      alreadyAsked: true,
+      message: "An identical request is already waiting for the operator.",
+    });
+
+    const stopRes = await runRoutingPoolAction(
+      "set_placement_stop",
+      { stopPercentLeft: 5 },
+      {
+        sessionKey: "agent:main:aa:chat-1",
+        operatorDeviceTurn: { sessionKey: "agent:main:aa:chat-1", origin: { origin: "operator", passedOn: false } },
+        askAccess,
+      },
+    );
+    expect(stopRes).toMatchObject({
+      status: "pending",
+      requiresConfirmation: true,
+      requestId: "req-dup-1",
+      alreadyAsked: true,
+      message: "An identical request is already waiting for the operator.",
+    });
+  });
+
+  it("assign_pool(scope='agent', poolId=null) refuses outside turns and harness sessions before any card", async () => {
+    const askAccess = vi.fn(async () => ({
+      ok: true as const,
+      requestId: "req-unassign-1",
+      question: "Main asks to unassign agent coder from account pool Studio Pool",
+      message: "Waiting for operator confirmation.",
+      alreadyAsked: false,
+    }));
+
+    for (const [label, turn, sessionKey] of [
+      [
+        "contact",
+        { sessionKey: "agent:main:aa:chat-1", origin: { origin: "contact" as const, passedOn: false } },
+        "agent:main:aa:chat-1",
+      ],
+      [
+        "harness",
+        { sessionKey: "agent:main:acp:harness-1", origin: { origin: "operator" as const, passedOn: false } },
+        "agent:main:acp:harness-1",
+      ],
+    ] as const) {
+      const outside = await runRoutingPoolAction(
+        "assign_pool",
+        { scope: "agent", agentId: "coder", poolId: null },
+        {
+          sessionKey,
+          operatorDeviceTurn: turn,
+          readPool: (id) => (id === "studio" ? STUDIO : undefined),
+          askAccess,
+        },
+      );
+      expect(outside, label).toMatchObject({ status: "error", error: "operator_only" });
+    }
+    expect(askAccess).not.toHaveBeenCalled();
+  });
+
+  it("create_pool, update_pool, and delete_pool enforce the outside-turn gate and raise affected-work cards", async () => {
+    const askAccess = vi.fn(async () => ({
+      ok: true as const,
+      requestId: "req-life-1",
+      question: "Confirm pool lifecycle change",
+      message: "Waiting for operator confirmation.",
+      alreadyAsked: false,
+    }));
+    const operatorTurn = {
+      sessionKey: "agent:main:aa:chat-1",
+      origin: { origin: "operator" as const, passedOn: false },
+    };
+    const contactTurn = {
+      sessionKey: "agent:main:aa:chat-1",
+      origin: { origin: "contact" as const, passedOn: false },
+    };
+
+    const harnessTurn = {
+      sessionKey: "agent:main:acp:harness-1",
+      origin: { origin: "operator" as const, passedOn: false },
+    };
+
+    // Outside turns and harness sessions are refused with no card for create_pool, update_pool, and delete_pool.
+    for (const [label, action, params, turn, sessionKey] of [
+      ["create_pool contact", "create_pool", { name: "Client Z" }, contactTurn, "agent:main:aa:chat-1"],
+      ["create_pool harness", "create_pool", { name: "Client Z" }, harnessTurn, "agent:main:acp:harness-1"],
+      ["update_pool contact", "update_pool", { poolId: "studio", name: "X" }, contactTurn, "agent:main:aa:chat-1"],
+      ["update_pool harness", "update_pool", { poolId: "studio", name: "X" }, harnessTurn, "agent:main:acp:harness-1"],
+      ["delete_pool contact", "delete_pool", { poolId: "studio" }, contactTurn, "agent:main:aa:chat-1"],
+      ["delete_pool harness", "delete_pool", { poolId: "studio" }, harnessTurn, "agent:main:acp:harness-1"],
+    ] as const) {
+      const denied = await runRoutingPoolAction(action, params, {
+        sessionKey,
+        operatorDeviceTurn: turn,
+        readPool: (id: string) => (id === "studio" ? STUDIO : undefined),
+        askAccess,
+      });
+      expect(denied, label).toMatchObject({ status: "error", error: "operator_only" });
+    }
+    expect(askAccess).not.toHaveBeenCalled();
+
+    // create_pool raises a pool-create card with generated slug.
+    const createRes = await runRoutingPoolAction(
+      "create_pool",
+      { name: "Client Z", accountOrder: ["anthropic:acct-z"], placement: "fill" },
+      {
+        sessionKey: "agent:main:aa:chat-1",
+        operatorDeviceTurn: operatorTurn,
+        listPools: () => [STUDIO],
+        readAuthStore: () => null,
+        askAccess,
+      },
+    );
+    expect(createRes).toMatchObject({
+      status: "pending",
+      requiresConfirmation: true,
+      poolId: "client-z",
+      poolName: "Client Z",
+      message: "Waiting for operator confirmation.",
+    });
+    expect(askAccess).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        change: expect.objectContaining({
+          kind: "pool-assign",
+          targetKind: "pool-create",
+          poolId: "client-z",
+          poolName: "Client Z",
+          accountOrder: ["anthropic:acct-z"],
+          placement: "fill",
+        }),
+      }),
+    );
+
+    // update_pool raises pool-update card with expectedRevision and affected work.
+    const updateRes = await runRoutingPoolAction(
+      "update_pool",
+      { poolId: "studio", name: "Studio 2", placement: "reserve" },
+      {
+        sessionKey: "agent:main:aa:chat-1",
+        operatorDeviceTurn: operatorTurn,
+        readPool: (id: string) => (id === "studio" ? STUDIO : undefined),
+        readPoolWithRevision: (id: string) => (id === "studio" ? { pool: STUDIO, revision: "rev-studio" } : undefined),
+        listProjects: () => [{ id: "proj-s", name: "Studio Project", defaultPoolId: "studio" }],
+        listAgentPools: () => ({ coder: "studio" }),
+        countLiveApiKeysByPool: () => new Map([["studio", 2]]),
+        readAuthStore: () => null,
+        askAccess,
+      },
+    );
+    expect(updateRes).toMatchObject({
+      status: "pending",
+      requiresConfirmation: true,
+      poolId: "studio",
+      affectedProjects: ["Studio Project"],
+      affectedAgents: ["coder"],
+      boundApiKeyCount: 2,
+    });
+    expect(askAccess).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        change: expect.objectContaining({
+          kind: "pool-assign",
+          targetKind: "pool-update",
+          poolId: "studio",
+          expectedRevision: "rev-studio",
+          nextPoolName: "Studio 2",
+          placement: "reserve",
+          affectedProjects: ["Studio Project"],
+          affectedAgents: ["coder"],
+          boundApiKeyCount: 2,
+        }),
+      }),
+    );
+
+    // delete_pool refuses default pool.
+    askAccess.mockClear();
+    const deleteDefault = await runRoutingPoolAction(
+      "delete_pool",
+      { poolId: "default" },
+      { sessionKey: "agent:main:aa:chat-1", operatorDeviceTurn: operatorTurn, askAccess },
+    );
+    expect(deleteDefault).toMatchObject({ status: "error", error: "invalid_params" });
+    expect(askAccess).not.toHaveBeenCalled();
+  });
 });

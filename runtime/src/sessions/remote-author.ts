@@ -391,9 +391,29 @@ export function buildHttpApiModelMarker(app?: HttpApiApp): string {
     : HTTP_API_MODEL_MARKER;
 }
 
-/** The mid-turn header for an app's message; its label follows it. */
+/** The mid-turn header for an app's or a software caller's message; its label follows it. */
 export const MID_TURN_HTTP_API_HEADER =
   "[Mid-turn message via the API: it arrived while you were working and was injected into your current run, not a new turn. Address it as you continue.]";
+
+/**
+ * AN APP OR A PROGRAM ON THE GATEWAY'S OWN CONNECTION: an Arc app (`apps/permissions/sender.ts`) and a software caller
+ * (`gateway/platform-caller.ts`), each named by the channel the runtime stamps on its messages. An app the owner opened
+ * writes on the same channel with the operator's origin, and its words are the operator's (`localSourceModelMarker`).
+ */
+export const ARC_APP_SOURCE_CHANNEL = "arc-app";
+export const PLATFORM_CALLER_SOURCE_CHANNEL = "platform-caller";
+export type LocalAppSourceChannel = typeof ARC_APP_SOURCE_CHANNEL | typeof PLATFORM_CALLER_SOURCE_CHANNEL;
+
+export const ARC_APP_MODEL_MARKER = "[an Arc app, not the operator]";
+export const PLATFORM_CALLER_MODEL_MARKER = "[a software caller, not the operator]";
+
+export function isLocalAppSourceChannel(value: unknown): value is LocalAppSourceChannel {
+  return value === ARC_APP_SOURCE_CHANNEL || value === PLATFORM_CALLER_SOURCE_CHANNEL;
+}
+
+export function localAppModelMarker(channel: LocalAppSourceChannel): string {
+  return channel === ARC_APP_SOURCE_CHANNEL ? ARC_APP_MODEL_MARKER : PLATFORM_CALLER_MODEL_MARKER;
+}
 
 /**
  * A SECOND LOCAL SOURCE, A FLOW (#770): a message a flow put into a chat,
@@ -581,7 +601,7 @@ function literalPattern(value: string): string {
 }
 
 export const REMOTE_AUTHOR_MARKER_LINE = new RegExp(
-  `^(?:${REMOTE_SPEAKER_MARKER_SHAPE.source}|${NOTICE_MARKER_SHAPE.source}|${MCP_HARNESS_MARKER_SHAPE.source}|${literalPattern(UNNAMED_REMOTE_AUTHOR_MODEL_MARKER)}|${literalPattern(OWNER_PRIVATE_AUTHOR_MODEL_MARKER)}|${literalPattern(HTTP_API_MODEL_MARKER)}|${NAMED_HTTP_API_MARKER_SHAPE.source}|${FLOW_MARKER_SHAPE.source})$`,
+  `^(?:${REMOTE_SPEAKER_MARKER_SHAPE.source}|${NOTICE_MARKER_SHAPE.source}|${MCP_HARNESS_MARKER_SHAPE.source}|${literalPattern(UNNAMED_REMOTE_AUTHOR_MODEL_MARKER)}|${literalPattern(OWNER_PRIVATE_AUTHOR_MODEL_MARKER)}|${literalPattern(HTTP_API_MODEL_MARKER)}|${literalPattern(ARC_APP_MODEL_MARKER)}|${literalPattern(PLATFORM_CALLER_MODEL_MARKER)}|${NAMED_HTTP_API_MARKER_SHAPE.source}|${FLOW_MARKER_SHAPE.source})$`,
 );
 
 /**

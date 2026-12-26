@@ -56,7 +56,7 @@ export function stopShareWakeTimer(): void {
 /** One chat's due wake: started now when the chat is idle and an Always sender still waits. */
 export async function deliverDueShareWake(sessionKey: string, now: number): Promise<"woke" | "held" | "nothing"> {
   await clearShareWakeDue(sessionKey, now);
-  if (shareFilesDeps().isChatPaused(sessionKey)) {
+  if (shareFilesDeps().isChatPaused(sessionKey) || shareFilesDeps().isHarnessChat(sessionKey)) {
     return "nothing";
   }
   if (shareFilesDeps().isRunActive(sessionKey)) {

@@ -104,6 +104,48 @@ describe("a routed Claude Code's models", () => {
     });
   });
 
+  // Claude Code's own `fable` name runs whatever its release maps it to unless told; claude-agent-acp 0.109.0's asked for
+  // the variable's id (probed against a local stand-in, 22 Dec 2026), so a pick of `fable` runs the row the catalogue
+  // names so, and Arc reads `fable` back as that row.
+  it("tells Claude Code which served model its `fable` name runs", () => {
+    const withFable = {
+      ...ACCESS,
+      models: {
+        ...MODELS,
+        served: [...MODELS.served, { id: "claude-fable-5-2", names: { claude: "fable", "claude-cli": "fable" } }],
+      },
+    };
+    expect(harnessEndpointSpawn("claude", withFable)?.environment).toMatchObject({
+      ANTHROPIC_MODEL: "claude-opus-5-5",
+      ANTHROPIC_DEFAULT_FABLE_MODEL: "claude-fable-5-2",
+    });
+    expect(harnessEndpointModelValue("claude", withFable, "claude-fable-5-2")).toBe("fable");
+    expect(harnessEndpointArcModelName("claude", withFable, "fable")).toBe("fable");
+  });
+
+  // With no served row named `fable`, Claude Code asks for its own `claude-fable-5-2`, as before Arc set the variable:
+  // on Player One Provider, whose Fable 5.2 row has no Claude names, the strict endpoint serves that provider's own row,
+  // where the session's model would have run Opus without saying so (review of #1958, P2).
+  it("leaves the Fable variable unset when no served row is named `fable`", () => {
+    const p1p = {
+      ...ACCESS,
+      models: {
+        main: "claude-opus-5-5",
+        provider: "player-one-provider",
+        served: [
+          { id: "claude-opus-5-5", names: { claude: "opus", "claude-cli": "opus" }, api: "anthropic-messages" },
+          { id: "claude-fable-5-2", names: {}, api: "anthropic-messages" },
+        ],
+      },
+    };
+    const env = harnessEndpointSpawn("claude", p1p)?.environment;
+    expect(env).toMatchObject({
+      ANTHROPIC_MODEL: "claude-opus-5-5",
+      ANTHROPIC_DEFAULT_SONNET_MODEL: "claude-opus-5-5",
+    });
+    expect(env).not.toHaveProperty("ANTHROPIC_DEFAULT_FABLE_MODEL");
+  });
+
   it("reads the catalogue's own harness-name keys", () => {
     expect(HARNESS_NAME_KEYS).toContain(CLAUDE_HARNESS.models.control.key);
     expect(HARNESS_NAME_KEYS).toContain(CLAUDE_HARNESS.endpoint.models.key);
@@ -199,6 +241,10 @@ describe("a routed Claude Code on a model outside its own family", () => {
     },
   };
 
+  it("leaves the Fable variable unset on the translating surface when no served row is named `fable`", () => {
+    expect(harnessEndpointSpawn("claude", GPT)?.environment).not.toHaveProperty("ANTHROPIC_DEFAULT_FABLE_MODEL");
+  });
+
   it("calls the translating surface with its profile in the address, and names every model qualified", () => {
     const spawn = harnessEndpointSpawn("claude", GPT);
     expect(spawn?.environment).toMatchObject({
@@ -223,13 +269,16 @@ describe("a routed Claude Code on a model outside its own family", () => {
     expect(settings.modelPicker.options[0]?.behavesAs).toMatch(/^claude-sonnet-/u);
   });
 
-  it("tells a session on its own strict surface nothing new: no window, no picker settings, its profile in the address", () => {
-    // Its settings hold only what every Claude Code session is handed: keep its conversations (below).
+  it("tells a session on its own strict surface no window, its profile in the address, and lists the models it has no name for", () => {
     const own = { ...ACCESS, models: { ...MODELS, provider: "anthropic", profile: "claude-code" } };
     const spawn = harnessEndpointSpawn("claude", own);
     expect(spawn?.environment).not.toHaveProperty("CLAUDE_CODE_MAX_CONTEXT_TOKENS");
     expect(spawn?.environment.ANTHROPIC_BASE_URL).toBe("http://127.0.0.1:1/proxy/anthropic/p/claude-code");
-    expect(spawn?.sessionSettings).toEqual({ cleanupPeriodDays: 36_500 });
+    // Anthropic's own models, by their ids and handled as themselves: no `behavesAs`.
+    expect(spawn?.sessionSettings).toEqual({
+      cleanupPeriodDays: 36_500,
+      modelPicker: { options: [{ model: "claude-fable-5-1", label: "claude-fable-5-1" }] },
+    });
   });
 
   // 25 Nov 2026, Frank: "do we switch off claude code's recycling/archiving of old sessions properly?" Arc resumes a

@@ -3,6 +3,7 @@ import path from "node:path";
 import { scheduleA2aPendingExchangeSweep } from "../a2a/conversation/boot-sweep.js";
 import { getAcpSessionManager } from "../acp/control-plane/manager.js";
 import { resolveDoneProcessIdleMs, resolveOwnProcessIdleMs } from "../acp/control-plane/manager.utils.js";
+import { checkOwnSignInRestart } from "../acp/control-plane/own-sign-in-restart.js";
 import { startArcHarnessBackend } from "../acp/harness-client/backend.js";
 import { ArcHarnessRuntime } from "../acp/harness-client/runtime.js";
 import { deliverHarnessNudge } from "../acp/harness-nudge/deliver.js";
@@ -10,6 +11,7 @@ import { createCachedConnectedReposReader } from "../acp/harness-nudge/engine.js
 import { reconcileStaleHarnessSeatsOnBoot, registerHarnessDoneIdleMarker } from "../acp/harness-seat.js";
 import { holdAcpBackendsForStartup } from "../acp/runtime/backend-startup.js";
 import { resolveAgentWorkspaceDir, resolveDefaultAgentId } from "../agents/agent-scope.js";
+import type { StoreHealPathOutcome } from "../agents/auth-profiles/store-heal.js";
 import { registerExecWakeHandler } from "../agents/bash-tools.exec-wake.js";
 import { setCooldownEventSink } from "../agents/cooldown/events.js";
 import { scheduleDurableWakeReload } from "../agents/durable-wake-ledger.js";
@@ -111,6 +113,7 @@ import { claimGatewayProcessOwnership } from "../infra/gateway-process-context.j
 import { recordLoopHolderAround } from "../infra/loop-holders.js";
 import { getMachineDisplayName } from "../infra/machine-name.js";
 import { sendConversationMessage } from "../infra/outbound/conversation-message.js";
+import { removeOldPairingCopies, removeOldStateCopies } from "../infra/pairing-files.js";
 import { ensurePlayerOneCliOnPath } from "../infra/path-env.js";
 import { detectPluginInstallPathIssue, formatPluginInstallPathIssue } from "../infra/plugin-install-path-warnings.js";
 import { onGovernorPostureChange, startResourceGovernor, type ResourceGovernor } from "../infra/resource-governor.js";
@@ -156,6 +159,7 @@ import {
 import { startPlatformLink } from "../platform/platform-link.js";
 import { startSignUpWelcome } from "../platform/sign-up-welcome.js";
 import { getPlayerOneDb } from "../player-one-db/database.js";
+import { removeLeftoverPartFiles } from "../player-one-db/pre-migration-part-files.js";
 import { resolveConfiguredDeferredChannelPluginIds } from "../plugins/channel-plugin-ids.js";
 import { getGlobalHookRunner, runGlobalGatewayStopSafely } from "../plugins/hook-runner-global.js";
 import {
@@ -233,6 +237,7 @@ import { attachUiAssetOrigin } from "./control-ui-asset-origin-check.js";
 import type { ControlUiRootState } from "./control-ui.js";
 import { coreBootMark, printCoreBootWindow } from "./core-boot-trace.js";
 import { installCredentialDegradationNotices } from "./credential-degradation-notices.js";
+import { registerDefaultModelMoveAnswer, runDefaultModelMove } from "./default-model-move.js";
 import { installDiskHoldNotices } from "./disk-hold-notices.js";
 import { createDiskSafeguardCoordinator, type DiskSafeguardCoordinator } from "./disk-safeguard.js";
 import { GATEWAY_EVENT_UPDATE_AVAILABLE, type GatewayUpdateAvailableEventPayload } from "./events.js";
@@ -247,6 +252,7 @@ import { FALLBACK_AGENT_ID } from "./http-utils.js";
 import { startIdleCompaction } from "./idle-compaction-live.js";
 import { clearInProcessGatewayCredential, publishInProcessGatewayCredential } from "./in-process-credential.js";
 import { createInboxReplyBridge } from "./inbox-reply-bridge.js";
+import { refreshInboxReplyThread } from "./inbox-reply-thread-refresh.js";
 import { registerInheritedOperatorPoolProver } from "./inherited-operator-pool-proof.js";
 import { registerJournalWaitWakeHandler } from "./journal-wait-wake.js";
 import { retiredPicksAwaitingCarry, seedKindListsFromConfig } from "./kind-lists-seed.js";
@@ -255,6 +261,7 @@ import { writeManagerStopNotice } from "./manager-stop-notice.js";
 import { startGatewayModelPricingRefresh } from "./model-pricing-cache.js";
 import { NEW_MODELS_CHECK_DELAY_MS, runNewModelsCheck } from "./new-models-notice.js";
 import { NodeRegistry } from "./node-registry.js";
+import { isCardOnlyBroadcastEvent, redactBroadcastEventForNonOwner } from "./owner-failure-visibility.js";
 import { startPayerUpgradeNotice } from "./payer-upgrade-notice/start.js";
 import { bringModelRoutingCurrent, runPlayerOneBootSequence } from "./player-one-boot.js";
 import { installPlayerOneRegistrations } from "./player-one-registrations/install.js";
@@ -279,7 +286,7 @@ import {
   createSessionMessageSubscriberRegistry,
 } from "./server-chat.js";
 import { createGatewayCloseHandler } from "./server-close.js";
-import { buildGatewayCronService } from "./server-cron.js";
+import { buildGatewayCronService, oneTimeCronJobOwnsSession } from "./server-cron.js";
 import { startGatewayDiscovery } from "./server-discovery-runtime.js";
 import { applyGatewayLaneConcurrency, readTurnLimitMachine } from "./server-lanes.js";
 import { startGatewayMaintenanceTimers } from "./server-maintenance.js";
@@ -1072,9 +1079,11 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
   const startupAuthConfigRead = await readConfigFileSnapshotForWrite({
     writerLabel: "gateway-startup-auth",
   });
+  // What the store heal found this start: the one-time clean-up of removed providers' entries needs a clean one.
+  let storeHealOutcomes: StoreHealPathOutcome[] | undefined;
   if (!minimalTestGateway) {
     const { healAuthProfileStoresAtBoot } = await import("../agents/auth-profiles/store-heal.js");
-    await healAuthProfileStoresAtBoot({ log: log.child("auth-store-heal") });
+    storeHealOutcomes = await healAuthProfileStoresAtBoot({ log: log.child("auth-store-heal") });
   }
   const authBootstrap = await prepareGatewayStartupConfig({
     bootJobs,
@@ -1159,6 +1168,23 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
   if (uniqueDeviceNames.renamed.length > 0) {
     log.info(`evt=paired-device-names-numbered count=${uniqueDeviceNames.renamed.length}`);
   }
+  // Housekeeping: the start does not wait for it, and nothing in it may end the process.
+  for (const store of ["devices", "nodes"]) {
+    void removeOldPairingCopies(store)
+      .then((removed) => {
+        if (removed > 0) {
+          log.info(`evt=pairing-store-copies-removed store=${store} count=${removed}`);
+        }
+      })
+      .catch(() => undefined);
+  }
+  void removeOldStateCopies()
+    .then((removed) => {
+      if (removed > 0) {
+        log.info(`evt=state-copies-removed count=${removed}`);
+      }
+    })
+    .catch(() => undefined);
 
   // OOM-aware boot classification (#138 Phase 4). MUST run (a) before
   // initSubagentRegistry — the earliest auto-resume producer — so the
@@ -1204,7 +1230,8 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
           getGatewayContext: () => liveGatewayRequestContext,
           loadGatewayModelCatalog,
         }),
-        runComposerCommand: createComposerCommandRunner(),
+        runComposerCommand: createComposerCommandRunner({ loadGatewayModelCatalog }),
+        refreshInboxThread: refreshInboxReplyThread,
         streamGate: getAcpSessionManager().createSessionInputStreamGate(),
       });
   const connectionService = minimalTestGateway
@@ -1248,6 +1275,12 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
   // migration's `prepare`, such as an image re-encode) is awaited first, still
   // before anything below is registered.
   runPlayerOneMigrations({ prepared: await preparePlayerOneMigrations() });
+  if (!minimalTestGateway) {
+    // Before scheduled jobs and connections: a router addressed by the config alone asks the operator again when that
+    // address is another one. Never throws.
+    const { holdRoutersMovedByConfig } = await import("../agents/auth-profiles/router-moved.js");
+    await holdRoutersMovedByConfig(cfgAtStart);
+  }
   coreBootMark("migrations");
   // The four vault migration entry points, registered by NAME before anything
   // can ask for them. `oc_vault_manage` reaches them through
@@ -1292,6 +1325,8 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
     // inside the before-plugins mark so the profiler's attribution of this
     // work is unchanged.
     runPlayerOneBootSequence({ cfg: cfgAtStart, log, bootJobs });
+    // Before the flow code below registers: until then an open offer has no guard against being cancelled by it.
+    registerDefaultModelMoveAnswer();
     // THE FLIP (chunk 23): the team-orchestration plugin's register() body,
     // run by the runtime itself at the exact position the loader used to run
     // it -- after boot, before the other plugins load. Its runtime methods
@@ -1560,10 +1595,20 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
     const payload = safeParseJson(opts.payloadJSON ?? null);
     nodeRegistry.sendEvent(opts.nodeId, opts.event, payload);
   };
-  const nodeSendToSession = (sessionKey: string, event: string, payload: unknown) =>
-    nodeSubscriptions.sendToSession(sessionKey, event, payload, nodeSendEvent);
-  const nodeSendToAllSubscribed = (event: string, payload: unknown) =>
-    nodeSubscriptions.sendToAllSubscribed(event, payload, nodeSendEvent);
+  const nodeSendToSession = (sessionKey: string, event: string, payload: unknown) => {
+    if (isCardOnlyBroadcastEvent(event, payload)) {
+      return;
+    }
+    const nodePayload = redactBroadcastEventForNonOwner(event, payload).payload;
+    nodeSubscriptions.sendToSession(sessionKey, event, nodePayload, nodeSendEvent);
+  };
+  const nodeSendToAllSubscribed = (event: string, payload: unknown) => {
+    if (isCardOnlyBroadcastEvent(event, payload)) {
+      return;
+    }
+    const nodePayload = redactBroadcastEventForNonOwner(event, payload).payload;
+    nodeSubscriptions.sendToAllSubscribed(event, nodePayload, nodeSendEvent);
+  };
   const nodeSubscribe = nodeSubscriptions.subscribe;
   const nodeUnsubscribe = nodeSubscriptions.unsubscribe;
   const nodeUnsubscribeAll = nodeSubscriptions.unsubscribeAll;
@@ -1847,22 +1892,33 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
     bootJobs.start("routable-keys-check", async (signal) => {
       // The placement is at once, so no turn routes on a key before it has its
       // place; the notice waits for the bell.
-      await placeExistingKeys();
+      const { chatStaysOff } = await placeExistingKeys();
       // Then the operator's yes is kept: once, every use automatic now is recorded as the upgrade's, so nothing
       // changes, and from then on a use that bills is automatic only with a recorded yes (account-yes-upgrade.ts).
       const { recordYesForAutomaticUses } = await import("../agents/auth-profiles/account-yes-upgrade.js");
-      await recordYesForAutomaticUses({ log: log.child("account-yes") });
+      await recordYesForAutomaticUses({ chatStaysOff, log: log.child("account-yes") });
       // Then the account-use switches start (Use in Arc, T-1206): once, accounts whose provider says off are recorded
       // off in Arc, and every account keeps unattended work and others' use; and, every boot, routing entries naming an
       // account no longer in the store are cleaned. One bell notice says both (account-use-notice.ts).
-      const { runAccountUseUpgrade, announceAccountUse, announceRoutingCleanups, upgradeAgentStoresOnRead } =
-        await import("./account-use-notice.js");
+      const {
+        runAccountUseUpgrade,
+        announceAccountUse,
+        announceRoutingCleanups,
+        noteRemovedProviderRowsSweep,
+        upgradeAgentStoresOnRead,
+      } = await import("./account-use-notice.js");
       await runAccountUseUpgrade(undefined, { signal });
+      // Once, after the store heal and the removed-account pass: routing entries without effect whose provider the
+      // operator removed (removed-provider-rows-sweep.ts). Never throws.
+      const { sweepRemovedProviderRowsAtBoot } = await import("../agents/routing/removed-provider-rows-sweep.js");
+      const sweepOutcome = await sweepRemovedProviderRowsAtBoot({ storeHeal: storeHealOutcomes });
+      await noteRemovedProviderRowsSweep(sweepOutcome);
       announceRoutingCleanups();
       upgradeAgentStoresOnRead();
       await sleepWithAbort(ROUTABLE_KEYS_CHECK_DELAY_MS, signal);
       await announceKeptOutKeys();
       await announceAccountUse();
+      await (await import("./router-switch-off-notice.js")).startRouterSwitchOffNotices();
       const { startStoreStripNoticeWatcher } = await import("./store-strip-notice.js");
       await startStoreStripNoticeWatcher();
     });
@@ -1873,6 +1929,11 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
     bootJobs.start("harness-pools:seed", async () => {
       const { seedHarnessPoolsAtBoot } = await import("./harness-pool/seed.js");
       seedHarnessPoolsAtBoot();
+    });
+    // Tells the operator of a command-line model refused in a turn nobody watches.
+    bootJobs.start("cli-backend-refusal-notices", async () => {
+      const { installCliBackendRefusalNotices } = await import("./cli-backend-refusal-notice.js");
+      installCliBackendRefusalNotices();
     });
   }
   // The upgrade that keeps every call's answer (voice routing phase 3): once, at once, before a call starts on the new
@@ -1901,6 +1962,10 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
       await sleepWithAbort(NEW_MODELS_CHECK_DELAY_MS, signal);
       await runNewModelsCheck();
     });
+  }
+  // The offer to move a saved default to a newer model, once (default-model-move.ts). It swallows its own failures.
+  if (!minimalTestGateway) {
+    bootJobs.start("default-model-move", (signal) => runDefaultModelMove(signal));
   }
   // A model the operator allowed on an account that bills and was never allowed for that kind waits for the
   // operator's OK (canon `needsOk`, Frank 2026-11-16). It writes nothing: it asks every kind's list once, here, after
@@ -2903,6 +2968,7 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
           subagents: (params) => recordHarnessSubagentSession(params),
           // Arc's memory nudges and arc-worker drift reminders are steered into running turns (`acp/harness-nudge/`).
           nudge: (nudge) => deliverHarnessNudge(nudge),
+          checkOwnSignIn: checkOwnSignInRestart,
           isInArc: async (sessionKey) =>
             (await import("../acp/control-plane/arc-tree.runtime.js")).isHarnessInArc(sessionKey),
           readConnectedRepos: createCachedConnectedReposReader(() =>
@@ -2933,6 +2999,7 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
       deliverWithRunAuthority: (params, runAuthority) =>
         sessionInputService.deliverWithRunAuthority(params, runAuthority),
       gaveUp: (run) => void noticeRecoveryGaveUp(run),
+      scheduledJobDecides: (sessionKey) => oneTimeCronJobOwnsSession(cfgAtStart, sessionKey),
     });
     if (restartRecovery.found > 0) {
       logSessionInput.info(
@@ -3223,6 +3290,8 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
     // (model router init, pool membership reconcile, and boot discovery start)
     // so the startup baseline reflects already-connected providers.
     stopFoldFirstModelWatcher = startFoldFirstModelReindexWatcher();
+    // An unfinished database copy an interrupted start left goes, once it is sure to be nobody's.
+    bootJobs.start("db:leftover-part-files", (signal) => removeLeftoverPartFiles(signal));
     // After sidecars are up, release any cleanly restored agent full-restore
     // hold through the same `goLive` + `startChannels` path the Backups page uses.
     bootJobs.start("backup:auto-golive", async () => {

@@ -198,7 +198,9 @@ async function containedRealPath(rootReal: string, candidate: string): Promise<s
 
 /** Frontmatter values are flat strings; tags arrive as "[a, b]" or "a, b". */
 export function normalizeTagList(raw: string | undefined): string[] {
-  if (!raw) return [];
+  if (!raw) {
+    return [];
+  }
   return raw
     .replace(/^\[|\]$/g, "")
     .split(",")
@@ -348,7 +350,9 @@ export async function findStraySkillFiles(workspaceRoot: string, maxDepth = 2): 
   const strays: string[] = [];
   const skillsRoot = path.join(workspaceRoot, "skills");
   async function walk(dir: string, depth: number): Promise<void> {
-    if (depth > maxDepth) return;
+    if (depth > maxDepth) {
+      return;
+    }
     let dirents;
     try {
       dirents = await fsp.readdir(dir, { withFileTypes: true });
@@ -356,10 +360,14 @@ export async function findStraySkillFiles(workspaceRoot: string, maxDepth = 2): 
       return;
     }
     for (const d of dirents) {
-      if (d.name.startsWith(".")) continue;
+      if (d.name.startsWith(".")) {
+        continue;
+      }
       const full = path.join(dir, d.name);
       if (d.isDirectory()) {
-        if (full === skillsRoot) continue;
+        if (full === skillsRoot) {
+          continue;
+        }
         await walk(full, depth + 1);
       } else if (d.name === "SKILL.md" && dir !== workspaceRoot) {
         strays.push(full);
@@ -367,5 +375,5 @@ export async function findStraySkillFiles(workspaceRoot: string, maxDepth = 2): 
     }
   }
   await walk(workspaceRoot, 0);
-  return strays.sort();
+  return strays.toSorted();
 }

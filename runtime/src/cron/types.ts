@@ -84,6 +84,8 @@ export type CronRunTelemetry = {
   model?: string;
   provider?: string;
   usage?: CronUsageSummary;
+  /** Why a model of the run's list was passed over, when the operator should change it. */
+  modelNotice?: string;
 };
 
 /**
@@ -91,7 +93,7 @@ export type CronRunTelemetry = {
  * owner notice can name a timeout or a dead delivery path without reading the
  * agent's reply, which would only ever work in one language.
  */
-export type CronRunErrorKind = "delivery-target" | "timeout" | "read-only-agent";
+export type CronRunErrorKind = "delivery-target" | "timeout" | "read-only-agent" | "agent-settings-unreadable";
 
 /**
  * What became of this run's delivery, decided at the point each decision is
@@ -124,6 +126,10 @@ export type CronRunOutcome = {
   error?: string;
   /** Optional classifier for execution errors to guide fallback behavior. */
   errorKind?: CronRunErrorKind;
+  /** Structured failover reason when a run ended in a terminal model failure. */
+  errorReason?: FailoverReason;
+  /** True when the run ended in a model/account failure whose error text is owner-only detail. */
+  ownerFailure?: boolean;
   /**
    * The wall-clock ceiling that actually stopped this run, in ms. Only set
    * alongside `errorKind: "timeout"`, and only by the race that armed it, so a
@@ -197,6 +203,11 @@ export type CronSessionInputPayload = {
    * callback's turn carries it; a callback with none is outside.
    */
   origin?: MessageOrigin;
+  /**
+   * Set by the runtime when the creating turn ran with owner authority withheld;
+   * preserved across updates so fired callbacks keep the same authority.
+   */
+  ownerAuthorityWithheld?: boolean;
 };
 
 export type CronPayload =
@@ -205,6 +216,8 @@ export type CronPayload =
       text: string;
       /** The origin of the turn that set the job: the heartbeat it wakes carries it (`sessions/message-origin.ts`). */
       origin?: MessageOrigin;
+      /** Set by the runtime when the creating turn had owner authority withheld. */
+      ownerAuthorityWithheld?: boolean;
     }
   | CronAgentTurnPayload
   | CronSessionInputPayload;
@@ -212,7 +225,9 @@ export type CronPayload =
 export type CronPayloadPatch =
   | { kind: "systemEvent"; text?: string }
   | CronAgentTurnPayloadPatch
-  | ({ kind: "sessionInput" } & Partial<Omit<CronSessionInputPayload, "kind" | "origin" | "setBy">>);
+  | ({ kind: "sessionInput" } & Partial<
+      Omit<CronSessionInputPayload, "kind" | "origin" | "setBy" | "ownerAuthorityWithheld">
+    >);
 
 /**
  * Whether a scheduled run resolves elevation at all.
@@ -258,6 +273,12 @@ type CronAgentTurnPayload = {
    * that turn; a job with none runs as a scheduled job's own, outside.
    */
   origin?: MessageOrigin;
+  /**
+   * Set by the runtime when the turn creating this job had owner authority
+   * withheld (e.g. a waking harness-notice turn), so its runs never open
+   * owner-only tools. Never changed by an update.
+   */
+  ownerAuthorityWithheld?: boolean;
 } & CronAgentTurnPayloadFields;
 
 type CronAgentTurnPayloadPatch = {
@@ -271,6 +292,14 @@ type CronAgentTurnPayloadPatch = {
 export type CronJobState = {
   nextRunAtMs?: number;
   runningAtMs?: number;
+  /**
+   * When the running run first made a tool call that may change something (`canon/tool-call-only-reads.ts`). Kept on
+   * the stored job so a restart does not lose it; cleared when the run's result is applied. A one-time job that ends
+   * in an error with it set is not run again.
+   */
+  actedAtMs?: number;
+  /** A one-time job stopped after a failed run that may already have done part of its work: not run again by itself. */
+  stoppedAfterActing?: true;
   lastRunAtMs?: number;
   /** Preferred execution outcome field. */
   lastRunStatus?: CronRunStatus;
@@ -282,6 +311,13 @@ export type CronJobState = {
   lastDurationMs?: number;
   /** Number of consecutive execution errors (reset on success). Used for backoff. */
   consecutiveErrors?: number;
+  /**
+   * Runs in a row refused, before anything started, because the agent's settings could not be read. Sets the wait
+   * before the next try (`service/settings-retry.ts`); cleared by any other result.
+   */
+  settingsUnreadableCount?: number;
+  /** When the first of those refusals started: one stretch of them is one notice to the owner. */
+  settingsUnreadableSinceMs?: number;
   /**
    * Durable per-job attempt counter, persisted across runs. Bumped via the
    * `oc_cron` `attempt` self-action (cron.attempt RPC) for agent-driven bounded

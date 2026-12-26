@@ -228,7 +228,7 @@ export function isVaultAgentSurfaceAllowed(context: VaultToolContext): boolean {
   // another instance -- refused here rather than only at the Vault's grant
   // evaluation, because a grant naming it would otherwise be a grant that could
   // be written and would then work.
-  return resolveAgentLocalResourcePrincipal(agentId) === "local";
+  return resolveAgentLocalResourcePrincipal(agentId, { sessionKey: nonEmptyString(context.sessionKey) }) === "local";
 }
 
 export function isVaultManagementSurfaceAllowed(context: VaultToolContext): boolean {

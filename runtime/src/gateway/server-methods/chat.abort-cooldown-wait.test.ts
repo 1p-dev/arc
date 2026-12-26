@@ -1,8 +1,7 @@
 // chat.abort with no active run and a parked cooldown queue clears the waiting
 // state, drops only regenerable system nudges (with dropped receipts), preserves
-// durable teammate deliveries and composer items as paused, makes
-// resolveChatActivitySnapshot report active=false, and lets chat.queue.resume
-// drain the preserved items.
+// durable teammate deliveries and composer items, runs the composer items first,
+// and makes resolveChatActivitySnapshot report active=false.
 
 import fs from "node:fs";
 import os from "node:os";
@@ -30,7 +29,6 @@ import {
   SESSION_COOLDOWN_WAKE_KIND,
 } from "../session-cooldown-wake.js";
 import { loadSessionEntry } from "../session-utils.js";
-import { chatQueueHandlers } from "./chat-queue.js";
 import { chatHandlers, resolveChatActivitySnapshot } from "./chat.js";
 import type { GatewayRequestContext } from "./types.js";
 
@@ -122,7 +120,7 @@ afterEach(() => {
 });
 
 describe("chat.abort on a parked cooldown queue with no active run", () => {
-  it("clears waiting state, drops regenerable worker-overload nudge, preserves parked teammate message and composer items as paused, and sets activity active=false", async () => {
+  it("clears waiting state, drops regenerable worker-overload nudge, runs the composer item and then the parked teammate message, and sets activity active=false", async () => {
     const db = getPlayerOneDb();
     const store = createSessionInputQueueStore(db);
     const now = Date.now();
@@ -211,7 +209,8 @@ describe("chat.abort on a parked cooldown queue with no active run", () => {
     expect(store.get(teammate.deliveryId)).toBeDefined();
     expect(store.get(composer.deliveryId)).toBeDefined();
 
-    // Operator clicks Stop (chat.abort) with no active run.
+    // Operator clicks Stop (chat.abort) with no active run; an account serves again from here.
+    shouldFail = false;
     const broadcasts: Array<{ event: string; payload: unknown }> = [];
     const ctx = createContext(broadcasts);
     let abortResponse: { ok: boolean; payload?: Record<string, unknown> } | undefined;
@@ -239,44 +238,20 @@ describe("chat.abort on a parked cooldown queue with no active run", () => {
     expect(store.get(nudge.deliveryId)).toBeUndefined();
     expect(findRecordedSessionInputOutcome(db, SESSION, "worker-overload:stop-1")).toBe("dropped");
 
-    // Durable teammate message survived Stop (unparked, not deadlocked), and composer message is paused.
-    expect(store.get(teammate.deliveryId)).toBeDefined();
-    expect(store.get(composer.deliveryId)).toBeDefined();
-    expect(service.getComposerQueueSnapshot(SESSION).paused).toBe(true);
-
-    // Unparked teammate drains in normal FIFO order while composer stays paused until Resume.
-    shouldFail = false;
+    // Both survived the Stop, and the person's message goes before the teammate's older one.
     await service.drainNow();
     await service.waitForIdle();
-    expect(ran).toContain("teammate:durable-1");
+    expect(service.getComposerQueueSnapshot(SESSION).paused).toBe(false);
+    expect(ran).toEqual(["worker-overload:stop-1", "composer:msg-1", "teammate:durable-1"]);
     expect(store.get(teammate.deliveryId)).toBeUndefined();
-    expect(store.get(composer.deliveryId)).toBeDefined();
+    expect(store.get(composer.deliveryId)).toBeUndefined();
 
-    // Activity snapshot is no longer waiting or active ("thinking" is false) while composer stays paused.
+    // Activity snapshot is no longer waiting or active ("thinking" is false).
     const activityAfterAbort = await resolveChatActivitySnapshot(SESSION, ctx);
     expect(activityAfterAbort.activity.active).toBe(false);
     expect(activityAfterAbort.activity.state).not.toBe("waiting_for_reset");
     expect(activityAfterAbort.activity.state).not.toBe("queued");
     expect(activityAfterAbort.activity.cooldownWait).toBeUndefined();
-
-    // Clicking Run now (chat.queue.resume) drains the paused composer message.
-    let resumeResponse: { ok: boolean } | undefined;
-    await chatQueueHandlers["chat.queue.resume"]({
-      req: { id: "resume-1" } as never,
-      params: { sessionKey: SESSION },
-      respond: (ok) => {
-        resumeResponse = { ok };
-      },
-      context: ctx as never,
-      client: { connId: "conn-operator", connect: { scopes: ["operator.admin", "operator.write"] } } as never,
-      isWebchatConnect: () => true,
-    });
-    expect(resumeResponse?.ok).toBe(true);
-
-    await service.drainNow();
-    await service.waitForIdle();
-    expect(ran).toContain("composer:msg-1");
-    expect(store.get(composer.deliveryId)).toBeUndefined();
   });
 
   it("unparks non-composer teammate rows on Stop with no composer items so earlier and later teammate deliveries both drain", async () => {

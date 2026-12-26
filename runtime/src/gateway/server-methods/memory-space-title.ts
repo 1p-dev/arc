@@ -15,7 +15,7 @@ import { emitContextConnectionsUpdated, emitMemorySystemsUpdated } from "../../i
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { MemorySpaceRefusal } from "../../memory-space-registry/refusal.js";
 import { setMemorySpaceTitle } from "../../memory-space-registry/space-title.js";
-import { isOperatorCaller } from "./agent-config-writer.js";
+import { isInternalLoopbackToolCaller, isOwnerOperatorCaller } from "./agent-config-writer.js";
 import type { GatewayRequestHandlers } from "./types.js";
 
 const log = createSubsystemLogger("memory-space-title");
@@ -30,6 +30,13 @@ function actorOf(isOperator: boolean, value: unknown): string {
 
 export const memorySpaceTitleHandlers: GatewayRequestHandlers = {
   "memory_spaces.set_title": async ({ params, respond, client }) => {
+    if (client && !isOwnerOperatorCaller(client) && !isInternalLoopbackToolCaller(client)) {
+      respond(false, {
+        error: "owner_only",
+        message: "Only an owner connection or internal tool caller may rename a memory space.",
+      });
+      return;
+    }
     const p = params ?? {};
     if (!("title" in p)) {
       respond(false, {
@@ -43,7 +50,7 @@ export const memorySpaceTitleHandlers: GatewayRequestHandlers = {
       const set = setMemorySpaceTitle({
         space: p.space,
         title: p.title,
-        actor: actorOf(isOperatorCaller(client), p.actor),
+        actor: actorOf(isOwnerOperatorCaller(client), p.actor),
       });
       if (set.space.kind === "instance") {
         emitMemorySystemsUpdated(set.space.slug, { action: "set_title" });

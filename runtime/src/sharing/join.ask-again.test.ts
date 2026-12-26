@@ -4,6 +4,7 @@ import { setShareTransportForTests } from "./client.js";
 import { askToJoinShare } from "./join.js";
 import { setShareNoticeDepsForTests } from "./notices.js";
 import { shareUuid } from "./sharing.test-helpers.js";
+import { runShareTransaction, updateShareInTransaction } from "./store.js";
 
 /**
  * An ask repeated from the chat while the first still waits says so (the
@@ -22,6 +23,7 @@ const CHAT = "agent:general:dashboard:asked-from";
 
 let env: A2aTestEnvironment;
 let notices: Array<{ event: unknown; reason: unknown }>;
+let keys: string[];
 
 beforeEach(() => {
   env = createA2aTestEnvironment("sharing-ask-again-");
@@ -37,11 +39,13 @@ beforeEach(() => {
   };
   setShareTransportForTests(async () => new Response(JSON.stringify(answer), { status: 200 }));
   notices = [];
+  keys = [];
   setShareNoticeDepsForTests({
     resolveSessionId: (sessionKey) => ({ sessionId: "asking-session", canonicalKey: sessionKey }),
     steer: (_sessionId, input) => {
       if (input.type === "share-notice") {
         notices.push({ event: input.data?.event, reason: input.data?.reason });
+        keys.push(input.idempotencyKey ?? "");
       }
       return true;
     },
@@ -78,5 +82,26 @@ describe("asking again while the first ask waits", () => {
       { event: "asked", reason: 'waiting for "owner.example"' },
       { event: "asked", reason: 'already asked; still waiting for "owner.example"' },
     ]);
+  });
+});
+
+describe("asking again after leaving, when the owner answers with the same request id", () => {
+  it("gives the new ask's line a key of its own", async () => {
+    const first = await ask(10);
+    if (!first.ok) {
+      throw new Error(first.message);
+    }
+    await runShareTransaction((database) =>
+      updateShareInTransaction(database, first.share.localId, { state: "left", endedAt: 15 }, 15),
+    );
+
+    const again = await ask(20);
+    expect(again).toMatchObject({ ok: true, share: { state: "asked", requestId: first.share.requestId } });
+    expect(again).not.toHaveProperty("alreadyAsked");
+    expect(notices).toEqual([
+      { event: "asked", reason: 'waiting for "owner.example"' },
+      { event: "asked", reason: 'waiting for "owner.example"' },
+    ]);
+    expect(new Set(keys).size).toBe(2);
   });
 });

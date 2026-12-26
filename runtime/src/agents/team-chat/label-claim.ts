@@ -17,7 +17,7 @@ import { resolveGatewaySessionStoreTarget } from "../../gateway/session-utils.js
 import { formatErrorMessage } from "../../infra/errors.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
-import { takeOpenTodos } from "../../sessions/todos.js";
+import { takeOpenTodoLists, takeOpenTodos } from "../../sessions/todos.js";
 import type { HaltedInput } from "../halted-inputs.js";
 import type { HaltedWake } from "../session-wakes.js";
 import { beingHalted, holderHasEnded, holderRunLive } from "./label-holder.js";
@@ -109,11 +109,21 @@ function passOn(
     return "raced";
   }
   const open = takeOpenTodos(holder.todos, now);
+  const named = takeOpenTodoLists(holder.todoLists, now);
   const { haltedWakes, haltedInputs, ...kept } = holder;
   return {
-    freshRow: { ...fresh, label: plan.label, ...(open.taken ? { todos: open.taken } : {}) },
-    holderRow: { ...holderAfterTakeover(kept, plan.movedTo), ...(open.kept ? { todos: open.kept } : {}) },
-    todos: open.moved.length,
+    freshRow: {
+      ...fresh,
+      label: plan.label,
+      ...(open.taken ? { todos: open.taken } : {}),
+      ...(named.taken ? { todoLists: named.taken } : {}),
+    },
+    holderRow: {
+      ...holderAfterTakeover(kept, plan.movedTo),
+      ...(open.kept ? { todos: open.kept } : {}),
+      ...(named.kept ? { todoLists: named.kept } : {}),
+    },
+    todos: open.moved.length + named.moved.length,
     wakes: haltedWakes ?? [],
     inputs: haltedInputs ?? [],
   };

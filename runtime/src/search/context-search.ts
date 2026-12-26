@@ -299,6 +299,7 @@ export function createContextSearchTool(
         kind: "agent",
         ...(options.senderIsOwner !== undefined ? { senderIsOwner: options.senderIsOwner } : {}),
         ...(options.runId !== undefined ? { runId: options.runId } : {}),
+        ...(sessionKey ? { sessionKey } : {}),
       };
       try {
         // context_search is not reachable by sandboxed agents -- they are

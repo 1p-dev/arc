@@ -50,7 +50,7 @@ export type ModelDecidedBy =
   | "chat-pin"
   | "route";
 
-export type ModelPinnedBy = "you" | "agent" | "auto";
+export type ModelPinnedBy = "you" | "agent" | "auto" | "rule";
 
 let baseForTest: PluginLogger | undefined;
 let logger: TaggedLogger | undefined;

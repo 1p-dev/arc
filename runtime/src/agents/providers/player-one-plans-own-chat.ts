@@ -26,11 +26,16 @@ import {
   resolveOperatorDisabledProviderIds,
 } from "../../canon/availability.js";
 import { isMachineSignInCredentialType } from "../../canon/machine-sign-in.js";
-import { isPlayerOnePlanAccount } from "../../canon/player-one-plans.js";
+import { isPlayerOnePlanAccount, isPlayerOneTrialAccount } from "../../canon/player-one-plans.js";
 import { isVoiceOnlyProvider } from "../../canon/player-one-voice.js";
 import { DECISIONS_ENDPOINT_TYPE, DECISIONS_MODELS_META_KEY } from "../../judge/decisions-endpoints.js";
+import { yesRecord } from "../auth-profiles/account-yes.js";
 import { evaluateStoredCredentialEligibility, resolveTokenExpiryState } from "../auth-profiles/credential-state.js";
-import { profileRoutabilityOfKind, servedKindsOfStoredProfile } from "../auth-profiles/routability.js";
+import {
+  billingPhraseOfStoredProfile,
+  profileRoutabilityOfKind,
+  servedKindsOfStoredProfile,
+} from "../auth-profiles/routability.js";
 import type { AuthProfileStore } from "../auth-profiles/types.js";
 import { normalizeProviderId } from "../provider-id.js";
 import { getProvider, type ProviderRecord, readProviders } from "./store.js";
@@ -132,6 +137,26 @@ export function isRoutableOwnChatAccount(store: AuthProfileStore, profileId: str
     return false;
   }
   return profileRoutabilityOfKind({ store, profileId, kind: "chat" })?.routable === true;
+}
+
+/**
+ * Whether switching this account on for chat ends the free trial: a trial is stored, and the account is not an own chat
+ * account routable for chat now and would be then. What the operator reads before they allow it.
+ */
+export function chatUseEndsTrial(store: AuthProfileStore, profileId: string, context: OwnChatContext): boolean {
+  if (
+    !Object.keys(store.profiles).some((id) => isPlayerOneTrialAccount(id)) ||
+    isRoutableOwnChatAccount(store, profileId, context)
+  ) {
+    return false;
+  }
+  const yes = yesRecord({ via: "use-for", now: context.now }, billingPhraseOfStoredProfile(store, profileId));
+  const switchedOn: AuthProfileStore = {
+    ...store,
+    accountPlace: { ...store.accountPlace, [profileId]: "routable" },
+    accountYes: { ...store.accountYes, [profileId]: { ...store.accountYes?.[profileId], chat: yes } },
+  };
+  return isRoutableOwnChatAccount(switchedOn, profileId, context);
 }
 
 /** Whether any account in the store is an own chat account, switched on, routable for chat. */

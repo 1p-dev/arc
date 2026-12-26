@@ -23,12 +23,14 @@ vi.mock("../model-catalog.runtime.js", () => ({
 
 const {
   _routerInternals,
+  autoModelAfterRefusal,
   flushRouterCaches,
   markRouteModelUnavailable,
   nearestOfferedModel,
   primeRouterCatalog,
   recommendedModelAfterRefusal,
   resolveRoute,
+  fallbacksOfAutoPin,
 } = await import("./router.js");
 
 /**
@@ -223,6 +225,170 @@ describe("recommendedModelAfterRefusal", () => {
     markRouteModelUnavailable("anthropic", "newest");
     expect(next?.()).toBeUndefined();
     expect(chain()).toEqual(["openai/other"]);
+  });
+});
+
+describe("autoModelAfterRefusal, when a limited Auto rule has lost all its models", () => {
+  const when = [{ provider: "agent", value: "main" }];
+  const limited = { id: "limited", when, use: { auto: true as const, models: ["anthropic/newest"] } };
+  const afterRefusal = (model: string) =>
+    autoModelAfterRefusal({
+      cfg: {},
+      context: { agentId: "main" },
+      ref: { provider: "anthropic", model },
+      origin: { via: "auto" },
+    });
+
+  it("moves a pin from the next matching rule within that rule's own list", () => {
+    connect({ "anthropic:key": KEY("anthropic") });
+    setModelIgnored("anthropic/newest", true);
+    writeRoutingTable({
+      rules: [limited, { id: "next", when, use: { auto: true, models: ["anthropic/before", "anthropic/weaker"] } }],
+    });
+    const next = afterRefusal("before");
+    markRouteModelUnavailable("anthropic", "before");
+    expect(next?.()).toEqual({ provider: "anthropic", model: "weaker" });
+  });
+
+  it("keeps a pin from its own list where it is", () => {
+    connect({ "anthropic:key": KEY("anthropic") });
+    writeRoutingTable({ rules: [limited], default: { auto: true } });
+    const next = afterRefusal("newest");
+    markRouteModelUnavailable("anthropic", "newest");
+    expect(next?.()).toBeUndefined();
+    expect(afterRefusal("newest")?.()).toBeUndefined();
+  });
+});
+
+describe("autoModelAfterRefusal, for a pin whose rule is recorded", () => {
+  const when = [{ provider: "agent", value: "main" }];
+  const afterRefusal = (model: string, ruleId: string) =>
+    autoModelAfterRefusal({
+      cfg: {},
+      context: { agentId: "main" },
+      ref: { provider: "anthropic", model },
+      origin: { via: "auto", ruleId },
+    });
+  /** What a walk off the pin tries, as every chat reads it, or undefined where the route as it is now answers. */
+  const followedBy = (ruleId?: string, pin = "before") =>
+    fallbacksOfAutoPin({
+      cfg: {},
+      context: { agentId: "main" },
+      origin: { via: "auto", ...(ruleId ? { ruleId } : {}) },
+      primaryProvider: "anthropic",
+      primaryModel: pin,
+    });
+  const next = {
+    id: "next",
+    when,
+    use: { auto: true as const, models: ["anthropic/before", "anthropic/weaker"] },
+  };
+
+  it("stays within that rule's list when the rule no longer lists the model and has none left", () => {
+    connect({ "anthropic:key": KEY("anthropic") });
+    setModelIgnored("anthropic/older", true);
+    writeRoutingTable({
+      rules: [{ id: "limited", when, use: { auto: true, models: ["anthropic/older"] } }, next],
+    });
+    const after = afterRefusal("before", "limited");
+    expect(followedBy("limited")).toEqual([]);
+    markRouteModelUnavailable("anthropic", "before");
+    expect(after?.()).toBeUndefined();
+  });
+
+  it("leaves what follows to the route as it is now with no rule recorded, a deleted one, or one with no list", () => {
+    connect({ "anthropic:key": KEY("anthropic") });
+    writeRoutingTable({ rules: [{ id: "open", when, use: { auto: true } }, next] });
+    expect(followedBy()).toBeUndefined();
+    expect(followedBy("deleted")).toBeUndefined();
+    expect(followedBy("open")).toBeUndefined();
+    // The pin itself isn't tried again where it leads; ahead of it, the rule's first model is.
+    expect(followedBy("next")).toEqual(["anthropic/weaker"]);
+    expect(followedBy("next", "weaker")).toEqual(["anthropic/before", "anthropic/weaker"]);
+  });
+
+  it("leaves out the models set to a coding harness, as the turn on Arc does", () => {
+    connect({ "anthropic:key": KEY("anthropic") });
+    const models = ["anthropic/older[harness=claude]", "anthropic/before", "anthropic/weaker"];
+    writeRoutingTable({ rules: [{ ...next, use: { auto: true, models } }] });
+    expect(followedBy("next")).toEqual(["anthropic/weaker"]);
+    const after = afterRefusal("before", "next");
+    markRouteModelUnavailable("anthropic", "before");
+    expect(after?.()).toEqual({ provider: "anthropic", model: "weaker" });
+  });
+
+  it("stays within that rule's list when an earlier rule matches the chat too", () => {
+    connect({ "anthropic:key": KEY("anthropic") });
+    writeRoutingTable({
+      rules: [{ id: "earlier", when, use: { auto: true, models: ["anthropic/older"] } }, next],
+    });
+    const after = afterRefusal("before", "next");
+    markRouteModelUnavailable("anthropic", "before");
+    expect(after?.()).toEqual({ provider: "anthropic", model: "weaker" });
+  });
+
+  it("moves nowhere by itself once that rule is no Auto pick, and its list says what follows", () => {
+    connect({ "anthropic:key": KEY("anthropic"), "openai:key": KEY("openai") });
+    writeRoutingTable({
+      rules: [
+        { id: "earlier", when, use: { auto: true, models: ["anthropic/before", "anthropic/weaker"] } },
+        { id: "limited", when, use: { models: ["anthropic/older", "openai/other"] } },
+      ],
+    });
+    expect(afterRefusal("before", "limited")).toBeUndefined();
+    expect(followedBy("limited")).toEqual(["anthropic/older", "openai/other"]);
+  });
+
+  describe("when the rule also has entries for another harness", () => {
+    const WORK = "anthropic:work";
+    const forClaude = `anthropic/weaker@${WORK}[harness=claude]`;
+    const connectBoth = () =>
+      connect({ "anthropic:key": KEY("anthropic"), [WORK]: KEY("anthropic"), "openai:key": KEY("openai") });
+    const mixed = (auto: boolean) => {
+      const models = ["anthropic/before", forClaude, "openai/other"];
+      writeRoutingTable({ rules: [{ id: "mixed", when, use: auto ? { auto: true, models } : { models } }] });
+    };
+
+    it.each([
+      ["an Auto pick", true],
+      ["no Auto pick any more", false],
+    ])("leaves them and their account out of a walk on Arc, the rule being %s", (_what, auto) => {
+      connectBoth();
+      mixed(auto);
+      expect(followedBy("mixed")).toEqual(["openai/other"]);
+    });
+
+    it("never moves a refused pin on Arc to a model listed for that harness alone", () => {
+      connectBoth();
+      mixed(true);
+      const after = afterRefusal("before", "mixed");
+      markRouteModelUnavailable("anthropic", "before");
+      expect(after?.()).toBeUndefined();
+    });
+
+    it("reads every entry in that harness's own scope, and on Arc when the rule has no other", () => {
+      connectBoth();
+      mixed(true);
+      const onClaude = fallbacksOfAutoPin({
+        cfg: {},
+        context: { agentId: "main", scope: "harness:claude" },
+        origin: { via: "auto", ruleId: "mixed" },
+        primaryProvider: "anthropic",
+        primaryModel: "before",
+      });
+      expect(onClaude).toEqual([`anthropic/weaker@${WORK}`, "openai/other"]);
+
+      writeRoutingTable({ rules: [{ id: "claude-only", when, use: { auto: true, models: [forClaude] } }] });
+      expect(followedBy("claude-only")).toEqual([`anthropic/weaker@${WORK}`]);
+    });
+  });
+
+  it("is answered by the first matching rule once its own is gone", () => {
+    connect({ "anthropic:key": KEY("anthropic") });
+    writeRoutingTable({ rules: [next] });
+    const after = afterRefusal("before", "deleted");
+    markRouteModelUnavailable("anthropic", "before");
+    expect(after?.()).toEqual({ provider: "anthropic", model: "weaker" });
   });
 });
 

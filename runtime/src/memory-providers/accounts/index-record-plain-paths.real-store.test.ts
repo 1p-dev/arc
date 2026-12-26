@@ -120,8 +120,20 @@ beforeEach(() => {
 type Handlers = typeof foldSourcesHandlers;
 type Reply = [boolean, Record<string, unknown>?];
 /** The UI's own client, and an agent's tools over the loopback, as the gateway tells them apart. */
-const PAGE = { connect: { client: { id: "player-one-control-ui", version: "1", platform: "test", mode: "ui" } } };
-const AGENT_TOOL = { connect: { client: { id: "gateway-client", version: "1", platform: "test", mode: "backend" } } };
+const PAGE = {
+  connect: {
+    role: "operator",
+    scopes: ["operator.admin", "operator.write"],
+    client: { id: "player-one-control-ui", version: "1", platform: "test", mode: "ui" },
+  },
+};
+const AGENT_TOOL = {
+  connect: {
+    role: "operator",
+    scopes: ["operator.admin", "operator.write"],
+    client: { id: "gateway-client", version: "1", platform: "test", mode: "backend" },
+  },
+};
 
 async function call(handlers: Handlers, method: string, params: Record<string, unknown>, client = PAGE) {
   const respond = vi.fn();

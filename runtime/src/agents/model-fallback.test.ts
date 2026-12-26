@@ -137,6 +137,20 @@ describe("run-level fallback failure event", () => {
     expect(run).toHaveBeenCalledTimes(1);
   });
 
+  it.each([true, false, undefined])("hands the card what the caller knows of the message: held %s", async (held) => {
+    const failure: any = await runWithModelFallback({
+      cfg: makeCfg(),
+      provider: "anthropic",
+      model: "claude-opus-5",
+      fallbacksOverride: [],
+      isMessageHeld: () => held,
+      run: vi.fn().mockRejectedValue(new GatewayDrainingError()),
+    }).catch((err: unknown) => err);
+
+    expect(failure.presentation.attempts).toHaveLength(1);
+    expect(failure.presentation.attempts[0].messageHeld).toBe(held);
+  });
+
   // #715: a sandbox with `mode: "all"` and the "docker" backend on a pod with no
   // Docker makes `execDockerRaw` throw ENOENT INSIDE every model attempt, before
   // any provider is contacted. A walk that counted each one as a failed candidate
@@ -391,7 +405,6 @@ describe("run-level fallback failure event", () => {
               candidate.stream === "lifecycle" &&
               candidate.data?.phase === "error",
           );
-          expect(event?.data?.error).toContain("OpenAI is connected");
           expect(event?.data?.modelFailure).toMatchObject({
             reason: "auth",
             action: { path: "/admin/accounts" },
@@ -503,7 +516,6 @@ describe("run-level fallback failure event", () => {
       metadata: { vaultManaged: "provider-link-v2" },
     });
 
-    expect(String(data?.error)).toMatch(/groq is connected/i);
     expect(data?.modelFailure).toMatchObject({ availableProviders: [{ provider: "groq" }] });
   });
 
@@ -571,9 +583,7 @@ describe("run-level fallback failure event", () => {
         const emptyData = await runPinnedFail("run-pool-hint-empty", { outside: false, unattended: false });
         const emptyFailure = emptyData?.modelFailure as { availableProviders?: unknown[] } | undefined;
         expect(emptyFailure?.availableProviders).toEqual([]);
-        expect(String(emptyData?.error)).toContain(
-          "No other account in Route test can serve this; add one to the pool.",
-        );
+        expect(String(emptyData?.error)).toContain("didn't answer in time");
         expect(String(emptyData?.error)).not.toMatch(/Claude|OpenAI|Groq|route-test/i);
 
         // 2. Add OpenAI to "Route test" (leaving Claude and Groq outside): names only OpenAI.
@@ -588,7 +598,7 @@ describe("run-level fallback failure event", () => {
         expect(inPoolData?.modelFailure).toMatchObject({
           availableProviders: [{ provider: "openai", label: "OpenAI" }],
         });
-        expect(String(inPoolData?.error)).toContain("OpenAI is connected in Route test");
+        expect(String(inPoolData?.error)).toContain("didn't answer in time");
         expect(String(inPoolData?.error)).not.toMatch(/Claude|Groq|other connected provider/i);
 
         // 3. Outsider turn in "Route test": leaks neither the pool name nor other providers in it.

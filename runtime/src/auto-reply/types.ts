@@ -2,6 +2,7 @@ import type { ImageContent } from "@earendil-works/pi-ai";
 import type { EmbeddedRunOrigin } from "../agents/pi-embedded-runner/runs.js";
 import type { MidTurnSteerLostReason } from "../agents/steering-pending.js";
 import type { MidTurnSteerRejectReason } from "../agents/steering.js";
+import type { SessionEntry } from "../config/sessions/types.js";
 import type { InteractiveReply } from "../interactive/payload.js";
 import type { EnqueueCommandOptions } from "../process/command-queue.js";
 import type { TurnUseContext } from "../sessions/turn-use-context.js";
@@ -30,6 +31,12 @@ export type GetReplyOptions = {
   images?: ImageContent[];
   /** Notifies when an agent run actually starts (useful for webchat command handling). */
   onAgentRunStart?: (runId: string) => void;
+  /**
+   * The message's session row is saved: a new chat has its session from here on, well before its run starts. Awaited
+   * before the message is read further, so a line for the chat goes in here. What it answers was written on that row
+   * too, and this turn's own copy takes it.
+   */
+  onSessionRowSaved?: () => void | Promise<Partial<SessionEntry> | void>;
   /**
    * An ACP harness turn's own writer wrote it into the transcript: its user message (keyed by `runId`), its steps and
    * its reply, masked (`commands/acp-turn-writer.ts`, through `dispatch-acp.ts`). The caller then writes neither the
@@ -111,10 +118,21 @@ export type GetReplyOptions = {
    * the dispatch gives the message to the harness.
    */
   onHandToHarness?: () => void;
+  /**
+   * Set for a command the operator's side sent in a chat on a coding harness. A skill it names goes to the harness as
+   * the text this is given; a command with a message after it is answered with what to send instead
+   * (`reply/harness-command-answer.ts`). No model of Arc's own answers either.
+   */
+  onHandSkillToHarness?: (text: string) => void;
   /** Set when dispatching a queued composer command so a harness refusal names what to do instead. */
   queuedComposerCommand?: boolean;
   /** Called when a tool phase starts/updates, before summary payloads are emitted. */
-  onToolStart?: (payload: { name?: string; phase?: string }) => Promise<void> | void;
+  onToolStart?: (payload: {
+    name?: string;
+    phase?: string;
+    /** The call only reads (`canon/tool-call-only-reads.ts`): it changed nothing. */
+    onlyReads?: boolean;
+  }) => Promise<void> | void;
   /** Called when context auto-compaction starts (allows UX feedback during the pause). */
   onCompactionStart?: () => Promise<void> | void;
   /** Called when context auto-compaction completes. */
@@ -148,6 +166,8 @@ export type ReplyPayload = {
   /** Send audio as voice message (bubble) instead of audio file. Defaults to false. */
   audioAsVoice?: boolean;
   isError?: boolean;
+  /** Arc's own sentence on why a coding harness refused the message, for the person in their own dashboard chat. */
+  isHarnessRefusal?: true;
   /** Marks this payload as a reasoning/thinking block. Channels that do not
    *  have a dedicated reasoning lane (e.g. WhatsApp, web) should suppress it. */
   isReasoning?: boolean;

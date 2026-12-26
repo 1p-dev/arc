@@ -1,4 +1,5 @@
 import { logVerbose } from "../../globals.js";
+import { type TurnUseContext, UNKNOWN_TURN_USE_CONTEXT } from "../../sessions/turn-use-context.js";
 import { getSpeechProvider, normalizeSpeechProviderId } from "../../tts/provider-registry.js";
 import {
   getLastTtsAttempt,
@@ -18,7 +19,10 @@ import {
   textToSpeech,
 } from "../../tts/tts.js";
 import type { ReplyPayload } from "../types.js";
+import { commandChatIsOutside, requireChannelOwnerCommand, requireDirectOwnerCommand } from "./command-gates.js";
 import type { CommandHandler } from "./commands-types.js";
+import { commandFailureText } from "./failure-reply.js";
+import { inboundTurnUseContext } from "./inbound-turn-use.js";
 
 type ParsedTtsCommand = {
   action: string;
@@ -56,8 +60,8 @@ function ttsUsage(): ReplyPayload {
       `• /tts audio <text> — Generate audio from text\n\n` +
       `**Providers:**\n` +
       `• microsoft — Microsoft Edge-backed speech (default fallback)\n` +
-      `• openai — High quality (speaks on the OpenAI connection, Admin → Accounts)\n` +
-      `• elevenlabs — Premium voices (speaks on the ElevenLabs connection, Admin → Accounts)\n\n` +
+      `• openai — High quality (speaks on the OpenAI connection, Admin → Accounts & Pools)\n` +
+      `• elevenlabs — Premium voices (speaks on the ElevenLabs connection, Admin → Accounts & Pools)\n\n` +
       `**Text Limit (default: 1500, max: 4096):**\n` +
       `When text exceeds the limit:\n` +
       `• Summary ON: AI summarizes, then generates audio\n` +
@@ -92,6 +96,13 @@ export const handleTtsCommands: CommandHandler = async (params, allowTextCommand
     return { shouldContinue: false, reply: ttsUsage() };
   }
 
+  if (action !== "status") {
+    const channelOwnerRefusal = requireChannelOwnerCommand(params, action === "provider" ? "/tts provider" : "/tts");
+    if (channelOwnerRefusal) {
+      return channelOwnerRefusal;
+    }
+  }
+
   if (action === "on") {
     setTtsEnabled(prefsPath, true);
     return { shouldContinue: false, reply: { text: "🔊 TTS enabled." } };
@@ -115,12 +126,24 @@ export const handleTtsCommands: CommandHandler = async (params, allowTextCommand
       };
     }
 
+    let turnContext: TurnUseContext;
+    try {
+      turnContext = inboundTurnUseContext({
+        ctx: params.ctx,
+        cfg: params.cfg,
+        sessionKey: params.sessionKey,
+      });
+    } catch {
+      turnContext = UNKNOWN_TURN_USE_CONTEXT;
+    }
+
     const start = Date.now();
     const result = await textToSpeech({
       text: args,
       cfg: params.cfg,
       channel: params.command.channel,
       prefsPath,
+      turnContext,
     });
 
     if (result.success && result.audioPath) {
@@ -149,13 +172,25 @@ export const handleTtsCommands: CommandHandler = async (params, allowTextCommand
       error: result.error,
       latencyMs: Date.now() - start,
     });
+    const rawError = result.error ?? "unknown error";
+    const shown = `❌ Error generating audio: ${rawError}`;
     return {
       shouldContinue: false,
-      reply: { text: `❌ Error generating audio: ${result.error ?? "unknown error"}` },
+      reply: {
+        text: commandFailureText(params, {
+          shown,
+          reason: rawError,
+          runId: params.opts?.runId,
+        }),
+      },
     };
   }
 
   if (action === "provider") {
+    const ownerRefusal = requireDirectOwnerCommand(params, "/tts provider");
+    if (ownerRefusal) {
+      return ownerRefusal;
+    }
     const currentProvider = getTtsProvider(params.cfg);
     if (!args.trim()) {
       const hasOpenAI = isTtsProviderConfigured(config, "openai", params.cfg);
@@ -187,7 +222,9 @@ export const handleTtsCommands: CommandHandler = async (params, allowTextCommand
     }
     return {
       shouldContinue: false,
-      reply: { text: `✅ TTS provider set to ${nextProvider}: it is first in the Spoken replies list (Voice Models).` },
+      reply: {
+        text: `✅ TTS provider set to ${nextProvider}: it is first in the Spoken replies list (Admin > Voice > Services).`,
+      },
     };
   }
 
@@ -251,12 +288,25 @@ export const handleTtsCommands: CommandHandler = async (params, allowTextCommand
 
   if (action === "status") {
     const enabled = isTtsEnabled(config, prefsPath);
+    const maxLength = getTtsMaxLength(prefsPath);
+    const summarize = isSummarizationEnabled(prefsPath);
+    if (commandChatIsOutside(params)) {
+      return {
+        shouldContinue: false,
+        reply: {
+          text: [
+            "📊 TTS status",
+            `State: ${enabled ? "✅ enabled" : "❌ disabled"}`,
+            `Text limit: ${maxLength} chars`,
+            `Auto-summary: ${summarize ? "on" : "off"}`,
+          ].join("\n"),
+        },
+      };
+    }
     const provider = getTtsProvider(params.cfg);
     const hasKey = isTtsProviderConfigured(config, provider, params.cfg);
     // A provider that speaks on a connection that cannot serve says why, with the way to the Accounts page.
     const connection = speechProviderConnectionStatus(provider, params.cfg);
-    const maxLength = getTtsMaxLength(prefsPath);
-    const summarize = isSummarizationEnabled(prefsPath);
     const last = getLastTtsAttempt();
     const lines = [
       "📊 TTS status",

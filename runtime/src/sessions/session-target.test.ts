@@ -162,6 +162,47 @@ describe("session-target contract (pure)", () => {
     });
   });
 
+  it("records the sign-in's identity anchor at the start, reads old targets without it, and refuses a non-address", () => {
+    const withAnchor = createSessionTarget({
+      sessionKey: ACP_KEY,
+      kind: "harness",
+      harness: "antigravity",
+      place: { kind: "sidekick", name: "dev-box", nodeId: "node-abc" },
+      signIn: { home: "agy-work", expectedEmail: "coder@example.test" }, // pii-ok
+      recordedAt: 1_700_000_000_600,
+    });
+    expect(withAnchor.ok && withAnchor.target.kind === "harness" && withAnchor.target.signIn).toEqual({
+      provider: "google-antigravity",
+      profileId: "google-antigravity:node-abc~agy-work",
+      home: "agy-work",
+      expectedEmail: "coder@example.test", // pii-ok
+    });
+    // Stored and read back whole.
+    const reparsed = withAnchor.ok ? parseSessionTarget(JSON.parse(JSON.stringify(withAnchor.target))) : undefined;
+    expect(reparsed).toEqual(withAnchor);
+    // A target recorded before the anchor came reads as it always did, and is the same target.
+    const without = createSessionTarget({
+      sessionKey: ACP_KEY,
+      kind: "harness",
+      harness: "antigravity",
+      place: { kind: "sidekick", name: "dev-box", nodeId: "node-abc" },
+      signIn: { home: "agy-work" },
+      recordedAt: 1_700_000_000_700,
+    });
+    expect(without.ok).toBe(true);
+    if (withAnchor.ok && without.ok) {
+      expect(isSameSessionTarget(withAnchor.target, without.target)).toBe(true);
+    }
+    const bad = createSessionTarget({
+      sessionKey: ACP_KEY,
+      kind: "harness",
+      harness: "antigravity",
+      place: { kind: "sidekick", name: "dev-box", nodeId: "node-abc" },
+      signIn: { expectedEmail: "not an address" },
+    });
+    expect(bad).toMatchObject({ ok: false, code: "invalid_sign_in" });
+  });
+
   it("compares semantic equality ignoring recordedAt and sidekick display name", () => {
     const first = createSessionTarget({
       sessionKey: NATIVE_KEY,

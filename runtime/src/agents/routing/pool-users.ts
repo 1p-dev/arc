@@ -9,26 +9,32 @@
  */
 
 import { harnessDisplayName } from "../../canon/harnesses/index.js";
-import { providerAccountSubject } from "../../canon/provider-account-subject.js";
-import { loadConfig } from "../../config/config.js";
-import { dbListNonEndedSessionsWithPool } from "../../config/sessions/sessions-db.js";
+import {
+  dbListNonEndedSessionsWithPool,
+  dbListSessionsWithOperatorPickedPool,
+  type SessionNamespacedEntry,
+} from "../../config/sessions/sessions-db.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
 import { listLiveApiKeysByPool } from "../../gateway/api-keys-store.js";
 import { DEFAULT_PROJECT_ID, getSessionProjectIds, listProjects, type Project } from "../../projects/store.js";
 import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
+import { getTrashedChatCurrentSessionIds } from "../../trash/store.js";
 import { resolveAgentName } from "../agent-name.js";
-import { accountUseSubject } from "../auth-profiles/account-use-refusal.js";
-import { isPoolMembershipCandidate, listPoolMemberCandidates } from "../auth-profiles/pool-members.js";
-import { ensureAuthProfileStore, getAuthStoreLoadError } from "../auth-profiles/store.js";
-import type { AuthProfileStore } from "../auth-profiles/types.js";
-import { normalizeProviderIdForAuth } from "../provider-id.js";
-import { providersStoreAvailable, readProviders } from "../providers/store.js";
+import { listAccountsLeftUnpooled } from "./pool-accounts-left.js";
 import { isPoolFenceSeen } from "./pool-fence-seen.js";
-import { type AgentPoolReadResult, listAccountPools, listAgentPools, normalizeAccountPoolId } from "./pools-store.js";
+import {
+  AccountPoolListUnreadableError,
+  type AgentPoolReadResult,
+  listAgentPools,
+  normalizeAccountPoolId,
+} from "./pools-store.js";
 import { resolveSessionPoolChoice, sessionRowPoolInput } from "./session-pool-rule.js";
 import { openRoutingStoreHandle } from "./store.js";
 
 export const POOL_IN_USE = "pool_in_use";
+
+/** Tool code when what a pool change depends on couldn't be read: nothing was changed, and asking again may work. */
+export const POOL_CHECK_FAILED = "pool_check_failed";
 
 export type AccountPoolUserKind = "project" | "agent" | "harness" | "session" | "apiKey" | "account";
 
@@ -50,7 +56,6 @@ export type PoolInUseRefusal = {
 const MAX_NAMED_USERS = 5;
 const MAX_NAMED_ACCOUNTS = 3;
 const HARNESS_POOL_SETTING_PREFIX = "harnessPool:";
-const CONFIG_PROFILE_SUFFIX = ":config";
 
 /**
  * Software callers (`isPlatformCallerClient`) may already read projects
@@ -65,48 +70,6 @@ const SOFTWARE_CALLER_VISIBLE_KINDS: ReadonlySet<AccountPoolUserKind> = new Set(
   "apiKey",
   "account",
 ]);
-
-function readAuthStoreStrict(): AuthProfileStore {
-  const store = ensureAuthProfileStore(undefined, { allowKeychainPrompt: false });
-  const loadError = getAuthStoreLoadError();
-  if (loadError) {
-    throw new Error(`auth profile store unavailable: ${loadError.message}`);
-  }
-  return store;
-}
-
-function readConfiguredProviderIdsStrict(): Set<string> {
-  if (!providersStoreAvailable()) {
-    throw new Error("providers store unavailable");
-  }
-  const ids = new Set<string>();
-  for (const row of readProviders()) {
-    const raw = row.id.trim().toLowerCase();
-    if (!raw) {
-      continue;
-    }
-    ids.add(raw);
-    ids.add(normalizeProviderIdForAuth(raw));
-  }
-  const configProviders = loadConfig().models?.providers ?? {};
-  for (const providerId of Object.keys(configProviders)) {
-    const raw = providerId.trim().toLowerCase();
-    if (!raw) {
-      continue;
-    }
-    ids.add(raw);
-    ids.add(normalizeProviderIdForAuth(raw));
-  }
-  return ids;
-}
-
-function configProfileProviderPrefix(profileId: string): string | undefined {
-  if (!profileId.endsWith(CONFIG_PROFILE_SUFFIX)) {
-    return undefined;
-  }
-  const prefix = profileId.slice(0, -CONFIG_PROFILE_SUFFIX.length).trim().toLowerCase();
-  return prefix || undefined;
-}
 
 function resolveAgentDisplayName(agentId: string): string {
   try {
@@ -125,18 +88,49 @@ function sessionDisplayName(sessionKey: string, entry: SessionEntry): string {
   );
 }
 
-function accountDisplayNameForUser(store: AuthProfileStore | null, profileId: string): string {
-  if (store?.profiles?.[profileId]) {
-    return accountUseSubject(store, profileId);
+/**
+ * A harness's stored pool setting that can't be read, so what it uses is unknown. Names the harness only: callers log
+ * the message, and settings never go to a log.
+ */
+export class HarnessPoolSettingUnreadableError extends Error {
+  readonly harnessName: string;
+  constructor(harnessId: string) {
+    const harnessName = harnessDisplayName(harnessId);
+    super(`stored account pool setting of ${harnessName} is unreadable`);
+    this.name = "HarnessPoolSettingUnreadableError";
+    this.harnessName = harnessName;
   }
-  return providerAccountSubject({ profileId });
 }
 
-function isMachineProfileId(store: AuthProfileStore | null, profileId: string): boolean {
-  return store?.profiles?.[profileId]?.type === "machine";
+/**
+ * The pool a stored `harnessPool:<h>` value names, by the same reading as `readHarnessPoolRecordStrict`, but for its
+ * lists: a pool named beside a broken list is still in use.
+ */
+function harnessSettingPoolId(harnessId: string, valueJson: string): string | undefined {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(valueJson);
+  } catch {
+    throw new HarnessPoolSettingUnreadableError(harnessId);
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    throw new HarnessPoolSettingUnreadableError(harnessId);
+  }
+  const { poolId } = parsed as { poolId?: unknown };
+  if (poolId === undefined) {
+    return undefined;
+  }
+  if (typeof poolId !== "string" || !poolId.trim()) {
+    throw new HarnessPoolSettingUnreadableError(harnessId);
+  }
+  return poolId.trim().toLowerCase();
 }
 
-function listHarnessBindingsForPoolStrict(normalizedPoolId: string): AccountPoolUser[] {
+/**
+ * The harnesses whose stored settings name the pool, without `exceptHarness`. Throws when any other harness's can't be
+ * read: it may name it too.
+ */
+export function listHarnessBindingsForPoolStrict(normalizedPoolId: string, exceptHarness?: string): AccountPoolUser[] {
   const handle = openRoutingStoreHandle();
   if (!handle) {
     throw new Error("routing store unavailable");
@@ -147,30 +141,32 @@ function listHarnessBindingsForPoolStrict(normalizedPoolId: string): AccountPool
   const out: AccountPoolUser[] = [];
   for (const row of rows) {
     const harnessId = row.key.slice(HARNESS_POOL_SETTING_PREFIX.length).trim();
-    if (!harnessId) {
+    if (!harnessId || harnessId === exceptHarness) {
       continue;
     }
-    const parsed: unknown = JSON.parse(row.value_json);
-    if (
-      parsed &&
-      typeof parsed === "object" &&
-      !Array.isArray(parsed) &&
-      typeof (parsed as { poolId?: unknown }).poolId === "string" &&
-      (parsed as { poolId: string }).poolId.trim().toLowerCase() === normalizedPoolId
-    ) {
-      out.push({
-        kind: "harness",
-        id: harnessId,
-        name: harnessDisplayName(harnessId),
-      });
+    if (harnessSettingPoolId(harnessId, row.value_json) === normalizedPoolId) {
+      out.push({ kind: "harness", id: harnessId, name: harnessDisplayName(harnessId) });
     }
   }
   return out;
 }
 
+function listSessionsOnPool(normalizedPoolId: string): SessionNamespacedEntry[] {
+  const working = dbListNonEndedSessionsWithPool(normalizedPoolId);
+  const picked = dbListSessionsWithOperatorPickedPool(normalizedPoolId);
+  if (working === null || picked === null) {
+    throw new Error("sessions store unavailable");
+  }
+  // A chat in the Trash can't be moved to another pool. Restored after the delete, it stops and asks for one.
+  const trashed = getTrashedChatCurrentSessionIds(picked.map((row) => row.sessionKey));
+  const inTrash = ({ sessionKey, entry }: SessionNamespacedEntry) =>
+    trashed.has(sessionKey) && trashed.get(sessionKey) === entry.sessionId;
+  return [...working, ...picked.filter((row) => !inTrash(row))];
+}
+
 /**
  * List everything currently using `poolId`, ordered strictly as:
- * projects, agents, harnesses, non-ended sessions, live API keys, and
+ * projects, agents, harnesses, sessions, live API keys, and
  * exclusive accounts that deleting the pool would orphan.
  *
  * Propagates store read failures so destructive callers fail closed.
@@ -211,13 +207,10 @@ export function listAccountPoolUsers(poolId: string, opts?: { now?: number }): A
   // 3. Harness bindings (`routing_settings` `harnessPool:<h>.poolId`).
   users.push(...listHarnessBindingsForPoolStrict(normalizedId));
 
-  // 4. Non-ended sessions that carry this pool on their own row and settle on it.
-  // Sessions without their own `poolId` only reach the pool through their project
-  // or agent, which are already listed above.
-  const activeSessions = dbListNonEndedSessionsWithPool(normalizedId);
-  if (activeSessions === null) {
-    throw new Error("sessions store unavailable");
-  }
+  // 4. Sessions that carry this pool on their own row and settle on it: those with work going, and every chat the
+  // operator picked it for, idle or not. Sessions without their own `poolId`, and idle ones that only inherited it or
+  // got it from an agent, reach the pool through a project or agent (already listed above) or are finished helpers.
+  const activeSessions = listSessionsOnPool(normalizedId);
   if (activeSessions.length > 0) {
     const sessionProjects = getSessionProjectIds(activeSessions.map((row) => row.sessionKey));
     const readProjectPoolPolicyStrict = (projectId: string) => {
@@ -276,69 +269,8 @@ export function listAccountPoolUsers(poolId: string, opts?: { now?: number }): A
   }
 
   // 6. Accounts in this pool and in no other pool (deleting would orphan them).
-  // Count every exclusive id in `accountOrder` that is either in the auth store
-  // (any eligibility, except `type: "machine"` and non-pool infrastructure/router
-  // connections) or a `<provider>:config` row in `providers.db` / config (including
-  // switched-off providers), plus current pool-member candidates. Fails closed when
-  // the auth store, providers store, or config cannot be read.
-  const pools = listAccountPools();
-  const targetPool = pools.find((pool) => pool.id === normalizedId);
-  if (targetPool && targetPool.accountOrder.length > 0) {
-    const inOtherPools = new Set<string>();
-    for (const pool of pools) {
-      if (pool.id === normalizedId) {
-        continue;
-      }
-      for (const profileId of pool.accountOrder) {
-        inOtherPools.add(profileId);
-      }
-    }
-    const exclusiveProfileIds = targetPool.accountOrder.filter((profileId) => !inOtherPools.has(profileId));
-    if (exclusiveProfileIds.length > 0) {
-      const store = readAuthStoreStrict();
-      const hasConfigExclusive = exclusiveProfileIds.some((id) => configProfileProviderPrefix(id) !== undefined);
-      const configuredProviderIds = hasConfigExclusive ? readConfiguredProviderIdsStrict() : undefined;
-      const candidateIds = new Set<string>();
-      for (const candidate of listPoolMemberCandidates({ store })) {
-        if (!isMachineProfileId(store, candidate.id)) {
-          candidateIds.add(candidate.id);
-        }
-      }
-      for (const profileId of exclusiveProfileIds) {
-        const storedCred = store.profiles?.[profileId];
-        if (storedCred) {
-          if (isPoolMembershipCandidate(store, profileId)) {
-            users.push({
-              kind: "account",
-              id: profileId,
-              name: accountDisplayNameForUser(store, profileId),
-            });
-          }
-          continue;
-        }
-        const configProvider = configProfileProviderPrefix(profileId);
-        if (
-          configProvider &&
-          (configuredProviderIds?.has(configProvider) ||
-            configuredProviderIds?.has(normalizeProviderIdForAuth(configProvider)) ||
-            candidateIds.has(profileId))
-        ) {
-          users.push({
-            kind: "account",
-            id: profileId,
-            name: accountDisplayNameForUser(store, profileId),
-          });
-          continue;
-        }
-        if (candidateIds.has(profileId)) {
-          users.push({
-            kind: "account",
-            id: profileId,
-            name: accountDisplayNameForUser(store, profileId),
-          });
-        }
-      }
-    }
+  for (const account of listAccountsLeftUnpooled(new Map([[normalizedId, null]]))) {
+    users.push({ kind: "account", ...account });
   }
 
   return users;
@@ -437,4 +369,22 @@ export function buildPoolInUseRefusal(params: {
     users: visibleUsers,
     message: formatPoolInUseMessage(poolName, users, { redactForSoftwareCaller }),
   };
+}
+
+/**
+ * Why a pool wasn't deleted (or, for `update_pool`, changed) when what uses it couldn't be read. Names the harness or
+ * the pool whose stored setting is unreadable.
+ */
+export function formatPoolUsersUnreadableMessage(
+  poolName: string,
+  error: unknown,
+  undone: "deleted" | "changed" = "deleted",
+): string {
+  if (error instanceof HarnessPoolSettingUnreadableError) {
+    return `Arc couldn't read ${error.harnessName}'s saved account pool setting, so ${poolName} wasn't ${undone}.`;
+  }
+  if (error instanceof AccountPoolListUnreadableError) {
+    return `Arc couldn't read ${error.poolName}'s saved account list, so ${poolName} wasn't ${undone}.`;
+  }
+  return `Arc couldn't check what uses ${poolName}, so it wasn't ${undone}. Try again in a moment.`;
 }

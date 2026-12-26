@@ -3,12 +3,18 @@ import type { SessionState } from "../logging/diagnostic-session-state.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { getGlobalHookRunner } from "../plugins/hook-runner-global.js";
 import type { TurnOrigin } from "../sessions/message-origin.js";
+import { shortenOwnerFailureIn } from "../sessions/owner-failure-text.js";
+import { isSoftwareSessionKey } from "../sessions/session-key-utils.js";
 import type { TurnUseContext } from "../sessions/turn-use-context.js";
 import { createLazyRuntimeSurface } from "../shared/lazy-runtime.js";
 import { isPlainObject } from "../utils.js";
 import { normalizeToolName } from "./tool-policy.js";
 import type { AnyAgentTool } from "./tools/common.js";
-import { checkOutsideTurnToolCall, describeOutsideTurnRefusal } from "./tools/policy/outside-turn-gate.js";
+import {
+  checkOutsideTurnToolCall,
+  describeOutsideTurnRefusal,
+  isOutsideTurnForGate,
+} from "./tools/policy/outside-turn-gate.js";
 import { PlatformRefusalError } from "./tools/tool-refusal.js";
 
 export type HookContext = {
@@ -292,8 +298,19 @@ export function wrapToolWithBeforeToolCallHook(tool: AnyAgentTool, ctx?: HookCon
         }
       }
       const normalizedToolName = normalizeToolName(toolName || "tool");
+      const shouldCheckOutsideTurn =
+        ctx?.runId !== undefined ||
+        ctx?.turnOrigin !== undefined ||
+        ctx?.enforceOutsideTurnGate === true ||
+        ctx?.useContext !== undefined ||
+        ctx?.ownerAuthorized !== undefined;
+      const shouldShortenResult =
+        ctx?.sandboxed === true ||
+        (shouldCheckOutsideTurn && ctx !== undefined && isOutsideTurnForGate(ctx)) ||
+        (ctx?.sessionKey !== undefined && isSoftwareSessionKey(ctx.sessionKey));
       try {
-        const result = await execute(toolCallId, outcome.params, signal, onUpdate);
+        const rawResult = await execute(toolCallId, outcome.params, signal, onUpdate);
+        const result = shouldShortenResult ? shortenOwnerFailureIn(rawResult) : rawResult;
         await recordLoopOutcome({
           ctx,
           toolName: normalizedToolName,

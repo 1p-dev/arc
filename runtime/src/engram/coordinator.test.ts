@@ -1,10 +1,12 @@
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { CONTACT_FAILURE_TEXT } from "../canon/contact-failure.js";
 import {
   __resetMaintenanceRegistrationsForTest,
   type MaintenanceScheduler,
   startMaintenanceScheduler,
 } from "../gateway/maintenance-scheduler.js";
+import { keepRunFailureReason } from "../gateway/run-failure-reason.js";
 import { requireNodeSqlite } from "../infra/node-sqlite.js";
 import { __resetPeriodicTasksForTest, takePeriodicTasksSinceLastRead } from "../infra/periodic-tasks.js";
 import {
@@ -2413,7 +2415,9 @@ describe("Engram coordinator safety loop", () => {
     internal.started = true;
     internal.watchRun(run.id, run.sessionKey, run.agentRunId, adapter);
 
-    settlement.resolve({ status: "error", error: "WebSocket error" });
+    // What the wait answers is neutral for a model failure: the notice still says why.
+    keepRunFailureReason(run.agentRunId, { status: "error", error: "WebSocket error on Work", ownerFailure: true });
+    settlement.resolve({ status: "error", error: CONTACT_FAILURE_TEXT });
     await flushMicrotasks();
 
     expect(getEngramRun(run.id, db)).toMatchObject({
@@ -2430,6 +2434,7 @@ describe("Engram coordinator safety loop", () => {
       expect.objectContaining({
         kind: "global_fault",
         slug: "legal-memory",
+        reason: expect.stringContaining("WebSocket error on Work"),
         failure: expect.objectContaining({
           code: "run_errored",
           remediation: expect.stringContaining("stay in the inbox for the next run"),

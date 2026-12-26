@@ -17,6 +17,7 @@ import { placeWork, type PlacementDeps } from "../../teams/placement/placement.r
 import { chooserOf, judgeOf, LEGAL, OPS, testAgents } from "../../teams/placement/placement.test-helpers.js";
 import type { PlacementRequest } from "../../teams/placement/types.js";
 import type { Team } from "../../teams/types.js";
+import { closeRoutingStore, setRoutingDbPathForTests, writeRoutingTable } from "../routing/store.js";
 import type { DeliverSessionInputParams } from "../session-input/types.js";
 
 /**
@@ -163,6 +164,38 @@ const start = (extra: Record<string, unknown> = {}) => ({
   description: "Check an NDA.",
   message: "Review the attached NDA for risks.",
   ...extra,
+});
+
+describe("a start placed on an agent whose own first model is set to a coding harness", () => {
+  const routeLexTo = (model: string) =>
+    writeRoutingTable({
+      rules: [{ id: "agent-lex", when: [{ provider: "agent", value: "lex" }], use: { models: [model] } }],
+    });
+
+  beforeEach(() => setRoutingDbPathForTests(path.join(tempDir, "routing.db")));
+  afterEach(() => {
+    closeRoutingStore();
+    setRoutingDbPathForTests(null);
+  });
+
+  it("tells the starter that the chat runs on Arc, and how to get the harness", async () => {
+    routeLexTo("anthropic/claude-opus-4-6[harness=claude]");
+    const result = await harness({ starter: { team: LEGAL.id } }).execute(start());
+    expect(result.details).toMatchObject({
+      status: "accepted",
+      warning: expect.stringMatching(
+        /^The new chat runs on Arc, though lex's first model is set to Claude Code: .*agentId\.$/,
+      ),
+    });
+  });
+
+  it("says nothing when that model names Arc or no harness", async () => {
+    for (const model of ["anthropic/claude-opus-4-6[harness=arc]", "anthropic/claude-opus-4-6"]) {
+      routeLexTo(model);
+      const result = await harness({ starter: { team: LEGAL.id } }).execute(start());
+      expect(result.details, model).not.toHaveProperty("warning");
+    }
+  });
 });
 
 describe("a start that names no agent", () => {

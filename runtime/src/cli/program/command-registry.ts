@@ -95,7 +95,7 @@ const coreEntries: CoreCliEntry[] = [
     commands: [
       {
         name: "backup",
-        description: "Create and verify local backup archives for Player One state",
+        description: "Create and verify local backup archives for Arc state",
         hasSubcommands: true,
       },
     ],
@@ -205,7 +205,7 @@ const coreEntries: CoreCliEntry[] = [
     commands: [
       {
         name: "browser",
-        description: "Manage Player One's dedicated browser (Chrome/Chromium)",
+        description: "Manage Arc's dedicated browser (Chrome/Chromium)",
         hasSubcommands: true,
       },
     ],

@@ -39,9 +39,14 @@ vi.mock("./agent-model-choice.js", () => ({
   },
 }));
 
+// Whether the accounts behind a row can bill; undefined, no account tells.
+const billing = vi.hoisted(() => ({ canBill: undefined as boolean | undefined }));
+vi.mock("./availability/known-can-bill.js", () => ({ knownCanBill: () => billing.canBill }));
+
 const { decideOneCallModel } = await import("./one-call-model.js");
 const { namedRowOf } = await import("./routing/kind-resolver.js");
 const { oneCallGrantKey } = await import("./one-call-grant.js");
+const { runForSandboxedReader } = await import("./turn-use-scope.js");
 
 const state = (key: string, extra: Partial<KindRowState> = {}): KindRowState => ({
   row: { key, provider: key.split("/")[0] ?? key },
@@ -109,6 +114,7 @@ beforeEach(() => {
   mocks.told = false;
   mocks.grants.clear();
   mocks.asked = [];
+  billing.canBill = undefined;
 });
 
 describe("the one-call gate", () => {
@@ -268,6 +274,30 @@ describe("the one-call gate", () => {
     await expect(decide("xai/grok-imagine")).resolves.toMatchObject({ go: false });
   });
 
+  it("speaks of a bill unless no account behind the row can add to one, in the ask, the refusal and the warning", async () => {
+    const texts = async () => {
+      const asked = await decide("xai/grok-imagine");
+      mocks.agentsMayAsk = false;
+      const refused = await decide("xai/grok-imagine");
+      mocks.told = true;
+      const told = await decide("xai/grok-imagine");
+      mocks.agentsMayAsk = true;
+      mocks.told = false;
+      return [asked.go ? "" : asked.message, refused.go ? "" : refused.message, told.go ? told.warning : ""];
+    };
+    for (const canBill of [undefined, true]) {
+      billing.canBill = canBill;
+      for (const text of await texts()) {
+        expect(text).toContain("may bill per use");
+      }
+    }
+    billing.canBill = false;
+    for (const text of await texts()) {
+      expect(text).toContain("used only when picked");
+      expect(text).not.toMatch(/bill/);
+    }
+  });
+
   // The review of 16 Nov: another chat's agent could spend a yes raised in this one.
   it("lets only the chat the card was raised in spend its yes", async () => {
     mocks.grants.add(oneCallGrantKey("image-generation", "xai/grok-imagine", "agent:other:aa:9"));
@@ -299,6 +329,38 @@ describe("the one-call gate", () => {
     const answer = await decide("custom-images/flux-dev");
     expect(answer.go ? "" : answer.message).toContain('profileId="custom-images:key"');
     expect(answer.go ? "" : answer.message).toContain("is not allowed for making images");
+  });
+
+  it("shows a stand-in account id in a billing refusal for a sandboxed caller", async () => {
+    const personal = {
+      ...ACCOUNT,
+      needsOkAccount: (row: { provider: string }) =>
+        row.provider === "custom-images" ? "custom-images:sam@example.com" : ACCOUNT.needsOkAccount(row),
+    };
+    const byFlag = await decideOneCallModel({
+      kind: "image-generation",
+      named: "custom-images/flux-dev",
+      order: ORDER,
+      account: personal,
+      caller: { runId: "r1", sessionKey: "s" },
+      sandboxed: true,
+    });
+    expect(byFlag.go).toBe(false);
+    expect(byFlag.go ? "" : byFlag.message).toMatch(/profileId="custom-images:acct-[0-9a-f]{10}"/);
+    expect(byFlag.go ? "" : byFlag.message).not.toContain("sam@example.com");
+
+    const byScope = await runForSandboxedReader(() =>
+      decideOneCallModel({
+        kind: "image-generation",
+        named: "custom-images/flux-dev",
+        order: ORDER,
+        account: personal,
+        caller: { runId: "r1", sessionKey: "s" },
+      }),
+    );
+    expect(byScope.go).toBe(false);
+    expect(byScope.go ? "" : byScope.message).toMatch(/profileId="custom-images:acct-[0-9a-f]{10}"/);
+    expect(byScope.go ? "" : byScope.message).not.toContain("sam@example.com");
   });
 
   it("refuses a named model while the routing store or the accounts cannot be read", async () => {

@@ -30,6 +30,7 @@ import {
 import { AgentProtectedPathError, createAgentProtectedPathPolicy } from "../../infra/agent-protected-path.js";
 import { emitWorkspaceFilesUpdated } from "../../infra/domain-events/publishers.js";
 import { isNotFoundPathError } from "../../infra/path-guards.js";
+import { decodeUtf8ForEdit, isFileNotUtf8Error } from "../../infra/utf8-text-edit.js";
 import { INSTRUCTION_FILE_TOO_LARGE } from "../../instructions/prompt-limit.js";
 import { updatePlanTimestampForWorkspace } from "../../jobs/store/jobs.js";
 import type { WorkspaceRef } from "../../orchestration/types.js";
@@ -783,10 +784,9 @@ export function createWorkspaceEditFileTool(baseContext: WorkspaceCallerContext 
 
       return workspaceFileLock.enqueue(lockKeyFor(ref, relPath), async () => {
         try {
-          // Read current content as UTF-8. (Binary files are out of scope for
-          // this tool; an edit on a binary file would corrupt it on round-trip.
-          // We do not try to detect that here -- the agent should only point
-          // this tool at text files.)
+          // Read current content as UTF-8. A file that is not UTF-8 (another
+          // encoding, a binary file) is refused: written back, every byte that
+          // did not decode would be lost, not only those in the edited part.
           //
           // A string replacement needs the whole file in memory, so this is
           // bounded rather than streamed: past the inline limit the edit is
@@ -801,8 +801,11 @@ export function createWorkspaceEditFileTool(baseContext: WorkspaceCallerContext 
                   "A string replacement needs the whole file in memory. Edit it with a CLI tool (sed, python) against the file path instead.",
               );
             }
-            current = fileResult.bytes.toString("utf-8");
+            current = decodeUtf8ForEdit(fileResult.bytes, relPath);
           } catch (e) {
+            if (isFileNotUtf8Error(e)) {
+              return refuse(e.code, e.message);
+            }
             const msg = e instanceof Error ? e.message : String(e);
             // A Space is named by its slug, never by the container basePath the caller did not give.
             const scope = memorySlug ? ` in Memory Space '${memorySlug}'` : workspaceScopeSuffix(effectiveBasePath);

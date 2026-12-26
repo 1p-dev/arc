@@ -83,7 +83,7 @@ export async function askArcMcp(
     throw new RequestError(MCP_BINDING_ERROR.serverUnavailable, "this session has no Player One MCP now");
   }
   if (!answer.message) {
-    throw new RequestError(MCP_BINDING_ERROR.backendFailed, "Player One's MCP gave no answer");
+    throw new RequestError(MCP_BINDING_ERROR.backendFailed, "Arc's MCP gave no answer");
   }
   return answer.message as Fields;
 }

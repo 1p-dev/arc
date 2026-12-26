@@ -16,6 +16,7 @@ import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { providerRoutability } from "../auth-profiles/routability.js";
 import { ensureAuthProfileStore } from "../auth-profiles/store.js";
 import type { AuthProfileStore } from "../auth-profiles/types.js";
+import { runsOnOllamaCloud } from "../ollama-defaults.js";
 
 const log = createSubsystemLogger("model-router");
 
@@ -65,10 +66,11 @@ export function resolveKeptOutProviders(params: {
 }
 
 /**
- * Per-model kept-out lookup when a provider has per-model ownerBilling
- * overrides (so a Pay per use model on a Flat rate connection is still held
- * without billing consent). Returns `undefined` when the provider is routable
- * for `modelId` or has no model-level override difference.
+ * Per-model kept-out lookup, for a model that can bill another way than the
+ * rest of its provider: one with a per-model ownerBilling override (so a Pay
+ * per use model on a Flat rate connection is still held without billing
+ * consent), or one a local Ollama passes on to Ollama Cloud. `hasModelOverride`
+ * says the answer is the model's own; without it the provider's answer holds.
  */
 export function resolveKeptOutForModel(params: {
   provider: string;
@@ -82,11 +84,8 @@ export function resolveKeptOutForModel(params: {
   const now = params.now ?? Date.now();
   try {
     const store = params.store ?? ensureAuthProfileStore(undefined, { allowKeychainPrompt: false });
-    if (!store.ownerBilling || Object.keys(store.ownerBilling).length === 0) {
-      return { hasModelOverride: false };
-    }
     const targetProvider = params.provider.trim().toLowerCase();
-    const hasOverride = Object.entries(store.ownerBilling).some(([profileId, setting]) => {
+    const hasOwnerOverride = Object.entries(store.ownerBilling ?? {}).some(([profileId, setting]) => {
       if (!setting?.models || Object.keys(setting.models).length === 0) {
         return false;
       }
@@ -97,7 +96,7 @@ export function resolveKeptOutForModel(params: {
           : profileId.split(":")[0]?.trim().toLowerCase();
       return owner === targetProvider;
     });
-    if (!hasOverride) {
+    if (!hasOwnerOverride && !runsOnOllamaCloud(params.modelId)) {
       return { hasModelOverride: false };
     }
     const answer = providerRoutability({

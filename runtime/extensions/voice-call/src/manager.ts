@@ -2,6 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import type { VoiceCallConfig } from "./config.js";
+import { endCallRefusedByPool } from "./manager/closing-sentence.js";
 import type { CallManagerContext } from "./manager/context.js";
 import { processEvent as processManagerEvent } from "./manager/events.js";
 import { getCallByProviderCallId as getCallByProviderCallIdFromMaps } from "./manager/lookup.js";
@@ -17,6 +18,7 @@ import { startMaxDurationTimer } from "./manager/timers.js";
 import type { VoiceCallProvider } from "./providers/base.js";
 import {
   TerminalStates,
+  type AccountPoolRefusal,
   type CallId,
   type CallRecord,
   type NormalizedEvent,
@@ -67,16 +69,23 @@ export class CallManager {
   private initialMessageInFlight = new Set<CallId>();
 
   /** Why a call may not start for want of a voice account callers may use (T-1207); set by the runtime. */
-  private voiceRefusal: (() => string | undefined) | undefined;
+  private voiceRefusal: ((from: string | undefined) => AccountPoolRefusal | undefined) | undefined;
+  /** Why the line's pool can't hold a conversation now; set by the runtime. */
+  private conversationRefusal: ((from: string | undefined) => Promise<AccountPoolRefusal | undefined>) | undefined;
 
   constructor(config: VoiceCallConfig, storePath?: string) {
     this.config = config;
     this.storePath = resolveDefaultStoreBase(config, storePath);
   }
 
-  /** The check every call start asks: a refusal refuses the call before it is answered or dialled. */
-  setVoiceRefusal(check: () => string | undefined): void {
+  /** The check a call asks before it is dialled, or answered on a line that can't tell its caller why. */
+  setVoiceRefusal(check: (from: string | undefined) => AccountPoolRefusal | undefined): void {
     this.voiceRefusal = check;
+  }
+
+  /** The check an outbound conversation asks before it is dialled; refused, it is not placed. */
+  setConversationRefusal(check: (from: string | undefined) => Promise<AccountPoolRefusal | undefined>): void {
+    this.conversationRefusal = check;
   }
 
   /**
@@ -242,6 +251,11 @@ export class CallManager {
     return endCallWithContext(this.getContext(), callId);
   }
 
+  /** Tell the caller in one sentence that the line can't answer, keep why on the call's record, and end the call. */
+  async endRefusedByPool(call: CallRecord, refusal: AccountPoolRefusal, sentence: string): Promise<void> {
+    return endCallRefusedByPool(this.getContext(), call, refusal, sentence);
+  }
+
   private getContext(): CallManagerContext {
     return {
       activeCalls: this.activeCalls,
@@ -260,6 +274,7 @@ export class CallManager {
         this.maybeSpeakInitialMessageOnAnswered(call);
       },
       ...(this.voiceRefusal ? { voiceRefusal: this.voiceRefusal } : {}),
+      ...(this.conversationRefusal ? { conversationRefusal: this.conversationRefusal } : {}),
     };
   }
 

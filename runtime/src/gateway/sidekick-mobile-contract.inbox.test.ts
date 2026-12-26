@@ -76,7 +76,7 @@ async function ask(method: string, params: Record<string, unknown>): Promise<Ans
     client: {
       connect: {
         role: "operator",
-        scopes: ["operator.write"],
+        scopes: ["operator.admin", "operator.write"],
         device: { id: "phone-1" },
         client: { id: GATEWAY_CLIENT_IDS.IOS_APP, mode: "ui", version: "1.0.0", platform: "ios" },
       },

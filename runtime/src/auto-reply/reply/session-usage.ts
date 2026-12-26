@@ -10,6 +10,7 @@ function applyCliSessionIdToSessionPatch(
   params: {
     providerUsed?: string;
     cliSessionId?: string;
+    cliSessionStarted?: boolean;
   },
   entry: SessionEntry,
   patch: Partial<SessionEntry>,
@@ -17,11 +18,12 @@ function applyCliSessionIdToSessionPatch(
   const cliProvider = params.providerUsed ?? entry.modelProvider;
   if (params.cliSessionId && cliProvider) {
     const nextEntry = { ...entry, ...patch };
-    setCliSessionId(nextEntry, cliProvider, params.cliSessionId);
+    setCliSessionId(nextEntry, cliProvider, params.cliSessionId, { startedHere: params.cliSessionStarted === true });
     return {
       ...patch,
       cliSessionIds: nextEntry.cliSessionIds,
       claudeCliSessionId: nextEntry.claudeCliSessionId,
+      ...(nextEntry.cliSessionMarks ? { cliSessionMarks: nextEntry.cliSessionMarks } : {}),
     };
   }
   return patch;
@@ -66,6 +68,8 @@ export async function persistSessionUsageUpdate(params: {
   promptTokens?: number;
   systemPromptReport?: SessionSystemPromptReport;
   cliSessionId?: string;
+  /** This runtime started the program session itself (`agentMeta.cliSessionStarted`): it is marked. */
+  cliSessionStarted?: boolean;
   logLabel?: string;
   /** Coalesce the successful-reply activity counter into this existing point write. */
   incrementMemoryReminderReply?: boolean;

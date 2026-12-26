@@ -2,6 +2,7 @@ import { DEFAULT_SUBAGENT_MAX_SPAWN_DEPTH } from "../config/agent-limits.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { findSessionEntriesBySessionId, resolveSessionEntryByKey, resolveStorePath } from "../config/sessions.js";
 import { isSubagentSessionKey, parseAgentSessionKey } from "../routing/session-key.js";
+import { isManagerRole } from "../sessions/session-role.js";
 import { getSubagentDepthFromSessionStore } from "./subagent-depth.js";
 
 export const SUBAGENT_SESSION_ROLES = ["main", "orchestrator", "leaf"] as const;
@@ -15,6 +16,8 @@ type SessionCapabilityEntry = {
   spawnDepth?: unknown;
   subagentRole?: unknown;
   subagentControlScope?: unknown;
+  /** The role its start named (`sessions/session-role.ts`), not the depth role above. */
+  role?: unknown;
 };
 
 function normalizeSessionKey(value: unknown): string | undefined {
@@ -140,6 +143,11 @@ export function resolveSubagentCapabilities(params: { depth: number; maxSpawnDep
   };
 }
 
+/**
+ * What a stored session may do with sessions of its own. Depth bounds spawning
+ * alone: a session started as a manager controls the sessions it started at any
+ * depth, and at the maximum depth it still cannot spawn.
+ */
 export function resolveStoredSubagentCapabilities(
   sessionKey: string | undefined | null,
   opts?: {
@@ -165,7 +173,8 @@ export function resolveStoredSubagentCapabilities(
   const storedControlScope = normalizeSubagentControlScope(entry?.subagentControlScope);
   const fallback = resolveSubagentCapabilities({ depth, maxSpawnDepth });
   const role = storedRole ?? fallback.role;
-  const controlScope = storedControlScope ?? resolveSubagentControlScopeForRole(role);
+  const leads = typeof entry?.role === "string" && isManagerRole(entry.role);
+  const controlScope = leads ? "children" : (storedControlScope ?? resolveSubagentControlScopeForRole(role));
   return {
     depth,
     role,

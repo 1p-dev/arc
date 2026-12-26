@@ -14,9 +14,12 @@ import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
 import { writeAccountPool, writeAgentPool } from "../../agents/routing/pools-store.js";
 import { flushRouterCaches } from "../../agents/routing/router.js";
 import { closeRoutingStore, setRoutingDbPathForTests } from "../../agents/routing/store.js";
+import { holdRunTurnOrigin, resetRunTurnOriginsForTest } from "../../agents/turn-origin.js";
 import { changeMachine } from "../../machines/store.js";
 import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../../player-one-db/database.js";
 import { createProject } from "../../projects/store.js";
+import { ADMIN_SCOPE, READ_SCOPE, WRITE_SCOPE } from "../method-scopes.js";
+import { GATEWAY_CLIENT_IDS, GATEWAY_CLIENT_MODES } from "../protocol/client-info.js";
 import { routingHandlers } from "./routing.js";
 import type { GatewayRequestHandlerOptions } from "./types.js";
 
@@ -99,6 +102,20 @@ const softwareClient = {
   internal: { platformCaller: { actor: { kind: "app", id: "app-1" } } },
 } as unknown as GatewayRequestHandlerOptions["client"];
 
+const loopbackToolClient = {
+  connect: {
+    client: {
+      id: GATEWAY_CLIENT_IDS.GATEWAY_CLIENT,
+      displayName: "agent",
+      version: "1.0.0",
+      platform: "node",
+      mode: GATEWAY_CLIENT_MODES.BACKEND,
+    },
+    role: "operator",
+    scopes: [READ_SCOPE, WRITE_SCOPE, ADMIN_SCOPE],
+  },
+} as unknown as GatewayRequestHandlerOptions["client"];
+
 beforeEach(() => {
   scratch = fs.mkdtempSync(path.join(os.tmpdir(), "routing-eligible-harnesses-"));
   savedHome = process.env.PLAYER_ONE_HOME;
@@ -112,6 +129,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  resetRunTurnOriginsForTest();
   closeRoutingStore();
   setRoutingDbPathForTests(null);
   closePlayerOneDb();
@@ -139,6 +157,130 @@ describe("routing.eligibleHarnesses", () => {
     const ok = await callHandler({}, operatorClient);
     expect(ok.ok).toBe(true);
     expect(ok.payload).toMatchObject({ harnesses: expect.any(Array) });
+  });
+
+  it("allows internal loopback tool callers only for a held owner inside turn and refuses everyone else", async () => {
+    const ownerSession = "agent:main:aa:owner-chat";
+    const ownerRun = "run-owner-inside";
+    holdRunTurnOrigin(ownerRun, { origin: "operator", passedOn: false }, ownerSession, undefined, {
+      senderIsOwner: true,
+    });
+
+    const allowed = await callHandler({ requestedFrom: ownerSession, requestedRunId: ownerRun }, loopbackToolClient);
+    expect(allowed.ok).toBe(true);
+    expect(allowed.payload).toMatchObject({ harnesses: expect.any(Array) });
+
+    // Missing run/session fails closed.
+    expect((await callHandler({}, loopbackToolClient)).ok).toBe(false);
+    expect((await callHandler({ requestedFrom: ownerSession }, loopbackToolClient)).ok).toBe(false);
+
+    // Mismatched session fails closed.
+    expect(
+      (await callHandler({ requestedFrom: "agent:main:aa:other", requestedRunId: ownerRun }, loopbackToolClient)).ok,
+    ).toBe(false);
+
+    // Non-owner inside turn fails closed.
+    const nonOwnerRun = "run-non-owner-inside";
+    holdRunTurnOrigin(nonOwnerRun, { origin: "operator", passedOn: false }, ownerSession, undefined, {
+      senderIsOwner: false,
+    });
+    expect(
+      (await callHandler({ requestedFrom: ownerSession, requestedRunId: nonOwnerRun }, loopbackToolClient)).ok,
+    ).toBe(false);
+
+    // Outside turn fails closed even with senderIsOwner: true.
+    const outsideCases: Array<readonly [string, Parameters<typeof holdRunTurnOrigin>[1], string]> = [
+      ["contact", { origin: "contact", passedOn: false }, ownerSession],
+      ["phone", { origin: "phone", passedOn: false }, ownerSession],
+      ["passed-on-unstamped", { passedOn: true }, ownerSession],
+      ["passed-on-outside", { origin: "contact", passedOn: true }, ownerSession],
+      ["harness", { origin: "operator", passedOn: false }, "agent:main:acp:harness-1"],
+    ];
+    for (const [label, origin, sessionKey] of outsideCases) {
+      const runId = `run-outside-${label}`;
+      holdRunTurnOrigin(runId, origin, sessionKey, undefined, { senderIsOwner: true });
+      const res = await callHandler({ requestedFrom: sessionKey, requestedRunId: runId }, loopbackToolClient);
+      expect(res.ok, `expected refusal for ${label}`).toBe(false);
+    }
+  });
+
+  it("names a computer to the operator, and not to an agent asking on an owner's turn", async () => {
+    await addSidekickMachine("dev-box", "node-dev-box-9999");
+    await setAgentHarness({
+      ...defaultAgentHarnessRow("coder-a", "claude"),
+      machine: "dev-box",
+      reach: "computer",
+    });
+    writeAccountPool({
+      id: "named-pool",
+      name: "Named Pool",
+      isDefault: false,
+      accountOrder: [],
+      strategy: { kind: "inherit" },
+      allowedHarnesses: ["claude", "kimi"],
+    });
+    const project = createProject({ name: "Named", defaultPoolId: "named-pool" });
+    const ownerSession = "agent:main:aa:owner-chat";
+    const ownerRun = "run-owner-names";
+    holdRunTurnOrigin(ownerRun, { origin: "operator", passedOn: false }, ownerSession, undefined, {
+      senderIsOwner: true,
+    });
+    const asked = { agentId: "coder-a", projectId: project.id };
+    const kimiFor = async (extra: Record<string, unknown>, client: GatewayRequestHandlerOptions["client"]) => {
+      const res = await callHandler({ ...asked, ...extra }, client);
+      expect(res.ok).toBe(true);
+      const { harnesses } = res.payload as { harnesses: Array<{ harness: string; code?: string; reason?: string }> };
+      return harnesses.find((row) => row.harness === "kimi");
+    };
+
+    const code = "harness_sidekick_session_isolation_unsupported";
+    expect(await kimiFor({}, operatorClient)).toMatchObject({ code, reason: expect.stringContaining("dev-box") });
+    const toAgent = await kimiFor({ requestedFrom: ownerSession, requestedRunId: ownerRun }, loopbackToolClient);
+    expect(toAgent).toMatchObject({ code, reason: expect.stringContaining("that computer") });
+    expect(toAgent?.reason).not.toContain("dev-box");
+  });
+
+  it("calls the model by its name to the operator, and by its ref to an agent asking on an owner's turn", async () => {
+    await addSidekickMachine("dev-box", "node-dev-box-9999");
+    await setAgentHarness({
+      ...defaultAgentHarnessRow("coder-a", "antigravity"),
+      machine: "dev-box",
+      reach: "computer",
+    });
+    const ownerSession = "agent:main:aa:owner-chat";
+    const ownerRun = "run-owner-model-name";
+    holdRunTurnOrigin(ownerRun, { origin: "operator", passedOn: false }, ownerSession, undefined, {
+      senderIsOwner: true,
+    });
+    const reasonFor = async (
+      harness: string,
+      entry: string,
+      client: GatewayRequestHandlerOptions["client"] = operatorClient,
+      extra: Record<string, unknown> = {},
+    ) => {
+      const res = await callHandler({ agentId: "coder-a", entry, ...extra }, client);
+      expect(res.ok).toBe(true);
+      const answer = res.payload as { model?: string; harnesses: Array<{ harness: string; reason?: string }> };
+      // The answer's own field stays the ref: the page matches its rows by it.
+      expect(answer.model).toBe(entry);
+      return answer.harnesses.find((row) => row.harness === harness)?.reason;
+    };
+
+    const catalogued = "anthropic/claude-opus-5-6";
+    expect(await reasonFor("antigravity", catalogued)).toBe(
+      "Antigravity CLI runs only the models on its own list, and Claude Opus 5.6 is not on it.",
+    );
+    expect(
+      await reasonFor("antigravity", catalogued, loopbackToolClient, {
+        requestedFrom: ownerSession,
+        requestedRunId: ownerRun,
+      }),
+    ).toBe(`Antigravity CLI runs only the models on its own list, and ${catalogued} is not on it.`);
+    // A harness's own model goes by the harness's name for it, and one nobody has a name for by its ref.
+    expect(await reasonFor("claude", "antigravity/gemini-4-neon")).toBe(
+      "Claude Code cannot run Antigravity CLI's fixed-login model Gemini 4 Neon.",
+    );
+    expect(await reasonFor("antigravity", "acme/widget-9")).toContain("and acme/widget-9 is not on it.");
   });
 
   it("settles the pool by the pool rule, supports optional entry, and returns the exact start refusal sentences", async () => {
@@ -176,14 +318,17 @@ describe("routing.eligibleHarnesses", () => {
     expect(kimiNoEntry?.eligible).toBe(false);
     expect(kimiNoEntry?.code).toBe("pool_harness_not_allowed");
 
-    // Reason for refused harness matches resolveSessionStartTarget word-for-word.
+    // The reason is the start's own, by the harnesses' names. Only its ending differs: nothing is being started here, so
+    // it says how to lift the refusal instead.
     const startRefusal = await resolveSessionStartTarget(
       { agentId: "coder-a", cfg: {}, requestedHarness: "kimi", poolScope: { projectId: proj.id }, store },
       { familyHarnessesOf: () => [] },
     );
     expect(startRefusal.kind).toBe("refused");
     if (startRefusal.kind === "refused") {
-      expect(kimiNoEntry?.reason).toBe(startRefusal.error);
+      const why = 'Account pool "Alpha Pool" does not allow Kimi Code (it allows Claude Code and Codex).';
+      expect(startRefusal.error).toBe(`${why} Nothing was started.`);
+      expect(kimiNoEntry?.reason).toBe(`${why} Update the pool's Allowed harnesses setting or choose another pool.`);
     }
 
     // With an entry naming a model only served by openai-codex, pool accounts + model check apply.

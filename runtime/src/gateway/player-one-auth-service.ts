@@ -20,14 +20,16 @@ import {
   lookupCompanionKey,
   revokeCompanionKey,
   revokeCompanionKeysForDevice,
+  revokeCompanionKeysForUser,
 } from "../infra/companion-keys.js";
-import { issueDeviceBootstrapToken } from "../infra/device-bootstrap.js";
+import { issueDeviceBootstrapToken, revokeDeviceBootstrapTokensForUser } from "../infra/device-bootstrap.js";
 import {
   decideDeviceCode,
   deviceCodeStatus,
   withdrawDeviceCode,
   issueDeviceCode,
   redeemDeviceCode,
+  removeDeviceCodesForUser,
   type DeviceCodeClaim,
   type DeviceCodeStatus,
   type DeviceCodePlatform,
@@ -192,6 +194,8 @@ export type PlayerOneAuthUser = {
 export type PlayerOneAuthCompanionKeyHolder = {
   user: PlayerOneAuthUser;
   boundDeviceId?: string;
+  /** When the key was presented, for the token minted on it (`issueBootstrapToken`). */
+  presentedAtMs: number;
 };
 
 export type PlayerOneAuthSession = {
@@ -308,6 +312,18 @@ export type PlatformSessionEndedEvent = {
 
 export type PlatformSessionEndedListener = (event: PlatformSessionEndedEvent) => void | Promise<void>;
 
+/** A sign-in ended on purpose: the person signed out, their password changed, or their account was removed. */
+export type DeviceAccessEndedEvent = {
+  userId: string;
+  reason: "signed_out" | "password_changed" | "user_deleted";
+  /** The devices the ended sessions and renewal keys named. A pairing record may name more (`signedInUserId`). */
+  deviceIds: string[];
+  /** The browser a person changed their own password in, which stays signed in. */
+  keptDeviceId: string | null;
+};
+
+export type DeviceAccessEndedListener = (event: DeviceAccessEndedEvent) => void | Promise<void>;
+
 /** One refresh grant against the platform, injected so the service never talks to it directly. */
 export type PlatformSessionRefresher = (refreshToken: string) => Promise<PlatformRefreshOutcome>;
 
@@ -324,6 +340,8 @@ export type PlayerOneAuthBootstrapIssuer = (params: {
   scopes: readonly string[];
   /** The only device the token may pair (`issueDeviceBootstrapToken`). */
   deviceId?: string;
+  /** The person signing in. */
+  userId?: string;
 }) => Promise<{ token: string; expiresAtMs: number } | string | null | undefined>;
 
 /**
@@ -401,6 +419,18 @@ export interface PlayerOneAuthService {
    * really is signed out. Returns the unsubscribe.
    */
   onPlatformSessionEnded(listener: PlatformSessionEndedListener): () => void;
+  /** Ends this session and the access of the browser it belongs to; resolves once the listeners below are done. */
+  signOut(token: string): Promise<void>;
+  /**
+   * Called when a sign-in ends on purpose: sign-out, a changed password, a removed user. Never for a session that ran
+   * out its 24 hours. The gateway ends the devices' own access (`device-access-endings.ts`). Returns the unsubscribe.
+   */
+  onDeviceAccessEnded(listener: DeviceAccessEndedListener): () => void;
+  /**
+   * Resolves once everything a changed password or a removal ends for this user has ended, with false when some of it
+   * could not be written, which a caller telling an admin the change was made must say.
+   */
+  whenAccessEnded(userId: string): Promise<boolean>;
   /**
    * The loop that keeps platform-backed sessions confirmed: every tick it
    * refreshes each live session whose access token is about to lapse, or
@@ -459,12 +489,18 @@ export interface PlayerOneAuthService {
    * can hold, the change is a role other than admin for the seed user (the
    * operator's way back in), or it is a password for a user the platform signs
    * in (who would otherwise become a password account at the next boot).
+   * A new password ends the user's sign-ins on every device, but for the
+   * browser whose session token is `keepSession`: the one it was changed in.
    */
   updateUser(
     id: string,
     changes: { password?: string | null; role?: string | null },
+    options?: { keepSession?: string },
   ): Promise<PlayerOneAuthUser | null>;
-  /** Removes the user and ends their sessions; `whenUsersPersisted` says when that is on disk. */
+  /**
+   * Removes the user and ends their sign-ins on every device; `whenUsersPersisted` says when the removal is on disk,
+   * `whenAccessEnded` when the devices are signed out.
+   */
   deleteUser(id: string): boolean;
   /**
    * Resolves, like `whenSessionsPersisted`, once every change made so far has
@@ -479,8 +515,16 @@ export interface PlayerOneAuthService {
    */
   whenUsersPersisted(): Promise<boolean>;
 
-  /** `deviceId` binds the token to that device: no other device identity can pair with it. */
-  issueBootstrapToken(role?: GatewayRole, deviceId?: string): Promise<string | null>;
+  /**
+   * `deviceId` binds the token to that device: no other device identity can pair with it. `person` is who signs in with
+   * it, and null comes back when they are gone or their sign-ins ended at or after `grantedAtMs`, the moment the
+   * authority behind this token (a sign-in code, a renewal key) was given or shown.
+   */
+  issueBootstrapToken(
+    role?: GatewayRole,
+    deviceId?: string,
+    person?: { userId: string; grantedAtMs?: number },
+  ): Promise<string | null>;
 
   issueDeviceCode(request: PlayerOneAuthDeviceCodeRequest): Promise<string | null>;
   redeemDeviceCode(params: {
@@ -507,7 +551,13 @@ export interface PlayerOneAuthService {
    * which is what the persisted companion key store is. Null when the user is
    * unknown.
    */
-  issueCompanionKey(params: { userId: string; deviceId: string; deviceBound?: boolean }): Promise<string | null>;
+  issueCompanionKey(params: {
+    userId: string;
+    deviceId: string;
+    deviceBound?: boolean;
+    /** As for `issueBootstrapToken`. */
+    grantedAtMs?: number;
+  }): Promise<string | null>;
   /** The user a renewal key belongs to, or null when it is unknown or revoked. */
   redeemCompanionKey(key: string): Promise<PlayerOneAuthCompanionKeyHolder | null>;
   /** Sign-out from the companion: the key stops being an authority. */
@@ -1048,6 +1098,9 @@ export class InMemoryPlayerOneAuthService implements PlayerOneAuthService {
   private platformStoreInUse = false;
   private platformOutageLogged = false;
   private readonly platformSessionEndedListeners = new Set<PlatformSessionEndedListener>();
+  private readonly deviceAccessEndedListeners = new Set<DeviceAccessEndedListener>();
+  /** When a user's sign-ins last ended on purpose in this process, and the ending itself (`whenAccessEnded`). */
+  private readonly userSignInEndings = new Map<string, { atMs: number; done: Promise<boolean> }>();
   private readonly oidcFlows;
   private readonly oidcCompletions;
   private readonly oidcReauths;
@@ -1125,11 +1178,14 @@ export class InMemoryPlayerOneAuthService implements PlayerOneAuthService {
 
   async validateCredentials(username: string, password: string): Promise<PlayerOneAuthUser | null> {
     const stored = this.findStoredUserByUsername(username);
+    const checked = stored?.password ?? null; // secret-scan-ok: runtime comparison
     // A platform user has no record to compare against and is answered null,
     // after the same dummy comparison an unknown name gets: the timing says
     // nothing about which of the two it was.
-    const matches = await passwordMatches(password, stored?.password ?? this.dummyPassword); // secret-scan-ok: runtime comparison
-    return stored?.password && matches ? publicUser(stored) : null;
+    const matches = await passwordMatches(password, checked ?? this.dummyPassword); // secret-scan-ok: runtime comparison
+    // The hash takes a moment, and the account may have changed in it: the answer is about the account as it is now.
+    const stands = stored !== null && checked !== null && stored.password === checked && this.users.has(stored.id);
+    return stands && matches ? publicUser(stored) : null;
   }
 
   canVerifyPassword(userId: string): boolean {
@@ -1288,6 +1344,95 @@ export class InMemoryPlayerOneAuthService implements PlayerOneAuthService {
     return () => {
       this.platformSessionEndedListeners.delete(listener);
     };
+  }
+
+  onDeviceAccessEnded(listener: DeviceAccessEndedListener): () => void {
+    this.deviceAccessEndedListeners.add(listener);
+    return () => {
+      this.deviceAccessEndedListeners.delete(listener);
+    };
+  }
+
+  async signOut(token: string): Promise<void> {
+    const digest = hashSessionToken(token);
+    const record = this.tokens.get(digest);
+    this.removeTokenDigest(digest); // secret-scan-ok: runtime token revocation
+    if (record?.deviceId) {
+      await this.tellDeviceAccessEnded({
+        userId: record.user.id,
+        reason: "signed_out",
+        deviceIds: [record.deviceId],
+        keptDeviceId: null,
+      });
+    }
+  }
+
+  async whenAccessEnded(userId: string): Promise<boolean> {
+    return (await this.userSignInEndings.get(userId)?.done) ?? true;
+  }
+
+  /**
+   * End everything a user is signed in with. The moment is noted and each sweep takes its place in its store's queue
+   * before anything is awaited, so a token asked for on an earlier authority is either swept or refused.
+   */
+  private endUserSignIns(userId: string, reason: "password_changed" | "user_deleted", keepSession?: string): void {
+    const keptDigest = keepSession ? hashSessionToken(keepSession) : null;
+    const keptRecord = keptDigest ? this.tokens.get(keptDigest) : undefined;
+    const kept = keptRecord?.user.id === userId ? keptRecord : undefined;
+    const keptDeviceId = kept?.deviceId ?? null;
+    const deviceIds = new Set<string>();
+    for (const [digest, record] of this.tokens) {
+      if (record.user.id !== userId || record === kept) {
+        continue;
+      }
+      if (record.deviceId) {
+        deviceIds.add(record.deviceId);
+      }
+      if (reason === "user_deleted") {
+        this.endSession(digest, record, reason);
+      } else {
+        this.removeTokenDigest(digest);
+      }
+    }
+    const baseDir = this.deviceBootstrapBaseDir;
+    const sweeps = Promise.allSettled([
+      removeDeviceCodesForUser({ userId, baseDir, now: this.now }),
+      revokeDeviceBootstrapTokensForUser(userId, baseDir),
+      revokeCompanionKeysForUser({ userId, keepDeviceId: keptDeviceId, baseDir }).then((held) => {
+        for (const deviceId of held) {
+          deviceIds.add(deviceId);
+        }
+      }),
+    ]);
+    const finish = async (): Promise<boolean> => {
+      const failed = (await sweeps).filter((result) => result.status === "rejected");
+      for (const result of failed) {
+        logWarn(`player-one-auth: ending user ${userId}'s sign-ins failed: ${describeError(result.reason)}`);
+      }
+      const told = await this.tellDeviceAccessEnded({ userId, reason, deviceIds: [...deviceIds], keptDeviceId });
+      return told && failed.length === 0;
+    };
+    this.userSignInEndings.set(userId, { atMs: this.now(), done: finish() });
+  }
+
+  /** Every listener hears it, whatever another one does; false when one of them failed. */
+  private async tellDeviceAccessEnded(event: DeviceAccessEndedEvent): Promise<boolean> {
+    let ok = true;
+    for (const listener of this.deviceAccessEndedListeners) {
+      try {
+        await listener(event);
+      } catch (error) {
+        ok = false;
+        logWarn(`player-one-auth: ending device access failed (${event.reason}): ${describeError(error)}`);
+      }
+    }
+    return ok;
+  }
+
+  /** Whether this user is here and nothing ended their sign-ins since the given moment. */
+  private signInStands(userId: string, grantedAtMs: number | undefined): boolean {
+    const endedAtMs = this.userSignInEndings.get(userId)?.atMs;
+    return this.users.has(userId) && (grantedAtMs === undefined || endedAtMs === undefined || endedAtMs < grantedAtMs);
   }
 
   startPlatformSessionRefresh(params: {
@@ -1582,6 +1727,7 @@ export class InMemoryPlayerOneAuthService implements PlayerOneAuthService {
   async updateUser(
     id: string,
     changes: { password?: string | null; role?: string | null },
+    options: { keepSession?: string } = {},
   ): Promise<PlayerOneAuthUser | null> {
     const user = this.users.get(id);
     if (!user) {
@@ -1608,6 +1754,7 @@ export class InMemoryPlayerOneAuthService implements PlayerOneAuthService {
     let changed = false;
     if (password !== null) {
       user.password = await createPasswordRecord(password);
+      this.endUserSignIns(user.id, "password_changed", options.keepSession);
       changed = true;
     }
     if (role !== null) {
@@ -1641,20 +1788,17 @@ export class InMemoryPlayerOneAuthService implements PlayerOneAuthService {
     // token expired. The store already refuses a session whose user is gone
     // when it loads one, and a restart must not be the only thing that ends an
     // account.
-    for (const [digest, record] of this.tokens) {
-      if (record.user.id === id) {
-        this.endSession(digest, record, "user_deleted");
-      }
-    }
+    this.endUserSignIns(id, "user_deleted");
     return true;
   }
 
   async issueBootstrapToken(
     role: GatewayRole = DEFAULT_PLAYER_ONE_AUTH_BOOTSTRAP_ROLE,
     deviceId?: string,
+    person?: { userId: string; grantedAtMs?: number },
   ): Promise<string | null> {
     const profile = PLAYER_ONE_AUTH_BOOTSTRAP_PROFILES[role];
-    if (!profile) {
+    if (!profile || (person && !this.signInStands(person.userId, person.grantedAtMs))) {
       return null;
     }
     try {
@@ -1663,6 +1807,7 @@ export class InMemoryPlayerOneAuthService implements PlayerOneAuthService {
         roles: profile.roles,
         scopes: profile.scopes,
         ...(deviceId ? { deviceId } : {}),
+        ...(person ? { userId: person.userId } : {}),
       });
       const token = typeof issued === "string" ? issued : issued?.token;
       return typeof token === "string" && token.trim().length > 0 ? token : null;
@@ -1740,10 +1885,15 @@ export class InMemoryPlayerOneAuthService implements PlayerOneAuthService {
    * started the sign-in all live in the same `devices/` folder and are wiped
    * together when an instance is reset.
    */
-  async issueCompanionKey(params: { userId: string; deviceId: string; deviceBound?: boolean }): Promise<string | null> {
+  async issueCompanionKey(params: {
+    userId: string;
+    deviceId: string;
+    deviceBound?: boolean;
+    grantedAtMs?: number;
+  }): Promise<string | null> {
     const user = this.users.get(params.userId);
     const deviceId = normalizeDeviceId(params.deviceId);
-    if (!user || !deviceId) {
+    if (!user || !deviceId || !this.signInStands(user.id, params.grantedAtMs)) {
       return null;
     }
     try {
@@ -1761,6 +1911,7 @@ export class InMemoryPlayerOneAuthService implements PlayerOneAuthService {
   }
 
   async redeemCompanionKey(key: string): Promise<PlayerOneAuthCompanionKeyHolder | null> {
+    const presentedAtMs = this.now();
     try {
       const found = await lookupCompanionKey(key, this.deviceBootstrapBaseDir, this.now);
       if (!found) {
@@ -1772,7 +1923,11 @@ export class InMemoryPlayerOneAuthService implements PlayerOneAuthService {
       if (!user) {
         return null;
       }
-      return { user: publicUser(user), ...(found.deviceBound ? { boundDeviceId: found.deviceId } : {}) };
+      return {
+        user: publicUser(user),
+        ...(found.deviceBound ? { boundDeviceId: found.deviceId } : {}),
+        presentedAtMs,
+      };
     } catch {
       return null;
     }
@@ -1832,8 +1987,9 @@ export class InMemoryPlayerOneAuthService implements PlayerOneAuthService {
    * End a session the person did not end themselves. The record goes the way
    * every other removal goes, and a platform-backed one also tells the
    * listeners, because the browser behind it still holds a device token that
-   * would otherwise keep its connection alive. Sign-out and admin revocation
-   * do not come through here: the browser clears its own device token then.
+   * would otherwise keep its connection alive. Sign-out, a changed password and
+   * a removed account end the device's access too, for every kind of session
+   * (`onDeviceAccessEnded`); an admin's revocation takes the pairing itself.
    */
   private endSession(digest: string, record: TokenRecord, reason: PlatformSessionEndReason): void {
     this.removeTokenDigest(digest);

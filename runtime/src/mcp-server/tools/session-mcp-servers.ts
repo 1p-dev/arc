@@ -38,7 +38,7 @@ import { defineMcpSessionTool, McpToolError } from "../tool-definition.js";
  */
 
 const STANDING_REFUSAL =
-  "This session no longer stands as Player One started it: the session has ended, or its harness was switched off. Nothing was changed.";
+  "This session no longer stands as Arc started it: the session has ended, or its harness was switched off. Nothing was changed.";
 
 const DESCRIPTION =
   "Your own MCP servers, which only your sessions are given, from your next session. list shows them and the registry servers you are given. " +

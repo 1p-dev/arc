@@ -13,9 +13,12 @@
 
 import { normalizePlacementStopPercentLeft } from "../../canon/placement-stop.js";
 import type { PlayerOneConfig } from "../../config/config.js";
+import { chainAccountMove } from "../../config/sessions/account-move.js";
+import { noteFastModeAccount } from "../../config/sessions/fast-mode-account.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
 import { readProviderPlacementProfileWithPlugin } from "../../plugins/provider-runtime.js";
 import { DEFAULT_ACCOUNT_POOL_ID, isPoolListFenced, readAccountPool } from "../routing/pools-store.js";
+import { awakeOrAll } from "./account-rest.js";
 import { readStoredAccounts } from "./accounts.js";
 import { isProfileModelInCooldown } from "./model-cooldowns.js";
 import { isProfileUnavailableForModel, resolveAuthProfileOrder } from "./order.js";
@@ -31,6 +34,8 @@ import {
   type PlacementStrategy,
   type PlacementWhy,
 } from "./placer.js";
+import { accountMoveFacts } from "./plan-reset.js";
+import { staysOnAccountAtLimit } from "./stays-at-limit.js";
 import type { AuthProfileStore } from "./types.js";
 import { isProfileInUsageCooldown } from "./usage.js";
 
@@ -144,7 +149,11 @@ export function placeSessionAccount(params: {
   if (order.length === 0) {
     return undefined;
   }
-  const available = order.filter((id) => !isProfileUnavailableForModel(store, id, params.modelId, now));
+  const available = awakeOrAll(
+    order.filter((id) => !isProfileUnavailableForModel(store, id, params.modelId, now)),
+    params.modelId,
+    now,
+  );
   if (available.length === 0) {
     return order[0];
   }
@@ -226,7 +235,8 @@ export function placeAmong(params: {
  * prompt cache stays warm, and is replaced only when it cannot serve: a usage limit, a failure window, a disable or
  * an expired credential (`isProfileInCooldown`). A compaction, a new session id on the row and a fuller meter move
  * nothing (Frank's account-placement rule 4, 23 Nov 2026). An account named on purpose (source `user`) is never
- * replaced here.
+ * replaced here, and neither is a placed one at a limit where the provider allows no move between accounts
+ * (`stays-at-limit.ts`).
  *
  * Writes the new account on the row as the placer's own and returns it; returns undefined when nothing was written.
  * The caller persists the row.
@@ -239,6 +249,8 @@ export function settleSessionAccount(params: {
   modelId?: string;
   poolId?: string;
   mayUseReserved?: boolean;
+  /** The account in the chat's model that can't be used, for a chat with none on its row: the move is from that one. */
+  leaves?: string;
   now?: number;
   deps?: SessionPlacementDeps;
 }): string | undefined {
@@ -266,6 +278,9 @@ export function settleSessionAccount(params: {
     ) {
       return undefined;
     }
+    if (staysOnAccountAtLimit({ ...params, profileId: current })) {
+      return undefined;
+    }
   }
   if (current && currentOutsideHardPool && sessionAccountSource(entry) === "user") {
     return undefined;
@@ -277,10 +292,25 @@ export function settleSessionAccount(params: {
   if (!placed || placed === current || params.store.profiles[placed]?.provider !== params.provider) {
     return undefined;
   }
+  const now = params.now ?? Date.now();
+  const left = current ?? params.leaves;
+  noteFastModeAccount(entry, left ?? placed, now);
+  if (left) {
+    // Recorded as every other move is: a chat's fast mode doesn't follow it from a plan onto a key that bills per use.
+    const atLimit =
+      isProfileInUsageCooldown(params.store, left, now) ||
+      Boolean(params.modelId && isProfileModelInCooldown(params.store, left, params.modelId, now));
+    const { store, modelId } = params;
+    entry.authProfileMove = chainAccountMove(
+      entry.authProfileMove,
+      { from: left, to: placed, at: now, cause: atLimit ? "limit" : "unavailable" },
+      accountMoveFacts({ store, from: left, to: placed, modelId, now, usageOf: params.deps?.usageOf }),
+    );
+  }
   entry.authProfileOverride = placed;
   entry.authProfileOverrideSource = "auto";
   entry.authProfileOverrideCompactionCount = entry.compactionCount ?? 0;
-  entry.updatedAt = params.now ?? Date.now();
+  entry.updatedAt = now;
   return placed;
 }
 
@@ -288,7 +318,9 @@ export function settleSessionAccount(params: {
  * Who chose the row's account. A row written before the source was recorded counts as the placer's when it carries
  * the placement's compaction mark, and as the user's otherwise.
  */
-export function sessionAccountSource(entry: SessionEntry): "auto" | "user" | undefined {
+export function sessionAccountSource(
+  entry: Pick<SessionEntry, "authProfileOverride" | "authProfileOverrideSource" | "authProfileOverrideCompactionCount">,
+): "auto" | "user" | undefined {
   if (!entry.authProfileOverride?.trim()) {
     return undefined;
   }
@@ -300,8 +332,9 @@ export function sessionAccountSource(entry: SessionEntry): "auto" | "user" | und
 /**
  * The account a run started on, when it was the placer's own (`auto`) and the run moved off it at a limit (it is cooled
  * now) to serve on `servedOn`, another account of the same provider. The session then keeps `servedOn`
- * (`persistSessionLastTurn`). Undefined for a rotation off a healthy account (one model's refusal, a transient error),
- * a move to another provider, or an account the user named.
+ * (`persistSessionLastTurn`), written as the run leaves the account. Undefined for a rotation for any other reason,
+ * which is written once the other account has answered (`placedAccountFellOver`), for a move to another provider, and
+ * for an account the user named.
  */
 export function placedAccountMovedAtLimit(params: {
   store: AuthProfileStore;
@@ -331,8 +364,7 @@ export function placedAccountMovedAtLimit(params: {
   }
   const unavailable = params.unavailableThisRun?.has(startedOn) === true || !store.profiles[startedOn];
   const modelCooled = Boolean(params.modelId && isProfileModelInCooldown(store, startedOn, params.modelId, params.now));
-  // A real limit (account usage cooldown or per-model cooldown) or an unavailable/removed account only:
-  // a short throttle or transient error moves nothing for good.
+  // A real limit (account usage cooldown or per-model cooldown) or an unavailable/removed account only.
   if (
     !unavailable &&
     !modelCooled &&
@@ -342,5 +374,24 @@ export function placedAccountMovedAtLimit(params: {
     return undefined;
   }
   const provider = store.profiles[startedOn]?.provider ?? params.provider;
+  return provider && store.profiles[servedOn]?.provider === provider ? startedOn : undefined;
+}
+
+/**
+ * The placer's own account (`auto`) a run was on, when another account of the same provider answered in its place,
+ * whatever the reason: a short overload, a passing fault, a model it refuses. The chat's history is in that one's cache
+ * now, so the chat stays there. Ask only once `servedOn` has answered: a run that no account answered moves no chat.
+ */
+export function placedAccountFellOver(params: {
+  store: AuthProfileStore;
+  startedOn?: string;
+  startedOnSource?: "auto" | "user";
+  servedOn?: string;
+}): string | undefined {
+  const { store, startedOn, servedOn } = params;
+  if (params.startedOnSource !== "auto" || !startedOn || !servedOn || startedOn === servedOn) {
+    return undefined;
+  }
+  const provider = store.profiles[startedOn]?.provider;
   return provider && store.profiles[servedOn]?.provider === provider ? startedOn : undefined;
 }

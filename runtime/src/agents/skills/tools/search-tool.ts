@@ -8,7 +8,7 @@
  */
 
 import { resolveEffectiveHintedSkills } from "../../prompt-config/config.js";
-import { resolvePrefixHeldSkills } from "../prefix-held.js";
+import { resolveSkillsLeftOutOfSearch } from "../prefix-held.js";
 import { createSkillsSearchTool as createWithPolicy } from "./search.js";
 
 export function createSkillsSearchTool(workspaceDir?: string, agentId?: string, registrationSessionKey?: string) {
@@ -17,6 +17,6 @@ export function createSkillsSearchTool(workspaceDir?: string, agentId?: string, 
     workspaceDir,
     agentId,
     registrationSessionKey,
-    resolvePrefixHeldSkills,
+    resolveSkillsLeftOutOfSearch,
   );
 }

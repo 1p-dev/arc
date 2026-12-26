@@ -35,8 +35,8 @@ compiled control flow.
 - Who/what/when is a judgement call the model should make per reply.
 - People reply out of order, partially, or not at all — and that is fine.
 
-If the steps and branches are fixed, pick `state-machine`. If it needs judgement
-per step but a tight, enforced order, pick `llm-stepped`. (See `flow-select`.)
+If the steps and their order are fixed, pick `state-machine`, even when a step
+needs judgement. (See `flow-select`.)
 Reliability-critical rules still belong in the backbone/tools as hard gates, not
 soft charter prose — an agent flow can also call a `state-machine` sub-flow for
 deterministic work.

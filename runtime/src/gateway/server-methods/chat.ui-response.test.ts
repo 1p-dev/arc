@@ -6,7 +6,6 @@
  */
 
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { CURRENT_SESSION_VERSION } from "@earendil-works/pi-coding-agent/core/session-manager";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -16,7 +15,6 @@ import type { GatewayRequestContext } from "./types.js";
 const state = vi.hoisted(() => ({
   sessionId: "session-ui-response-chat",
   transcriptPath: "",
-  storePath: "",
   fail: null as null | "held" | "error",
   contexts: [] as MsgContext[],
 }));
@@ -35,19 +33,6 @@ vi.mock("../../chat-catalog/store.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../chat-catalog/store.js")>()),
   recordExternalUserActivity: vi.fn(),
 }));
-
-vi.mock("../session-utils.js", async (importOriginal) => {
-  const original = await importOriginal<typeof import("../session-utils.js")>();
-  return {
-    ...original,
-    loadSessionEntry: (rawKey: string) => ({
-      cfg: { session: { mainKey: "main" } },
-      storePath: state.storePath,
-      entry: { sessionId: state.sessionId, sessionFile: state.transcriptPath },
-      canonicalKey: rawKey,
-    }),
-  };
-});
 
 vi.mock("../../auto-reply/dispatch.js", () => ({
   dispatchInboundMessage: vi.fn(
@@ -84,6 +69,7 @@ vi.mock("../../auto-reply/dispatch.js", () => ({
 
 const { chatHandlers } = await import("./chat.js");
 const { closePlayerOneDb, setPlayerOneDbPathForTests } = await import("../../player-one-db/database.js");
+const { resolveStorePath } = await import("../../config/sessions/paths.js");
 const { mutateSessionStoreEntry } = await import("../../config/sessions/store.js");
 const { installUiCards } = await import("../../ui-cards/index.js");
 const { buildUiResponseMarker } = await import("../../ui-cards/compose.js");
@@ -130,7 +116,6 @@ const OPERATOR = {
 };
 
 let runtime: ReturnType<typeof installUiCards>;
-let fixtureDir = "";
 
 function createContext(): GatewayRequestContext {
   return {
@@ -197,17 +182,17 @@ beforeEach(async () => {
   placement.place.mockClear();
   state.fail = null;
   state.contexts = [];
-  fixtureDir = fs.mkdtempSync(path.join(os.tmpdir(), "player-one-chat-ui-response-"));
-  state.transcriptPath = path.join(fixtureDir, `${state.sessionId}.jsonl`);
-  state.storePath = path.join(fixtureDir, "sessions.json");
+  const storePath = resolveStorePath(undefined, { agentId: "main" });
+  fs.mkdirSync(path.dirname(storePath), { recursive: true });
+  state.transcriptPath = path.join(path.dirname(storePath), `${state.sessionId}.jsonl`);
   fs.writeFileSync(
     state.transcriptPath,
     `${JSON.stringify({ type: "session", version: CURRENT_SESSION_VERSION, id: state.sessionId, timestamp: new Date(0).toISOString(), cwd: "/tmp" })}\n`,
   );
-  // The failure writer re-reads the session store before it appends, so the
-  // row the mocked lookup describes has to exist on disk as well.
+  // The row is in the real store, where the door and the failure writer both look it up. A mocked `loadSessionEntry`
+  // reaches only the modules loaded after the mock, so the two could read different transcripts.
   await mutateSessionStoreEntry({
-    storePath: state.storePath,
+    storePath,
     sessionKey: SESSION,
     mutate: () => ({ sessionId: state.sessionId, sessionFile: state.transcriptPath, updatedAt: 1 }),
   });
@@ -245,7 +230,7 @@ afterEach(() => {
   runtime.dispose();
   closePlayerOneDb();
   setPlayerOneDbPathForTests(null);
-  fs.rmSync(fixtureDir, { recursive: true, force: true });
+  fs.rmSync(state.transcriptPath, { force: true });
 });
 
 describe("a card press through chat.send", () => {

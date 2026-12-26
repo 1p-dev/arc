@@ -272,7 +272,9 @@ function invalidateForCatalogChange(changed: readonly SourceId[]): void {
 
 /** Initialize (idempotent). Warm-boots from snapshot, logs the parity line. */
 export function ensureSkillCatalog(): Promise<SkillCatalog> {
-  if (state.initPromise) return state.initPromise;
+  if (state.initPromise) {
+    return state.initPromise;
+  }
   subscribeSkillWatchers();
   if (process.env.VITEST !== "true") {
     scheduleSkillCatalogSweep();

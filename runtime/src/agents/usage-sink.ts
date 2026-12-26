@@ -11,7 +11,7 @@
 // the CLI, a plugin host -- reporting is a no-op rather than an error.
 
 export type SystemUsageReport = {
-  /** What the call was for, as an operator would name it: "compaction". */
+  /** What the call was for, as an operator would name it: "compaction", "reading PDFs". */
   purpose: string;
   /** Model id, spelled as the transcript path spells it (bare, not qualified). */
   model: string;
@@ -22,6 +22,8 @@ export type SystemUsageReport = {
   costUsd?: number;
   /** The session the call was made for, so it counts in that chat's usage; omitted for a call made for none. */
   sessionKey?: string;
+  /** The auth profile id of the account that served the call, when known. The store keeps it hashed only. */
+  accountProfileId?: string;
 };
 
 let sink: ((report: SystemUsageReport) => void) | null = null;

@@ -253,6 +253,13 @@ describe("what the model is given in a hosted chat", () => {
     expect(A2A_HOSTED_TURN_REMINDER).toContain("your reply to a guest's message leaves this instance");
     expect(A2A_HOSTED_TURN_REMINDER).toContain(`the ${A2A_HOSTED_TURN_SKILL} rules in your prompt apply`);
     expect(a2aHostedChatOffersRemoteSend(visitor)).toBe(false);
+
+    const mixedCaseVisitor = visitor.toUpperCase();
+    expect(resolveA2aHostedTurn(mixedCaseVisitor)?.context?.localSessionKey).toBe(visitor);
+    expect(resolveA2aHostedAdmission(mixedCaseVisitor)?.kind).toBe("open");
+    expect(a2aHostedCrossing(mixedCaseVisitor)).toBe("capture");
+    expect(a2aHostedChatOffersRemoteSend(mixedCaseVisitor)).toBe(false);
+    expect(buildA2aHostedTurnContext(mixedCaseVisitor)).toBe(A2A_HOSTED_TURN_REMINDER);
   });
 
   it("a jailed agent's CONNECTION chat is a team chat, and its line names the send it has: remote_send", async () => {
@@ -261,6 +268,8 @@ describe("what the model is given in a hosted chat", () => {
     const paired = await hostedChat({ grantId: await jailedPairedGrantId(), agentId: harness.agentId });
     expect(a2aHostedCrossing(paired)).toBe("send");
     expect(a2aHostedChatOffersRemoteSend(paired)).toBe(true);
+    expect(a2aHostedChatOffersRemoteSend(paired.toUpperCase())).toBe(true);
+    expect(buildA2aSharedChatReminder(paired.toUpperCase())).toBe(buildA2aSharedChatReminder(paired));
     const line = buildA2aHostedTurnContext(paired);
     expect(line).toBe(buildA2aSharedChatReminder(paired));
     expect(line).toContain(`${A2A_REMOTE_SEND_TOOL}(to="<handle>", message="...")`);

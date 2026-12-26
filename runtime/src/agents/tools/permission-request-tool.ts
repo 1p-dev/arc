@@ -14,6 +14,7 @@
  */
 
 import { Type } from "@sinclair/typebox";
+import { CHANGEABLE_AGENT_TYPES } from "../../canon/agent-types.js";
 import { PERMISSION_MODES } from "../../canon/exec-permission-modes.js";
 import { PERMISSION_REQUEST_PENDING_TEXT, PERMISSION_TOOL_REQUEST_KINDS } from "../../canon/permission-requests.js";
 import { raisePermissionRequest, type PermissionRequestPromptedBy } from "../../permission-requests/registry.js";
@@ -50,6 +51,8 @@ export async function askForAccess(params: {
   operatorDeviceTurn?: OperatorDeviceTurn;
   /** The share member whose words started this turn, which the card names (finding 5). */
   promptedBy?: PermissionRequestPromptedBy;
+  /** The operator's own message holds the link asked for (`PermissionRequestRecord.operatorGaveLink`). */
+  operatorGaveLink?: true;
 }): Promise<AskForAccessResult> {
   const denial = resolveOperatorDeviceDenial(
     params.operatorDeviceTurn ?? { sessionKey: params.sessionKey, agentId: params.requesterId },
@@ -68,6 +71,7 @@ export async function askForAccess(params: {
     reason: params.reason,
     sessionKey: params.sessionKey,
     ...(params.promptedBy ? { promptedBy: params.promptedBy } : {}),
+    ...(params.operatorGaveLink ? { operatorGaveLink: true } : {}),
   });
   if (!raised.ok) {
     return { ok: false, message: `Refused: ${raised.reason}. Nothing was asked.` };
@@ -87,7 +91,7 @@ const PermissionRequestToolSchema = Type.Object({
   ),
   kind: stringEnum(PERMISSION_TOOL_REQUEST_KINDS, {
     description:
-      "mode: a permission mode. tools: tools to allow or deny. workspaces: named workspaces a sandboxed agent may read. sandbox-admin: a sandboxed agent's admin rights over other sandboxes.",
+      "mode: a permission mode. tools: tools to allow or deny, or the agent's type (profile). workspaces: named workspaces a sandboxed agent may read. sandbox-admin: a sandboxed agent's admin rights over other sandboxes.",
   }),
   mode: optionalStringEnum(PERMISSION_MODES, {
     description:
@@ -96,6 +100,10 @@ const PermissionRequestToolSchema = Type.Object({
   allow: Type.Optional(Type.Array(Type.String(), { description: "kind=tools: tool names to allow." })),
   deny: Type.Optional(Type.Array(Type.String(), { description: "kind=tools: tool names to take away." })),
   group: Type.Optional(Type.String({ description: "kind=tools: a tool group to move the agent to." })),
+  profile: optionalStringEnum(CHANGEABLE_AGENT_TYPES, {
+    description:
+      "kind=tools, on its own: make the agent a coding agent or a worker. Its tools, standing skills and recorded type change together; its role, memory, files and chats stay.",
+  }),
   share: Type.Optional(Type.Array(Type.String(), { description: "kind=workspaces: workspace ids to share." })),
   unshare: Type.Optional(Type.Array(Type.String(), { description: "kind=workspaces: workspace ids to stop sharing." })),
   enabled: Type.Optional(
@@ -113,7 +121,7 @@ export function createPermissionRequestTool(options: {
     name: PERMISSION_REQUEST_TOOL_NAME,
     label: "Ask for access",
     description:
-      "Ask the operator for more access, for yourself or for another agent: a permission mode (what it may run on this computer), tools, or for a sandboxed agent you own, workspaces shared with it or admin rights. Agents never change permissions themselves: the operator answers on a card in this chat and you are told the answer, so do not ask them about it again. Ask only for what the task needs, and say why in one sentence.",
+      "Ask the operator for more access, for yourself or for another agent: a permission mode (what it may run on this computer), tools, its type (worker or coding), or for a sandboxed agent you own, workspaces shared with it or admin rights. Agents never change permissions themselves: the operator answers on a card in this chat and you are told the answer, so do not ask them about it again. Ask only for what the task needs, and say why in one sentence.",
     parameters: PermissionRequestToolSchema,
     execute: async (_toolCallId, args) => {
       const params = (args ?? {}) as Record<string, unknown>;

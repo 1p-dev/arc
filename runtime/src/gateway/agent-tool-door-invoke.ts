@@ -1,7 +1,9 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { validateToolArguments } from "@earendil-works/pi-ai";
 import { runBeforeToolCallHook } from "../agents/pi-tools.before-tool-call.js";
 import { resolveToolLoopDetectionConfig } from "../agents/pi-tools.js";
 import { type AnyAgentTool, ToolInputError } from "../agents/tools/common.js";
+import { isOutsideTurnForGate } from "../agents/tools/policy/outside-turn-gate.js";
 import { readLegacyRefsInToolArguments } from "../agents/tools/tool-arguments.js";
 import { isThrownPlatformRefusal } from "../agents/tools/tool-refusal.js";
 import { readHeldRunTurnUseContext } from "../agents/turn-origin.js";
@@ -9,6 +11,8 @@ import { runInTurnUseScope } from "../agents/turn-use-scope.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { logWarn } from "../logger.js";
 import type { TurnOrigin } from "../sessions/message-origin.js";
+import { shortenOwnerFailureIn } from "../sessions/owner-failure-text.js";
+import { isSoftwareSessionKey } from "../sessions/session-key-utils.js";
 import type { TurnUseContext } from "../sessions/turn-use-context.js";
 import type { AgentToolDoorRefusal } from "./agent-tool-door.js";
 
@@ -164,12 +168,20 @@ function toolError(status: number, message: string): AgentToolDoorRefusal {
   return { ok: false, status, error: { type: "tool_error", message } };
 }
 
+const directOwnerDoorInvoke = new AsyncLocalStorage<boolean>();
+
+/** True while running a call invoked directly through the owner-authenticated tool door. */
+export function isDirectOwnerDoorInvoke(): boolean {
+  return directOwnerDoorInvoke.getStore() === true;
+}
+
 export async function invokeAgentDoorTool(call: AgentToolDoorCall): Promise<AgentToolDoorOutcome> {
   // A tool called through the door is outside the run's own async chain: it acts in the turn its run holds (a coding
   // harness's ACP turn), so a key it asks for is judged by that turn (agents/turn-use-scope.ts, T-1207). With no run
   // held, it is judged an unknown turn at the key doors.
   const turn = readHeldRunTurnUseContext(call.runId) ?? call.useContext;
-  return turn ? runInTurnUseScope(turn, () => invokeInTurn(call)) : invokeInTurn(call);
+  const run = () => (turn ? runInTurnUseScope(turn, () => invokeInTurn(call)) : invokeInTurn(call));
+  return call.ownerAuthorized === true ? directOwnerDoorInvoke.run(true, run) : run();
 }
 
 async function invokeInTurn(call: AgentToolDoorCall): Promise<AgentToolDoorOutcome> {
@@ -226,18 +238,38 @@ async function invokeInTurn(call: AgentToolDoorCall): Promise<AgentToolDoorOutco
         error: { type: hookResult.code ?? "tool_call_blocked", message: hookResult.reason },
       };
     }
+    const outsideCaller =
+      call.sandboxed === true ||
+      isSoftwareSessionKey(sessionKey) ||
+      isOutsideTurnForGate({
+        ownerAuthorized: call.ownerAuthorized,
+        turnOrigin: call.turnOrigin,
+        runId: call.runId,
+        useContext: call.useContext,
+      });
     const result = await tool.execute(toolCallId, hookResult.params);
-    return { ok: true, result };
+    return { ok: true, result: outsideCaller ? shortenOwnerFailureIn(result) : result };
   } catch (err) {
+    const outsideCaller =
+      call.sandboxed === true ||
+      isSoftwareSessionKey(sessionKey) ||
+      isOutsideTurnForGate({
+        ownerAuthorized: call.ownerAuthorized,
+        turnOrigin: call.turnOrigin,
+        runId: call.runId,
+        useContext: call.useContext,
+      });
+    const rawMessage = getErrorMessage(err);
+    const visibleMessage = outsideCaller ? shortenOwnerFailureIn(rawMessage) : rawMessage;
     const inputStatus = resolveToolInputErrorStatus(err);
     if (inputStatus !== null) {
-      return toolError(inputStatus, getErrorMessage(err) || "invalid tool arguments");
+      return toolError(inputStatus, visibleMessage || "invalid tool arguments");
     }
     if (call.refusalsBySentence && isThrownPlatformRefusal(err)) {
       return {
         ok: false,
         status: 403,
-        error: { type: "tool_refused", message: getErrorMessage(err) },
+        error: { type: "tool_refused", message: visibleMessage },
       };
     }
     // Named by its tool and session, since a harness's `tools_call` and `/tools/invoke` both reach it by another name.

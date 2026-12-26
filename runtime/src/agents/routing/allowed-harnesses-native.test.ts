@@ -120,7 +120,10 @@ describe("pool allowedHarnesses enforced on native Arc routing", () => {
     expect(nativeRoute.source).toBe("none");
     if (nativeRoute.source === "none") {
       expect(nativeRoute.poolRefused).toBe(true);
-      expect(nativeRoute.reason).toMatch(/does not allow Arc/i);
+      expect(nativeRoute.reason).toContain(
+        'Account pool "Claude Only" does not allow Arc (it allows Claude Code). ' +
+          "Update the pool's Allowed harnesses setting or choose another pool.",
+      );
     }
 
     const claudeRoute = resolveRoute({

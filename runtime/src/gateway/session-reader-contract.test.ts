@@ -28,6 +28,7 @@ import { afterEach, describe, expect, test } from "vitest";
 import { checkShape } from "../../../services/search-indexer/contracts/gateway-session-reader/check-shape.mjs";
 import { appendAssistantMessageToSessionTranscript } from "../config/sessions/transcript.js";
 import { closePlayerOneDb, getPlayerOneDb } from "../player-one-db/database.js";
+import { closePhoneLinesStore, insertCall, setPhoneLinesDbPathForTests } from "../voice/telephony/line-store.js";
 import { createApiKey } from "./api-keys-store.js";
 import { testState } from "./test-helpers.mocks.js";
 import { createGatewaySuiteHarness, installGatewayTestHooks, writeSessionStore } from "./test-helpers.server.js";
@@ -178,6 +179,46 @@ describe("gateway session-reader wire contract", () => {
       }
     } finally {
       await harness.close();
+    }
+  });
+
+  test("the catalog names the chats phone calls were held in, and none while the call records cannot be read", async () => {
+    await seedReaderFixture();
+    closePlayerOneDb();
+    const dir = await fsp.mkdtemp(path.join(os.tmpdir(), "session-reader-calls-"));
+    cleanupDirs.push(dir);
+    setPhoneLinesDbPathForTests(path.join(dir, "phone-lines.db"));
+    const harness = await createGatewaySuiteHarness();
+    try {
+      const catalog = async () => {
+        const response = await fetch(`http://127.0.0.1:${harness.port}/sessions/catalog?limit=5`, {
+          headers: historyReadHeader(),
+        });
+        const body = (await response.json()) as { sessions: Array<Record<string, unknown>> };
+        expect(checkShape(body, contract.endpoints.catalog.shape)).toEqual([]);
+        return body.sessions.find((row) => row.sessionKey === SESSION_KEY);
+      };
+      expect(await catalog()).not.toHaveProperty("phoneCalls");
+      insertCall({
+        id: "call_1",
+        providerCallId: "vapi-1",
+        lineId: "line_1",
+        sessionKey: SESSION_KEY,
+        transport: "telephony",
+        direction: "inbound",
+        startedAt: 1_000,
+        lastTurnAt: 1_000,
+      });
+      expect(await catalog()).toMatchObject({ phoneCalls: true });
+
+      closePhoneLinesStore();
+      await fsp.writeFile(path.join(dir, "broken.db"), "not a database");
+      setPhoneLinesDbPathForTests(path.join(dir, "broken.db"));
+      expect(await catalog()).not.toHaveProperty("phoneCalls");
+    } finally {
+      await harness.close();
+      closePhoneLinesStore();
+      setPhoneLinesDbPathForTests(null);
     }
   });
 

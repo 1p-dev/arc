@@ -10,6 +10,8 @@ export type VoyageEmbeddingClient = {
   ssrfPolicy?: SsrFPolicy;
   fetchFn?: typeof fetch;
   model: string;
+  /** The id the request sends, when it is not `model`: a router's own spelling of it (`a1/<model>`). */
+  wireModelId?: string;
 };
 
 /** The configured model (as the catalogue's current id), else the catalogue's Voyage embedding default. */
@@ -29,7 +31,7 @@ export function createVoyageEmbeddingProvider(
       return [];
     }
     const body: { model: string; input: string[]; input_type?: "query" | "document" } = {
-      model: client.model,
+      model: client.wireModelId ?? client.model,
       input,
     };
     if (input_type) {
@@ -64,7 +66,14 @@ export function resolveVoyageEmbeddingClient(
   options: EmbeddingProviderOptions,
   connection: EmbeddingConnection,
 ): VoyageEmbeddingClient {
-  const { baseUrl, headers, ssrfPolicy, fetchFn } = remoteEmbeddingBearerClient(connection);
-  const model = connection.wireModelId ?? normalizeVoyageModel(options.model);
-  return { baseUrl, headers, ssrfPolicy, ...(fetchFn ? { fetchFn } : {}), model };
+  const { baseUrl, headers, ssrfPolicy, fetchFn, wireModelId } = remoteEmbeddingBearerClient(connection);
+  const model = normalizeVoyageModel(options.model);
+  return {
+    baseUrl,
+    headers,
+    ssrfPolicy,
+    ...(fetchFn ? { fetchFn } : {}),
+    model,
+    ...(wireModelId ? { wireModelId } : {}),
+  };
 }

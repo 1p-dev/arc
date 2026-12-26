@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { fixtureModel } from "../../test/helpers/models.js";
+import { createProjectPoolFixture } from "../../test/helpers/project-pools.js";
 import { onAgentEvent, resetAgentEventsForTest } from "../infra/agent-events.js";
 
 const mocks = vi.hoisted(() => ({
@@ -36,9 +37,11 @@ vi.mock("../agents/pi-embedded.js", () => ({
   runEmbeddedPiAgent: mocks.runEmbeddedPiAgent,
 }));
 vi.mock("../logging/subsystem.js", () => ({
-  createSubsystemLogger: () => ({ error: vi.fn() }),
+  createSubsystemLogger: () => ({ debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() }),
 }));
 
+import { getPlayerOneDb } from "../player-one-db/database.js";
+import { setSessionProjectId } from "../projects/store.js";
 import { generateSlugViaLLM } from "./llm-slug-generator.js";
 
 beforeEach(() => {
@@ -123,6 +126,42 @@ describe("generateSlugViaLLM lifecycle", () => {
     );
   });
 
+  it("asks nothing when the pools the chat's project allows cannot be read", async () => {
+    const pools = createProjectPoolFixture();
+    pools.setUp();
+    try {
+      const sessionKey = "agent:main:slug-chat";
+      setSessionProjectId(sessionKey, pools.pooledProjectId);
+      getPlayerOneDb()
+        .prepare("UPDATE projects SET allowed_pools_json = ? WHERE id = ?")
+        .run("[", pools.pooledProjectId);
+
+      await expect(generateSlugViaLLM({ sessionContent: "hello", cfg: {}, sessionKey })).resolves.toBeNull();
+
+      expect(mocks.resolveModelForJob).not.toHaveBeenCalled();
+      expect(mocks.runEmbeddedPiAgent).not.toHaveBeenCalled();
+    } finally {
+      pools.tearDown();
+    }
+  });
+
+  it("asks nothing when the chat's project cannot be read", async () => {
+    const pools = createProjectPoolFixture();
+    pools.setUp();
+    try {
+      const sessionKey = "agent:main:slug-chat";
+      setSessionProjectId(sessionKey, pools.pooledProjectId);
+      getPlayerOneDb().exec("DROP TABLE session_projects");
+
+      await expect(generateSlugViaLLM({ sessionContent: "hello", cfg: {}, sessionKey })).resolves.toBeNull();
+
+      expect(mocks.resolveModelForJob).not.toHaveBeenCalled();
+      expect(mocks.runEmbeddedPiAgent).not.toHaveBeenCalled();
+    } finally {
+      pools.tearDown();
+    }
+  });
+
   it("threads poolId into resolveModelForJob and runEmbeddedPiAgent alongside allowedProfileIds", async () => {
     mocks.profileId = "anthropic:via:cliproxy:b1";
     mocks.allowedProfileIds = ["anthropic:via:cliproxy:b1"];
@@ -133,8 +172,7 @@ describe("generateSlugViaLLM lifecycle", () => {
         sessionContent: "hello",
         cfg: {},
         agentId: "main",
-        poolId: "pool-client-b",
-        poolAssignedBy: "operator",
+        sessionRow: { poolId: "pool-client-b", poolAssignedBy: "operator" },
       }),
     ).resolves.toBe("pooled-slug");
 

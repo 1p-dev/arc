@@ -33,7 +33,7 @@ import { dropToolsTakingOperatorNames } from "../plugins/operator-extensions/too
 import { dropPluginToolsShadowingCore } from "../plugins/tool-shadowing.js";
 import { getPluginToolMeta } from "../plugins/tools.js";
 import { ENGRAM_AGENT_ID } from "../projects/types.js";
-import { classifySessionKeyShape, isAcpSessionKey, isSubagentSessionKey } from "../routing/session-key.js";
+import { classifySessionKeyShape, isSubagentSessionKey } from "../routing/session-key.js";
 import { DEFAULT_GATEWAY_HTTP_TOOL_DENY } from "../security/dangerous-tools.js";
 import type { TeamChatCausalChain } from "../sessions/team-chat.js";
 import type { TurnUseContext } from "../sessions/turn-use-context.js";
@@ -209,7 +209,7 @@ function openDoorInTurn(input: AgentToolDoorInput): AgentToolDoor {
       return named;
     }
   }
-  const authorityEntry = isAcpSessionKey(sessionKey) ? loadSessionEntry(sessionKey).entry : undefined;
+  const authorityEntry = loadSessionEntry(sessionKey).entry;
   if (!isAuthorizedSessionAgent({ cfg, sessionKey, entry: authorityEntry })) {
     return refusal(403, "agent_boundary", "Session agent is not registered or its ACP runtime is unavailable");
   }

@@ -13,9 +13,14 @@ import { ButtonStyle, Routes } from "discord-api-types/v10";
 import type { PlayerOneConfig } from "player-one/plugin-sdk/config-runtime";
 import { resolveStorePath, SessionStore } from "player-one/plugin-sdk/config-runtime";
 import type { DiscordExecApprovalConfig } from "player-one/plugin-sdk/config-runtime";
-import { GatewayClient } from "player-one/plugin-sdk/gateway-runtime";
-import { createOperatorApprovalsGatewayClient } from "player-one/plugin-sdk/gateway-runtime";
-import type { EventFrame } from "player-one/plugin-sdk/gateway-runtime";
+import {
+  createOperatorApprovalsGatewayClient,
+  DISCORD_EXEC_APPROVALS_CLIENT_DISPLAY_NAME,
+  GatewayClient,
+  isChannelOperatorIdentity,
+  resolveOperatorChannelExecApproval,
+  type EventFrame,
+} from "player-one/plugin-sdk/gateway-runtime";
 import { resolveExecApprovalCommandDisplay } from "player-one/plugin-sdk/infra-runtime";
 import { getExecApprovalApproverDmNoticeText } from "player-one/plugin-sdk/infra-runtime";
 import type {
@@ -386,6 +391,10 @@ export class DiscordExecApprovalHandler {
       }
     }
 
+    if (request.request.operatorOnly === true) {
+      return this.getOperatorApprovers().length > 0;
+    }
+
     return true;
   }
 
@@ -411,7 +420,7 @@ export class DiscordExecApprovalHandler {
     this.gatewayClient = await createOperatorApprovalsGatewayClient({
       config: this.opts.cfg,
       gatewayUrl: this.opts.gatewayUrl,
-      clientDisplayName: "Discord Exec Approvals",
+      clientDisplayName: DISCORD_EXEC_APPROVALS_CLIENT_DISPLAY_NAME,
       onEvent: (evt) => this.handleGatewayEvent(evt),
       onHelloOk: () => {
         logDebug("discord exec approvals: connected to gateway");
@@ -480,12 +489,15 @@ export class DiscordExecApprovalHandler {
     const payload = buildExecApprovalPayload(container);
     const body = stripUndefinedFields(serializePayload(payload));
 
+    const operatorOnly = request.request.operatorOnly === true;
     const target = this.opts.config.target ?? "dm";
-    const sendToDm = target === "dm" || target === "both";
-    const sendToChannel = target === "channel" || target === "both";
+    const sendToDm = operatorOnly || target === "dm" || target === "both";
+    const sendToChannel = !operatorOnly && (target === "channel" || target === "both");
     let fallbackToDm = false;
     const originatingChannelId =
-      request.request.sessionKey && target === "dm" ? extractDiscordChannelId(request.request.sessionKey) : null;
+      !operatorOnly && request.request.sessionKey && target === "dm"
+        ? extractDiscordChannelId(request.request.sessionKey)
+        : null;
 
     if (target === "dm" && originatingChannelId) {
       try {
@@ -545,7 +557,7 @@ export class DiscordExecApprovalHandler {
 
     // Send to approver DMs if configured (or as fallback when channel extraction fails)
     if (sendToDm || fallbackToDm) {
-      const approvers = this.opts.config.approvers ?? [];
+      const approvers = operatorOnly ? this.getOperatorApprovers() : (this.opts.config.approvers ?? []);
 
       for (const approver of approvers) {
         const userId = String(approver);
@@ -711,7 +723,7 @@ export class DiscordExecApprovalHandler {
     }
   }
 
-  async resolveApproval(approvalId: string, decision: ExecApprovalDecision): Promise<boolean> {
+  async resolveApproval(approvalId: string, decision: ExecApprovalDecision, operatorUserId?: string): Promise<boolean> {
     if (!this.gatewayClient) {
       logError("discord exec approvals: gateway client not connected");
       return false;
@@ -720,10 +732,24 @@ export class DiscordExecApprovalHandler {
     logDebug(`discord exec approvals: resolving ${approvalId} with ${decision}`);
 
     try {
-      await this.gatewayClient.request("exec.approval.resolve", {
-        id: approvalId,
-        decision,
-      });
+      if (operatorUserId && decision !== "deny") {
+        await resolveOperatorChannelExecApproval({
+          client: this.gatewayClient,
+          cfg: this.opts.cfg,
+          channel: "discord",
+          accountId: this.opts.accountId,
+          senderId: operatorUserId,
+          isGroup: false,
+          approvalId,
+          decision,
+          clientDisplayName: DISCORD_EXEC_APPROVALS_CLIENT_DISPLAY_NAME,
+        });
+      } else {
+        await this.gatewayClient.request("exec.approval.resolve", {
+          id: approvalId,
+          decision,
+        });
+      }
       logDebug(`discord exec approvals: resolved ${approvalId} successfully`);
       return true;
     } catch (err) {
@@ -735,6 +761,26 @@ export class DiscordExecApprovalHandler {
   /** Return the list of configured approver IDs. */
   getApprovers(): string[] {
     return this.opts.config.approvers ?? [];
+  }
+
+  isOperatorApprover(userId: string): boolean {
+    return isChannelOperatorIdentity({
+      cfg: this.opts.cfg,
+      channel: "discord",
+      accountId: this.opts.accountId,
+      senderId: userId,
+      isGroup: false,
+    });
+  }
+
+  getOperatorApprovers(): string[] {
+    return this.getApprovers()
+      .map((approver) => String(approver))
+      .filter((userId) => this.isOperatorApprover(userId));
+  }
+
+  isOperatorOnlyApproval(approvalId: string): boolean {
+    return this.requestCache.get(approvalId)?.request.operatorOnly === true;
   }
 }
 
@@ -782,6 +828,19 @@ export class ExecApprovalButton extends Button {
       return;
     }
 
+    const isOperatorOnly = this.ctx.handler.isOperatorOnlyApproval(parsed.approvalId);
+    if (isOperatorOnly && parsed.action !== "deny" && (!userId || !this.ctx.handler.isOperatorApprover(userId))) {
+      try {
+        await interaction.reply({
+          content: "⛔ Only the operator can approve this request.",
+          ephemeral: true,
+        });
+      } catch {
+        // Interaction may have expired
+      }
+      return;
+    }
+
     const decisionLabel =
       parsed.action === "allow-once"
         ? "Allowed (once)"
@@ -798,7 +857,9 @@ export class ExecApprovalButton extends Button {
       // Interaction may have expired, try to continue anyway
     }
 
-    const ok = await this.ctx.handler.resolveApproval(parsed.approvalId, parsed.action);
+    const ok = isOperatorOnly
+      ? await this.ctx.handler.resolveApproval(parsed.approvalId, parsed.action, userId)
+      : await this.ctx.handler.resolveApproval(parsed.approvalId, parsed.action);
 
     if (!ok) {
       try {

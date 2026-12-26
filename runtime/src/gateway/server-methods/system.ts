@@ -8,6 +8,7 @@ import { listSystemPresence, updateSystemPresence } from "../../infra/system-pre
 import { textFromUnknown } from "../../shared/unknown-text.js";
 import { ErrorCodes, errorShape } from "../protocol/index.js";
 import { broadcastPresenceSnapshot } from "../server/presence-events.js";
+import { isInternalGatewayRuntimeCaller, isOwnerOperatorCaller } from "./agent-config-writer.js";
 import type { GatewayRequestHandlers } from "./types.js";
 
 export const systemHandlers: GatewayRequestHandlers = {
@@ -35,7 +36,15 @@ export const systemHandlers: GatewayRequestHandlers = {
    * the body is the plugin's, the method keeps its WRITE scope, and
    * `api.logger.warn` became `context.logGateway.warn`, which is the same sink.
    */
-  "gateway.restart": ({ respond, context }) => {
+  "gateway.restart": ({ respond, context, client }) => {
+    if (client && !isOwnerOperatorCaller(client) && !isInternalGatewayRuntimeCaller(client)) {
+      respond(
+        false,
+        undefined,
+        errorShape(ErrorCodes.INVALID_REQUEST, "Only an owner connection may restart the gateway."),
+      );
+      return;
+    }
     respond(true, { restarting: true });
     // Touch config after response flushes to trigger the file-watcher restart
     setTimeout(async () => {

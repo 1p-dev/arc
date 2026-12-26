@@ -255,6 +255,7 @@ export const ChannelPairApproveParamsSchema = Type.Object(
     channel: NonEmptyString,
     code: NonEmptyString,
     accountId: Type.Optional(NonEmptyString),
+    setAsOwner: Type.Optional(Type.Boolean()),
   },
   { additionalProperties: false },
 );

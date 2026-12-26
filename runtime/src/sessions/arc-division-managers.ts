@@ -31,7 +31,10 @@ export function hasArcSessionEnded(sessionKey: string): boolean {
   }
   const live = holderRunLive(
     { sessionKey, entry },
-    { isRunActive: isEmbeddedPiRunActive, isRunQueued: isSessionRunQueued },
+    {
+      isRunActive: (sessionId) => isEmbeddedPiRunActive(sessionId, { orWaiting: true }),
+      isRunQueued: isSessionRunQueued,
+    },
   );
   return !live && (entry.abortedLastRun === true || entry.status === "killed" || typeof entry.haltedAt === "number");
 }

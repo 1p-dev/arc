@@ -2,10 +2,14 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { setSystemUsageSink, type SystemUsageReport } from "../agents/usage-sink.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { createEmptyPluginRegistry } from "../plugins/registry.js";
 import { setActivePluginRegistry } from "../plugins/runtime.js";
+import type { MediaAttachmentCache } from "./attachments.js";
+import { runProviderEntry } from "./runner.entries.js";
 import { describeImageFile, runMediaUnderstandingFile, transcribeAudioFileWithProvider } from "./runtime.js";
+import type { ImageDescriptionCall, MediaUnderstandingProvider } from "./types.js";
 
 // Every provider connected: a transcription or video call takes its key from the
 // provider's connection, through the provider access seam (one-provider-connection, phase 5).
@@ -21,6 +25,42 @@ vi.mock("../agents/providers/provider-access.js", async (importOriginal) =>
 describe("media-understanding runtime helpers", () => {
   afterEach(() => {
     setActivePluginRegistry(createEmptyPluginRegistry());
+  });
+
+  it("counts a picture that came with a message in the usage of that message's chat", async () => {
+    const reports: SystemUsageReport[] = [];
+    setSystemUsageSink((report) => reports.push(report));
+    const provider: MediaUnderstandingProvider = {
+      id: "vision-plugin",
+      capabilities: ["image"],
+      describeImage: async (req) => {
+        req.onFinishedCall?.({
+          model: { provider: "vision-plugin", id: "vision-v1" },
+          message: { stopReason: "stop", usage: { input: 1_000, output: 50, cacheRead: 0, cacheWrite: 0 } }, // secret-scan-ok: token count
+        } as unknown as ImageDescriptionCall);
+        return { text: "image ok", model: "vision-v1" };
+      },
+    };
+    try {
+      await runProviderEntry({
+        capability: "image",
+        entry: { provider: "vision-plugin", model: "vision-v1" },
+        cfg: {},
+        ctx: { SessionKey: "agent:main:aa:chat" },
+        attachmentIndex: 0,
+        cache: {
+          getBuffer: async () => ({ buffer: Buffer.from("image-bytes"), fileName: "sample.jpg", mime: "image/jpeg" }),
+        } as unknown as MediaAttachmentCache,
+        agentDir: "/tmp/agent",
+        providerRegistry: new Map([["vision-plugin", provider]]),
+      });
+    } finally {
+      setSystemUsageSink(null);
+    }
+
+    expect(reports).toMatchObject([
+      { purpose: "describing images", model: "vision-v1", inputTokens: 1_000, sessionKey: "agent:main:aa:chat" },
+    ]);
   });
 
   it("describes images through the active media-understanding registry", async () => {

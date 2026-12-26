@@ -1,11 +1,12 @@
 import { resolvePlayerOneCodingAgentDir } from "../../agents/agent-paths.js";
 import { turnedOffRefusal } from "../../agents/routing/kind-resolver.js";
-import { isTurnedOffForKind } from "../../agents/routing/kind-sources.js";
 import { loadConfig } from "../../config/config.js";
 import { embeddingAdapter } from "../../embeddings/catalogue.js";
 import { probeEmbeddingModel } from "../../embeddings/probe.js";
+import { embeddingModelOff } from "../../embeddings/turned-off.js";
 import { redactSensitiveText } from "../../logging/redact.js";
 import { ErrorCodes, errorShape } from "../protocol/index.js";
+import { isOwnerOperatorCaller } from "./agent-config-writer.js";
 import type { GatewayRequestHandlers } from "./types.js";
 
 const MAX_MODEL_ID_CHARS = 200;
@@ -27,7 +28,15 @@ function requiredString(value: unknown): string {
  * (`gemini`) or the catalogue's (`google`), as the page lists them.
  */
 export const embeddingProbeHandlers: GatewayRequestHandlers = {
-  "embedding.probe": async ({ params, respond }) => {
+  "embedding.probe": async ({ params, respond, client }) => {
+    if (client && !isOwnerOperatorCaller(client)) {
+      respond(
+        false,
+        undefined,
+        errorShape(ErrorCodes.INVALID_REQUEST, "Only an owner connection may probe embedding models."),
+      );
+      return;
+    }
     const provider = requiredString(params.provider);
     const model = requiredString(params.model);
     if (!provider || !model) {
@@ -47,9 +56,11 @@ export const embeddingProbeHandlers: GatewayRequestHandlers = {
       );
       return;
     }
-    // A model the operator turned off for embeddings is tried for nothing, a test included.
+    // A model the operator turned off for embeddings is tried for nothing, a test included, under any id it is sent as.
+    // An ignored one keeps its Test, as on every kind's page: nothing uses it, and the operator asked for this call.
     const key = `${adapter.id}/${model}`;
-    if (isTurnedOffForKind("embedding", key)) {
+    const off = embeddingModelOff({ provider: adapter.id, model });
+    if (off && off !== "ignored") {
       respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, turnedOffRefusal("embedding", key)));
       return;
     }

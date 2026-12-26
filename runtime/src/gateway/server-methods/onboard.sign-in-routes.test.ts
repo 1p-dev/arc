@@ -7,6 +7,23 @@ import { clearDeviceSignInsForTests } from "../../agents/auth-profiles/device-si
 import { pendingOAuthSessions } from "../../agents/auth-profiles/oauth-start.js";
 import type { AuthProfileStore, OAuthCredential } from "../../agents/auth-profiles/types.js";
 import { COPILOT_MODELS_METADATA_KEY, COPILOT_OAUTH_CLIENT_ID } from "../../agents/providers/github-copilot-api.js";
+import { GATEWAY_CLIENT_IDS } from "../protocol/client-info.js";
+import { ErrorCodes } from "../protocol/index.js";
+import type { GatewayClient } from "./types.js";
+
+const OPERATOR_CLIENT = {
+  connect: {
+    role: "operator",
+    scopes: ["operator.admin", "operator.write", "operator.read"],
+    client: {
+      id: GATEWAY_CLIENT_IDS.CONTROL_UI,
+      displayName: "Player One",
+      version: "1",
+      platform: "test",
+      mode: "ui",
+    },
+  },
+} as unknown as GatewayClient;
 
 /**
  * End-to-end tests of every interactive sign-in route through the REAL gateway
@@ -283,7 +300,7 @@ describe("onboard interactive sign-in routes (real handlers + bundled extensions
         params: { sessionId, callbackUrl: `claude-code-123#${state}` },
         respond: cbRespond,
         context: { broadcast, logGateway: log },
-        client: null,
+        client: OPERATOR_CLIENT,
       } as never);
 
       expect(cbRespond).toHaveBeenCalledWith(true, {
@@ -356,7 +373,7 @@ describe("onboard interactive sign-in routes (real handlers + bundled extensions
       params: { sessionId: badSessionId, callbackUrl: "http://localhost:1455/auth/callback?code=x&state=wrong" },
       respond: badCb,
       context: { broadcast, logGateway: log },
-      client: null,
+      client: OPERATOR_CLIENT,
     } as never);
     expect(badCb).toHaveBeenCalledWith(
       false,
@@ -391,7 +408,7 @@ describe("onboard interactive sign-in routes (real handlers + bundled extensions
       },
       respond: cbRespond,
       context: { broadcast, logGateway: log },
-      client: null,
+      client: OPERATOR_CLIENT,
     } as never);
 
     expect(cbRespond).toHaveBeenCalledWith(true, {
@@ -468,7 +485,7 @@ describe("onboard interactive sign-in routes (real handlers + bundled extensions
       params: { sessionId, callbackUrl: "xai-code-789" },
       respond: cbRespond,
       context: { broadcast, logGateway: log },
-      client: null,
+      client: OPERATOR_CLIENT,
     } as never);
 
     expect(cbRespond).toHaveBeenCalledWith(true, {
@@ -711,5 +728,23 @@ describe("onboard interactive sign-in routes (real handlers + bundled extensions
       );
     }
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("refuses onboard.oauth.callback from a non-operator caller", async () => {
+    const respond = vi.fn();
+    await onboardHandlers["onboard.oauth.callback"]({
+      params: { sessionId: "session-1", callbackUrl: "code-1" },
+      respond,
+      context: { broadcast: vi.fn(), logGateway: makeLogger() },
+      client: null,
+    } as never);
+    expect(respond).toHaveBeenCalledWith(
+      false,
+      undefined,
+      expect.objectContaining({
+        code: ErrorCodes.INVALID_REQUEST,
+        message: expect.stringContaining("Only the operator"),
+      }),
+    );
   });
 });

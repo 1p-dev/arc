@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { SettingsManager } from "@earendil-works/pi-coding-agent/core/settings-manager";
+import { InMemorySettingsStorage, SettingsManager } from "@earendil-works/pi-coding-agent/core/settings-manager";
 import type { PlayerOneConfig } from "../config/config.js";
 import { applyMergePatch } from "../config/merge-patch.js";
 import { openBoundaryFileSync } from "../infra/boundary-file-read.js";
@@ -10,7 +10,7 @@ import { normalizePluginsConfig, resolveEffectiveEnableState } from "../plugins/
 import { loadPluginManifestRegistry } from "../plugins/manifest-registry.js";
 import { isRecord } from "../utils.js";
 import { loadEmbeddedPiMcpConfig } from "./embedded-pi-mcp.js";
-import { applyPiCompactionSettingsFromConfig, applyPiRetryDefaults } from "./pi-settings.js";
+import { applyPiCompactionSettingsFromConfig } from "./pi-settings.js";
 
 const log = createSubsystemLogger("embedded-pi-settings");
 
@@ -175,16 +175,26 @@ export function createEmbeddedPiSettingsManager(params: {
   return SettingsManager.inMemory(settings);
 }
 
+/**
+ * The settings one embedded session runs on, with the configured compaction sizes in them.
+ *
+ * The sizes are stored in the session's own in-memory settings, not laid over them: Pi rebuilds its settings from their
+ * store on every reload (the resource loader does one) and every setter, and drops whatever `applyOverrides` added.
+ */
 export function createPreparedEmbeddedPiSettingsManager(params: {
   cwd: string;
   agentDir: string;
   cfg?: PlayerOneConfig;
 }): SettingsManager {
-  const settingsManager = createEmbeddedPiSettingsManager(params);
-  applyPiCompactionSettingsFromConfig({
-    settingsManager,
-    cfg: params.cfg,
-  });
-  applyPiRetryDefaults({ settingsManager });
-  return settingsManager;
+  const source = createEmbeddedPiSettingsManager(params);
+  const { compaction: sizes } = applyPiCompactionSettingsFromConfig({ settingsManager: source, cfg: params.cfg });
+  const storage = new InMemorySettingsStorage();
+  // Both scopes, since a project's settings win over the global ones.
+  for (const [scope, settings] of [
+    ["global", source.getGlobalSettings()],
+    ["project", source.getProjectSettings()],
+  ] as const) {
+    storage.withLock(scope, () => JSON.stringify({ ...settings, compaction: { ...settings.compaction, ...sizes } }));
+  }
+  return SettingsManager.fromStorage(storage);
 }

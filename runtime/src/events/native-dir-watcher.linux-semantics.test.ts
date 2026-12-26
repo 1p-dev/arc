@@ -317,6 +317,45 @@ describe("native-dir-watcher Linux folder semantics & snapshot barrier (S1–S8,
     expect(replayed.some((e) => e.path === note && e.type === "update")).toBe(true);
   });
 
+  it("a folder deleted and created again in one burst keeps every later write and delete", async () => {
+    const outer = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "parcel-recreated-")));
+    tempDirs.push(outer);
+    const root = path.join(outer, "root");
+    const folder = path.join(root, "d");
+    const subs = Array.from({ length: 30 }, (_, i) => path.join(folder, `e${i}`));
+    for (const sub of subs) {
+      fs.mkdirSync(path.join(sub, "f"), { recursive: true });
+      fs.writeFileSync(path.join(sub, "f", "old.md"), "old");
+    }
+
+    const events: DirWatchEvent[] = [];
+    const handle = watchDirectory({ root, onBatch: (batch) => events.push(...batch) });
+    openHandles.push(handle);
+    await handle.ready;
+    const sawAll = (type: DirWatchEvent["type"], files: string[]) => {
+      const seen = new Set(events.filter((e) => e.type === type).map((e) => e.path));
+      return files.every((file) => seen.has(file));
+    };
+
+    fs.rmSync(folder, { recursive: true });
+    const first = subs.map((sub) => path.join(sub, "f", "first.md"));
+    for (const file of first) {
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file, "1");
+    }
+    await waitFor(() => sawAll("create", first), 10_000);
+
+    // One write straight into each recreated folder, one a level deeper.
+    const late = subs.flatMap((sub) => [path.join(sub, "late.md"), path.join(sub, "f", "late.md")]);
+    for (const file of late) {
+      fs.writeFileSync(file, "2");
+    }
+    await waitFor(() => sawAll("create", late), 10_000);
+
+    fs.rmSync(folder, { recursive: true });
+    await waitFor(() => sawAll("delete", [...first, ...late]), 10_000);
+  }, 40_000);
+
   it("S10: a watch root that is itself a symlink runs natively on @parcel/watcher and keeps the symlink spelling", async () => {
     const outer = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "parcel-s10-")));
     tempDirs.push(outer);

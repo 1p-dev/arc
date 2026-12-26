@@ -137,6 +137,8 @@ export type RosterCheckContext = {
   ownerPublicKey: string;
   /** The roster rows this side holds now, for participant and key continuity. */
   held: ReadonlyArray<Pick<ShareRosterMember, "participantId" | "keyId">>;
+  /** The roster number this side holds now. */
+  heldNumber: number;
   allowPlainHttp: boolean;
 };
 
@@ -200,9 +202,12 @@ export function checkRosterBody(signed: SignedShareRoster, context: RosterCheckC
     }
     const heldKey = heldKeyByParticipant.get(member.participantId);
     const heldParticipant = heldParticipantByKey.get(member.keyId);
+    // A held id never takes another key. A held key takes a new id only from a newer roster: the member left and joined
+    // again, and every approval gives a new id. The owner never leaves, and its documents hang on its id.
+    const rejoined = raw.number > context.heldNumber && member.keyId !== context.ownerKeyId;
     if (
       (heldKey !== undefined && heldKey !== member.keyId) ||
-      (heldParticipant !== undefined && heldParticipant !== member.participantId)
+      (heldParticipant !== undefined && heldParticipant !== member.participantId && !rejoined)
     ) {
       return bad("member_moved");
     }

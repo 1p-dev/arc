@@ -161,6 +161,51 @@ describe("models reorder", () => {
     expect(String(speech.note)).not.toContain("dictation");
   });
 
+  it("puts the named rows first on Transcription, which voice notes follow, and names the list dictation follows", async () => {
+    const result = await run({ action: "reorder", kind: "transcription", order: ["openai/gpt-transcribe"] });
+    expect(result).toMatchObject({ status: "ok", order: ["openai/gpt-transcribe", "xai/grok-voice"] });
+    expect(writes()).toEqual([
+      {
+        method: "routing.kind.order.set",
+        params: { kind: "transcription", order: ["openai/gpt-transcribe", "xai/grok-voice"] },
+      },
+    ]);
+    const note = String(result.note);
+    expect(note).toContain("from the next voice note");
+    expect(note).toContain("(kind=call-listening)");
+    expect(note).not.toContain("can add to a bill");
+  });
+
+  it("offers the Transcription list in its own parameters", () => {
+    const { properties } = createModelsTool({ sessionKey: "agent:main:main" }).parameters as {
+      properties: Record<string, { description?: string }>;
+    };
+    expect(properties.kind?.description).toContain("reorder (spoken-replies, transcription, realtime, call-listening)");
+    expect(properties.order?.description).toContain("kind=speech|transcription|realtime|call-listening");
+  });
+
+  it("says when the row put first on Transcription can add to a bill, and refuses a row below the line or turned off", async () => {
+    const paid = await run({ action: "reorder", kind: "transcription", order: ["xai/grok-voice"] });
+    expect(String(paid.note)).toContain("xai/grok-voice can add to a bill: tell the operator.");
+    state.requests = [];
+    (state.payload.purposes as Record<string, unknown>).transcription = {
+      providers: [],
+      lists: {
+        routable: [row("openai/gpt-transcribe")],
+        notRoutable: [row("acme/listen")],
+        off: [row("gone/listen")],
+        customised: true,
+      },
+    };
+    expect(await run({ action: "reorder", kind: "transcription", order: ["acme/listen"] })).toMatchObject({
+      error: "not_routable",
+    });
+    expect(await run({ action: "reorder", kind: "transcription", order: ["gone/listen"] })).toMatchObject({
+      error: "turned_off",
+    });
+    expect(writes()).toEqual([]);
+  });
+
   it("reorders no Live calls, whose order decides no call now, and says where a call's choices live", async () => {
     const result = await run({ action: "reorder", kind: "live-voice", order: "elevenlabs" });
     expect(result).toMatchObject({ error: "list_retired" });
@@ -178,7 +223,7 @@ describe("models reorder", () => {
     expect(await run({ action: "reorder", kind: "spoken-replies", order: ["nobody"] })).toMatchObject({
       error: "unknown_row",
     });
-    expect(await run({ action: "reorder", kind: "transcription", order: ["openai/gpt-transcribe"] })).toMatchObject({
+    expect(await run({ action: "reorder", kind: "narration", order: ["openai"] })).toMatchObject({
       error: "invalid_kind",
     });
     expect(writes()).toEqual([]);

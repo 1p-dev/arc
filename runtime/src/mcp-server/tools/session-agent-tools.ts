@@ -8,6 +8,7 @@ import {
   harnessToolServed,
 } from "../../agents/harness-permissions/index.js";
 import { resolveSandboxRuntimeStatus } from "../../agents/sandbox/runtime-status.js";
+import { resolveSessionOwnerAuthority } from "../../agents/session-owner-authority.js";
 import { scrubHarnessArgsFor } from "../../agents/tool-result-mask/harness-secrets.js";
 import type { AnyAgentTool } from "../../agents/tools/common.js";
 import { TEAMMATE_SEND_TOOL_NAME, TEAMMATE_TOOL_NAME } from "../../agents/tools/policy/teammate-tools.js";
@@ -20,6 +21,7 @@ import { isSessionHalted } from "../../gateway/session-lifecycle-state.js";
 import { recordLoopHolderAround } from "../../infra/loop-holders.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { type TurnOrigin, turnIsInside } from "../../sessions/message-origin.js";
+import { isA2aSessionKeyShape } from "../../sessions/session-key-utils.js";
 import { readSessionTarget } from "../../sessions/session-target.js";
 import { teamChatTurnChain } from "../../sessions/team-chat-turn-chain.js";
 import type { TeamChatCausalChain } from "../../sessions/team-chat.js";
@@ -76,7 +78,7 @@ import { answerOf, zodShapeOf } from "./agent-tool-shape.js";
 const log = createSubsystemLogger("mcp");
 
 const STANDING_REFUSAL =
-  "This session no longer stands as Player One started it: the session has ended, its starter changed, or its harness was switched off. Nothing was done.";
+  "This session no longer stands as Arc started it: the session has ended, its starter changed, or its harness was switched off. Nothing was done.";
 
 const HALTED_REFUSAL =
   "This session is halted: its manager's message, or the operator's, resumes it. Nothing was done.";
@@ -247,7 +249,7 @@ function buildSessionAgentToolsInner(
         })
       ) {
         ordinaryTrustedAgent = true;
-        sessionHasOwnerAuthority = entry?.ownerAuthority === true;
+        sessionHasOwnerAuthority = !isA2aSessionKeyShape(sessionKey) && entry?.ownerAuthority === true;
       }
     }
     if (!ordinaryTrustedAgent) {
@@ -280,10 +282,14 @@ function buildSessionAgentToolsInner(
   const openFor = (doorTurn: { runId?: string; origin: TurnOrigin }) => {
     const turnSenderIsOwner =
       ordinaryTrustedAgent &&
-      sessionHasOwnerAuthority &&
       !sandboxed &&
       turnIsInside(doorTurn.origin) &&
-      doorTurn.origin.sessionRefused !== true;
+      doorTurn.origin.sessionRefused !== true &&
+      resolveSessionOwnerAuthority({
+        sessionKey,
+        sessionOwnerAuthority: sessionHasOwnerAuthority,
+        ownerAuthorityWithheld: doorTurn.origin.ownerAuthorityWithheld === true,
+      }).isOwner;
     // What a harness is never served, and as whom, are the harness rules' (`harness-permissions/tools.ts`).
     const limits = harnessToolDoorLimits(reserved, {
       ordinaryTrustedAgent,

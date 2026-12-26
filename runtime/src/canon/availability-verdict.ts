@@ -165,6 +165,8 @@ export type AvailabilityAccountInput = {
   accountPlace?: AccountPlace;
   /** True when the account can bill and is currently held for operator billing consent (`stepOpenAt` or missing `yes`). */
   billingHold?: boolean;
+  /** True when every use of the account waits for the operator's answer, one that cannot bill included: no allowed model lifts it. */
+  everyUseWaits?: boolean;
   /** False when the required provider extension, connection-mode attachment, or virtual-account adapter is not installed. Defaults to true when omitted. */
   extensionInstalled?: boolean;
   /** Optional plain-word hint naming the missing extension or adapter layer for `extension_not_installed`. */
@@ -329,7 +331,7 @@ function evaluateSingleAccount(
     kind: input.query.kind,
     modelKey: input.modelKey,
     accountReason: accountRoutability.routable ? undefined : accountRoutability.reason,
-    accountCanBill: canBill,
+    accountCanBill: canBill || account.everyUseWaits === true,
     allowedModels: input.modelSwitch === "always" ? new Set([input.modelKey]) : EMPTY_SET,
     blockedModels: input.modelSwitch === "never" ? new Set([input.modelKey]) : EMPTY_SET,
   });
@@ -456,6 +458,21 @@ export function formatAvailabilityExplanation(params: {
     case "not_for_unattended":
     case "not_for_others":
       return accountUseRefusalSentence(params.reason, params.accountName, { outside: params.outside === true });
+  }
+}
+
+/**
+ * A verdict's explanation for a reader who may not know which account it is about (a sandboxed session's agent): a use
+ * switch's refusal gives the reason only, as to an outsider.
+ */
+export function explanationWithoutAccountName(verdict: Pick<AvailabilityVerdict, "reason" | "explanation">): string {
+  switch (verdict.reason) {
+    case "not_used_in_arc":
+    case "not_for_unattended":
+    case "not_for_others":
+      return accountUseRefusalSentence(verdict.reason, undefined, { outside: true });
+    default:
+      return verdict.explanation;
   }
 }
 

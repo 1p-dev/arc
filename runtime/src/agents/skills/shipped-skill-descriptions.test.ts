@@ -34,10 +34,16 @@ function shippedIn(tree: string): Shipped[] {
   }
   const out: Shipped[] = [];
   for (const entry of entries) {
-    if (!entry.isDirectory()) continue;
-    if (entry.name === "skill-catalogue" || entry.name.startsWith("skill-catalogue-")) continue;
+    if (!entry.isDirectory()) {
+      continue;
+    }
+    if (entry.name === "skill-catalogue" || entry.name.startsWith("skill-catalogue-")) {
+      continue;
+    }
     const file = path.join(dir, entry.name, "SKILL.md");
-    if (!fs.existsSync(file)) continue;
+    if (!fs.existsSync(file)) {
+      continue;
+    }
     out.push({ rel: `${tree}/${entry.name}`, content: fs.readFileSync(file, "utf8") });
   }
   return out;

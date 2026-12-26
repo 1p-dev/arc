@@ -1,5 +1,6 @@
 import fs from "node:fs/promises";
 import path from "node:path";
+import { imageCallReporter } from "../agents/media-read-usage.js";
 import type { MsgContext } from "../auto-reply/templating.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { getMediaUnderstandingProvider } from "./provider-registry.js";
@@ -127,6 +128,7 @@ export async function describeImageFileWithModel(params: {
     timeoutMs,
     ...(params.onPurpose ? { onPurpose: true } : {}),
     ...(params.allowed ? { allowed: true } : {}),
+    onFinishedCall: imageCallReporter({ agentDir: params.agentDir }),
     cfg: params.cfg,
     agentDir: params.agentDir ?? "",
   });

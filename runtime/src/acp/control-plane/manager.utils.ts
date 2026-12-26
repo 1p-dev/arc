@@ -21,7 +21,7 @@ export function resolveAcpSessionResolutionError(resolution: AcpSessionResolutio
   if (resolution.kind === "ready") {
     return null;
   }
-  if (resolution.kind === "stale") {
+  if (resolution.kind === "stale" || resolution.kind === "native") {
     return resolution.error;
   }
   return new AcpRuntimeError("ACP_SESSION_INIT_FAILED", `Session is not ACP-enabled: ${resolution.sessionKey}`);
@@ -81,13 +81,24 @@ export function normalizeAcpErrorCode(code: string | undefined): AcpRuntimeError
 
 /**
  * The error a runtime's `error` event fails its turn with: its code (normalised), its message, and a coding harness's
- * structured mid-turn `endReason`, which only the harness client sets and the lead's notice carries.
+ * structured mid-turn `endReason`, which only the harness client sets and the lead's notice carries, and the limit
+ * behind it (`limitText`), and that it is a refusal Arc understands (`knownRefusal`).
  */
-export function acpErrorFromTurnEvent(event: { code?: string; message?: string; endReason?: string }): AcpRuntimeError {
+export function acpErrorFromTurnEvent(event: {
+  code?: string;
+  message?: string;
+  endReason?: string;
+  limitText?: string;
+  knownRefusal?: true;
+}): AcpRuntimeError {
   return new AcpRuntimeError(
     normalizeAcpErrorCode(event.code),
     event.message?.trim() || "ACP turn failed before completion.",
-    typeof event.endReason === "string" ? { endReason: event.endReason } : undefined,
+    {
+      ...(typeof event.endReason === "string" ? { endReason: event.endReason } : {}),
+      ...(typeof event.limitText === "string" ? { limitText: event.limitText } : {}),
+      ...(event.knownRefusal === true ? { knownRefusal: true as const } : {}),
+    },
   );
 }
 

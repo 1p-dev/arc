@@ -5,10 +5,28 @@
 *, *::before, *::after { box-sizing: border-box; corner-shape: squircle; }
 [hidden] { display: none !important; }
 html, body { margin: 0; background: hsl(var(--page)); color: hsl(var(--foreground)); font: 14px/1.4 var(--font); -webkit-font-smoothing: antialiased; }
-/* The scrollbar's room is the same on every page, whether it scrolls or not, so switching tabs never moves the content
-   sideways (Frank, 25 Nov 2026 15:09). Thin, so the room it keeps is small; never hidden, so a long page still shows
-   where the reader is. */
-html { scrollbar-gutter: stable; scrollbar-width: thin; }
+/* The browser's bar, for when Arc's scrollbar script has not run: its room is the same on every page, whether it scrolls
+   or not, so switching tabs never moves the content sideways. No `scrollbar-width` or `scrollbar-color` here or on
+   `body`: the script leaves a page that styles its own bar alone. */
+html { scrollbar-gutter: stable; }
+/* The chat's scroll bar (`OverlayScrollbar` in the web UI), drawn by Arc's own `/html-preview-scrollbar.js`: a thin thumb
+   over the content that shows while it scrolls, fades after 2 seconds, can be dragged and takes no room. The page has
+   one, and so has each box marked `data-arc-overlay-scrollbar-box`, in the box's positioned parent. The browser's bars
+   go only once the script says it runs. */
+html[data-arc-overlay-scrollbar="1"], html[data-arc-overlay-scrollbar="1"] [data-arc-overlay-scrollbar-box] { scrollbar-width: none; }
+html[data-arc-overlay-scrollbar="1"]::-webkit-scrollbar, html[data-arc-overlay-scrollbar="1"] [data-arc-overlay-scrollbar-box]::-webkit-scrollbar { display: none; }
+[data-arc-overlay-scrollbar-track] { position: fixed; z-index: 40; opacity: 0; pointer-events: none; cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; transition: opacity 0.3s ease; }
+[data-arc-overlay-scrollbar-box] ~ [data-arc-overlay-scrollbar-track] { position: absolute; z-index: 3; }
+[data-arc-overlay-scrollbar-track="y"] { top: 4px; bottom: 4px; right: 0; width: 8px; }
+[data-arc-overlay-scrollbar-track="x"] { left: 4px; right: 4px; bottom: 0; height: 8px; }
+[data-arc-overlay-scrollbar-track][data-visible="1"] { opacity: 1; pointer-events: auto; }
+[data-arc-overlay-scrollbar-track][data-dragging="1"] { cursor: grabbing; }
+[data-arc-overlay-scrollbar-thumb] { position: absolute; border-radius: 999px; corner-shape: round; background: hsl(var(--muted-foreground) / 0.65); transition: background-color 0.3s ease; }
+[data-arc-overlay-scrollbar-track="y"] > [data-arc-overlay-scrollbar-thumb] { right: 2px; width: 4px; }
+[data-arc-overlay-scrollbar-track="x"] > [data-arc-overlay-scrollbar-thumb] { bottom: 2px; height: 4px; }
+[data-arc-overlay-scrollbar-track]:hover > [data-arc-overlay-scrollbar-thumb] { background: hsl(var(--muted-foreground) / 0.8); }
+[data-arc-overlay-scrollbar-track][data-dragging="1"] > [data-arc-overlay-scrollbar-thumb] { background: hsl(var(--muted-foreground)); }
+@media print { [data-arc-overlay-scrollbar-track] { display: none !important; } }
 button { font: inherit; color: inherit; border: 0; background: none; padding: 0; cursor: pointer; }
 :focus-visible { outline: 2px solid hsl(var(--focus-ring)); outline-offset: 2px; }
 h1, h2, h3, p { margin: 0; }
@@ -29,7 +47,7 @@ ul, ol { margin: 0; padding: 0; list-style: none; }
    arc's name, its live line and the chooser are one quiet line at the end of their row, on a line of their own under
    the tabs when the row is narrow. The row's rule runs under both. */
 .c-head { display: flex; flex-wrap: wrap; align-items: center; padding-top: 8px; box-shadow: inset 0 -1px 0 hsl(var(--divider)); }
-.c-head .tabs { flex: 1 1 auto; min-width: 0; }
+.c-head .tabs-frame { flex: 1 1 auto; }
 .c-top { flex: 0 1 auto; display: flex; align-items: center; flex-wrap: wrap; gap: 4px 12px; min-height: 42px; margin-left: auto; padding-left: 16px; }
 .c-top h1 { font-size: 13px; line-height: 18px; font-weight: 500; min-width: 0; overflow-wrap: anywhere; }
 @media (max-width: 639px) {
@@ -42,7 +60,10 @@ ul, ol { margin: 0; padding: 0; list-style: none; }
 .pick { display: inline-flex; align-items: center; gap: 8px; min-width: 0; max-width: 100%; font-size: 12px; color: hsl(var(--muted-foreground)); }
 .pick select { height: 32px; min-width: 0; max-width: 280px; padding: 0 12px; border: 0; border-radius: 999px; corner-shape: round; font: inherit; font-size: 13px; color: hsl(var(--foreground)); background: hsl(var(--card)); box-shadow: var(--shadow-surface); text-overflow: ellipsis; }
 .notice { flex-basis: 100%; padding: 6px 0; font-size: 13px; color: hsl(var(--tone-warning-fg)); }
-/* The row of the arc's pages (tabs.js): one tab per page that is built, the chosen one underlined. */
+/* The row of the arc's pages (tabs.js): one tab per page that is built, the chosen one underlined. The frame around a row
+   takes its scroll bar, and no room while the row is hidden. */
+.tabs-frame { position: relative; min-width: 0; }
+.tabs-frame:has(> .tabs[hidden]) { display: none; }
 .tabs { display: flex; gap: 2px; overflow-x: auto; scrollbar-width: none; }
 .tabs::-webkit-scrollbar { display: none; }
 .tabs [role="tab"] { position: relative; flex: none; display: inline-flex; align-items: center; gap: 6px; height: 42px; padding: 0 12px; font-size: 13px; color: hsl(var(--muted-foreground)); white-space: nowrap; transition: color 0.12s var(--ease); }

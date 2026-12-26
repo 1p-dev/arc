@@ -167,6 +167,32 @@ function resolveBindingConversationFromCommand(params: {
   return null;
 }
 
+export function isOwnerOnlyPluginCommandInvocation(params: {
+  pluginId: string;
+  commandName: string;
+  args?: string;
+}): boolean {
+  const normalizedPluginId = params.pluginId.trim().toLowerCase();
+  const normalizedCommandName = params.commandName.trim().toLowerCase();
+  if (
+    normalizedPluginId === "device-pair" ||
+    normalizedPluginId === "phone-control" ||
+    normalizedCommandName === "pair" ||
+    normalizedCommandName === "phone"
+  ) {
+    return true;
+  }
+  if (
+    normalizedPluginId === "talk-voice" ||
+    normalizedCommandName === "voice" ||
+    normalizedCommandName === "talkvoice"
+  ) {
+    const action = (params.args?.trim().split(/\s+/)[0] ?? "").toLowerCase();
+    return Boolean(action) && action !== "status" && action !== "list" && action !== "help";
+  }
+  return false;
+}
+
 /**
  * Execute a plugin command handler.
  *
@@ -196,13 +222,11 @@ export async function executePluginCommand(params: {
     logVerbose(`Plugin command /${command.name} blocked: unauthorized sender ${redactIdentifier(senderId)}`);
     return { text: "⚠️ This command requires authorization." };
   }
-  const normalizedPluginId = command.pluginId.trim().toLowerCase();
-  const normalizedCommandName = command.name.trim().toLowerCase();
-  const isOwnerOnlyPluginCommand =
-    normalizedPluginId === "device-pair" ||
-    normalizedPluginId === "phone-control" ||
-    normalizedCommandName === "pair" ||
-    normalizedCommandName === "phone";
+  const isOwnerOnlyPluginCommand = isOwnerOnlyPluginCommandInvocation({
+    pluginId: command.pluginId,
+    commandName: command.name,
+    args,
+  });
   if (requireAuth && isOwnerOnlyPluginCommand && !isInternalMessageChannel(channel)) {
     const auth = resolveCommandAuthorization({
       ctx: {
@@ -224,7 +248,7 @@ export async function executePluginCommand(params: {
         rawConversation.includes("@g.us") ||
         /(^|:)(channel|group|thread|topic|room|space|spaces):/.test(rawConversation) ||
         (normalizedChannel === "telegram" && rawConversation.startsWith("telegram:-"));
-      if (isGroupContext && normalizedChannel !== "discord") {
+      if (isGroupContext) {
         return {};
       }
       return { text: buildChannelOwnerRefusalText(`/${command.name}`, channel) };

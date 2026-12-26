@@ -25,7 +25,7 @@ export const CliMirrorInput = {
     command: {
       type: "string",
       description:
-        "Exact shell command to run under the current agent's isolated runtime identity. Output is mirrored live. Vault-native children receive a clean environment; legacy installations retain their compatibility environment until conversion.",
+        "Exact shell command to run as the gateway user. Output is mirrored live. Vault-native children receive a clean environment; legacy installations retain their compatibility environment until conversion.",
     },
     tailFile: {
       type: "string",
@@ -1708,7 +1708,8 @@ export const LogsQueryInput = {
     },
     component: {
       type: "string",
-      description: "Filter by component tag emitted by the plugin (e.g. 'orch', 'health-check', 'coordinator').",
+      description:
+        "Filter by component: a line's bracketed tag (e.g. 'orch', 'health-check'), its subsystem (e.g. 'compaction/idle'), or a whole part of the subsystem's path (e.g. 'compaction').",
     },
     evt: {
       type: "string",

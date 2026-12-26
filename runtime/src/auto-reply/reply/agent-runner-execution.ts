@@ -1,9 +1,17 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import { resolveSendableOutboundReplyParts } from "player-one/plugin-sdk/reply-payload";
+import { resolveSessionAgentIds } from "../../agents/agent-scope.js";
 import { resolveBootstrapWarningSignaturesSeen } from "../../agents/bootstrap-budget.js";
+import { cliRunWasRefused } from "../../agents/cli-owner-runs.js";
+import {
+  cliRunMayStartForTurn,
+  cliRunRefusalForTurn,
+  OUTSIDE_TURN_NO_ANSWER_MESSAGE,
+  tellOwnerTurnGotNoAnswer,
+} from "../../agents/cli-owner-turn.js";
 import { runCliAgent } from "../../agents/cli-runner.js";
-import { getCliSessionId } from "../../agents/cli-session.js";
+import { cliSessionIsMarked, getCliSessionId } from "../../agents/cli-session.js";
 import { buildAgentTurnPromptWithTimeContext } from "../../agents/current-time.js";
 import {
   createModelFallbackCompactionController,
@@ -22,8 +30,8 @@ import {
   runWithModelFallback,
 } from "../../agents/model-fallback.js";
 import { isCliProvider } from "../../agents/model-selection.js";
+import { failureHadCliTurnRefusal } from "../../agents/outside-turn-text.js";
 import {
-  BILLING_ERROR_USER_MESSAGE,
   didAgentRunAnswerSuccessfully,
   isCompactionFailureError,
   isContextOverflowError,
@@ -41,7 +49,10 @@ import {
 import { runEmbeddedPiAgent } from "../../agents/pi-embedded.js";
 import { operatorTimeZoneForTurn } from "../../agents/prompt/operator-section.js";
 import { resolveLiveSessionPoolId, sameActivePoolId } from "../../agents/routing/live-session-pool.js";
-import { readTurnUseContextOfRun } from "../../agents/turn-use-context-of-run.js";
+import { payingPoolIdOf } from "../../agents/routing/session-pool-rule.js";
+import { sessionSandboxedOrUnknown } from "../../agents/sandbox/runtime-status.js";
+import { isSharedChatKey } from "../../agents/tools/policy/inside-session.js";
+import { readTurnUseContextOfRun, runAnswersOwnersMessage } from "../../agents/turn-use-context-of-run.js";
 import { CONTEXT_RECOVERY_PRESERVED_NOTICE } from "../../canon/displacement.js";
 import {
   deleteSessionStoreEntries,
@@ -67,6 +78,8 @@ import {
   resolveRunAttemptThinkLevel,
 } from "./agent-runner-utils.js";
 import { type BlockReplyPipeline } from "./block-reply-pipeline.js";
+import { cliRunTurnOfReply, replyIsInSharedChat } from "./cli-run-turn.js";
+import { CONTACT_FAILURE_TEXT, failureReplyText, recordContactFailure, withContactReplies } from "./failure-reply.js";
 import type { FollowupRun } from "./queue.js";
 import { createBlockReplyDeliveryHandler } from "./reply-delivery.js";
 import { createReplyMediaPathNormalizer } from "./reply-media-paths.runtime.js";
@@ -97,6 +110,8 @@ export type AgentRunLoopResult =
       autoCompactionCount: number;
       /** Payload keys sent directly (not via pipeline) during tool flush. */
       directlySentBlockKeys?: Set<string>;
+      /** An outside contact reads the reply. */
+      contact: boolean;
     }
   | { kind: "final"; payload: ReplyPayload };
 
@@ -161,6 +176,24 @@ async function runAgentTurnWithFallbackUnchecked(
   const directlySentBlockKeys = new Set<string>();
 
   const runId = params.opts?.runId ?? crypto.randomUUID();
+  // The turn as a command-line run is given it, and whether it is the owner's own by that run's check: anyone else
+  // reads no model, account or setup in a failure (`OUTSIDE_TURN_NO_ANSWER_MESSAGE`). The chat and the agent are the
+  // run's own where the caller names no chat, and the agent is resolved as the program's runner resolves it.
+  const cliSessionKey = params.sessionKey ?? params.followupRun.run.sessionKey;
+  const cliAgentId = resolveSessionAgentIds({
+    sessionKey: cliSessionKey,
+    config: params.followupRun.run.config,
+    agentId: params.followupRun.run.agentId,
+  }).sessionAgentId;
+  const cliTurn = () =>
+    cliRunTurnOfReply({ run: params.followupRun.run, sessionCtx: params.sessionCtx, isSentry: params.isSentry });
+  const cliCheck = () => ({
+    turn: cliTurn(),
+    sessionKey: cliSessionKey,
+    runId,
+    agentId: cliAgentId,
+    cfg: params.followupRun.run.config,
+  });
   const normalizeReplyMediaPaths = createReplyMediaPathNormalizer({
     cfg: params.followupRun.run.config,
     sessionKey: params.sessionKey,
@@ -219,6 +252,9 @@ async function runAgentTurnWithFallbackUnchecked(
         ...embeddedContext,
         ...senderContext,
         ...runBaseParams,
+        ...(params.followupRun.run.resolvedPool?.storeUnavailableFenced
+          ? { poolId: payingPoolIdOf(params.followupRun.run.resolvedPool) }
+          : {}),
         ...(liveRunPoolId !== params.followupRun.run.poolId
           ? {
               poolId: liveRunPoolId,
@@ -228,15 +264,18 @@ async function runAgentTurnWithFallbackUnchecked(
         ...(candidate.allowedProfileIds !== undefined
           ? {
               allowedProfileIds: candidate.allowedProfileIds,
+              ...(candidate.routeAccount ? { routeAccount: candidate.routeAccount } : {}),
               ...(runBaseParams.authProfileId && !candidate.allowedProfileIds.includes(runBaseParams.authProfileId)
                 ? { authProfileId: undefined }
                 : {}),
             }
           : {}),
+        ...(candidate.operatorPickedModel ? { operatorPickedModel: true } : {}),
         groupId: resolveGroupSessionKey(params.sessionCtx)?.id,
         groupChannel: params.sessionCtx.GroupChannel?.trim() ?? params.sessionCtx.GroupSubject?.trim(),
         groupSpace: params.sessionCtx.GroupSpace?.trim() ?? undefined,
         sessionFile: params.followupRun.run.sessionFile,
+        ...(candidate.pickedAccountId ? { pickedAccountId: candidate.pickedAccountId } : {}),
         currentTokenCount: candidate.persistedInputTokens,
         workspaceDir: params.followupRun.run.workspaceDir,
         tokenBudget: candidate.contextWindowTokens,
@@ -284,6 +323,17 @@ async function runAgentTurnWithFallbackUnchecked(
     release: releaseTerminalFailure,
     cancel: () => terminalError.cancel(),
   });
+
+  // Until the turn says otherwise, a channel's failure is read by an outside contact.
+  let contact = !shouldSurfaceToControlUi;
+  const mayCommand = params.followupRun.run.senderMayCommand;
+  // A chat too long for its model. `/compact` repairs it, so whoever may run that reads so.
+  const overflowText = () => (contact && !mayCommand ? CONTACT_FAILURE_TEXT : CONTEXT_RECOVERY_PRESERVED_TEXT);
+  const tellOwner = (error: unknown, message: string): void => {
+    if (contact) {
+      recordContactFailure({ sessionKey: params.sessionKey, runId, error, message });
+    }
+  };
 
   while (true) {
     try {
@@ -367,16 +417,40 @@ async function runAgentTurnWithFallbackUnchecked(
         model: params.followupRun.run.model,
         runId,
       });
-      const turnContext = readTurnUseContextOfRun({
+      const originFacts = {
         ...turnFacts.embeddedContext,
         ...turnFacts.senderContext,
         ...turnFacts.runBaseParams,
         trigger: params.isSentry ? "heartbeat" : "user",
+      };
+      const turnContext = readTurnUseContextOfRun({
+        ...originFacts,
+        // A turn on an account that needs no sign-in goes on while the pools can't be read; its side calls (the voice
+        // that speaks the reply among them) must not pay from the Default Pool that stands in.
+        ...(params.followupRun.run.resolvedPool?.storeUnavailableFenced
+          ? { poolId: payingPoolIdOf(params.followupRun.run.resolvedPool) }
+          : {}),
       });
       // The dispatch speaks the reply after the run returns, by this same turn (T-1207).
       params.opts?.onTurnUseContext?.(turnContext);
+      contact = !shouldSurfaceToControlUi && turnContext.outside;
+      const walk = resolveModelFallbackOptions(params.followupRun.run, {
+        // A chosen first model that runs as a program here, refused for this turn: the owner's list is tried from
+        // its start (`withRoutePrimaryAhead`). Read only then; every other turn walks as before.
+        primaryRefusedForTurn:
+          isCliProvider(params.followupRun.run.provider, params.followupRun.run.config) &&
+          !cliRunMayStartForTurn(cliCheck()),
+      });
       const fallbackResult = await runWithModelFallback({
-        ...resolveModelFallbackOptions(params.followupRun.run),
+        ...walk,
+        // A sandboxed session's walk names resting accounts by their stand-ins; a check that cannot tell reads as sandboxed.
+        ...(sessionSandboxedOrUnknown({
+          cfg: params.followupRun.run.config,
+          sessionKey: params.followupRun.run.sessionKey?.trim() || params.sessionKey,
+          sessionId: params.followupRun.run.sessionId,
+        })
+          ? { sandboxed: true }
+          : {}),
         resolvePoolId: () => {
           const refreshed = resolveLiveSessionPoolId({
             storePath: params.storePath,
@@ -391,7 +465,11 @@ async function runAgentTurnWithFallbackUnchecked(
           return refreshed;
         },
         turnContext,
+        ownMessage: runAnswersOwnersMessage(originFacts),
         runId,
+        // The whole walk is run once more after a passing HTTP error, and its first round may have done work.
+        turnAlreadyRan: () => didRetryTransientHttpError || turnPersisted,
+        ...(params.followupRun.run.agentId ? { agentId: params.followupRun.run.agentId } : {}),
         includeFallbackTransition: true,
         // The image travels with the persisted user turn, so a continuation
         // resends it to whichever candidate answers (old tracker #242).
@@ -427,13 +505,25 @@ async function runAgentTurnWithFallbackUnchecked(
 
           if (isCliProvider(provider, params.followupRun.run.config)) {
             const startedAt = Date.now();
+            const activeEntry = params.getActiveSessionEntry();
+            const groupTurnForCli =
+              Boolean(cliSessionKey && isSharedChatKey(cliSessionKey)) ||
+              replyIsInSharedChat(params.sessionCtx) ||
+              activeEntry?.chatType === "group" ||
+              activeEntry?.chatType === "channel" ||
+              activeEntry?.origin?.chatType === "group" ||
+              activeEntry?.origin?.chatType === "channel";
             const timedPrompt = buildAgentTurnPromptWithTimeContext({
               // A CLI backend takes one prompt and writes no typed entries, so
               // the message's own entries join the request context there.
-              requestSystemContext: joinRequestContextForCli(
-                params.followupRun.inboundSystemContext,
-                params.followupRun.inboundSystemEntries,
-              ),
+              // In a group, the program gets the owner's words alone: none of the context others can write (the
+              // group's title, its members' names, labels), only the group's own instructions the owner configured.
+              requestSystemContext: groupTurnForCli
+                ? undefined
+                : joinRequestContextForCli(
+                    params.followupRun.inboundSystemContext,
+                    params.followupRun.inboundSystemEntries,
+                  ),
               prompt: attemptPrompt,
               requestTimestampMs: params.followupRun.enqueuedAt,
               replyTimestampMs: startedAt,
@@ -457,8 +547,9 @@ async function runAgentTurnWithFallbackUnchecked(
               try {
                 const result = await runCliAgent({
                   sessionId: params.followupRun.run.sessionId,
-                  sessionKey: params.sessionKey,
-                  agentId: params.followupRun.run.agentId,
+                  sessionKey: cliSessionKey,
+                  turn: cliTurn(),
+                  agentId: cliAgentId,
                   trigger: params.isSentry ? "heartbeat" : "user",
                   sessionFile: params.followupRun.run.sessionFile,
                   workspaceDir: params.followupRun.run.workspaceDir,
@@ -473,9 +564,12 @@ async function runAgentTurnWithFallbackUnchecked(
                   timeoutMs: params.followupRun.run.timeoutMs,
                   abortSignal: combineModelFallbackAbortSignals(params.opts?.abortSignal, runOptions?.signal),
                   runId,
-                  extraSystemPrompt: params.followupRun.run.extraSystemPrompt,
+                  extraSystemPrompt: groupTurnForCli
+                    ? params.sessionCtx.GroupSystemPrompt?.trim() || undefined
+                    : params.followupRun.run.extraSystemPrompt,
                   ownerNumbers: params.followupRun.run.ownerNumbers,
                   cliSessionId,
+                  cliSessionMarked: cliSessionIsMarked(params.getActiveSessionEntry(), provider, cliSessionId),
                   bootstrapPromptWarningSignaturesSeen,
                   bootstrapPromptWarningSignature:
                     bootstrapPromptWarningSignaturesSeen[bootstrapPromptWarningSignaturesSeen.length - 1],
@@ -532,6 +626,8 @@ async function runAgentTurnWithFallbackUnchecked(
             runId,
             allowTransientCooldownProbe: runOptions?.allowTransientCooldownProbe,
             ...(runOptions?.onModelRefusal ? { onModelRefusal: runOptions.onModelRefusal } : {}),
+            ...(runOptions?.standIn ? { standIn: true as const } : {}),
+            ...(runOptions?.fallbackTransition ? { fallback: true as const } : {}),
             model,
           });
           const attemptPoolId = runOptions && "poolId" in runOptions ? runOptions.poolId : liveRunPoolId;
@@ -542,9 +638,15 @@ async function runAgentTurnWithFallbackUnchecked(
               const result = await runEmbeddedPiAgent({
                 ...embeddedContext,
                 isFallbackRetry,
+                ...(resumesPersistedWholeCycle && runOptions?.fallbackTransition === undefined
+                  ? { retriesOwnModel: true as const }
+                  : {}),
                 resumeFailedTurn,
                 // Inside the walk: an agent's own model switch moves this turn.
                 acceptsModelSwitch: true,
+                callerHasFallbacks: (walk.fallbacksOverride?.length ?? 0) > 0,
+                callerNamesRule: "ruleId" in walk && walk.ruleId !== undefined,
+                ...(runOptions?.hasNextCandidate ? { callerHasNextCandidate: true } : {}),
                 onTurnPersisted: () => {
                   turnPersisted = true;
                 },
@@ -561,13 +663,17 @@ async function runAgentTurnWithFallbackUnchecked(
                 ...(poolChangedOnSwitch
                   ? {
                       poolId: attemptPoolId,
+                      poolStoreUnavailableFenced: undefined,
                       authProfileId: undefined,
                       authProfileIdSource: undefined,
+                      chatFastMode: undefined,
                     }
                   : {}),
                 ...(runOptions?.allowedProfileIds !== undefined
                   ? {
                       allowedProfileIds: runOptions.allowedProfileIds,
+                      ...(runOptions.allowedInOrder ? { allowedInOrder: true } : {}),
+                      ...(runOptions.routeAccount ? { routeAccount: runOptions.routeAccount } : {}),
                       ...(runOptions.allowedProfileIds.length > 0 &&
                       (!runBaseParams.authProfileId ||
                         !runOptions.allowedProfileIds.includes(runBaseParams.authProfileId))
@@ -575,6 +681,7 @@ async function runAgentTurnWithFallbackUnchecked(
                         : {}),
                     }
                   : {}),
+                ...(runOptions?.pickedAccountId ? { pickedAccountId: runOptions.pickedAccountId } : {}),
                 ...(runOptions?.operatorPickedModel ? { operatorPickedModel: true } : {}),
                 // The effort an agent's mid-turn switch set, over the turn's own.
                 ...(runOptions?.thinkLevel ? { thinkLevel: runOptions.thinkLevel } : {}),
@@ -642,7 +749,11 @@ async function runAgentTurnWithFallbackUnchecked(
                     const name = typeof evt.data.name === "string" ? evt.data.name : undefined;
                     if (phase === "start" || phase === "update") {
                       await params.typingSignals.signalToolStart();
-                      await params.opts?.onToolStart?.({ name, phase });
+                      await params.opts?.onToolStart?.({
+                        name,
+                        phase,
+                        ...(evt.data.onlyReads === true ? { onlyReads: true } : {}),
+                      });
                     }
                   }
                   // Track auto-compaction and notify higher layers.
@@ -651,7 +762,7 @@ async function runAgentTurnWithFallbackUnchecked(
                     if (phase === "start") {
                       if (params.opts?.onCompactionStart) {
                         await params.opts.onCompactionStart();
-                      } else if (params.opts?.onBlockReply) {
+                      } else if (!contact && params.opts?.onBlockReply) {
                         // Send directly via opts.onBlockReply (bypassing the
                         // pipeline) so the notice does not cause final payloads
                         // to be discarded on non-streaming model paths.
@@ -688,41 +799,42 @@ async function runAgentTurnWithFallbackUnchecked(
                         await blockReplyPipeline.flush({ force: true });
                       }
                     : undefined,
-                shouldEmitToolResult: params.shouldEmitToolResult,
-                shouldEmitToolOutput: params.shouldEmitToolOutput,
+                shouldEmitToolResult: contact ? () => false : params.shouldEmitToolResult,
+                shouldEmitToolOutput: contact ? () => false : params.shouldEmitToolOutput,
                 bootstrapPromptWarningSignaturesSeen,
                 bootstrapPromptWarningSignature:
                   bootstrapPromptWarningSignaturesSeen[bootstrapPromptWarningSignaturesSeen.length - 1],
-                onToolResult: onToolResult
-                  ? (() => {
-                      // Serialize tool result delivery to preserve message ordering.
-                      // Without this, concurrent tool callbacks race through typing signals
-                      // and message sends, causing out-of-order delivery to the user.
-                      let toolResultChain: Promise<void> = Promise.resolve();
-                      return (payload: ReplyPayload) => {
-                        toolResultChain = toolResultChain
-                          .then(async () => {
-                            const { text, skip } = normalizeStreamingText(payload);
-                            if (skip) {
-                              return;
-                            }
-                            await params.typingSignals.signalTextDelta(text);
-                            await onToolResult({
-                              ...payload,
-                              text,
+                onToolResult:
+                  !contact && onToolResult
+                    ? (() => {
+                        // Serialize tool result delivery to preserve message ordering.
+                        // Without this, concurrent tool callbacks race through typing signals
+                        // and message sends, causing out-of-order delivery to the user.
+                        let toolResultChain: Promise<void> = Promise.resolve();
+                        return (payload: ReplyPayload) => {
+                          toolResultChain = toolResultChain
+                            .then(async () => {
+                              const { text, skip } = normalizeStreamingText(payload);
+                              if (skip) {
+                                return;
+                              }
+                              await params.typingSignals.signalTextDelta(text);
+                              await onToolResult({
+                                ...payload,
+                                text,
+                              });
+                            })
+                            .catch((err) => {
+                              // Keep chain healthy after an error so later tool results still deliver.
+                              logVerbose(`tool result delivery failed: ${String(err)}`);
                             });
-                          })
-                          .catch((err) => {
-                            // Keep chain healthy after an error so later tool results still deliver.
-                            logVerbose(`tool result delivery failed: ${String(err)}`);
+                          const task = toolResultChain.finally(() => {
+                            params.pendingToolTasks.delete(task);
                           });
-                        const task = toolResultChain.finally(() => {
-                          params.pendingToolTasks.delete(task);
-                        });
-                        params.pendingToolTasks.add(task);
-                      };
-                    })()
-                  : undefined,
+                          params.pendingToolTasks.add(task);
+                        };
+                      })()
+                    : undefined,
               });
               bootstrapPromptWarningSignaturesSeen = resolveBootstrapWarningSignaturesSeen(
                 result.meta?.systemPromptReport,
@@ -760,10 +872,11 @@ async function runAgentTurnWithFallbackUnchecked(
       const embeddedError = runResult.meta?.error;
       if (embeddedError && isContextOverflowError(embeddedError.message)) {
         releaseTerminalFailure(embeddedError.message);
+        tellOwner(embeddedError, embeddedError.message);
         return {
           kind: "final",
           payload: {
-            text: CONTEXT_RECOVERY_PRESERVED_TEXT,
+            text: overflowText(),
           },
         };
       }
@@ -771,10 +884,13 @@ async function runAgentTurnWithFallbackUnchecked(
         const didReset = await params.resetSessionAfterRoleOrderingConflict(embeddedError.message);
         if (didReset) {
           releaseTerminalFailure(embeddedError.message);
+          tellOwner(embeddedError, embeddedError.message);
           return {
             kind: "final",
             payload: {
-              text: "⚠️ Message ordering conflict. I've reset the conversation - please try again.",
+              text: contact
+                ? CONTACT_FAILURE_TEXT
+                : "⚠️ Message ordering conflict. I've reset the conversation - please try again.",
             },
           };
         }
@@ -797,10 +913,11 @@ async function runAgentTurnWithFallbackUnchecked(
 
       if (isCompactionFailure || isContextOverflow) {
         releaseTerminalFailure(err);
+        tellOwner(err, message);
         return {
           kind: "final",
           payload: {
-            text: CONTEXT_RECOVERY_PRESERVED_TEXT,
+            text: overflowText(),
           },
         };
       }
@@ -808,10 +925,13 @@ async function runAgentTurnWithFallbackUnchecked(
         const didReset = await params.resetSessionAfterRoleOrderingConflict(message);
         if (didReset) {
           releaseTerminalFailure(err);
+          tellOwner(err, message);
           return {
             kind: "final",
             payload: {
-              text: "⚠️ Message ordering conflict. I've reset the conversation - please try again.",
+              text: contact
+                ? CONTACT_FAILURE_TEXT
+                : "⚠️ Message ordering conflict. I've reset the conversation - please try again.",
             },
           };
         }
@@ -856,10 +976,13 @@ async function runAgentTurnWithFallbackUnchecked(
         }
 
         releaseTerminalFailure(err);
+        tellOwner(err, message);
         return {
           kind: "final",
           payload: {
-            text: "⚠️ Session history was corrupted. I've reset the conversation - please try again!",
+            text: contact
+              ? CONTACT_FAILURE_TEXT
+              : "⚠️ Session history was corrupted. I've reset the conversation - please try again!",
           },
         };
       }
@@ -887,16 +1010,29 @@ async function runAgentTurnWithFallbackUnchecked(
 
       defaultRuntime.error(`Embedded agent failed before reply: ${message}`);
       const safeMessage = isTransientHttp ? sanitizeUserFacingText(message, { errorContext: true }) : message;
-      const trimmedMessage = safeMessage.replace(/\.\s*$/, "");
-      const fallbackText = isModelFallbackFailureError(err)
-        ? formatTerminalModelFailureForUser(err)
-        : isBilling
-          ? BILLING_ERROR_USER_MESSAGE
-          : isRoleOrderingError
-            ? "⚠️ Message ordering conflict - please try again. If this persists, start a new chat."
-            : `⚠️ Agent failed before reply: ${trimmedMessage}.\nLogs: 1p logs --follow`;
+      const fallbackText =
+        isRoleOrderingError && !isBilling && !contact && !isModelFallbackFailureError(err)
+          ? "⚠️ Message ordering conflict - please try again. If this persists, start a new chat."
+          : failureReplyText(err, safeMessage, contact, mayCommand);
 
       releaseTerminalFailure(err);
+      tellOwner(err, message);
+      // A model that runs as a program here was refused for this turn (`agents/cli-owner-turn.ts`): the chat reads one
+      // neutral sentence, and the owner, when the turn was his own, the reason where only he reads it. Any other
+      // failure reads as before.
+      if (cliRunWasRefused(runId) || failureHadCliTurnRefusal(err)) {
+        const turnRefusal = cliRunRefusalForTurn(cliCheck());
+        if (turnRefusal !== undefined && turnRefusal !== "not-owners") {
+          tellOwnerTurnGotNoAnswer({
+            reason: fallbackText,
+            refusal: turnRefusal,
+            agentId: cliAgentId,
+            sessionKey: cliSessionKey,
+            heartbeat: params.isSentry,
+          });
+        }
+        return { kind: "final", payload: { text: OUTSIDE_TURN_NO_ANSWER_MESSAGE } };
+      }
       return {
         kind: "final",
         payload: {
@@ -906,12 +1042,38 @@ async function runAgentTurnWithFallbackUnchecked(
     }
   }
 
-  if (!didAgentRunAnswerSuccessfully(runResult)) {
-    releaseTerminalFailure(
-      runResult.meta.error?.message ??
-        runResult.payloads?.find((payload) => payload.isError)?.text ??
-        "LLM request failed.",
-    );
+  const answered = didAgentRunAnswerSuccessfully(runResult);
+  if (!answered) {
+    const reason =
+      runResult.meta.error?.message?.trim() ||
+      runResult.payloads?.find((payload) => payload.isError && payload.text?.trim())?.text?.trim();
+    const failureText = reason || "LLM request failed.";
+    releaseTerminalFailure(failureText);
+    if (contact && (reason || runResult.payloads?.some((payload) => payload.isError))) {
+      tellOwner(runResult.meta.error, failureText);
+    }
+    // A model that runs as a program here was refused for this turn, and the model that took over failed with its
+    // error as the reply: the chat reads the one neutral sentence instead, and the owner, when the turn was his own,
+    // the reason where only he reads it.
+    if (cliRunWasRefused(runId)) {
+      const turnRefusal = cliRunRefusalForTurn(cliCheck());
+      if (turnRefusal !== undefined && turnRefusal !== "not-owners") {
+        tellOwnerTurnGotNoAnswer({
+          reason: failureText,
+          refusal: turnRefusal,
+          agentId: cliAgentId,
+          sessionKey: cliSessionKey,
+          heartbeat: params.isSentry,
+        });
+      }
+      return { kind: "final", payload: { text: OUTSIDE_TURN_NO_ANSWER_MESSAGE } };
+    }
+    if (contact) {
+      const text = reason ? failureReplyText(runResult.meta.error, reason, contact, mayCommand) : CONTACT_FAILURE_TEXT;
+      runResult = withContactReplies(runResult, answered, text);
+    }
+  } else if (contact) {
+    runResult = withContactReplies(runResult, answered);
   }
 
   return {
@@ -924,6 +1086,7 @@ async function runAgentTurnWithFallbackUnchecked(
     didLogSentryStrip,
     autoCompactionCount,
     directlySentBlockKeys: directlySentBlockKeys.size > 0 ? directlySentBlockKeys : undefined,
+    contact,
   };
 }
 

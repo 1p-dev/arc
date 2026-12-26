@@ -5,7 +5,7 @@
  * The operator is **Player One** until they give a name: the person at the
  * controls is player one (once also the product's name, which is Arc now). The main agent is
  * **Ready** until the operator names it, which is the first thing onboarding
- * asks (`ONBOARDING_OPENING_LINE` in `platform/onboarding-kickoff.ts`).
+ * asks (the `first-run-greeting` skill).
  *
  * DEFAULTS, NEVER MIGRATIONS. Both apply only where no name is set: a fresh
  * install's seed config and built-in profile, an operator card that still
@@ -14,8 +14,7 @@
  *
  * The copies that cannot import this module are pinned by
  * `default-names.test.ts`: the seed config (`deploy/1p.json`), the main
- * agent's built-in profile and the first-run playbook
- * (`deploy/templates/BOOTSTRAP.md`).
+ * agent's built-in profile and the `first-run-setup` skill.
  */
 
 import { DEFAULT_AGENT_ID } from "../routing/session-key.js";

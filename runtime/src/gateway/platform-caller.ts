@@ -43,10 +43,15 @@ import type {
   PlatformCallerRefusalCode,
   PlatformCallerTier,
 } from "../plugins/host-apps-bridge.js";
-import { buildAgentMainSessionKey, normalizeMainKey, parseAgentSessionKey } from "../routing/session-key.js";
+import { buildAgentMainSessionKey, normalizeMainKey } from "../routing/session-key.js";
 import { wrapExternalContent } from "../security/external-content.js";
 import type { InputProvenance } from "../sessions/input-provenance.js";
-import { type HttpApiSourceChannel, sanitizeHttpApiAppName } from "../sessions/remote-author.js";
+import {
+  type HttpApiSourceChannel,
+  PLATFORM_CALLER_SOURCE_CHANNEL,
+  sanitizeHttpApiAppName,
+} from "../sessions/remote-author.js";
+import { isSoftwareSessionKey } from "../sessions/session-key-utils.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import { sendJson } from "./http-common.js";
 import { READ_SCOPE, WRITE_SCOPE, resolveRequiredOperatorScopeForMethod, type OperatorScope } from "./method-scopes.js";
@@ -66,7 +71,7 @@ export const PLATFORM_TOKEN_INVALID_REASON = "platform-token-invalid" as const;
 export const PLATFORM_TOKEN_INVALID_MESSAGE = "This platform token isn't valid for this installation.";
 export const DEFAULT_UNAVAILABLE_RETRY_AFTER_MS = 5_000;
 /** Source channel stamped on WS turns and queued rows initiated by a software platform caller. */
-export const PLATFORM_CALLER_SOURCE_CHANNEL = "platform-caller" as const;
+export { PLATFORM_CALLER_SOURCE_CHANNEL };
 /**
  * Uniform refusal message for every software session-read denial — identical whether the session
  * is missing, outside `agent:<id>:software:*`, operator-owned, or started by another software actor,
@@ -287,8 +292,8 @@ export const PLATFORM_CALLER_READ_METHOD_POLICY: Readonly<Record<string, Platfor
   "endpoints.list": KEEP_READ,
   "fold_sources.list": KEEP_READ,
   "gateway.identity.get": KEEP_READ,
+  // Sign-in details (`nodeId`, `home`, `storeId`, `displayName`) are redacted for software callers in `harnesses.ts`.
   "harnesses.quota.get": KEEP_READ,
-  "harnesses.quota.refresh": KEEP_READ,
   health: KEEP_READ,
   "instance.overview": KEEP_READ,
   "instructions.limits": KEEP_READ,
@@ -305,7 +310,7 @@ export const PLATFORM_CALLER_READ_METHOD_POLICY: Readonly<Record<string, Platfor
   "node.list": KEEP_READ,
   "notifications.channels.list": KEEP_READ,
   "platform.upgrade.status": KEEP_READ,
-  // `harnessSignInRefs`, `harnessSignIns`, and raw read errors are redacted for software callers in `pools.ts`.
+  // `harnessSignInRefs`, `harnessSignIns`, `legacySignInReview`, and raw read errors are redacted for software callers in `pools.ts`.
   "pools.list": KEEP_READ,
   "project.get": KEEP_READ,
   "project.list": KEEP_READ,
@@ -414,6 +419,7 @@ export const PLATFORM_CALLER_READ_METHOD_POLICY: Readonly<Record<string, Platfor
   "harnesses.overview.get": REFUSE_READ,
   "harnesses.pool.effective": REFUSE_READ,
   "harnesses.pool.get": REFUSE_READ,
+  "harnesses.quota.refresh": REFUSE_READ,
   "harnesses.signIns.list": REFUSE_READ,
   "harnesses.signIns.refresh": REFUSE_READ,
   "inbox.read": REFUSE_READ,
@@ -425,6 +431,7 @@ export const PLATFORM_CALLER_READ_METHOD_POLICY: Readonly<Record<string, Platfor
   // Each machine's seats name other sessions' keys, chat titles, tasks and lock reasons, as locks.status does.
   "machines.get": REFUSE_READ,
   "machines.list": REFUSE_READ,
+  "project.chatProjects.get": REFUSE_READ,
   "project.links.list": REFUSE_READ,
   "project.members.list": REFUSE_READ,
   "project.membership.get": REFUSE_READ,
@@ -1159,15 +1166,7 @@ export function buildPlatformCallerSessionKey(agentId: string): string {
 
 /** True when a session key sits in the dedicated software namespace (`agent:<agentId>:software:<id>`). */
 export function isPlatformCallerSessionKeyNamespace(sessionKey: string | undefined): boolean {
-  if (typeof sessionKey !== "string") {
-    return false;
-  }
-  const parsed = parseAgentSessionKey(sessionKey.trim());
-  if (!parsed) {
-    return false;
-  }
-  const rest = parsed.rest.trim().toLowerCase();
-  return rest.startsWith("software:") && rest.length > "software:".length;
+  return isSoftwareSessionKey(sessionKey);
 }
 
 /** True when a raw or canonical session key targets an agent's main/global/sentry session. */

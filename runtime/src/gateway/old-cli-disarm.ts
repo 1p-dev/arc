@@ -23,7 +23,7 @@ export const OLD_CLI_DISARM_STUB_MARKER = "player-one-old-cli-disarm-stub";
 export const OLD_CLI_DISARM_STUB_TEXT = [
   "#!/usr/bin/env node",
   `// ${OLD_CLI_DISARM_STUB_MARKER}`,
-  `process.stderr.write("This is an older program; Player One replaced it. Use \`${CLI_COMMAND_NAME}\`.\\n");`,
+  `process.stderr.write("This is an older program; Arc replaced it. Use \`${CLI_COMMAND_NAME}\`.\\n");`,
   "process.exit(1);",
   "",
 ].join("\n");

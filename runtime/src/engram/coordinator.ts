@@ -1,10 +1,12 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
+import { withoutTurnUseScope } from "../agents/turn-use-scope.js";
 import {
   isMaintenanceJobPaused,
   registerMaintenanceJob,
   type MaintenanceRunContext,
 } from "../gateway/maintenance-scheduler.js";
+import { ownRunFailureReason } from "../gateway/run-failure-reason.js";
 import type { GatewayBroadcastFn } from "../gateway/server-broadcast.js";
 import { type BackoffPolicy, computeBackoff } from "../infra/backoff.js";
 import { runPeriodicTask } from "../infra/periodic-tasks.js";
@@ -215,6 +217,15 @@ type CapacityFlight = {
 
 // Monotonic, so a wall-clock step neither cuts a scan slice short nor stretches it.
 const monotonicNow = (): number => performance.now();
+
+/**
+ * Runs the coordinator's own work outside its caller's gateway request scope and turn-use scope. A nested turn keeps
+ * the outer turn's pool and its stricter flags, so a sleep launched inside a chat's turn would take the chat's pool for
+ * its side calls; launched outside, it enters its own turn alone.
+ */
+function withoutCallerScopes<T>(run: () => T): T {
+  return withoutPluginRuntimeGatewayRequestScope(() => withoutTurnUseScope(run));
+}
 
 /** One turn of the event loop: timers and I/O callbacks waiting behind the scan run first. */
 function yieldToEventLoop(): Promise<void> {
@@ -492,12 +503,12 @@ export class EngramCoordinator {
     }
 
     // Through the periodic seam, so a block while either tick is open names it.
-    // Detach interval creation from any caller's gateway request scope (T-1211).
-    this.tickTimer = withoutPluginRuntimeGatewayRequestScope(() =>
+    // Detach interval creation from any caller's scopes.
+    this.tickTimer = withoutCallerScopes(() =>
       this.setIntervalFn(() => runPeriodicTask(COORDINATOR_TICK_TASK, () => this.startTick()), COORDINATOR_TICK_MS),
     );
     this.tickTimer.unref?.();
-    this.healthTimer = withoutPluginRuntimeGatewayRequestScope(() =>
+    this.healthTimer = withoutCallerScopes(() =>
       this.setIntervalFn(() => runPeriodicTask(HEALTH_TICK_TASK, () => this.startHealthTick()), COORDINATOR_TICK_MS),
     );
     this.healthTimer.unref?.();
@@ -578,10 +589,11 @@ export class EngramCoordinator {
       return this.tickInFlight ?? undefined;
     }
     this.ticking = true;
-    // Detach coordinator kicks from any ambient gateway request scope (T-1211):
-    // a kick triggered during a node or client RPC must never carry that
-    // caller's role into Engram's own `agent` launch or continuation.
-    const tick = withoutPluginRuntimeGatewayRequestScope(() =>
+    // Detach coordinator kicks from the scopes of whatever kicked: a kick
+    // triggered during a node or client RPC, or inside a chat's turn, must never
+    // carry that caller's role, pool or turn into Engram's own `agent` launch or
+    // continuation.
+    const tick = withoutCallerScopes(() =>
       this.tick()
         .catch((error) => log.warn(`coordinator tick failed: ${asError(error)}`))
         .finally(() => {
@@ -737,7 +749,7 @@ export class EngramCoordinator {
       return this.healthTickInFlight ?? undefined;
     }
     this.healthTicking = true;
-    const tick = withoutPluginRuntimeGatewayRequestScope(() =>
+    const tick = withoutCallerScopes(() =>
       this.healthTick()
         .catch((error) => this.failClosedCoordinator(error, "Engram health supervisor failed and was stopped"))
         .catch((error) => log.warn(`coordinator health fail-safe failed: ${asError(error)}`))
@@ -1826,7 +1838,7 @@ export class EngramCoordinator {
     if (this.runWatchers.has(queueId)) {
       return;
     }
-    const watcher = withoutPluginRuntimeGatewayRequestScope(() =>
+    const watcher = withoutCallerScopes(() =>
       (async () => {
         let watchedAgentRunId = agentRunId;
         let completionNudged = false;
@@ -1915,7 +1927,8 @@ export class EngramCoordinator {
               return;
             }
             this.clearRunGuards(queueId);
-            const detail = result.error ? `: ${result.error}` : "";
+            const why = ownRunFailureReason(watchedAgentRunId, result.error);
+            const detail = why ? `: ${why}` : "";
             // The command itself errored (a provider transport failure, say):
             // classified so the operator reads a recoverable state and the
             // cooldown reschedules the run, not an ambiguous unverified end.
@@ -1923,7 +1936,7 @@ export class EngramCoordinator {
               active,
               `Engram session ended without verified completion${detail}`,
               "failed",
-              engramRunErroredFailure(active.slug, result.error),
+              engramRunErroredFailure(active.slug, why),
             );
             return;
           }

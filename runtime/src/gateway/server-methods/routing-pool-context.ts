@@ -86,7 +86,7 @@ type RoutePoolFacts = Pick<
   "poolId" | "poolName" | "poolSource" | "poolExists" | "poolStoreUnavailableFenced"
 >;
 
-type ProjectPoolFacts = Pick<Project, "id" | "name" | "allowedPools" | "defaultPoolId">;
+type ProjectPoolFacts = Pick<Project, "id" | "name" | "allowedPools" | "allowedPoolsUnreadable" | "defaultPoolId">;
 
 /** The pool fields of a chat's stored row. */
 type ChatPoolFields = Pick<SessionEntry, "poolId" | "poolAssignedBy" | "poolCoversChildren">;
@@ -144,7 +144,8 @@ function readProjectPolicy(
     log.warn(`evt=routing-test-project-unreadable project=${projectId} error=${String(err)}`);
     return null;
   }
-  if (!project) {
+  // A list that cannot be read is no policy either, so the page doesn't take it for a project with no pool settings.
+  if (!project || project.allowedPoolsUnreadable) {
     return null;
   }
   return {

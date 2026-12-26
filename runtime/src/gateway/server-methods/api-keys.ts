@@ -368,10 +368,7 @@ export const apiKeysHandlers: GatewayRequestHandlers = {
         respond(
           false,
           undefined,
-          errorShape(
-            ErrorCodes.INVALID_REQUEST,
-            `API key ${id} belongs to a Player One service and cannot be reissued`,
-          ),
+          errorShape(ErrorCodes.INVALID_REQUEST, `API key ${id} belongs to an Arc service and cannot be reissued`),
         );
         return;
       }

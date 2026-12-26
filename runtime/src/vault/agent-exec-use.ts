@@ -188,6 +188,14 @@ const PLAYER_ONE_VAULT_COMMAND_PATTERN =
 const VAULT_COMMAND_REF_PATTERN =
   /vault:\{([^{}\r\n]{1,200})\}|vault:([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/gu;
 
+/**
+ * The names the docs, skills and tool descriptions write where an item's id
+ * goes (`vault:{id}`, `vault:{item-id}`). No item has such an id, so text
+ * holding one names no item: a command that writes a guide about the Vault
+ * asks for nothing. The launcher still refuses one used as a real reference.
+ */
+const DOCUMENTED_ID_PLACEHOLDERS: ReadonlySet<string> = new Set(["id", "item-id"]);
+
 function isBareVaultRefContinuation(value: string | undefined): boolean {
   return value !== undefined && /[A-Za-z0-9_{}-]/u.test(value);
 }
@@ -220,7 +228,7 @@ export function findVaultReferenceTokens(input: string): VaultReferenceToken[] {
       continue;
     }
     const itemId = (match[1] ?? match[2])?.trim();
-    if (itemId && !itemId.includes("\u0000")) {
+    if (itemId && !itemId.includes("\u0000") && !DOCUMENTED_ID_PLACEHOLDERS.has(itemId)) {
       refs.push({ token: match[0], itemId });
     }
   }

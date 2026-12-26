@@ -2,9 +2,9 @@
  * Per-row and self-registered channel test delivery for `contacts.channels.test`
  * (notifications plan Step 2 / N-11).
  *
- * Security boundary: strictly gated to `isOperatorCaller(client)` (and refusing
- * API-key callers) so agents, tools, and untrusted apps cannot send test pings
- * to unverified addresses or third-party contacts.
+ * Security boundary: strictly gated to `isOwnerOperatorCaller(client)` (and refusing
+ * API-key callers) so agents, tools, write-only devices, and non-owner apps cannot
+ * send test notifications.
  */
 
 import {
@@ -29,7 +29,7 @@ import {
   type ContactChannelCardRow,
   type NotificationRecipientRole,
 } from "../../../notifications/index.js";
-import { isOperatorCaller } from "../../server-methods/agent-config-writer.js";
+import { isOwnerOperatorCaller } from "../../server-methods/agent-config-writer.js";
 import type { GatewayClient } from "../../server-methods/types.js";
 
 export type ContactChannelTestResponse = {
@@ -78,9 +78,9 @@ export async function runContactChannelTest(args: {
   readonly params: unknown;
   readonly client?: GatewayClient | null;
 }): Promise<ContactChannelTestOutcome> {
-  // Security boundary: only the operator's own session may send test pings
+  // Security boundary: only an owner operator connection may send test pings
   // (including to unverified operator rows and non-operator contact rows).
-  if (!isOperatorCaller(args.client) || Boolean(args.client?.internal?.apiKeyCaller)) {
+  if (!isOwnerOperatorCaller(args.client) || Boolean(args.client?.internal?.apiKeyCaller)) {
     return {
       kind: "rpc_error",
       error: "operator_only",

@@ -93,27 +93,36 @@ export function buildCliProxyWireBaseUrls(baseUrl: string): Partial<Record<Model
   };
 }
 
+/** Stream option: asked whether this request goes without an affinity key. A symbol, so it never reaches a wire. */
+export const ROUTER_AFFINITY_OFF = Symbol.for("player-one.routerAffinityOff");
+
 type AffinityStreamOptions = {
   promptCacheKey?: unknown;
   sessionId?: unknown;
+  [ROUTER_AFFINITY_OFF]?: () => boolean;
 };
 
 /**
- * Reads the stable prompt-cache / session-affinity key installed by core's
- * outermost `createAgentPromptCacheKeyWrapper` (per instance + agent + provider
- * + model), falling back to the per-chat `sessionId` for callers outside the
- * agent runner.
+ * The session-affinity key of a request: its chat's own `sessionId`, so a chat
+ * stays on one upstream account while an agent's chats still spread over the
+ * router's accounts. The agent-wide prompt cache key
+ * (`createAgentPromptCacheKeyWrapper`) would gather them all on one, so it is
+ * used only by a caller that names no session. None for a request the run
+ * leaves out (`router-affinity-scope.ts`).
  */
 export function resolveCliProxyAffinityKey(options: unknown): string | undefined {
   if (!options || typeof options !== "object") {
     return undefined;
   }
   const rec = options as AffinityStreamOptions;
+  if (rec[ROUTER_AFFINITY_OFF]?.()) {
+    return undefined;
+  }
   const raw =
-    typeof rec.promptCacheKey === "string"
-      ? rec.promptCacheKey
-      : typeof rec.sessionId === "string"
-        ? rec.sessionId
+    typeof rec.sessionId === "string" && rec.sessionId.trim()
+      ? rec.sessionId
+      : typeof rec.promptCacheKey === "string"
+        ? rec.promptCacheKey
         : "";
   return raw.trim() || undefined;
 }
@@ -225,8 +234,11 @@ function applyCliProxyResponsesToolStrictDefault(payload: Record<string, unknown
  * 1. Forces HTTP SSE (`transport: "sse"`) on `openai-responses` rows because
  *    CLIProxyAPI does not expose OpenAI Responses WebSockets.
  * 2. Runs outer `onPayload` hooks first (including core's non-direct OpenAI
- *    `responsesPromptCacheStrip`), then injects the session-affinity key so
- *    CLIProxyAPI pins turns to one upstream account instead of thrashing caches.
+ *    `responsesPromptCacheStrip`), waiting for an async one to settle, then
+ *    injects the session-affinity key into the payload it leaves, so
+ *    CLIProxyAPI pins a chat's turns to one upstream account instead of
+ *    thrashing caches. pi's agent session sets an async hook on every chat
+ *    turn, so that is the ordinary case.
  * 3. Ensures OpenAI Responses / Codex Responses function tools carry explicit
  *    `strict: false` rather than omitted/`null` (T-1212), while leaving
  *    non-OpenAI Responses models (such as Grok) untouched.
@@ -258,18 +270,22 @@ export function createCliProxyStreamWrapper(baseStreamFn: StreamFn): StreamFn {
               ) {
                 applyCliProxyResponsesToolStrictDefault(payload as Record<string, unknown>);
               }
+              const finish = (outerResult: unknown): unknown => {
+                const target = outerResult !== undefined ? outerResult : payload;
+                if (target && typeof target === "object" && !Array.isArray(target)) {
+                  const payloadObj = target as Record<string, unknown>;
+                  if (affinityKey) {
+                    applyCliProxySessionAffinity(payloadObj, effectiveModel.api, affinityKey);
+                  }
+                  if (shouldDefaultCliProxyResponsesStrictFalse(effectiveModel)) {
+                    applyCliProxyResponsesToolStrictDefault(payloadObj);
+                  }
+                }
+                return outerResult;
+              };
+              // A sync hook is answered in the same tick: some callers read the payload without awaiting.
               const outerResult = originalOnPayload?.(payload, currentModel);
-              const target = outerResult !== undefined ? outerResult : payload;
-              if (target && typeof target === "object" && !Array.isArray(target)) {
-                const payloadObj = target as Record<string, unknown>;
-                if (affinityKey) {
-                  applyCliProxySessionAffinity(payloadObj, effectiveModel.api, affinityKey);
-                }
-                if (shouldDefaultCliProxyResponsesStrictFalse(effectiveModel)) {
-                  applyCliProxyResponsesToolStrictDefault(payloadObj);
-                }
-              }
-              return outerResult;
+              return outerResult instanceof Promise ? outerResult.then(finish) : finish(outerResult);
             },
           }
         : {}),

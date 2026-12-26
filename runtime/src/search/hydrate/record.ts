@@ -7,12 +7,13 @@
  * reports what it has. It is kept per compaction boundary: the compactor drops
  * skill bodies and note spans from its summary, so a record written before a
  * compaction says nothing about the window after it. Two things end it: the
- * compaction's completed edge clears it as the compaction lands, mid-run
- * included (`forgetHydratedRecord` in record.runtime.ts), and a read whose
- * compaction count differs from the record's starts empty, for a compaction
- * that cleared nothing. The count moves only when the run ends, so a record
- * written after an in-run compaction reads as empty from the next run on: the
- * next search inlines its items once more, the safe direction.
+ * compaction's completed edge empties it as the compaction lands, mid-run
+ * included (`forgetHydratedRecord` in record.runtime.ts), and a read at a
+ * compaction count past the record's starts empty, for a compaction that
+ * emptied nothing. The row's count moves only when the run ends, so the emptied
+ * record is stamped with the count the row is about to reach
+ * (`clearedHydratedRecord`): what is loaded later in that run is still had once
+ * the run has ended.
  *
  * Tools are not here: `loadedTools` already says which are attached and they
  * survive a compaction through the next run's tool set.
@@ -70,6 +71,39 @@ export function emptyHydratedRecord(compactionCount: number): SessionHydratedRec
 }
 
 /**
+ * Whether the record describes the window at this compaction count. One stamped
+ * ahead of the row was emptied by a compaction the row has not counted yet.
+ */
+export function isCurrentHydratedRecord(
+  record: SessionHydratedRecord | undefined,
+  compactionCount: number,
+): record is SessionHydratedRecord {
+  return record !== undefined && record.compactionCount >= compactionCount;
+}
+
+/**
+ * The record a landing compaction leaves: empty, at the count the row reaches
+ * when it counts this compaction. The same record comes back when it is already
+ * that, so an edge recorded twice for one compaction moves it once. A second
+ * compaction with nothing loaded since the first leaves it there too; the row
+ * then passes it, and what was loaded in between is loaded once more.
+ */
+export function clearedHydratedRecord(
+  existing: SessionHydratedRecord | undefined,
+  compactionCount: number,
+): SessionHydratedRecord {
+  if (
+    existing &&
+    existing.compactionCount > compactionCount &&
+    Object.keys(existing.skills).length === 0 &&
+    Object.keys(existing.notes).length === 0
+  ) {
+    return existing;
+  }
+  return emptyHydratedRecord(Math.max(existing?.compactionCount ?? 0, compactionCount) + 1);
+}
+
+/**
  * The record as the selector reads it: empty when none was written or when a
  * compaction has happened since. `loadedTools` joins it as the tools set.
  */
@@ -79,7 +113,7 @@ export function alreadyHaveFrom(
 ): AlreadyHave {
   const tools = new Set(entry?.loadedTools ?? []);
   const record = entry?.hydrated;
-  if (!record || record.compactionCount !== compactionCount) {
+  if (!isCurrentHydratedRecord(record, compactionCount)) {
     return { skills: new Set(), tools, notes: new Set() };
   }
   return {
@@ -114,10 +148,9 @@ export function mergeHydratedRecord(
   compactionCount: number,
   additions: HydratedAdditions,
 ): SessionHydratedRecord {
-  const base =
-    existing && existing.compactionCount === compactionCount ? existing : emptyHydratedRecord(compactionCount);
+  const base = isCurrentHydratedRecord(existing, compactionCount) ? existing : emptyHydratedRecord(compactionCount);
   return {
-    compactionCount,
+    compactionCount: base.compactionCount,
     skills: { ...base.skills, ...additions.skills },
     notes: { ...base.notes, ...additions.notes },
   };

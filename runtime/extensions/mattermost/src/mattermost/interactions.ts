@@ -1,10 +1,10 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { resolveChannelEventOrigin, type ChannelEventOrigin } from "player-one/plugin-sdk/command-auth";
 import { LEGACY_MATTERMOST_SIGNED_CHANNEL_ID_CONTEXT_KEYS } from "player-one/plugin-sdk/interactive-runtime";
 import { isTrustedProxyAddress, resolveClientIp, type PlayerOneConfig } from "../runtime-api.js";
 import { getMattermostRuntime } from "../runtime.js";
 import { updateMattermostPost, type MattermostClient, type MattermostPost } from "./client.js";
-import { resolveMattermostFallbackOrigin, type MattermostSystemEventOrigin } from "./system-event-origin.js";
 
 const INTERACTION_MAX_BODY_BYTES = 64 * 1024;
 const INTERACTION_BODY_TIMEOUT_MS = 10_000;
@@ -411,7 +411,7 @@ export function createMattermostInteractionHandler(params: {
     userId: string;
     sessionKey: string;
     post: MattermostPost;
-  }) => Promise<MattermostSystemEventOrigin> | MattermostSystemEventOrigin;
+  }) => Promise<ChannelEventOrigin> | ChannelEventOrigin;
   handleInteraction?: (opts: {
     payload: MattermostInteractionPayload;
     userName: string;
@@ -657,7 +657,7 @@ export function createMattermostInteractionHandler(params: {
             sessionKey,
             post: originalPost,
           })
-        : resolveMattermostFallbackOrigin(sessionKey);
+        : resolveChannelEventOrigin({ channel: "mattermost", sessionKey });
 
       core.system.enqueueSystemEvent(eventLabel, {
         sessionKey,

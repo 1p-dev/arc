@@ -14,7 +14,9 @@ import { stopLockService } from "../../locks/sweeper.js";
 import { readLockClaim } from "../../locks/validate.js";
 import { addMachine } from "../../machines/service.js";
 import { setPlayerOneDbPathForTests } from "../../player-one-db/database.js";
+import { UNREADABLE_PROJECT_ID } from "../../projects/pool-read.js";
 import { createProject, linkEntity, listProjectIdsByAgentIds } from "../../projects/store.js";
+import { createSessionTarget } from "../../sessions/session-target.js";
 import type { NodeListNode } from "../../shared/node-list-types.js";
 import { projectScopeOf } from "../method-project-scope.js";
 import { authorizeOperatorScopesForMethod, isAdminOnlyMethod, isReadMethod } from "../method-scopes.js";
@@ -90,21 +92,23 @@ describe("harnesses.overview.get & harnesses.pool.effective", () => {
     }
   });
 
-  it("refuses missing sessionKey or invalid harness on harnesses.pool.effective", async () => {
-    const call = async (params: Record<string, unknown>) => {
+  it("refuses missing sessionKey, invalid harness, or non-operator caller on harnesses.pool.effective", async () => {
+    const operatorClient = { connect: { client: { id: "player-one-control-ui" } } };
+    const call = async (params: Record<string, unknown>, client: unknown = operatorClient) => {
       let res: { ok: boolean; payload?: unknown; error?: { message?: string } } | undefined;
       await harnessesHandlers["harnesses.pool.effective"]({
         params,
         respond: (ok: boolean, payload?: unknown, error?: { message?: string }) => {
           res = { ok, payload, error };
         },
-        client: null,
+        client,
         context: {},
       } as unknown as Parameters<(typeof harnessesHandlers)["harnesses.pool.effective"]>[0]);
       return res!;
     };
     expect((await call({ harness: "claude" })).ok).toBe(false);
     expect((await call({ sessionKey: "agent:claude:acp:1", harness: "bad harness!" })).ok).toBe(false);
+    expect((await call({ sessionKey: "agent:claude:acp:1", harness: "claude" }, null)).ok).toBe(false);
   });
 
   it("resolves effective pool precedence and fails closed when unreadable", () => {
@@ -159,6 +163,52 @@ describe("harnesses.overview.get & harnesses.pool.effective", () => {
     });
   });
 
+  it("shows Default Pool for an ordinary agent's harness chat with no pool of its own, and the harness's pool otherwise", async () => {
+    await setAgentHarness(defaultAgentHarnessRow("coder-a", "claude"));
+    const defaultPool: AccountPool = {
+      id: "default",
+      name: "Default Pool",
+      isDefault: true,
+      accountOrder: [],
+      strategy: { kind: "inherit" },
+    };
+    const poolOf = (agentId: string, recorded: boolean) => {
+      const sessionKey = `agent:${agentId}:acp:11111111-2222-3333-4444-000000000001`;
+      const created = createSessionTarget({
+        sessionKey,
+        agentId,
+        kind: "harness",
+        harness: "claude",
+        place: { kind: "gateway" },
+      });
+      if (!created.ok) {
+        throw new Error(created.error);
+      }
+      const entry: SessionEntry = {
+        sessionId: "s-1",
+        updatedAt: NOW,
+        ...(recorded ? { sessionTarget: created.target } : {}),
+      };
+      return readEffectiveHarnessPoolForSession(
+        { sessionKey, harness: "claude", store: { version: 1, profiles: {} } },
+        {
+          resolveScope: () => ({ agentId }),
+          entryOf: () => entry,
+          effectivePoolDeps: {
+            readPool: (id) => (id === "default" ? defaultPool : POOLS[id]),
+            readAgentPoolStrict: () => ({ status: "absent" }),
+            readProjectPoolPolicyStrict: () => ({ status: "absent" }),
+            readHarnessRecordStrict: () => ({ status: "present", record: { accounts: [], poolId: "pool-harness" } }),
+          },
+        },
+      );
+    };
+    expect(poolOf("scout", true)).toMatchObject({ poolId: "default", poolName: "Default Pool", unreadable: false });
+    // A harness agent's chat, and a chat with no recorded target, stay on the harness's pool.
+    expect(poolOf("coder-a", true)).toMatchObject({ poolId: "pool-harness", source: "harness" });
+    expect(poolOf("scout", false)).toMatchObject({ poolId: "pool-harness", source: "harness" });
+  });
+
   it("reads a named pool behind a shut store as unreadable and a deleted one as gone, and starts no chat differently", async () => {
     await setAgentHarness(defaultAgentHarnessRow("coder-a", "claude"));
     const poolDeps = (available: boolean) => ({
@@ -205,6 +255,82 @@ describe("harnesses.overview.get & harnesses.pool.effective", () => {
       expect(readEffectiveHarnessListedAccounts({ harness: "claude", scope, store }, effectivePoolDeps)).toEqual([]);
     }
   });
+
+  it.each([
+    ["is reported", () => UNREADABLE_PROJECT_ID],
+    [
+      "throws",
+      () => {
+        throw new Error("db");
+      },
+    ],
+  ])("says a running chat's project could not be read when the read %s, and names none", async (_label, read) => {
+    await setAgentHarness(defaultAgentHarnessRow("coder-a", "claude"));
+    const sessionKey = "agent:coder-a:acp:11111111-2222-3333-4444-000000000002";
+    const acp: SessionAcpMeta = {
+      backend: "arc",
+      agent: "claude",
+      runtimeSessionName: sessionKey,
+      mode: "persistent",
+      state: "running",
+      lastActivityAt: NOW,
+    };
+    const overview = await readHarnessOverview(
+      {},
+      {
+        listNodes: () => [],
+        sessions: () => [{ sessionKey, entry: { sessionId: "s-1", updatedAt: NOW, acp }, acp }],
+        hasLiveTurn: () => true,
+        readSessionProjectId: read,
+        store: () => undefined,
+      },
+    );
+    expect(overview.coders.find((coder) => coder.agentId === "coder-a")?.runningSessions).toEqual([
+      { sessionKey, projectUnreadable: true, lastActivityAt: NOW },
+    ]);
+  });
+
+  it.each([
+    ["the operator picked", { poolAssignedBy: "operator" }, "pool-local"],
+    [
+      "inherited from the operator's pick",
+      { poolAssignedBy: "inherited", poolInheritedFromOperator: true },
+      "pool-local",
+    ],
+    ["inherited otherwise", { poolAssignedBy: "inherited" }, undefined],
+    ["an agent set", { poolAssignedBy: "agent" }, undefined],
+  ] as const)(
+    "with its project unread, sends a chat's pool %s only where it still pays",
+    async (_label, mark, held) => {
+      await setAgentHarness(defaultAgentHarnessRow("coder-a", "claude"));
+      const sessionKey = "agent:coder-a:acp:11111111-2222-3333-4444-000000000003";
+      const acp: SessionAcpMeta = {
+        backend: "arc",
+        agent: "claude",
+        runtimeSessionName: sessionKey,
+        mode: "persistent",
+        state: "running",
+        lastActivityAt: NOW,
+      };
+      const runningWith = async (projectId: string) => {
+        const overview = await readHarnessOverview(
+          {},
+          {
+            listNodes: () => [],
+            sessions: () => [
+              { sessionKey, entry: { sessionId: "s-1", updatedAt: NOW, acp, poolId: "pool-local", ...mark }, acp },
+            ],
+            hasLiveTurn: () => true,
+            readSessionProjectId: () => projectId,
+            store: () => undefined,
+          },
+        );
+        return overview.coders.find((coder) => coder.agentId === "coder-a")?.runningSessions[0];
+      };
+      expect((await runningWith(UNREADABLE_PROJECT_ID))?.heldPoolId).toBe(held);
+      expect(await runningWith("proj-local")).toEqual({ sessionKey, projectId: "proj-local", lastActivityAt: NOW });
+    },
+  );
 
   it("returns one bounded overview joining projects, per-project effective pools, machine sign-ins, seats, and capped sessions", async () => {
     const machineDeps = { now: () => NOW, sessionLabel: () => undefined };
@@ -253,6 +379,7 @@ describe("harnesses.overview.get & harnesses.pool.effective", () => {
 
     const p1 = createProject({ name: "Alpha Project", defaultPoolId: "pool-1p" });
     const p2 = createProject({ name: "Beta Project", defaultPoolId: "pool-local" });
+    const listOnly = createProject({ name: "Gamma Project", allowedPools: ["pool-local", "pool-1p"] });
     linkEntity("agent", "claude-shared", p1.id);
     linkEntity("agent", "claude-shared", p2.id);
     linkEntity("agent", "agy-wsl", p1.id);
@@ -355,6 +482,12 @@ describe("harnesses.overview.get & harnesses.pool.effective", () => {
 
     expect(overview.now).toBe(NOW);
     expect(overview.coders).toHaveLength(3);
+    // A list and no default: Coders names the list's first pool as the project's own, so the list comes with it.
+    expect(overview.projects.find((p) => p.id === listOnly.id)).toMatchObject({
+      defaultPoolId: null,
+      allowedPools: ["pool-local", "pool-1p"],
+    });
+    expect(overview.projects.find((p) => p.id === p1.id)).not.toHaveProperty("allowedPools");
 
     const shared = overview.coders.find((c) => c.agentId === "claude-shared")!;
     expect(shared).toMatchObject({
@@ -422,6 +555,38 @@ describe("harnesses.overview.get & harnesses.pool.effective", () => {
     );
     expect(single.coders.map((c) => c.agentId)).toEqual(["agy-wsl"]);
     expect(single.coders[0].seat.running).toBe(30);
+  });
+
+  it("says when the projects or their links cannot be read, and still lists every coder", async () => {
+    await setAgentHarness({
+      agentId: "coder-a",
+      harness: "claude",
+      machine: null,
+      reach: "folder",
+      readOnly: false,
+      model: null,
+      models: [],
+      effort: null,
+      mcpServers: [],
+      routingProfile: null,
+      modelSetBy: null,
+    });
+    const project = createProject({ name: "Alpha Project" });
+    linkEntity("agent", "coder-a", project.id);
+    const fail = (): never => {
+      throw new Error("sqlite_busy");
+    };
+
+    const readable = await readHarnessOverview({}, { now: () => NOW });
+    expect(readable).not.toHaveProperty("projectsUnreadable");
+    expect(readable.coders[0].projects.map((p) => p.id)).toEqual([project.id]);
+
+    for (const deps of [{ listProjects: fail }, { listProjectIdsByAgentIds: fail }]) {
+      const overview = await readHarnessOverview({}, { now: () => NOW, ...deps });
+      expect(overview.projectsUnreadable).toBe(true);
+      expect(overview.coders.map((c) => c.agentId)).toEqual(["coder-a"]);
+      expect(overview.coders[0].projects).toEqual([]);
+    }
   });
 
   it("fixes buildHarnessMachinesSummary activeSessions: 0 by resolving nodeId from sessionNodeIdResolver", () => {

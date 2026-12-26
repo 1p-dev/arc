@@ -9,8 +9,20 @@ import { join } from "node:path";
 import type { Model } from "@earendil-works/pi-ai";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { redactIdentifier } from "../logging/redact-identifier.js";
+import { CLAUDE_SIGN_IN_REFUSED } from "./claude-sign-in-refusal.js";
 import { recordProxyCall } from "./protocol-proxy-shared.js";
 import { closeUsageDb, getUsageDb, setUsageDbPathForTests } from "./usage-db/database.js";
+
+vi.mock("../agents/auth-profiles.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../agents/auth-profiles.js")>()),
+  ensureAuthProfileStore: () => ({
+    version: 1,
+    profiles: {
+      "anthropic:plan": { type: "oauth", provider: "anthropic", expires: 0 },
+      "anthropic:key": { type: "api_key", provider: "anthropic" },
+    },
+  }),
+}));
 
 const KEY = { id: "ak_fixture", name: "fixture" };
 // Built from parts so no key-shaped literal sits in the source.
@@ -113,6 +125,45 @@ describe("a failed proxy call in usage.db", () => {
       { outcome: "aborted", upstream_status: null, error_reason: "unknown" },
       { outcome: "ok", upstream_status: null, error_reason: null },
     ]);
+  });
+});
+
+describe("Anthropic's refusal of another app on a Claude sign-in", () => {
+  const WORDS = "Third-party apps now draw from your extra usage, not your plan limits.";
+  const refusal = (message = WORDS) => JSON.stringify({ error: { type: "invalid_request_error", message } });
+
+  function reasonOf(profileId: string, failure: { status: number; body?: string; error?: unknown }) {
+    recordProxyCall({
+      apiKey: KEY,
+      resolved: {
+        ...resolved(),
+        id: "anthropic/claude-opus-5-5",
+        model: { provider: "anthropic", id: "claude-opus-5-5" } as Model<never>,
+        profileId,
+      } as Parameters<typeof recordProxyCall>[0]["resolved"],
+      outcome: "error",
+      streaming: true,
+      startedAt: Date.now(),
+      failure: { ...failure, profileId },
+    });
+    return rows().at(-1);
+  }
+
+  it("is recorded by a fixed code, from the body or from the error", () => {
+    const expected = { outcome: "error", upstream_status: 400, error_reason: CLAUDE_SIGN_IN_REFUSED };
+    expect(reasonOf("anthropic:plan", { status: 400, body: refusal() })).toEqual(expected);
+    expect(reasonOf("anthropic:plan", { status: 400, error: new Error(`400 ${refusal()}`) })).toEqual(expected);
+  });
+
+  it("is not read into an API key's failure, another 400 or another status", () => {
+    for (const row of [
+      reasonOf("anthropic:key", { status: 400, body: refusal() }),
+      reasonOf("anthropic:plan", { status: 400, body: refusal("max_tokens is too large") }),
+      reasonOf("anthropic:plan", { status: 502, body: refusal() }),
+    ]) {
+      expect(row?.error_reason).toBeTruthy();
+      expect(row?.error_reason).not.toBe(CLAUDE_SIGN_IN_REFUSED);
+    }
   });
 });
 

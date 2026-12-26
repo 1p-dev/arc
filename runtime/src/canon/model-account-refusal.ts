@@ -63,7 +63,80 @@ export function noteModelRefusedByAccount(params: ModelAccountRefusal): void {
     return;
   }
   const now = params.now ?? Date.now();
-  refusals.set(modelAccountRefusalKey(params), now + MODEL_ACCOUNT_REFUSAL_TTL_MS);
+  const key = modelAccountRefusalKey(params);
+  refusals.set(key, now + MODEL_ACCOUNT_REFUSAL_TTL_MS);
+  served.delete(key);
+}
+
+/**
+ * The other half of the same answer: accounts that served a model, so a reader that must not send a model to an
+ * account that may not have it (a harness's start on a newly recommended row, `gateway/harness-pool/served-models.ts`)
+ * can tell "known to offer it" from "not known". In memory, for the same reason as the refusals: after a restart the
+ * first call that succeeds says it again, and a refusal clears it at once. Written where a call of the model succeeded
+ * (the embedded run, the endpoint's account walk); nothing makes a call to find out.
+ */
+const served = resolveGlobalMap<string, true>(Symbol.for("player-one.canon.model-account-served.v1"));
+
+/**
+ * Accounts that answered a model with a not-found (a 404, or Anthropic's client-version refusal), until when: read only
+ * by what must not send a model to an account that may not have it (`accountKnownToOfferModel`), before any router
+ * list, which can carry a model its upstream refuses. Not the refusal memo above, so chat's routing is unchanged. A
+ * later success on the account ends it.
+ */
+const notFound = resolveGlobalMap<string, number>(Symbol.for("player-one.canon.model-account-not-found.v1"));
+
+/** Has this account answered this model with a not-found inside the memo window, with no success since? */
+export function isModelNotFoundForAccount(params: ModelAccountRefusal): boolean {
+  const key = modelAccountRefusalKey(params);
+  const until = notFound.get(key);
+  if (until === undefined) {
+    return false;
+  }
+  if (until <= (params.now ?? Date.now())) {
+    notFound.delete(key);
+    return false;
+  }
+  return true;
+}
+
+/** Note that this account served this model. */
+export function noteModelServedByAccount(params: Omit<ModelAccountRefusal, "now">): void {
+  if (!params.provider.trim() || !params.modelId.trim() || !params.profileId.trim()) {
+    return;
+  }
+  notFound.delete(modelAccountRefusalKey(params));
+  if (!isModelRefusedByAccount(params)) {
+    served.set(modelAccountRefusalKey(params), true);
+  }
+}
+
+/**
+ * Forget that this account served this model, when it answers that it does not have it (a model-not-found, or the
+ * client-version refusal). Only the note: whether the walk asks the account again is the refusal memo's, unchanged.
+ */
+export function forgetModelServedByAccount(params: Omit<ModelAccountRefusal, "now">): void {
+  served.delete(modelAccountRefusalKey(params));
+}
+
+/**
+ * The one way to record that an account refused a model, wherever the refusal is handled (a chat turn, the endpoint,
+ * a side call): `not_found` (a 404, or Anthropic's client-version refusal) ends what the account is known to serve;
+ * `not_on_plan` (`model_unavailable_on_account`) also notes the refusal, so the walk stops asking that account today.
+ */
+export function recordModelRefusedByAccount(
+  params: Omit<ModelAccountRefusal, "now"> & { kind: "not_found" | "not_on_plan"; now?: number },
+): void {
+  const { kind, ...ref } = params;
+  forgetModelServedByAccount(ref);
+  notFound.set(modelAccountRefusalKey(ref), (ref.now ?? Date.now()) + MODEL_ACCOUNT_REFUSAL_TTL_MS);
+  if (kind === "not_on_plan") {
+    noteModelRefusedByAccount(ref);
+  }
+}
+
+/** Has this account served this model since the process started, with no refusal since? */
+export function isModelServedByAccount(params: Omit<ModelAccountRefusal, "now">): boolean {
+  return served.has(modelAccountRefusalKey(params));
 }
 
 /** Has this account refused this model inside the memo window? */
@@ -118,10 +191,21 @@ export function clearModelAccountRefusalsForProfile(profileId: string): number {
       removed += 1;
     }
   }
+  // A fresh start for the account forgets what it was known to serve, and its not-founds, too.
+  for (const map of [served, notFound]) {
+    for (const key of Array.from(map.keys())) {
+      const sep = key.indexOf("\0");
+      if (sep > 0 && key.slice(0, sep) === trimmed) {
+        map.delete(key);
+      }
+    }
+  }
   return removed;
 }
 
-/** Test-only: drop every memo. */
+/** Test-only: drop every memo, the served notes included. */
 export function clearModelAccountRefusals(): void {
   refusals.clear();
+  served.clear();
+  notFound.clear();
 }

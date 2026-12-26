@@ -9,8 +9,8 @@
  * keeping them keeps their order, and keeps a plan account of another provider the rule names (where Codex's rule names an Anthropic model, so its Claude sign-ins served Codex).
  *
  * FROZEN: the reading below is that build's (`readPoolStanding` before lists), copied here, since the live one now
- * reads the lists this writes. SAFE TO RUN TWICE: a harness that has a list is never written over, and once done the
- * mark stops it.
+ * reads the lists this writes. SAFE TO RUN TWICE: a harness with stored settings is never written over, whether they
+ * can be read or not (`addHarnessPoolRecord`), and once done the mark stops it.
  */
 
 import { resolvePlayerOneCodingAgentDir } from "../../agents/agent-paths.js";
@@ -25,7 +25,7 @@ import type { PlayerOneConfig } from "../../config/config.js";
 import { loadConfig } from "../../config/config.js";
 import type { ModelRoutingConfig } from "../../config/types.model-routing.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
-import { readHarnessPoolRecord, writeHarnessPoolRecord } from "./list-store.js";
+import { addHarnessPoolRecord } from "./list-store.js";
 import type { HarnessPoolRecord } from "./list.js";
 import { readHarnessPoolProviders } from "./providers.js";
 
@@ -40,8 +40,8 @@ export type HarnessPoolSeedDeps = {
   providers: (harness: string) => string[];
   seededAt: () => number | undefined;
   mark: (at: number) => void;
-  read: (harness: string) => HarnessPoolRecord | undefined;
-  write: (harness: string, record: HarnessPoolRecord) => void;
+  /** Stores the list only for a harness with no stored settings; whether it did. */
+  add: (harness: string, record: HarnessPoolRecord) => boolean;
 };
 
 /** The harnesses a rule names by their routing scope (`harness:<name>`). */
@@ -67,7 +67,7 @@ function poolBeforeLists(store: AuthProfileStore, provider: string, cfg: PlayerO
   return resolveAuthProfileOrder({ cfg, store, provider, routableFor: "chat" });
 }
 
-/** Give each harness with no list its pool as it stood. Returns the harnesses given one. */
+/** Give each harness with no stored settings its pool as it stood. Returns the harnesses given one. */
 export function seedHarnessPools(deps: HarnessPoolSeedDeps): string[] {
   if (deps.seededAt() !== undefined) {
     return [];
@@ -75,17 +75,15 @@ export function seedHarnessPools(deps: HarnessPoolSeedDeps): string[] {
   const store = deps.store();
   const seeded: string[] = [];
   for (const harness of new Set([...knownHarnesses(), ...harnessesNamedByRules(deps.table())])) {
-    if (deps.read(harness) !== undefined) {
-      continue;
-    }
     const accounts = [
       ...new Set(deps.providers(harness).flatMap((provider) => poolBeforeLists(store, provider, deps.cfg))),
     ].filter((profileId) => !storedProfileCanBill(store, profileId));
     if (accounts.length === 0) {
       continue;
     }
-    deps.write(harness, { accounts: accounts.map((profileId) => ({ profileId })) });
-    seeded.push(harness);
+    if (deps.add(harness, { accounts: accounts.map((profileId) => ({ profileId })) })) {
+      seeded.push(harness);
+    }
   }
   deps.mark(deps.now);
   return seeded;
@@ -103,8 +101,7 @@ export function seedHarnessPoolsAtBoot(): void {
       providers: (harness) => readHarnessPoolProviders(harness, cfg),
       seededAt: readHarnessPoolsSeededAt,
       mark: markHarnessPoolsSeeded,
-      read: readHarnessPoolRecord,
-      write: writeHarnessPoolRecord,
+      add: addHarnessPoolRecord,
     });
     if (seeded.length > 0) {
       log.info(`evt=harness-pools-seeded harnesses=${seeded.join(",")}`);

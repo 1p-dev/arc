@@ -31,11 +31,12 @@ import { isTopLevelMarker } from "../sessions/session-lineage.js";
 
 export function loadSessionEntry(sessionKey: string) {
   const cfg = loadConfig();
+  const requestedKey = sessionKey.trim();
   const canonicalKey = resolveSessionStoreKey({ cfg, sessionKey });
   const agentId = resolveSessionStoreAgentId(cfg, canonicalKey);
   const { storePath, store, match } = resolveGatewaySessionStoreLookup({
     cfg,
-    key: sessionKey.trim(),
+    key: requestedKey,
     canonicalKey,
     agentId,
     pointQuery: true,
@@ -48,6 +49,7 @@ export function loadSessionEntry(sessionKey: string) {
     entry: match?.entry,
     canonicalKey,
     legacyKey,
+    requestedKey,
   };
 }
 

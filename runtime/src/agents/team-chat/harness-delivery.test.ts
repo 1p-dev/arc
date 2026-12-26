@@ -35,6 +35,14 @@ describe("harnessDeliveryFields", () => {
     });
   });
 
+  it("names the computer a message waits for, how long, and that it need not be sent again", () => {
+    const fields = harnessDeliveryFields({ queued: "computer_away", computerName: "work-pc" });
+    expect(fields).toMatchObject({ harnessDelivery: "queued", queuedReason: "computer_away" });
+    expect(fields.harnessDeliveryNote).toContain("work-pc, the computer the harness runs on, is not connected");
+    expect(fields.harnessDeliveryNote).toContain("24 hours");
+    expect(fields.harnessDeliveryNote).toContain("Do not send it again");
+  });
+
   it("a message for a harness between turns says it is queued and joins the next turn", () => {
     const fields = harnessDeliveryFields("next-turn");
     expect(fields.harnessDelivery).toBe("joins_next_turn");

@@ -22,6 +22,7 @@ import {
   type SessionScope,
   sessionUsageOnAccountPlan,
 } from "../config/sessions.js";
+import { shownChatFastMode } from "../config/sessions/chat-fast-mode.js";
 import { formatTimeAgo } from "../infra/format-time/format-relative.ts";
 import { resolveCommitHash } from "../infra/git-commit.js";
 import type { MediaUnderstandingDecision } from "../media-understanding/types.js";
@@ -597,7 +598,7 @@ export function buildStatusMessage(args: StatusArgs): string {
 
   const thinkLevel = args.resolvedThink ?? args.sessionEntry?.thinkingLevel ?? args.agent?.thinkingDefault ?? "off";
   const verboseLevel = args.resolvedVerbose ?? args.sessionEntry?.verboseLevel ?? args.agent?.verboseDefault ?? "off";
-  const fastMode = args.resolvedFast ?? args.sessionEntry?.fastMode ?? false;
+  const fastMode = args.resolvedFast ?? shownChatFastMode(args.sessionEntry) ?? false;
   const reasoningLevel = args.resolvedReasoning ?? args.sessionEntry?.reasoningLevel ?? "off";
   const elevatedLevel =
     args.resolvedElevated ?? args.sessionEntry?.elevatedLevel ?? args.agent?.elevatedDefault ?? "on";

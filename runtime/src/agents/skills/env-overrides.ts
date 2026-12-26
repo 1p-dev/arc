@@ -223,7 +223,9 @@ function applySkillConfigEnvOverrides(params: {
           value: envValue,
           path: `skills.entries.${skillKey}.env.${envKey}`,
         });
-        if (resolved) pendingOverrides[envKey] = resolved;
+        if (resolved) {
+          pendingOverrides[envKey] = resolved;
+        }
       }
     }
 

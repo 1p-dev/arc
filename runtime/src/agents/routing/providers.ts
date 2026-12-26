@@ -56,6 +56,11 @@ export type RoutingContext = {
    * the context gets without its need.
    */
   account?: { provider: string; profileId?: string; model?: string; thinking?: string };
+  /**
+   * The account the chat is on, picked or placed (`sessionRowAccountInput`). A new default gives way where taking it
+   * would move the chat from this one to an account that adds more to a bill. It never chooses the turn's account.
+   */
+  chatAccount?: string;
   /** Active account pool id for pool-aware routing and strategy lookup. */
   poolId?: string;
   /** Internal-only already-resolved pool for this turn/run; never accepted from outside input. */
@@ -71,6 +76,11 @@ export type RoutingContext = {
   sessionPoolProofUnreadable?: true;
   /** Active project id for project-scoped routing rules. */
   projectId?: string;
+  /**
+   * For a new chat whose place isn't settled: the rule that settles it (`startRuleNamingHarness`). Its models set to a
+   * coding harness count too, which a turn on Arc leaves out (`entries-on-arc.ts`).
+   */
+  placeOpenRuleId?: string;
   /**
    * A job inside a chat the operator is using (a title, search ranking), as
    * opposed to one no person watches (Fold). An unattended job never falls

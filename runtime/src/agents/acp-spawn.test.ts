@@ -3,10 +3,12 @@ import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } fr
 import * as acpSessionManager from "../acp/control-plane/manager.js";
 import * as acpRuntimeControls from "../acp/control-plane/manager.runtime-controls.js";
 import type { AcpInitializeSessionInput } from "../acp/control-plane/manager.types.js";
+import { machineSignInProfileId } from "../canon/machine-sign-in.js";
 import { clearRuntimeConfigSnapshot, setRuntimeConfigSnapshot, type PlayerOneConfig } from "../config/config.js";
 import * as sessionConfig from "../config/sessions.js";
 import * as sessionTranscript from "../config/sessions/transcript.js";
 import * as gatewayCall from "../gateway/call.js";
+import { resolveHarnessScopeForStart } from "../gateway/harness-pool/effective-pool.js";
 import * as sessionUtils from "../gateway/session-utils.js";
 import { changeMachine } from "../machines/store.js";
 import { closePlayerOneDb, getPlayerOneDb } from "../player-one-db/database.js";
@@ -16,7 +18,9 @@ import * as acpSpawnParentStream from "./acp-spawn-parent-stream.js";
 import * as sessionTargetDecision from "./agent-harness/session-target-decision.js";
 import { harnessAgentHome } from "./agent-harness/start-target.js";
 import { defaultAgentHarnessRow, setAgentHarness } from "./agent-harness/store.js";
+import { saveAuthProfileStore } from "./auth-profiles/store.js";
 import * as activePool from "./routing/active-pool.js";
+import { writeAccountPool } from "./routing/pools-store.js";
 import * as sessionInputStore from "./session-input/store.js";
 
 function createDefaultSpawnConfig(): PlayerOneConfig {
@@ -334,6 +338,7 @@ describe("spawnAcpDirect", () => {
       store: {},
       canonicalKey: STARTER,
       legacyKey: undefined,
+      requestedKey: STARTER,
       entry: {
         sessionId: "sess-starter",
         updatedAt: 1,
@@ -400,6 +405,7 @@ describe("spawnAcpDirect", () => {
       store: {},
       canonicalKey: STARTER,
       legacyKey: undefined,
+      requestedKey: STARTER,
       entry: {
         sessionId: "sess-starter",
         updatedAt: 1,
@@ -490,6 +496,44 @@ describe("spawnAcpDirect", () => {
     }
   });
 
+  it("settles the pool the check before the start named, however a phone chat's project is filed", async () => {
+    const pool = (id: string) =>
+      writeAccountPool({ id, name: id, isDefault: false, accountOrder: [], strategy: { kind: "inherit" } });
+    pool("phone-first-pool");
+    pool("phone-second-pool");
+    const first = projectsStore.createProject({ name: "Phone First", defaultPoolId: "phone-first-pool" }).id;
+    const second = projectsStore.createProject({ name: "Phone Second", defaultPoolId: "phone-second-pool" }).id;
+    // `setSessionProjectId` is doubled here, so the chats are filed through the function under it.
+    const file = (key: string, project: string) => projectsStore.setSessionProjectIds([key], project);
+    file("voice:15550002001", first);
+    file("agent:main:voice:15550002002", first);
+    file("voice:15550002003", first);
+    file("agent:main:voice:15550002003", second);
+    file("agent:main:voice:Call-AbC", first);
+    const cases: Array<{ starter: string; projectId?: string; pool?: string }> = [
+      { starter: "voice:15550002001", pool: "phone-first-pool" },
+      { starter: "voice:15550002001", projectId: second },
+      { starter: "voice:15550002002" },
+      { starter: "voice:15550002003", pool: "phone-first-pool" },
+      { starter: "agent:main:voice:Call-AbC", pool: "phone-first-pool" },
+    ];
+    const startTargetSpy = vi.spyOn(sessionTargetDecision, "resolveSessionStartTarget");
+    try {
+      for (const { starter, projectId, pool: expected } of cases) {
+        startTargetSpy.mockClear();
+        const named = projectId ? { projectId } : {};
+        await spawnAcpDirect(createSpawnRequest(named), createRequesterContext({ agentSessionKey: starter }));
+        const settled = startTargetSpy.mock.calls[0]?.[0]?.poolScope;
+        expect(settled, starter).toBeDefined();
+        expect(settled?.sessionPoolId, starter).toBe(expected);
+        const checked = resolveHarnessScopeForStart({ starterSessionKey: starter, agentId: "codex", ...named });
+        expect(checked, starter).toEqual(settled);
+      }
+    } finally {
+      startTargetSpy.mockRestore();
+    }
+  });
+
   it("still names the starter as the child's lead when it files the child elsewhere", async () => {
     const result = await spawnAcpDirect(createSpawnRequest({ projectId: "proj-testing" }), createRequesterContext());
 
@@ -552,6 +596,75 @@ describe("spawnAcpDirect", () => {
     const checked = chooseSessionHarnessModelSpy.mock.calls.at(-1)?.[0];
     expect(checked?.meta.agent).toBe("codex");
     expect(checked?.handle.sessionKey).toBe(result.childSessionKey);
+  });
+
+  it("names a routing rule's model that isn't used in the accepted note, and not for a model the start named", async () => {
+    const own = "openai-codex/gpt-5.4";
+    await setAgentHarness({ ...defaultAgentHarnessRow("codex", "codex"), model: own, models: [own] });
+    const decide = sessionTargetDecision.resolveSessionStartTarget;
+    const decideSpy = vi
+      .spyOn(sessionTargetDecision, "resolveSessionStartTarget")
+      .mockImplementation(async (params) => {
+        const decided = await decide(params);
+        return decided.kind === "target"
+          ? {
+              ...decided,
+              target: {
+                ...decided.target,
+                ignoredRuleModel: { harness: "codex", model: "openai-codex/rule-model", agentModel: own },
+              },
+            }
+          : decided;
+      });
+    try {
+      const plain = await spawnAcpDirect(createSpawnRequest(), createRequesterContext());
+      expect(plain.status).toBe("accepted");
+      expect(plain.note).toContain("A routing rule names rule-model, but it isn't used");
+
+      const named = await spawnAcpDirect(createSpawnRequest({ model: own }), createRequesterContext());
+      expect(named.note).not.toContain("A routing rule names");
+    } finally {
+      decideSpy.mockRestore();
+    }
+  });
+
+  it("hands what chose the harness to the session's start, as the door that named it says", async () => {
+    await spawnAcpDirect(
+      createSpawnRequest({ harness: "codex", harnessChosenBy: { by: "rule", ruleId: "r-1" } }),
+      createRequesterContext(),
+    );
+    expect(hoisted.initializeSessionMock).toHaveBeenLastCalledWith(
+      expect.objectContaining({ harnessChosenBy: { by: "rule", ruleId: "r-1" } }),
+    );
+    await spawnAcpDirect(createSpawnRequest({ harness: "codex" }), createRequesterContext());
+    expect(hoisted.initializeSessionMock).toHaveBeenLastCalledWith(
+      expect.not.objectContaining({ harnessChosenBy: expect.anything() }),
+    );
+  });
+
+  it("records Auto or the agent's usual harness when the door names none and no rule decides", async () => {
+    await spawnAcpDirect(createSpawnRequest({ askedAuto: true }), createRequesterContext());
+    expect(hoisted.initializeSessionMock).toHaveBeenLastCalledWith(
+      expect.objectContaining({ harnessChosenBy: { by: "auto" } }),
+    );
+    await spawnAcpDirect(createSpawnRequest(), createRequesterContext());
+    expect(hoisted.initializeSessionMock).toHaveBeenLastCalledWith(
+      expect.objectContaining({ harnessChosenBy: { by: "agent-default" } }),
+    );
+  });
+
+  it("names it too when the start's door named the harness and passes the rule's model on", async () => {
+    const own = "openai-codex/gpt-5.4";
+    await setAgentHarness({ ...defaultAgentHarnessRow("codex", "codex"), model: own, models: [own] });
+    const started = await spawnAcpDirect(
+      createSpawnRequest({
+        harness: "codex",
+        ignoredRuleModel: { harness: "codex", model: "openai-codex/rule-model", agentModel: own },
+      }),
+      createRequesterContext(),
+    );
+    expect(started.status).toBe("accepted");
+    expect(started.note).toContain("A routing rule names rule-model, but it isn't used");
   });
 
   it("keeps the note, and the spawn, when the advertised-model check fails", async () => {
@@ -686,6 +799,22 @@ describe("spawnAcpDirect", () => {
     expect(unmodelledCall?.model).toBeUndefined();
     expect(unmodelledCall?.pinModel).toBeUndefined();
     expect(unmodelledCall?.modelInitiatedBy).toBeUndefined();
+  });
+
+  it("marks a model its door took from a routing rule as the rule's, not the starter's", async () => {
+    const modelRule = { ruleId: "coding", when: [{ provider: "scope", value: "coding" }] };
+    const started = await spawnAcpDirect(
+      createSpawnRequest({
+        model: "openai-codex/gpt-5.5",
+        modelInitiatedBy: "rule",
+        modelRule,
+      }),
+      createRequesterContext(),
+    );
+    expect(started.status, String(started.error)).toBe("accepted");
+    expect(hoisted.initializeSessionMock).toHaveBeenLastCalledWith(
+      expect.objectContaining({ pinModel: true, modelInitiatedBy: "rule", modelRule }),
+    );
   });
 
   it("refuses a harness the policy does not allow, before any session state exists", async () => {
@@ -1111,6 +1240,78 @@ describe("spawnAcpDirect", () => {
       expect(readLiveModels).toHaveBeenCalledTimes(2);
       expect(closeRuntime).toHaveBeenCalledTimes(1);
       expect(gatewayRequests().some((request) => request.method === "agent")).toBe(false);
+
+      // The same model by its catalogue name is saved and checked as the harness's own ref.
+      const byCatalogueName = await spawnAcpDirect(
+        { task: "Review PR", agentId: "agy-local", model: "anthropic/claude-opus-5-5" },
+        { agentSessionKey: "agent:main:main" },
+      );
+      expect(byCatalogueName).toMatchObject({
+        status: "error",
+        error: expect.stringContaining("does not offer antigravity/claude-opus-5-5 right now"),
+      });
+      expect(hoisted.initializeSessionMock).toHaveBeenLastCalledWith(
+        expect.objectContaining({ model: "antigravity/claude-opus-5-5", pinModel: true }),
+      );
+    });
+
+    it("says in the note which pool sign-in it took when an earlier one was passed over, without naming the computer", async () => {
+      replaceSpawnConfig({
+        acp: { enabled: true, backend: "arc", allowedAgents: ["claude", "antigravity"] },
+        session: { mainKey: "main", scope: "per-sender" },
+      });
+      await changeMachine("work-box", () => ({
+        write: {
+          name: "work-box",
+          kind: "sidekick",
+          nodeId: "node-work",
+          setup: [],
+          notes: "",
+          provenance: { createdBy: "test", createdAt: 1, updatedBy: "test", updatedAt: 1 },
+        },
+        result: undefined,
+      }));
+      await setAgentHarness({
+        ...defaultAgentHarnessRow("claude-switched", "claude"),
+        machine: "work-box",
+        reach: "computer",
+      });
+      const signIn = (home: string, status: "signed-in" | "expired") => ({
+        type: "machine" as const,
+        provider: "google-antigravity",
+        nodeId: "node-work",
+        home,
+        status,
+        statusAt: 1,
+      });
+      const [first, second] = ["home-1", "home-2"].map((home) =>
+        machineSignInProfileId("node-work", "google-antigravity", home),
+      );
+      const allowed = { allowed: true, by: "operator" as const, at: "2026-12-01T00:00:00.000Z" };
+      saveAuthProfileStore({
+        version: 1,
+        profiles: { [first]: signIn("home-1", "expired"), [second]: signIn("home-2", "signed-in") },
+        agentUse: { [first]: allowed, [second]: allowed },
+      });
+      writeAccountPool({
+        id: "default",
+        name: "Default Pool",
+        isDefault: true,
+        accountOrder: [],
+        strategy: { kind: "inherit" },
+        harnessSignInRefs: [first, second],
+      });
+
+      const result = await spawnAcpDirect(
+        { task: "Check repo", agentId: "claude-switched", harness: "antigravity" },
+        { agentSessionKey: "agent:main:main" },
+      );
+
+      expect(result).toMatchObject({ status: "accepted" });
+      expect(result.note).toContain(ACP_SPAWN_SESSION_ACCEPTED_NOTE);
+      expect(result.note).toContain("runs on sign-in number 2");
+      expect(result.note).toContain("number 1: not signed in");
+      expect(result.note).not.toContain("work-box");
     });
 
     it("surfaces stream-slot seatWait in SpawnAcpResult.waiting and note to the starter", async () => {

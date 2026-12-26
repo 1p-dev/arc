@@ -53,7 +53,7 @@ function makeClient(overrides: Partial<GatewayClient> = {}): GatewayClient {
   return {
     connect: {
       role: "operator",
-      scopes: ["operator.write"],
+      scopes: ["operator.admin", "operator.write"],
       client: {
         id: GATEWAY_CLIENT_IDS.CONTROL_UI,
         mode: "webchat",
@@ -69,14 +69,14 @@ const WEB_UI_CLIENT = makeClient();
 const MOBILE_CLIENT = makeClient({
   connect: {
     role: "operator",
-    scopes: ["operator.write"],
+    scopes: ["operator.admin", "operator.write"],
     client: { id: GATEWAY_CLIENT_IDS.IOS_APP, mode: "ui", version: "1.0.0", platform: "ios" },
   },
 } as Partial<GatewayClient>);
 const CLI_CLIENT = makeClient({
   connect: {
     role: "operator",
-    scopes: ["operator.write"],
+    scopes: ["operator.admin", "operator.write"],
     client: { id: GATEWAY_CLIENT_IDS.CLI, mode: "cli", version: "1.0.0", platform: "linux" },
   },
 } as Partial<GatewayClient>);

@@ -4,6 +4,7 @@
  */
 
 import { configuredMessagingChannels, ownerEntryChannel } from "../auto-reply/owner-allow-from.js";
+import { channelCanAnswerAsOperator } from "../channels/operator/inbound-authority.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import type { SecurityAuditFinding } from "./audit.js";
 
@@ -40,6 +41,22 @@ export function collectOwnerAllowFromFindings(params: {
       title: 'commands.ownerAllowFrom contains "*"',
       detail: '"*" names nobody as the owner; it is ignored.',
       remediation: 'Remove "*" and name each owner id, prefixed with its channel.',
+    });
+  }
+  const noOwnerChannels = new Set(
+    raw
+      .map((entry) => ownerEntryChannel(entry, params.channelOf)?.channel)
+      .filter((channel): channel is string => channel !== undefined && !channelCanAnswerAsOperator(channel)),
+  );
+  if (noOwnerChannels.size > 0) {
+    findings.push({
+      checkId: "commands.ownerAllowFrom.channelHasNoOwner",
+      severity: "warn",
+      title: "commands.ownerAllowFrom names an owner on a channel that has none",
+      detail:
+        `Messages from ${[...noOwnerChannels].join(" and ")} are never the owner's, so the owner entries for it name ` +
+        "nobody. The channel's own allow list still decides who may write there.",
+      remediation: "Remove those entries, and use owner-only commands from the app or another channel.",
     });
   }
   const unprefixed = raw.filter((entry) => entry !== "*" && !ownerEntryChannel(entry, params.channelOf));

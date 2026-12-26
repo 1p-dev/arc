@@ -15,6 +15,9 @@ import { recordOAuthConnectResult } from "./oauth-connect-trail.js";
 import { upsertOAuthAccountProfileVaultBacked } from "./profiles.js";
 import { writeNewAccountPlacements } from "./routability.js";
 import { updateAuthProfileStoreWithLock } from "./store.js";
+import type { AuthProfileStore } from "./types.js";
+
+const ACCOUNT_FACTS_CHANGED = "provider-account-facts-changed";
 
 /** Writes an account's metadata facts onto its stored credential, removing keys whose value is undefined. */
 async function recordProfileAccountFacts(params: {
@@ -41,7 +44,7 @@ async function recordProfileAccountFacts(params: {
         }
       }
       credential.metadata = metadata;
-      const eventName = params.logEvent ?? "provider-account-facts-changed";
+      const eventName = params.logEvent ?? ACCOUNT_FACTS_CHANGED;
       params.log.info(`evt=${eventName} profile=${params.profileId} facts=${changed.join(",")}`);
       return true;
     },
@@ -60,8 +63,12 @@ export async function completeDeviceSignIn(params: {
   deviceSignIn: Pick<ProviderDeviceSignIn, "verifyTokens">;
   tokens: ProviderDeviceUserTokens; // secret-scan-ok: runtime value, no literal
   originProfileId?: string;
+  /** Preserve a standing operator disable on this account (used for non-operator sign-ins). */
+  preserveOperatorDisable?: boolean;
   log?: Logger;
   stateDir: string;
+  /** Settles a new account inside the write that saves it, once its places are decided. */
+  settleNewAccount?: (store: AuthProfileStore, profileId: string) => void;
 }): Promise<DeviceSignInOutcome> {
   const { provider, deviceSignIn } = params;
   const log = params.log ?? { info: () => {}, warn: () => {}, error: () => {} };
@@ -74,6 +81,11 @@ export async function completeDeviceSignIn(params: {
   }
 
   const agentDir = getCanonicalAuthDir();
+  const facts = verified.accountFacts ?? {};
+  // A new account is saved with its facts and its places in one write, so nothing reads it half made.
+  const newFacts = Object.fromEntries(
+    Object.entries(facts).filter((entry): entry is [string, string] => entry[1] !== undefined),
+  );
   let stored: Awaited<ReturnType<typeof upsertOAuthAccountProfileVaultBacked>>;
   try {
     stored = await upsertOAuthAccountProfileVaultBacked({
@@ -88,24 +100,29 @@ export async function completeDeviceSignIn(params: {
       },
       account: verified.account,
       ...(verified.replaceAccountMetadata !== false ? { replaceAccountMetadata: true } : {}),
-      newProfileMetadata: newRowMetadataForConnect(params.originProfileId),
+      newProfileMetadata: { ...newRowMetadataForConnect(params.originProfileId), ...newFacts },
+      settleCreated: (store, profileId) => {
+        if (verified.holdBillingUses) {
+          // Places are decided once, as for a new key: a use that can bill waits for the operator's OK.
+          writeNewAccountPlacements({ store, profileId, holdBillingUses: true });
+        }
+        params.settleNewAccount?.(store, profileId);
+      },
+      ...(params.preserveOperatorDisable ? { preserveOperatorDisable: true } : {}),
       agentDir,
     });
-    if (verified.accountFacts && Object.keys(verified.accountFacts).length > 0) {
+    if (stored.created) {
+      if (Object.keys(newFacts).length > 0) {
+        const event = verified.accountFactsLogEvent ?? ACCOUNT_FACTS_CHANGED;
+        log.info(`evt=${event} profile=${stored.profileId} facts=${Object.keys(newFacts).join(",")}`);
+      }
+    } else if (Object.keys(facts).length > 0) {
       await recordProfileAccountFacts({
         profileId: stored.profileId,
         agentDir,
-        facts: verified.accountFacts,
+        facts,
         log,
         logEvent: verified.accountFactsLogEvent,
-      });
-    }
-    if (verified.holdBillingUses && stored.created) {
-      // Places are decided once, as for a new key: a use that can bill waits for the operator's OK.
-      await updateAuthProfileStoreWithLock({
-        agentDir,
-        updater: (store) =>
-          writeNewAccountPlacements({ store, profileId: stored.profileId, holdBillingUses: true }).length > 0,
       });
     }
   } catch (error) {
@@ -122,5 +139,9 @@ export async function completeDeviceSignIn(params: {
   await patchGatewayConfig(params.stateDir, stored.profileId, provider, "oauth", log);
   // The runtime's auth snapshot takes the new profile up.
   flushAuthCaches(log);
-  return { ...done(result), ...(verified.login ? { login: verified.login } : {}) };
+  return {
+    ...done(result),
+    ...(verified.login ? { login: verified.login } : {}),
+    ...(result.ok && stored.accountStayedOff ? { accountStayedOff: true } : {}),
+  };
 }

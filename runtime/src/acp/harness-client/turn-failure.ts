@@ -4,6 +4,7 @@
  * in a JSON-RPC frame or the stderr tail and the person read an exit code.
  */
 
+import { harnessDefinitionOf } from "../../canon/harnesses/index.js";
 import { providerOfModelRef } from "../../canon/player-one-voice.js";
 import { redactSensitiveText } from "../../logging/redact.js";
 import { harnessSessionGoesThroughEndpoint, heldHarnessSessionKey } from "../../seat-keys/harness-session-registry.js";
@@ -119,6 +120,11 @@ function authFromOutput(
   return line ? notAuthenticated(harness, isUpstreamRefusal(line) ? endpoint : undefined) : undefined;
 }
 
+/** The usage notice a failed request carries in its own words, reset time included; none for any other failure. */
+export function harnessUsageNoticeOf(error: unknown): string | undefined {
+  return error instanceof HarnessRequestError ? codexUsageNotice(error.rpcData) : undefined;
+}
+
 /** Codex's own usage notice (with its reset time), which it puts in the error's data; already meant for people. */
 function codexUsageNotice(data: unknown): string | undefined {
   if (typeof data !== "object" || data === null) {
@@ -132,6 +138,31 @@ function codexUsageNotice(data: unknown): string | undefined {
   return notice && notice.length <= MAX_USAGE_NOTICE_CHARS ? notice : undefined;
 }
 
+/** The status and code of a provider's error that is about its server, not about the request: a 404 or any 5xx. */
+const PROVIDER_SERVER_ERROR = /\b([A-Z][A-Z0-9_]*)\s+\(code\s+(404|5\d{2})\):/u;
+
+/**
+ * A provider's server error that ended a turn, from an adapter that reports those as a line of its own
+ * (`acp.terminalErrorChunks`): these usually pass, and the session keeps its conversation, so the next step is a
+ * message. Undefined for any other harness, line or code.
+ */
+function describeProviderServerError(harness: string, message: string): string | undefined {
+  const definition = harnessDefinitionOf(harness);
+  const line = message.trim();
+  if (!definition?.acp.terminalErrorChunks?.patterns.some((pattern) => pattern.test(line))) {
+    return undefined;
+  }
+  const [, status, code] = PROVIDER_SERVER_ERROR.exec(line) ?? [];
+  if (!status || !code) {
+    return undefined;
+  }
+  return (
+    `${definition.displayName}'s provider answered with a server error (${status}, code ${code}), which usually passes, ` +
+    `and the turn ended there. The conversation is kept: send a message to resume it. If it keeps coming back, choose ` +
+    `another model. Underlying error: ${redactSensitiveText(line.slice(0, MAX_UNDERLYING_CHARS))}`
+  );
+}
+
 /** Whether the adapter refused a control (set mode, set a config option) as one it lacks or a value it does not know. */
 export function isHarnessControlRejection(error: unknown): boolean {
   return (
@@ -140,7 +171,8 @@ export function isHarnessControlRejection(error: unknown): boolean {
 }
 
 /**
- * The failure in words: a sign-in it lacks, an adapter npm could not fetch, Codex's usage notice, or the message.
+ * The failure in words: a sign-in it lacks, a provider's server error, an adapter npm could not fetch, Codex's usage
+ * notice, or the message.
  *
  * The adapter's own output (its stderr tail) is read to tell these apart and never quoted: the text goes to the
  * person, the transcript and the model, and a harness's output can hold anything it was given, which a pattern
@@ -163,6 +195,10 @@ export function describeHarnessFailure(params: {
   if (auth) {
     return auth;
   }
+  const serverError = describeProviderServerError(params.harness, message);
+  if (serverError) {
+    return serverError;
+  }
   const fetch = [stderr, message]
     .map((text) =>
       text ? describeAdapterFetchFailure({ harness: params.harness, command: params.command, text }) : undefined,
@@ -171,7 +207,7 @@ export function describeHarnessFailure(params: {
   if (fetch) {
     return fetch;
   }
-  const usage = error instanceof HarnessRequestError ? codexUsageNotice(error.rpcData) : undefined;
+  const usage = harnessUsageNoticeOf(error);
   if (usage && !message.includes(usage)) {
     return `${message}: ${usage}`;
   }

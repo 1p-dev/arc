@@ -95,6 +95,8 @@
     "contacts.operator.get",
     "contacts.operator.timezoneHint.set",
     "contacts.operator.languageHint.set",
+    "contacts.trust.get",
+    "contacts.trust.set",
     "session.participants.get",
     "webhook.register",
     "webhook.revoke",

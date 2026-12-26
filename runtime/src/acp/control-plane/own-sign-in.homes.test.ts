@@ -14,9 +14,12 @@ import { parseAgyUsageJson } from "../../../extensions/google-antigravity/antigr
 import googleAntigravityPlugin from "../../../extensions/google-antigravity/index.js";
 import { useBundledProviderPlugins } from "../../../test/helpers/bundled-provider-plugins.js";
 import { clearRuntimeAuthProfileStoreSnapshots } from "../../agents/auth-profiles/store.js";
-import { closeRoutingStore, setRoutingDbPathForTests } from "../../agents/routing/store.js";
+import { machineSignInAnchorEmail, recordMachineSignIn } from "../../agents/harnesses/machine-sign-in-account.js";
+import { closeRoutingStore, openRoutingStoreHandle, setRoutingDbPathForTests } from "../../agents/routing/store.js";
+import { markRestoredMachineSignIns } from "../../backup/apply-instance.js";
 import { GOOGLE_ANTIGRAVITY_PROVIDER, machineSignInProfileId } from "../../canon/machine-sign-in.js";
 import type { PlayerOneConfig } from "../../config/config.js";
+import { writeHarnessPoolRecord } from "../../gateway/harness-pool/list-store.js";
 import {
   resetMachineQuotaCacheForTests,
   setCachedMachineQuotaEntry,
@@ -24,10 +27,13 @@ import {
 import { changeMachine } from "../../machines/store.js";
 import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../../player-one-db/database.js";
 import { resetHarnessSessionKeysForTests } from "../../seat-keys/harness-session-registry.js";
+import type { TurnOrigin } from "../../sessions/message-origin.js";
 import type { AcpRuntime } from "../runtime/types.js";
 import { type HarnessEndpointDeps, routeHarnessSession } from "./harness-endpoint.js";
 import { readOwnSignInAccountFacts } from "./harness-endpoint.runtime.js";
-import { ownSignInAccountRefusal } from "./own-sign-in-account.js";
+import { holdHarnessTurnOrigin, resetHarnessTurnOriginsForTests } from "./harness-turn-origin.js";
+import { IDENTITY_CHANGED_FOR_OTHERS, ownSignInAccountRefusal } from "./own-sign-in-account.js";
+import { checkOwnSignInRestart } from "./own-sign-in-restart.js";
 
 vi.mock("../../plugins/providers.runtime.js", async (importOriginal) =>
   (await import("../../../test/helpers/bundled-provider-plugins.js")).providersRuntimeStandIn(
@@ -126,6 +132,32 @@ async function refusal(home?: string): Promise<string | undefined> {
   return read ? ownSignInAccountRefusal({ harness: "Antigravity CLI", facts: read, now: NOW }) : "no facts";
 }
 
+/** A resume (the runtime opening again on its stored session) through the same route, as the manager runs it. */
+function resume(params: { signInHome?: string; startedAs?: string } = {}) {
+  return routeHarnessSession({
+    cfg: {} as PlayerOneConfig,
+    sessionKey: SESSION,
+    agent: "antigravity",
+    runtime: { routesThroughEndpoint: () => false } as unknown as AcpRuntime,
+    deps: {
+      routingAccount: vi.fn(async (): Promise<"routes"> => "routes"),
+      wasRouted: vi.fn(async () => false),
+      servedModels: vi.fn(async () => {
+        throw new Error("never asked");
+      }),
+      ensureKey: vi.fn(async () => true),
+      endKey: vi.fn(async () => {}),
+      ownSignInAccount: readOwnSignInAccountFacts,
+      turnIsOperator: () => true,
+      now: () => NOW,
+    } satisfies HarnessEndpointDeps,
+    resuming: true,
+    machine: MACHINE,
+    ...(params.signInHome ? { signInHome: params.signInHome } : {}),
+    ...(params.startedAs ? { startedAs: params.startedAs } : {}),
+  });
+}
+
 /** The start route as the control plane runs it, reading the real account through `readOwnSignInAccountFacts`. */
 function start(signInHome?: string) {
   const deps = {
@@ -137,6 +169,8 @@ function start(signInHome?: string) {
     ensureKey: vi.fn(async () => true),
     endKey: vi.fn(async () => {}),
     ownSignInAccount: readOwnSignInAccountFacts,
+    // The operator's own turn: refusals name the account in full (`who an identity refusal names` covers the others).
+    turnIsOperator: () => true,
     now: () => NOW,
   } satisfies HarnessEndpointDeps;
   return routeHarnessSession({
@@ -200,13 +234,34 @@ describe("two Antigravity sign-ins on one computer at a start", () => {
     });
   });
 
+  it("names each by the operator's name for it, else its email, and a sign-in alone on its computer by neither", async () => {
+    const mail = "workshop@example.test"; // pii-ok
+    const labelled = { ...signedIn(), email: mail, metadata: { displayName: "Deliveries" } };
+    const byEmail = { ...signedIn(HOME), email: mail };
+    writeStore({ profiles: { [DEFAULT_ID]: labelled, [HOME_ID]: byEmail }, resting: [DEFAULT_ID] });
+    expect((await facts())?.namedSignIn).toBe(`"Deliveries" on ${MACHINE}`);
+    expect((await facts(HOME))?.namedSignIn).toBe(`"${mail}" on ${MACHINE}`);
+    await expect(start()).rejects.toThrow(
+      `its Google Antigravity account "Deliveries" on ${MACHINE} is at its limit until`,
+    );
+    // Not the operator's own turn: the computer and its folder, never the name.
+    expect(await refusal()).toContain(`its Google Antigravity account on ${MACHINE} is at its limit until`);
+
+    cacheLow({ nodeId: NODE, home: HOME });
+    const hold = (await facts(HOME))?.quotaHold;
+    expect(hold?.namedMessage).toContain(`the Gemini 5-hour quota of "${mail}" on ${MACHINE} has 2% left`);
+    expect(hold?.message).not.toContain(mail);
+
+    writeStore({ profiles: { [DEFAULT_ID]: labelled }, resting: [DEFAULT_ID] });
+    expect(await facts()).not.toHaveProperty("namedSignIn");
+    await expect(start()).rejects.toThrow(`its Google Antigravity account on ${MACHINE} is at its limit until`);
+  });
+
   it("a resting default account refuses a default-home start, never the home's", async () => {
     writeStore({ profiles: { [DEFAULT_ID]: signedIn(), [HOME_ID]: signedIn(HOME) }, resting: [DEFAULT_ID] });
-    expect(await refusal()).toContain(
-      `its Google Antigravity account on ${MACHINE} (${DEFAULT_ID}) is at its limit until`,
-    );
+    expect(await refusal()).toContain(`its Google Antigravity account on ${MACHINE} is at its limit until`);
     expect(await refusal(HOME)).toBeUndefined();
-    expect((await facts(HOME))?.account).toEqual({ status: "signed-in", parked: false, removed: false });
+    expect((await facts(HOME))?.account).toEqual({ status: "signed-in", parked: false });
     await expect(start()).rejects.toThrow(/is at its limit until/u);
     expect(await start(HOME)).toBe(false);
   });
@@ -214,7 +269,7 @@ describe("two Antigravity sign-ins on one computer at a start", () => {
   it("a resting home account refuses the home's start, never the default home's", async () => {
     writeStore({ profiles: { [DEFAULT_ID]: signedIn(), [HOME_ID]: signedIn(HOME) }, resting: [HOME_ID] });
     expect(await refusal(HOME)).toContain(
-      `its Google Antigravity account on ${MACHINE} (~/${HOME}) (${HOME_ID}) is at its limit until`,
+      `its Google Antigravity account on ${MACHINE} (~/${HOME}) is at its limit until`,
     );
     expect(await refusal()).toBeUndefined();
     await expect(start(HOME)).rejects.toThrow(/is at its limit until/u);
@@ -224,16 +279,18 @@ describe("two Antigravity sign-ins on one computer at a start", () => {
   it("a quota hold cached for the home holds only the home", async () => {
     writeStore({ profiles: {} });
     cacheLow({ nodeId: NODE, home: HOME });
-    expect((await facts(HOME))?.quotaHold?.message).toContain(`Gemini 5-hour quota is at 2% on ${MACHINE} (~/${HOME})`);
+    expect((await facts(HOME))?.quotaHold?.message).toContain(
+      `Gemini 5-hour quota on ${MACHINE} (~/${HOME}) has 2% left`,
+    );
     expect((await facts())?.quotaHold).toBeUndefined();
-    await expect(start(HOME)).rejects.toThrow(/Gemini 5-hour quota is at 2%/u);
+    await expect(start(HOME)).rejects.toThrow(/Gemini 5-hour quota on .* has 2% left/u);
     expect(await start()).toBe(false);
   });
 
   it("a quota hold cached for the default home holds only the default home", async () => {
     writeStore({ profiles: {} });
     cacheLow({ nodeId: NODE });
-    expect((await facts())?.quotaHold?.message).toContain(`Gemini 5-hour quota is at 2% on ${MACHINE}, resets at`);
+    expect((await facts())?.quotaHold?.message).toContain(`Gemini 5-hour quota on ${MACHINE} has 2% left`);
     expect((await facts(HOME))?.quotaHold).toBeUndefined();
     expect(await start(HOME)).toBe(false);
   });
@@ -246,10 +303,10 @@ describe("an existing no-home Antigravity coder", () => {
     expect(read).toMatchObject({
       profileId: `google-antigravity:${NODE}`,
       computerName: MACHINE,
-      account: { status: "signed-in", parked: false, removed: false, restingUntil: UNTIL },
+      account: { status: "signed-in", parked: false, restingUntil: UNTIL },
     });
     await expect(start()).rejects.toThrow(
-      `Antigravity CLI was not started: its Google Antigravity account on ${MACHINE} (google-antigravity:${NODE}) is at its limit until ${new Date(UNTIL).toISOString()}`,
+      `Antigravity CLI was not started: its Google Antigravity account on ${MACHINE} is at its limit until ${new Date(UNTIL).toISOString()}`,
     );
   });
 
@@ -257,11 +314,83 @@ describe("an existing no-home Antigravity coder", () => {
     writeStore({ profiles: { [`google-antigravity:${NODE}`]: signedIn() } });
     cacheLow(NODE);
     const read = await facts();
-    expect(read?.account).toEqual({ status: "signed-in", parked: false, removed: false });
-    expect(read?.quotaHold?.message).toContain(`Gemini 5-hour quota is at 2% on ${MACHINE}, resets at`);
-    await expect(start()).rejects.toThrow(/Gemini 5-hour quota is at 2%/u);
+    expect(read?.account).toEqual({ status: "signed-in", parked: false });
+    expect(read?.quotaHold?.message).toContain(`Gemini 5-hour quota on ${MACHINE} has 2% left`);
+    await expect(start()).rejects.toThrow(/Gemini 5-hour quota on .* has 2% left/u);
     // The bare node id's cache is the default home's only.
     expect((await facts(HOME))?.quotaHold).toBeUndefined();
+  });
+});
+
+describe("a start and a resume while Antigravity's stored settings can't be read", () => {
+  const put = (json: string) =>
+    openRoutingStoreHandle()
+      ?.db.prepare("INSERT OR REPLACE INTO routing_settings (key, value_json) VALUES ('harnessPool:antigravity', ?)")
+      .run(json);
+  const DAMAGED =
+    "Antigravity CLI was not started: Antigravity CLI's saved settings are damaged, so Arc can't tell whether this sign-in was taken out of its account list. The operator can reset these settings on Admin, Harnesses.";
+
+  it("refuses both when they are damaged, for a sign-in with an account and for one with none yet", async () => {
+    writeStore({ profiles: { [DEFAULT_ID]: signedIn() } });
+    expect(await start()).toBe(false);
+    expect(await resume()).toBe(false);
+    for (const json of ["{broken-json", `{"accounts":[],"out":"${DEFAULT_ID}"}`]) {
+      put(json);
+      await expect(start()).rejects.toThrow(DAMAGED);
+      await expect(resume()).rejects.toThrow(DAMAGED);
+      await expect(start(HOME)).rejects.toThrow(DAMAGED);
+    }
+  });
+
+  it("goes by the sign-ins taken out when only the pool is damaged", async () => {
+    writeStore({ profiles: { [DEFAULT_ID]: signedIn(), [HOME_ID]: signedIn(HOME) } });
+    put(JSON.stringify({ accounts: [], out: [DEFAULT_ID], poolId: 7 }));
+    await expect(start()).rejects.toThrow(/was taken out of Antigravity CLI's account list/u);
+    expect(await start(HOME)).toBe(false);
+  });
+
+  it("says to try again, and nothing of a reset, while the store can't be read", async () => {
+    writeStore({ profiles: { [DEFAULT_ID]: signedIn() } });
+    const file = path.join(stateDir, "not-a-store.db");
+    fs.writeFileSync(file, "not a database", "utf8");
+    setRoutingDbPathForTests(file);
+    const error = await start().catch((thrown: unknown) => thrown as Error);
+    expect(String(error)).toContain("Arc can't read Antigravity CLI's settings right now");
+    expect(String(error)).toContain("Try again in a moment. If this keeps happening, restart Arc.");
+    expect(String(error)).not.toContain("reset");
+  });
+});
+
+describe("a sign-in taken out of Antigravity's list", () => {
+  const TAKEN_OUT = /was taken out of Antigravity CLI's account list/u;
+  const restart = (home?: string) =>
+    checkOwnSignInRestart({
+      sessionKey: SESSION,
+      harness: "antigravity",
+      computer: { name: MACHINE, nodeId: NODE, reach: "computer", ...(home ? { home } : {}) },
+      prompted: false,
+    });
+  beforeEach(() => writeHarnessPoolRecord("antigravity", { accounts: [], out: [DEFAULT_ID] }));
+
+  it("is refused at a start and a resume when Arc has no account for it, and another sign-in is not", async () => {
+    writeStore({ profiles: {} });
+    await expect(start()).rejects.toThrow(TAKEN_OUT);
+    await expect(resume()).rejects.toThrow(TAKEN_OUT);
+    expect(await start(HOME)).toBe(false);
+  });
+
+  it("is refused when the accounts can't be read", async () => {
+    writeStore({ profiles: { [DEFAULT_ID]: signedIn() } });
+    fs.writeFileSync(path.join(agentDir, "auth-profiles.json"), "{broken-json", "utf8");
+    clearRuntimeAuthProfileStoreSnapshots();
+    await expect(start()).rejects.toThrow(TAKEN_OUT);
+    await expect(resume()).rejects.toThrow(TAKEN_OUT);
+  });
+
+  it("starts no process for a session kept between turns, whose other sign-in starts one", async () => {
+    writeStore({ profiles: { [DEFAULT_ID]: signedIn(), [HOME_ID]: signedIn(HOME) } });
+    await expect(restart()).rejects.toThrow(TAKEN_OUT);
+    await expect(restart(HOME)).resolves.toBeUndefined();
   });
 });
 
@@ -287,8 +416,8 @@ describe("two sign-ins of one account (the same email a probe saw)", () => {
       profiles: { [DEFAULT_ID]: seen("coder@example.test"), [HOME_ID]: seen("coder@example.test", HOME) }, // pii-ok
     });
     cacheLow({ nodeId: NODE });
-    expect((await facts(HOME))?.quotaHold?.message).toContain("Gemini 5-hour quota is at 2%");
-    await expect(start(HOME)).rejects.toThrow(/Gemini 5-hour quota is at 2%/u);
+    expect((await facts(HOME))?.quotaHold?.message).toMatch(/Gemini 5-hour quota on .* has 2% left/u);
+    await expect(start(HOME)).rejects.toThrow(/Gemini 5-hour quota on .* has 2% left/u);
   });
 
   it("stay apart when their seen emails differ", async () => {
@@ -308,5 +437,271 @@ describe("two sign-ins of one account (the same email a probe saw)", () => {
     });
     cacheLow({ nodeId: NODE });
     expect(await refusal(HOME)).toBeUndefined();
+  });
+});
+
+describe("the sign-in's identity at a start and a resume", () => {
+  const EXPECTED = "frank-coder@example.test"; // pii-ok
+  const SEEN = "someone-else@example.test"; // pii-ok
+  const anchored = (meta: Record<string, string> = {}) => ({
+    ...signedIn(),
+    email: EXPECTED,
+    metadata: { identityAnchored: "1", ...meta },
+  });
+
+  it("refuses a start and a resume while a probe saw another account, naming both", async () => {
+    writeStore({ profiles: { [DEFAULT_ID]: anchored({ seenEmail: SEEN, identityDriftAt: String(NOW - 1) }) } });
+    await expect(start()).rejects.toThrow(
+      new RegExp(`expected to be ${EXPECTED}, but ${SEEN} is signed in there now`, "u"),
+    );
+    await expect(resume({ startedAs: EXPECTED })).rejects.toThrow(
+      /Arc gives no access to a different account .* now signed in on Accounts & Pools \(or/u,
+    );
+  });
+
+  it("does not refuse an older account marked for checking: today's state is no change", async () => {
+    writeStore({ profiles: { [DEFAULT_ID]: anchored({ seenEmail: EXPECTED, identityCheck: "1" }) } });
+    expect(await start()).toBe(false);
+  });
+
+  describe("after a restore, the start reads the sign-in itself", () => {
+    /** The start route with a stand-in probe that, like the real one, records what it saw through the real writer. */
+    function startProbing(answer: { seen: string } | "unreachable") {
+      const recheckIdentity = vi.fn(async (target: { nodeId: string; home?: string }) => {
+        if (answer === "unreachable") {
+          return "unreachable" as const;
+        }
+        await recordMachineSignIn({
+          provider: GOOGLE_ANTIGRAVITY_PROVIDER,
+          nodeId: target.nodeId,
+          now: NOW,
+          change: { kind: "probed", email: answer.seen },
+        });
+        clearRuntimeAuthProfileStoreSnapshots();
+        return "checked" as const;
+      });
+      const run = routeHarnessSession({
+        cfg: {} as PlayerOneConfig,
+        sessionKey: SESSION,
+        agent: "antigravity",
+        runtime: { routesThroughEndpoint: () => false } as unknown as AcpRuntime,
+        deps: {
+          routingAccount: vi.fn(async (): Promise<"routes"> => "routes"),
+          wasRouted: vi.fn(async () => false),
+          servedModels: vi.fn(async () => {
+            throw new Error("never asked");
+          }),
+          ensureKey: vi.fn(async () => true),
+          endKey: vi.fn(async () => {}),
+          ownSignInAccount: async (params) => await readOwnSignInAccountFacts({ ...params, recheckIdentity }),
+          // The operator's own turn: the drift names both accounts (`who an identity refusal names` covers others).
+          turnIsOperator: () => true,
+          now: () => NOW,
+        } satisfies HarnessEndpointDeps,
+        starting: true,
+        machine: MACHINE,
+      });
+      return { run, recheckIdentity };
+    }
+
+    it("goes on when the account signed in is the expected one, and the mark goes", async () => {
+      writeStore({ profiles: { [DEFAULT_ID]: anchored({ identityRecheckDue: "1" }) } });
+      const { run, recheckIdentity } = startProbing({ seen: EXPECTED });
+      expect(await run).toBe(false);
+      expect(recheckIdentity).toHaveBeenCalledTimes(1);
+      expect(recheckIdentity).toHaveBeenCalledWith(expect.objectContaining({ nodeId: NODE, machineName: MACHINE }));
+      expect((await facts())?.account).not.toHaveProperty("identityRecheckFailed");
+    });
+
+    it("refuses as a drift when another account is signed in there", async () => {
+      writeStore({ profiles: { [DEFAULT_ID]: anchored({ identityRecheckDue: "1" }) } });
+      await expect(startProbing({ seen: SEEN }).run).rejects.toThrow(
+        new RegExp(`expected to be ${EXPECTED}, but ${SEEN} is signed in there now`, "u"),
+      );
+    });
+
+    it("refuses, to be tried again, when the computer cannot be read", async () => {
+      writeStore({ profiles: { [DEFAULT_ID]: anchored({ identityRecheckDue: "1" }) } });
+      await expect(startProbing("unreachable").run).rejects.toThrow(
+        /couldn't check this account's sign-in.*Try again/u,
+      );
+    });
+  });
+
+  it("refuses to resume a chat started on another account after the operator confirmed a new one", async () => {
+    writeStore({ profiles: { [DEFAULT_ID]: anchored({ seenEmail: EXPECTED }) } });
+    await expect(resume({ startedAs: SEEN })).rejects.toThrow(
+      new RegExp(`this chat was started on ${SEEN}.*start a new session`, "u"),
+    );
+    expect(await resume({ startedAs: EXPECTED.toUpperCase() })).toBe(false);
+    // A chat recorded before the anchor came resumes as before.
+    expect(await resume()).toBe(false);
+  });
+
+  it.each([
+    ["an older account's first probe takes", { emailTold: "1" }, [{ kind: "probed", email: EXPECTED }]],
+    [
+      "the operator confirms",
+      { emailTold: "1", identityAnchored: "1" },
+      [{ kind: "probed", email: EXPECTED }, { kind: "confirmed" }],
+    ],
+  ] as const)("resumes a chat started on a told email once %s the one seen", async (_name, metadata, changes) => {
+    writeStore({ profiles: { [DEFAULT_ID]: { ...signedIn(), email: SEEN, metadata } } });
+    const startedAs = machineSignInAnchorEmail({ harness: "antigravity", nodeId: NODE });
+    expect(startedAs).toBeUndefined();
+    for (const change of changes) {
+      await recordMachineSignIn({ provider: GOOGLE_ANTIGRAVITY_PROVIDER, nodeId: NODE, now: NOW, change });
+      clearRuntimeAuthProfileStoreSnapshots();
+    }
+    // A chat started from now on records the email the computer showed.
+    expect(machineSignInAnchorEmail({ harness: "antigravity", nodeId: NODE })).toBe(EXPECTED);
+    expect(await resume(startedAs ? { startedAs } : {})).toBe(false);
+  });
+
+  it("keeps the quota hold for starts only: a chat under way resumes", async () => {
+    writeStore({ profiles: { [DEFAULT_ID]: anchored({ seenEmail: EXPECTED }) } });
+    cacheLow({ nodeId: NODE });
+    await expect(start()).rejects.toThrow(/Gemini 5-hour quota on .* has 2% left/u);
+    expect(await resume({ startedAs: EXPECTED })).toBe(false);
+  });
+
+  it("leaves a resume on a resting account to the runtime's own check, while a new start on it is refused", async () => {
+    writeStore({ profiles: { [DEFAULT_ID]: anchored() }, resting: [DEFAULT_ID] });
+    expect(await resume({ startedAs: EXPECTED })).toBe(false);
+    await expect(start()).rejects.toThrow(/is at its limit until/u);
+  });
+
+  it("still refuses a resume on a parked account", async () => {
+    writeStore({ profiles: { [DEFAULT_ID]: anchored() } });
+    const file = path.join(agentDir, "auth-profiles.json");
+    const stored = JSON.parse(fs.readFileSync(file, "utf8")) as Record<string, unknown>;
+    fs.writeFileSync(
+      file,
+      JSON.stringify({ ...stored, operatorDisabled: { [DEFAULT_ID]: { setAt: NOW - 1 } } }),
+      "utf8",
+    );
+    clearRuntimeAuthProfileStoreSnapshots();
+    await expect(resume({ startedAs: EXPECTED })).rejects.toThrow(/turned off on Accounts & Pools/u);
+  });
+});
+
+describe("an account from a backup made before the identity check", () => {
+  const TOLD = "frank-coder@example.test"; // pii-ok
+  const OTHER = "someone-else@example.test"; // pii-ok
+  /** A record as an older build wrote it: an email, no identity anchor; then restored here. */
+  const restoredOld = () =>
+    (
+      markRestoredMachineSignIns({
+        profiles: { [DEFAULT_ID]: { ...signedIn(), email: TOLD, metadata: { emailTold: "1" } } },
+      }) as { profiles: Record<string, unknown> }
+    ).profiles[DEFAULT_ID] as Record<string, unknown>;
+
+  function startProbing(seen: string) {
+    return routeHarnessSession({
+      cfg: {} as PlayerOneConfig,
+      sessionKey: SESSION,
+      agent: "antigravity",
+      runtime: { routesThroughEndpoint: () => false } as unknown as AcpRuntime,
+      deps: {
+        routingAccount: vi.fn(async (): Promise<"routes"> => "routes"),
+        wasRouted: vi.fn(async () => false),
+        servedModels: vi.fn(async () => {
+          throw new Error("never asked");
+        }),
+        ensureKey: vi.fn(async () => true),
+        endKey: vi.fn(async () => {}),
+        turnIsOperator: () => true,
+        ownSignInAccount: async (params) =>
+          await readOwnSignInAccountFacts({
+            ...params,
+            recheckIdentity: async (target) => {
+              await recordMachineSignIn({
+                provider: GOOGLE_ANTIGRAVITY_PROVIDER,
+                nodeId: target.nodeId,
+                now: NOW,
+                change: { kind: "probed", email: seen },
+              });
+              clearRuntimeAuthProfileStoreSnapshots();
+              return "checked";
+            },
+          }),
+        now: () => NOW,
+      } satisfies HarnessEndpointDeps,
+      starting: true,
+      machine: MACHINE,
+    });
+  }
+
+  it("refuses another account found after the restore as a drift, and adopts nothing", async () => {
+    writeStore({ profiles: { [DEFAULT_ID]: restoredOld() } });
+    await expect(startProbing(OTHER)).rejects.toThrow(new RegExp(`expected to be ${TOLD}, but ${OTHER}`, "u"));
+    const facts = await readOwnSignInAccountFacts({
+      harness: "antigravity",
+      machine: MACHINE,
+      now: NOW,
+      recheckIdentity: async () => "checked",
+    });
+    expect(facts?.account?.expectedEmail).toBe(TOLD);
+  });
+
+  it("starts when the same account is signed in", async () => {
+    writeStore({ profiles: { [DEFAULT_ID]: restoredOld() } });
+    expect(await startProbing(TOLD)).toBe(false);
+  });
+});
+
+describe("who an identity refusal names the accounts to", () => {
+  const EXPECTED = "frank-coder@example.test"; // pii-ok
+  const SEEN = "someone-else@example.test"; // pii-ok
+  const drifted = () => ({
+    ...signedIn(),
+    email: EXPECTED,
+    metadata: { identityAnchored: "1", seenEmail: SEEN, identityDriftAt: String(NOW - 1) },
+  });
+  /** The start route with the turn read through the real reader (`operator-turn-slot.ts`, bound by the turn module). */
+  function startIn(turn: TurnOrigin) {
+    const release = holdHarnessTurnOrigin({ sessionKey: SESSION, runId: "run-1", origin: turn });
+    return routeHarnessSession({
+      cfg: {} as PlayerOneConfig,
+      sessionKey: SESSION,
+      agent: "antigravity",
+      runtime: { routesThroughEndpoint: () => false } as unknown as AcpRuntime,
+      deps: {
+        routingAccount: vi.fn(async (): Promise<"routes"> => "routes"),
+        wasRouted: vi.fn(async () => false),
+        servedModels: vi.fn(async () => {
+          throw new Error("never asked");
+        }),
+        ensureKey: vi.fn(async () => true),
+        endKey: vi.fn(async () => {}),
+        ownSignInAccount: readOwnSignInAccountFacts,
+        now: () => NOW,
+      } satisfies HarnessEndpointDeps,
+      starting: true,
+      machine: MACHINE,
+    }).finally(release);
+  }
+
+  afterEach(() => resetHarnessTurnOriginsForTests());
+
+  it("names both accounts and the computer to the operator's own turn, without the account's id", async () => {
+    writeStore({ profiles: { [DEFAULT_ID]: drifted() } });
+    const error = await startIn({ origin: "operator", passedOn: false }).catch((err: unknown) => err as Error);
+    expect(String((error as Error).message)).toContain(`on ${MACHINE} is expected to be ${EXPECTED}, but ${SEEN}`);
+    expect(String((error as Error).message)).not.toContain(DEFAULT_ID);
+  });
+
+  // A turn another agent sends carries the origin of the turn that sent it, passed on (`turnProvenanceStamp`).
+  it.each<[string, TurnOrigin]>([
+    ["another agent's turn on the operator's work", { origin: "operator", passedOn: true }],
+    ["another agent's turn on an outside sender's work", { origin: "api", passedOn: true }],
+    ["an outside sender's turn", { origin: "api", passedOn: false }],
+  ])("tells %s only that the account changed", async (_name, turn) => {
+    writeStore({ profiles: { [DEFAULT_ID]: drifted() } });
+    const error = await startIn(turn).catch((err: unknown) => err as Error);
+    expect(String((error as Error).message)).toContain(IDENTITY_CHANGED_FOR_OTHERS);
+    for (const secret of [EXPECTED, SEEN, DEFAULT_ID]) {
+      expect(String((error as Error).message)).not.toContain(secret);
+    }
   });
 });

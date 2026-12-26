@@ -481,18 +481,27 @@ describe("pool-assign permission request (cross-payer confirm card)", () => {
       ).toContain("Nothing changed");
     }
 
-    // Clear sign-ins normalizes empty array to null and mentions machines stay signed in.
-    const clearSignIns = normalizePermissionRequestChange({
+    // Emptying sign-ins keeps an explicit empty array (distinct from null) and mentions machines stay signed in.
+    const emptySignIns = normalizePermissionRequestChange({
       ...signInRaw,
       previousHarnessSignInRefs: ["google-antigravity:node-wsl-01~agy2-home"],
       harnessSignInRefs: [],
     });
-    expect(clearSignIns).toMatchObject({ ok: true, change: { harnessSignInRefs: null } });
-    if (clearSignIns.ok) {
-      const clearText = describePermissionChangeAsked(clearSignIns.change);
+    expect(emptySignIns).toMatchObject({ ok: true, change: { harnessSignInRefs: [] } });
+    if (emptySignIns.ok) {
+      const clearText = describePermissionChangeAsked(emptySignIns.change);
       expect(clearText).toContain("remove harness sign-in reference");
       expect(clearText).toContain("machines stay signed in");
     }
+
+    // Null is preserved on the normalized change; apply resolves it to [] when a list exists or is unreadable,
+    // and leaves a never-listed pool unset.
+    const clearSignIns = normalizePermissionRequestChange({
+      ...signInRaw,
+      previousHarnessSignInRefs: ["google-antigravity:node-wsl-01~agy2-home"],
+      harnessSignInRefs: null,
+    });
+    expect(clearSignIns).toMatchObject({ ok: true, change: { harnessSignInRefs: null } });
 
     // Invalid sign-in refs or mismatched targetId are refused.
     expect(normalizePermissionRequestChange({ ...signInRaw, targetId: "other" }).ok).toBe(false);
@@ -1003,5 +1012,286 @@ describe("pool-assign permission request (cross-payer confirm card)", () => {
       );
       expect(text.toLowerCase()).not.toContain("repair");
     }
+  });
+
+  it("normalizes and describes pool-create, pool-update, pool-delete, and agent-unassign cards", () => {
+    const createNorm = normalizePermissionRequestChange({
+      kind: "pool-assign",
+      poolId: "client-y",
+      poolName: "Client Y",
+      payerSummary: "Client Y (client-y)",
+      targetKind: "pool-create",
+      targetId: "client-y",
+      coversChildren: true,
+      accountOrder: ["anthropic:acct-y"],
+      placement: "fill",
+      allowedHarnesses: ["arc", "claude"],
+    });
+    expect(createNorm.ok).toBe(true);
+    if (createNorm.ok) {
+      const asked = describePermissionChangeAsked(createNorm.change);
+      expect(asked).toContain("create account pool Client Y");
+      expect(asked).toContain("anthropic:acct-y");
+      expect(asked).toContain("fill");
+      const approved = describePermissionRequestOutcome(
+        { requester: "Main", target: "Main", self: true },
+        createNorm.change,
+        "approved",
+      );
+      expect(approved).toContain("create account pool Client Y");
+    }
+    // An empty sign-in list is kept and named: the pool starts with none allowed.
+    const emptySignIns = normalizePermissionRequestChange({
+      kind: "pool-assign",
+      poolId: "client-y",
+      poolName: "Client Y",
+      payerSummary: "Client Y (client-y)",
+      targetKind: "pool-create",
+      targetId: "client-y",
+      coversChildren: true,
+      harnessSignInRefs: [],
+    });
+    expect(emptySignIns).toMatchObject({ ok: true, change: { harnessSignInRefs: [] } });
+    expect(emptySignIns.ok && describePermissionChangeAsked(emptySignIns.change)).toContain("harness sign-ins: none");
+    // Refuses creating default pool.
+    expect(
+      normalizePermissionRequestChange({
+        kind: "pool-assign",
+        poolId: "default",
+        poolName: "Default Pool",
+        payerSummary: "Default Pool (instance default accounts)",
+        targetKind: "pool-create",
+        targetId: "default",
+        coversChildren: true,
+      }).ok,
+    ).toBe(false);
+
+    const updateNorm = normalizePermissionRequestChange({
+      kind: "pool-assign",
+      poolId: "client-x",
+      poolName: "Client X",
+      payerSummary: "Client X (client-x)",
+      targetKind: "pool-update",
+      targetId: "client-x",
+      coversChildren: true,
+      expectedRevision: "rev-1",
+      nextPoolName: "Client X Production",
+      previousAccountOrder: ["anthropic:a", "openai:b"],
+      accountOrder: ["anthropic:a"],
+      affectedProjects: ["Studio"],
+      affectedAgents: ["coder"],
+      boundApiKeyCount: 2,
+    });
+    expect(updateNorm.ok).toBe(true);
+    if (updateNorm.ok) {
+      const asked = describePermissionChangeAsked(updateNorm.change);
+      expect(asked).toContain("update account pool Client X");
+      expect(asked).toContain("Client X Production");
+      expect(asked).toContain("openai:b");
+      expect(asked).toContain("stay connected");
+      expect(asked).toContain("Studio");
+      expect(asked).toContain("coder");
+      expect(asked).toContain("2 bound API keys");
+    }
+    // Refuses pool-update with no fields to update.
+    expect(
+      normalizePermissionRequestChange({
+        kind: "pool-assign",
+        poolId: "client-x",
+        poolName: "Client X",
+        payerSummary: "Client X (client-x)",
+        targetKind: "pool-update",
+        targetId: "client-x",
+        coversChildren: true,
+      }).ok,
+    ).toBe(false);
+
+    const deleteNorm = normalizePermissionRequestChange({
+      kind: "pool-assign",
+      poolId: "client-x",
+      poolName: "Client X",
+      payerSummary: "Client X (client-x)",
+      targetKind: "pool-delete",
+      targetId: "client-x",
+      coversChildren: true,
+      accountOrder: ["anthropic:a", "openai:b"],
+      previousHarnessSignInRefs: ["google-antigravity:node-1"],
+      removedHarnessSignInLabels: { "google-antigravity:node-1": "Antigravity CLI on workstation-1, default home" },
+    });
+    expect(deleteNorm.ok).toBe(true);
+    if (deleteNorm.ok) {
+      const asked = describePermissionChangeAsked(deleteNorm.change);
+      expect(asked).toContain("delete account pool Client X");
+      expect(asked).toContain("accounts stay connected in their other pools: anthropic:a and openai:b");
+      expect(asked).toContain("without disconnecting any computer: Antigravity CLI on workstation-1, default home");
+    }
+    // Refuses a delete that doesn't say which harness sign-ins go with the pool.
+    expect(
+      normalizePermissionRequestChange({
+        kind: "pool-assign",
+        poolId: "client-x",
+        poolName: "Client X",
+        payerSummary: "Client X (client-x)",
+        targetKind: "pool-delete",
+        targetId: "client-x",
+        coversChildren: true,
+      }).ok,
+    ).toBe(false);
+    // Refuses deleting default pool.
+    expect(
+      normalizePermissionRequestChange({
+        kind: "pool-assign",
+        poolId: "default",
+        poolName: "Default Pool",
+        payerSummary: "Default Pool (instance default accounts)",
+        targetKind: "pool-delete",
+        targetId: "default",
+        coversChildren: true,
+      }).ok,
+    ).toBe(false);
+
+    const unassignNorm = normalizePermissionRequestChange({
+      kind: "pool-assign",
+      poolId: "client-x",
+      poolName: "Client X",
+      payerSummary: "Client X (client-x)",
+      targetKind: "agent-unassign",
+      targetId: "coder",
+      agentName: "Coder",
+      coversChildren: true,
+      previousPoolId: "client-x",
+      nextPools: [
+        { poolId: "studio", poolName: "Studio Pool", payerSummary: "Studio Pool (studio)", projects: ["Studio"] },
+      ],
+    });
+    expect(unassignNorm.ok).toBe(true);
+    if (unassignNorm.ok) {
+      const asked = describePermissionChangeAsked(unassignNorm.change);
+      expect(asked).toContain("unassign agent Coder");
+      expect(asked).toContain("Client X");
+      expect(asked).toContain("next pool will be Studio Pool (paid by Studio Pool (studio))");
+      expect(asked).toContain("chats in any other project pay by that project's settings");
+      expect(asked).toContain("does not delete the pool or disconnect accounts");
+    }
+    // Refuses agent-unassign without next pool + payer details.
+    expect(
+      normalizePermissionRequestChange({
+        kind: "pool-assign",
+        poolId: "client-x",
+        poolName: "Client X",
+        payerSummary: "Client X (client-x)",
+        targetKind: "agent-unassign",
+        targetId: "coder",
+        coversChildren: true,
+        previousPoolId: "client-x",
+      }).ok,
+    ).toBe(false);
+  });
+
+  it("says which chats each next pool pays for where a harness agent's two kinds differ", () => {
+    const unassign = (nextPools: unknown[]) =>
+      normalizePermissionRequestChange({
+        kind: "pool-assign",
+        poolId: "client-x",
+        poolName: "Client X",
+        payerSummary: "Client X (client-x)",
+        targetKind: "agent-unassign",
+        targetId: "coder",
+        agentName: "Coder",
+        coversChildren: true,
+        previousPoolId: "client-x",
+        nextPools,
+      });
+    const studio = { poolId: "studio", poolName: "Studio", payerSummary: "Studio (studio)", projects: ["Corner Shop"] };
+    const onArc = {
+      poolId: "default",
+      poolName: "Default Pool",
+      payerSummary: "Default Pool (instance default accounts)",
+      projects: ["Corner Shop"],
+      chats: "arc",
+    };
+    const two = unassign([{ ...studio, chats: "harness" }, onArc]);
+    expect(two.ok && two.change).toMatchObject({ nextPools: [{ chats: "harness" }, { chats: "arc" }] });
+    expect(two.ok && describePermissionChangeAsked(two.change)).toContain(
+      "next pools will be Studio (paid by Studio (studio)) in Corner Shop for chats on a coding harness and Default Pool (paid by Default Pool (instance default accounts)) in Corner Shop for chats and tasks on Arc;",
+    );
+    // Without the field a card reads as it always did, so one that was waiting still matches its own question.
+    const one = unassign([studio]);
+    expect(one.ok && one.change.kind === "pool-assign" && one.change.nextPools).toEqual([studio]);
+    expect(one.ok && describePermissionChangeAsked(one.change)).toBe(
+      "unassign agent Coder from account pool Client X; next pool will be Studio (paid by Studio (studio)); chats in any other project pay by that project's settings (does not delete the pool or disconnect accounts)",
+    );
+    expect(unassign([{ ...studio, chats: "phone" }]).ok).toBe(false);
+    expect(unassign([{ ...studio, chats: null }]).ok).toBe(false);
+  });
+
+  const update = (extra: Record<string, unknown>) =>
+    normalizePermissionRequestChange({
+      kind: "pool-assign",
+      poolId: "client-x",
+      poolName: "Client X",
+      payerSummary: "Client X (client-x)",
+      targetKind: "pool-update",
+      targetId: "client-x",
+      coversChildren: true,
+      expectedRevision: "rev-1",
+      ...extra,
+    });
+
+  it("says which capabilities a pool-update turns on and off", () => {
+    const norm = update({
+      disabledKinds: { "web-search": true, transcription: true },
+      previousDisabledKinds: { chat: true, "web-search": true },
+    });
+    expect(norm.ok && describePermissionChangeAsked(norm.change)).toContain("turn on Chat; turn off Transcription");
+    const cleared = update({ disabledKinds: null, previousDisabledKinds: { chat: true } });
+    expect(cleared.ok && describePermissionChangeAsked(cleared.change)).toContain("turn on Chat");
+  });
+
+  it("names every account and the new order on create and update", () => {
+    const six = ["a", "b", "c", "d", "e", "f"].map((id) => `anthropic:${id}`);
+    const all = "anthropic:a, anthropic:b, anthropic:c, anthropic:d, anthropic:e and anthropic:f";
+    const created = normalizePermissionRequestChange({
+      kind: "pool-assign",
+      poolId: "client-y",
+      poolName: "Client Y",
+      payerSummary: "Client Y (client-y)",
+      targetKind: "pool-create",
+      targetId: "client-y",
+      coversChildren: true,
+      accountOrder: six,
+    });
+    expect(created.ok && describePermissionChangeAsked(created.change)).toContain(`accounts: ${all}`);
+    const updated = update({ accountOrder: six, previousAccountOrder: ["anthropic:f"] });
+    expect(updated.ok && describePermissionChangeAsked(updated.change)).toContain(`set account order to ${all}`);
+  });
+
+  it("says which other pools an added account is already in", () => {
+    const updated = update({
+      accountOrder: ["anthropic:a", "anthropic:b"],
+      previousAccountOrder: ["anthropic:a"],
+      accountOtherPools: { "anthropic:b": ["G1 (g1)"] },
+    });
+    expect(updated.ok && describePermissionChangeAsked(updated.change)).toContain("add anthropic:b (also in G1 (g1));");
+    expect(update({ nextPoolName: "X", accountOtherPools: { "anthropic:b": "G1" } }).ok).toBe(false);
+  });
+
+  it("refuses a pool-update without its revision or the values it replaces, and an unassign without its projects", () => {
+    expect(update({ expectedRevision: undefined, nextPoolName: "X" }).ok).toBe(false);
+    expect(update({ expectedRevision: null, nextPoolName: "X" }).ok).toBe(true);
+    expect(update({ accountOrder: ["anthropic:a"] }).ok).toBe(false);
+    expect(update({ disabledKinds: null }).ok).toBe(false);
+    expect(
+      normalizePermissionRequestChange({
+        kind: "pool-assign",
+        poolId: "client-x",
+        poolName: "Client X",
+        payerSummary: "Client X (client-x)",
+        targetKind: "agent-unassign",
+        targetId: "coder",
+        coversChildren: true,
+        nextPools: [{ poolId: "studio", poolName: "Studio Pool", payerSummary: "Studio Pool (studio)", projects: [] }],
+      }).ok,
+    ).toBe(false);
   });
 });

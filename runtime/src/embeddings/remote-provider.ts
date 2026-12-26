@@ -8,7 +8,10 @@ export type RemoteEmbeddingClient = {
   headers: Record<string, string>;
   ssrfPolicy?: SsrFPolicy;
   fetchFn?: typeof fetch;
+  /** The model as the catalogue names it: what an index records, and what the operator's switches are asked by. */
   model: string;
+  /** The id the request sends, when it is not `model`: a router's own spelling of it (`a1/<model>`). */
+  wireModelId?: string;
 };
 
 export function createRemoteEmbeddingProvider(params: {
@@ -29,7 +32,7 @@ export function createRemoteEmbeddingProvider(params: {
       headers: client.headers,
       ssrfPolicy: client.ssrfPolicy,
       ...(client.fetchFn ? { fetchFn: client.fetchFn } : {}),
-      body: { model: client.model, input },
+      body: { model: client.wireModelId ?? client.model, input },
       errorPrefix: params.errorPrefix,
     });
   };
@@ -52,7 +55,14 @@ export function resolveRemoteEmbeddingClient(params: {
   options: EmbeddingProviderOptions;
   normalizeModel: (model: string) => string;
 }): RemoteEmbeddingClient {
-  const { baseUrl, headers, ssrfPolicy, fetchFn } = remoteEmbeddingBearerClient(params.connection);
-  const model = params.connection.wireModelId ?? params.normalizeModel(params.options.model);
-  return { baseUrl, headers, ssrfPolicy, ...(fetchFn ? { fetchFn } : {}), model };
+  const { baseUrl, headers, ssrfPolicy, fetchFn, wireModelId } = remoteEmbeddingBearerClient(params.connection);
+  const model = params.normalizeModel(params.options.model);
+  return {
+    baseUrl,
+    headers,
+    ssrfPolicy,
+    ...(fetchFn ? { fetchFn } : {}),
+    model,
+    ...(wireModelId ? { wireModelId } : {}),
+  };
 }

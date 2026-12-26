@@ -1,11 +1,18 @@
 import type { MsgContext } from "../../auto-reply/templating.js";
 import type { DeliveryContext } from "../../utils/delivery-context.js";
-import type { SessionDbEntryReadResult, SessionDbListPage, SessionDbRow, SessionListOptions } from "./sessions-db.js";
+import type {
+  DamagedKeysReadResult,
+  SessionDbEntryReadResult,
+  SessionDbListPage,
+  SessionDbRow,
+  SessionListOptions,
+} from "./sessions-db.js";
 import {
   countSessionEntries,
   deleteCorruptSessionStoreEntryExact,
   deleteSessionStoreEntryIfSessionId,
   deleteSessionStoreEntries,
+  findDamagedSessionKeys,
   findSessionEntriesByParent,
   findSessionEntriesByParents,
   forEachSessionEntry,
@@ -54,6 +61,11 @@ export const SessionStore = {
   /** Strict point-read: failed/unreadable authority is never reported as missing. */
   getStrict(storePath: string, sessionKey: string): SessionDbEntryReadResult {
     return getSessionEntryStrict(storePath, sessionKey);
+  },
+
+  /** Strict case-insensitive check for damaged rows across a bounded set of candidate keys. */
+  findDamagedKeys(storePath: string, sessionKeys: readonly string[]): DamagedKeysReadResult {
+    return findDamagedSessionKeys(storePath, sessionKeys);
   },
 
   /**
@@ -185,9 +197,13 @@ export const SessionStore = {
     return mutateSessionStoreEntryWithCommit(params);
   },
 
-  /** Delete one or more entries by key. Returns the number removed. */
-  delete(storePath: string, sessionKeys: readonly string[]): Promise<number> {
-    return deleteSessionStoreEntries({ storePath, sessionKeys });
+  /** Delete one or more entries by key. Refuses damaged rows unless `options.allowDamaged` is true. */
+  delete(storePath: string, sessionKeys: readonly string[], options?: { allowDamaged?: boolean }): Promise<number> {
+    return deleteSessionStoreEntries({
+      storePath,
+      sessionKeys,
+      ...(options?.allowDamaged ? { allowDamaged: true } : {}),
+    });
   },
 
   /** Delete one entry only while it still belongs to the expected generation. */

@@ -4,6 +4,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PlayerOneConfig } from "../../config/config.js";
 import type { HaltedInput } from "../halted-inputs.js";
+import { closeRoutingStore, setRoutingDbPathForTests, writeRoutingTable } from "../routing/store.js";
 import type { DeliverSessionInputParams } from "../session-input/types.js";
 import { positionAgentBelow } from "./label-takeover.js";
 import { carryPositionInputs } from "./position-takeover.js";
@@ -655,6 +656,33 @@ describe("teammate action=start replacing a session in its position", () => {
       expect(created[0]).toMatchObject({ agentId: "worker", label: "release-notes-writer~new-1234abcd" });
       expect(plan.mock.calls[0]?.[0]).toMatchObject({ newSessionKey: expect.stringMatching(/^agent:worker:/) });
       expect(place).not.toHaveBeenCalled();
+    });
+
+    it("tells the starter that the chat runs on Arc when that agent's first model is set to a coding harness", async () => {
+      setRoutingDbPathForTests(path.join(tempDir, "routing.db"));
+      try {
+        writeRoutingTable({
+          rules: [
+            {
+              id: "agent-worker",
+              when: [{ provider: "agent", value: "worker" }],
+              use: { models: ["anthropic/claude-opus-4-6[harness=claude]"] },
+            },
+          ],
+        });
+        const setup = { plan: planned, options: OWN_RUN, holders: [HOLDER], below: true };
+        expect((await takeoverHarness(setup).execute(noAgent())).details).toMatchObject({
+          status: "accepted",
+          warning: expect.stringMatching(
+            /^The new chat runs on Arc, though worker's first model is set to Claude Code: /,
+          ),
+        });
+        const named = await takeoverHarness(setup).execute(noAgent({ agentId: "worker" }));
+        expect(named.details).not.toHaveProperty("warning");
+      } finally {
+        closeRoutingStore();
+        setRoutingDbPathForTests(null);
+      }
     });
 
     it.each([

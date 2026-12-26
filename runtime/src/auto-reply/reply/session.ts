@@ -5,6 +5,7 @@ import { resolveSessionAgentId } from "../../agents/agent-scope.js";
 import { clearBootstrapSnapshotOnSessionRollover } from "../../agents/bootstrap-cache.js";
 import { normalizeChatType } from "../../channels/chat-type.js";
 import type { PlayerOneConfig } from "../../config/config.js";
+import { fastModeAfterReset } from "../../config/sessions/chat-fast-mode.js";
 import { resolveGroupSessionKey } from "../../config/sessions/group.js";
 import { mergeSessionEntryPreservingLoadState } from "../../config/sessions/merge-load-state.js";
 import { deriveSessionMetaPatch } from "../../config/sessions/metadata.js";
@@ -37,6 +38,7 @@ import {
 } from "../../config/sessions/types.js";
 import type { TtsAutoMode } from "../../config/types.tts.js";
 import { forgetSessionStickyAccounts } from "../../gateway/harness-pool/session-pin.js";
+import { recordChatGeneration } from "../../gateway/server-methods/chat-generation.js";
 import { archiveSessionTranscripts } from "../../gateway/session-archive.fs.js";
 import { deliverSessionMaintenanceWarning } from "../../infra/session-maintenance-warning.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
@@ -309,6 +311,7 @@ async function initSessionStateInner(params: {
     ...(entry?.messageOrigin !== undefined ? { messageOrigin: entry.messageOrigin } : {}),
     ...(entry?.startedBy !== undefined ? { startedBy: entry.startedBy } : {}),
     sessionId,
+    startRefused: undefined,
     // A legacy chat starting a turn is upgraded to the current version with this
     // turn's own write; a versioned one keeps its version
     // (sessions/legacy-session-version.ts).
@@ -423,7 +426,14 @@ async function initSessionStateInner(params: {
     ? resolveSessionTranscriptPath(sessionEntry.sessionId, agentId, ctx.MessageThreadId)
     : undefined;
   if (isNewSession || forkedParentTokenUsage) {
-    sessionEntry = resetSessionConversationAccounting(sessionEntry);
+    sessionEntry = {
+      ...resetSessionConversationAccounting(sessionEntry),
+      // Read from the stored row, since this copy can start empty and is merged over that row when it is saved. A thread
+      // that takes over its parent's conversation is no reset and keeps its own switch.
+      ...(isNewSession
+        ? fastModeAfterReset(entry)
+        : { fastMode: entry?.fastMode, fastModeCostShown: entry?.fastModeCostShown, fastModeFor: entry?.fastModeFor }),
+    };
     if (forkedParentTokenUsage) {
       sessionEntry = { ...sessionEntry, ...forkedParentTokenUsage };
     }
@@ -463,15 +473,19 @@ async function initSessionStateInner(params: {
     // restarted at 0) and harness account pins (scoped to one conversation).
     await SessionStore.update(storePath, sessionKey, async () => ({
       todos: undefined,
+      todoLists: undefined,
       hydrated: undefined,
       searchedRepos: undefined,
       harnessAccounts: undefined,
+      ignoredRuleModel: undefined,
       postCompactionHold: undefined,
     }));
     delete sessionEntry.searchedRepos;
     delete sessionStore[sessionKey]?.searchedRepos;
     delete sessionEntry.harnessAccounts;
     delete sessionStore[sessionKey]?.harnessAccounts;
+    delete sessionEntry.ignoredRuleModel;
+    delete sessionStore[sessionKey]?.ignoredRuleModel;
     delete sessionEntry.postCompactionHold;
     delete sessionStore[sessionKey]?.postCompactionHold;
     forgetSessionStickyAccounts(sessionKey);
@@ -509,6 +523,18 @@ async function initSessionStateInner(params: {
       sessionFile: previousSessionEntry.sessionFile,
       agentId,
       reason: "reset",
+    });
+  }
+
+  // A channel can make a chat's row before its first message opens it (a last route), so that message is no new
+  // session and fires no `session_start`, which is what names the session id in the catalogue. Trash needs it there.
+  if (!isNewSession) {
+    recordChatGeneration({
+      sessionKey,
+      agentId,
+      sessionId: sessionEntry.sessionId,
+      playerOneSessionVersion: sessionEntry.playerOneSessionVersion,
+      warn: (message) => log.warn(message),
     });
   }
 

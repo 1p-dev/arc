@@ -22,6 +22,9 @@
  *     the contents;
  *   - written atomically, temp file then rename, so a crash mid-write cannot
  *     leave a half-parsed section behind;
+ *   - changed only where it has to be: a file that cannot be read, is not UTF-8
+ *     or is encrypted is refused and left alone, never taken for an empty one,
+ *     and a change to one remote keeps every other byte (`rclone-config-text.ts`);
  *   - never logged, never quoted into an error. Errors here name keys and
  *     paths; the values are tokens.
  *
@@ -38,7 +41,14 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { createAsyncLock, writeTextAtomic } from "../infra/json-files.js";
+import { decodeUtf8ForEdit } from "../infra/utf8-text-edit.js";
 import type { RcloneChildPaths } from "./rclone-child.js";
+import {
+  appendRcloneConfigBlock,
+  isEncryptedRcloneConfig,
+  rcloneSectionNameOf,
+  replaceRcloneConfigSection,
+} from "./rclone-config-text.js";
 
 /** Owner read/write and nothing else. The vault's discipline, for the same reason. */
 export const RCLONE_CONFIG_MODE = 0o600;
@@ -76,8 +86,8 @@ export function parseRcloneConfig(text: string): RcloneConfigSections {
     if (!line || line.startsWith("#") || line.startsWith(";")) {
       continue;
     }
-    if (line.startsWith("[") && line.endsWith("]")) {
-      const name = line.slice(1, -1).trim();
+    const name = rcloneSectionNameOf(line);
+    if (name !== undefined) {
       if (!name) {
         current = undefined;
         continue;
@@ -221,26 +231,69 @@ export async function hardenRcloneConfigMode(configPath: string): Promise<void> 
 // solve on its own.
 const configLock = createAsyncLock();
 
-export async function readRcloneConfigSections(configPath: string): Promise<RcloneConfigSections> {
-  let text: string;
+async function nothingAt(filePath: string): Promise<boolean> {
   try {
-    text = await fs.readFile(configPath, "utf8");
-  } catch {
-    return new Map();
+    await fs.lstat(filePath);
+    return false;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === "ENOENT";
   }
-  return parseRcloneConfig(text);
+}
+
+/**
+ * The config's text, "" when there is no file yet. Any other file whose
+ * remotes cannot be seen throws: taken for an empty one, the next write would
+ * drop every remote in it. The errors name the path and the step, never the
+ * contents.
+ */
+async function readRcloneConfigText(configPath: string): Promise<string> {
+  let bytes: Buffer;
+  try {
+    bytes = await fs.readFile(configPath);
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code ?? "unknown error";
+    // A link to a file that is gone (a volume not mounted) also answers ENOENT, and is not a first use.
+    if (code === "ENOENT" && (await nothingAt(configPath))) {
+      return "";
+    }
+    throw new Error(
+      `rclone_config_unreadable: ${configPath} holds the cloud drives' sign-ins and could not be read (${code}), ` +
+        "so it was left as it is. Make it a file the gateway's user can read and retry.",
+      { cause: error },
+    );
+  }
+  const text = decodeUtf8ForEdit(bytes, configPath);
+  if (isEncryptedRcloneConfig(text)) {
+    throw new Error(
+      `rclone_config_encrypted: ${configPath} is encrypted by rclone, so its cloud drives cannot be changed here ` +
+        "and it was left as it is. Remove the encryption with `rclone config encryption remove` and retry.",
+    );
+  }
+  return text;
 }
 
 export async function readRcloneConfigSection(
   configPath: string,
   name: string,
 ): Promise<RcloneConfigSection | undefined> {
-  const sections = await readRcloneConfigSections(configPath);
-  return sections.get(name);
+  return parseRcloneConfig(await readRcloneConfigText(configPath)).get(name);
 }
 
-async function writeRcloneConfigSections(configPath: string, sections: RcloneConfigSections): Promise<void> {
-  await writeTextAtomic(configPath, renderRcloneConfig(sections), {
+/** The file a write has to replace: the one a link leads to, or the path itself when there is no file yet. */
+async function resolveWriteTarget(configPath: string): Promise<string> {
+  try {
+    return await fs.realpath(configPath);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT" && (await nothingAt(configPath))) {
+      return configPath;
+    }
+    throw error;
+  }
+}
+
+async function writeRcloneConfigText(configPath: string, text: string): Promise<void> {
+  // The rename would replace a link itself and leave a removed drive's secret in the file it leads to.
+  await writeTextAtomic(await resolveWriteTarget(configPath), text, {
     mode: RCLONE_CONFIG_MODE,
     ensureDirMode: 0o700,
   });
@@ -268,21 +321,29 @@ export async function upsertRcloneConfigSection(input: {
   assertWritableSection(input.name, section);
   await configLock(async () => {
     await assertRcloneConfigPermissions(input.configPath);
-    const sections = await readRcloneConfigSections(input.configPath);
-    sections.set(input.name, section);
-    await writeRcloneConfigSections(input.configPath, sections);
+    const current = await readRcloneConfigText(input.configPath);
+    const block = renderRcloneConfig(new Map([[input.name, section]]));
+    const replaced = replaceRcloneConfigSection(current, input.name.trim(), block);
+    await writeRcloneConfigText(
+      input.configPath,
+      replaced.found ? replaced.text : appendRcloneConfigBlock(current, block),
+    );
   });
 }
 
-/** Remove a remote's section. Answers whether there was one, never throws for absence. */
+/**
+ * Remove a remote's section. Answers whether there was one, never throws for
+ * absence. A config that cannot be read throws rather than answering false: the
+ * caller would report the account disconnected with its secret still on disk.
+ */
 export async function removeRcloneConfigSection(input: { configPath: string; name: string }): Promise<boolean> {
   return await configLock(async () => {
     await assertRcloneConfigPermissions(input.configPath);
-    const sections = await readRcloneConfigSections(input.configPath);
-    if (!sections.delete(input.name)) {
+    const removed = replaceRcloneConfigSection(await readRcloneConfigText(input.configPath), input.name.trim(), null);
+    if (!removed.found) {
       return false;
     }
-    await writeRcloneConfigSections(input.configPath, sections);
+    await writeRcloneConfigText(input.configPath, removed.text);
     return true;
   });
 }
@@ -314,6 +375,7 @@ export type LegacyImportStatus =
   | "legacy_unreadable"
   | "legacy_empty"
   | "own_config_not_empty"
+  | "own_config_unreadable"
   | "refused_permissions";
 
 export type LegacyImportResult = {
@@ -357,7 +419,9 @@ async function writeMarker(markerPath: string, record: Record<string, unknown>):
  *   - the marker is absent: an import that ran once must never run again, or a
  *     remote the customer disconnected would come back from the dead;
  *   - our own config is empty: a tenant who has connected an account since the
- *     switch has the truth already, and the legacy file is the stale copy;
+ *     switch has the truth already, and the legacy file is the stale copy. One
+ *     that cannot be read is not empty: it is reported and left alone, without
+ *     throwing, because the configless drives come through here too;
  *   - the legacy file is readable: ops may not have mounted it, which is the
  *     normal case on a tenant that never had a daemon;
  *   - the legacy file is owner-only: it holds the same tokens ours does, and a
@@ -379,8 +443,23 @@ export async function importLegacyRcloneConfig(input: {
   if (await markerExists(input.markerPath)) {
     return { status: "already_imported", remotes: 0 };
   }
-  const own = await readRcloneConfigSections(input.configPath);
-  if (own.size > 0) {
+  // Held from the look at our own config to the write, so a connect between the two is not written over.
+  return await configLock(async () => await importLegacySections({ ...input, legacyPath }));
+}
+
+async function importLegacySections(input: {
+  configPath: string;
+  legacyPath: string;
+  markerPath: string;
+}): Promise<LegacyImportResult> {
+  const { legacyPath } = input;
+  let own: string;
+  try {
+    own = await readRcloneConfigText(input.configPath);
+  } catch (error) {
+    return { status: "own_config_unreadable", remotes: 0, detail: (error as Error).message };
+  }
+  if (parseRcloneConfig(own).size > 0) {
     return { status: "own_config_not_empty", remotes: 0 };
   }
 
@@ -403,20 +482,24 @@ export async function importLegacyRcloneConfig(input: {
     }
   }
 
-  let text: string;
+  let bytes: Buffer;
   try {
-    text = await fs.readFile(legacyPath, "utf8");
+    bytes = await fs.readFile(legacyPath);
   } catch {
     return { status: "legacy_unreadable", remotes: 0 };
+  }
+  let text: string;
+  try {
+    text = decodeUtf8ForEdit(bytes, legacyPath);
+  } catch (error) {
+    return { status: "legacy_unreadable", remotes: 0, detail: (error as Error).message };
   }
   const sections = parseRcloneConfig(text);
   if (sections.size === 0) {
     return { status: "legacy_empty", remotes: 0 };
   }
 
-  await configLock(async () => {
-    await writeRcloneConfigSections(input.configPath, sections);
-  });
+  await writeRcloneConfigText(input.configPath, appendRcloneConfigBlock(own, renderRcloneConfig(sections)));
   await writeMarker(input.markerPath, {
     importedAt: new Date().toISOString(),
     source: legacyPath,
@@ -578,7 +661,7 @@ export async function prepareRcloneChildState(input: {
         `[workspace-sync] imported ${config.remotes} rclone remote${config.remotes === 1 ? "" : "s"} ` +
           `from the legacy daemon config into the gateway's own config`,
       );
-    } else if (config.status === "refused_permissions") {
+    } else if (config.detail) {
       console.warn(`[workspace-sync] legacy rclone config not imported: ${config.detail}`);
     }
 

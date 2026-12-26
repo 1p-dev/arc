@@ -3,7 +3,10 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AVAILABILITY_REASON_CODES } from "../../canon/availability-verdict.js";
-import { setProviderExtensionInstalledResolver } from "../../canon/provider-extension-installed.js";
+import {
+  setProviderExtensionInstalledResolver,
+  setProviderExtensionInstalledStateResolver,
+} from "../../canon/provider-extension-installed.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
 import { resetLogger, setLoggerOverride } from "../../logging/logger.js";
@@ -255,12 +258,19 @@ describe("T-1205 Step 9: graceful absence, spillover protection, and VirtualAcco
       expect(verdict.readyProfiles).toEqual([]);
 
       // Auto path blocks absent extensions identically on Default Pool and named pool.
-      const auto = autoProvidersInRoutingOrder({} as PlayerOneConfig, { poolId });
+      const auto = autoProvidersInRoutingOrder({} as PlayerOneConfig, {
+        resolvedPool: { poolId, source: "session_explicit" },
+      });
+      expect(auto.pool?.id, `auto ran on pool=${poolId}`).toBe(poolId);
       expect(auto.routable({ provider: "anthropic", model: "claude-opus-5-5" }), `auto pool=${poolId}`).toBe(false);
       expect(auto.routable({ provider: "openai-codex", model: "gpt-5.4" }), `auto pool=${poolId}`).toBe(false);
 
       // Normal routing path also blocks absent extensions identically on Default Pool and named pool (zero .isDefault bypass).
-      const route = resolveRoute({ cfg: {} as PlayerOneConfig, context: { poolId } });
+      const route = resolveRoute({
+        cfg: {} as PlayerOneConfig,
+        context: { poolId, sessionPoolAssignedBy: "operator" },
+      });
+      expect(route.poolId, `route ran on pool=${poolId}`).toBe(poolId);
       expect(route.source, `route pool=${poolId}`).toBe("none");
       expect(route.primary, `route pool=${poolId}`).toBeUndefined();
     }
@@ -567,8 +577,17 @@ describe("T-1205 Step 9: graceful absence, spillover protection, and VirtualAcco
     expect(codexVia.reason).toBe("ready");
     expect(codexVia.readyProfiles).toEqual(["openai-codex:via:cliproxy:a6"]);
 
-    // Now unmount the cliproxy adapter itself:
+    // Now unmount the cliproxy extension itself (both in-memory adapter and manifest):
     clearVirtualAccountAdaptersForTests();
+    setProviderExtensionInstalledResolver((provider, credType) => {
+      if (provider === "anthropic") {
+        return credType === undefined || credType === "api_key";
+      }
+      if (provider === "openai-codex" || provider === "cliproxy") {
+        return false;
+      }
+      return true;
+    });
 
     // 1. evaluate.ts:358 guard -> extension_not_installed.
     const claudeNoAdapter = evaluateAvailability(
@@ -741,6 +760,68 @@ describe("T-1205 Step 9: graceful absence, spillover protection, and VirtualAcco
     });
     expect(remountResolved).toBe("anthropic:sub");
   });
+
+  it("lets no stored key pay while its extension can't be read, in the Default Pool or a named one", async () => {
+    const id = "anthropic:api";
+    const store: AuthProfileStore = {
+      version: 1,
+      profiles: { [id]: { type: "api_key", provider: "anthropic", key: "sk-ant-stored" } }, // secret-scan-ok: inert fixture
+      accountPlace: { [id]: "routable" },
+    };
+    saveAuthProfileStore(store, agentDir);
+    for (const poolId of ["default", "studio"]) {
+      writeAccountPool({
+        id: poolId,
+        name: poolId,
+        isDefault: poolId === "default",
+        accountOrder: [id],
+        strategy: { kind: "inherit" },
+      });
+    }
+    for (const poolId of ["default", "studio"]) {
+      const ask = () => resolveApiKeyForProvider({ provider: "anthropic", store, agentDir, poolId });
+      const verdict = () =>
+        evaluateAvailability(
+          { kind: "chat", modelRef: { provider: "anthropic", model: "claude-opus-5-5" }, poolId, caller: "automatic" },
+          { store },
+        );
+      setProviderExtensionInstalledStateResolver(() => "installed");
+      await expect(ask(), poolId).resolves.toMatchObject({ profileId: id });
+      expect(verdict().readyProfiles, poolId).toEqual([id]);
+      setProviderExtensionInstalledStateResolver(() => "unknown");
+      await expect(ask(), poolId).rejects.toThrow();
+      expect(verdict().readyProfiles, poolId).toEqual([]);
+    }
+  });
+
+  it.each([
+    { provider: "anthropic-vertex", model: "claude-opus-5-5" },
+    { provider: "amazon-bedrock", model: "anthropic.claude-opus-5-5", auth: "aws-sdk" as const },
+  ])(
+    "routes no chat to $provider on the host's own sign-in while its extension can't be read",
+    ({ provider, model, auth }) => {
+      saveAuthProfileStore({ version: 1, profiles: {} }, agentDir);
+      upsertProvider({ id: provider, type: provider, enabled: true, discovery: false }, "operator");
+      const cfg = {
+        models: {
+          providers: {
+            [provider]: {
+              baseUrl: "https://example.com",
+              ...(auth ? { auth } : {}),
+              models: [{ id: model, name: model }],
+            },
+          },
+        },
+      } as unknown as PlayerOneConfig;
+      const routed = (state: "installed" | "unknown") => {
+        setProviderExtensionInstalledStateResolver(() => state);
+        flushRouterCaches();
+        return resolveRoute({ cfg, context: {} }).primary?.provider;
+      };
+      expect(routed("installed")).toBe(provider);
+      expect(routed("unknown")).toBeUndefined();
+    },
+  );
 
   it("never masks SignInDestinationRefusedError behind extension_not_installed when a sign-in targets a rogue baseUrl", async () => {
     setProviderExtensionInstalledResolver((providerId, credType) => {

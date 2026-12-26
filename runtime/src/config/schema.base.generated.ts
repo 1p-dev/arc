@@ -10912,7 +10912,7 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
       label: "Updates",
       group: "Update",
       order: 25,
-      help: "Update-channel and startup-check behavior for keeping Player One runtime versions current. Use conservative channels in production and more experimental channels only in controlled environments.",
+      help: "Update-channel and startup-check behavior for keeping Arc runtime versions current. Use conservative channels in production and more experimental channels only in controlled environments.",
       tags: ["advanced"],
     },
     cli: {
@@ -11017,7 +11017,7 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
       label: "Hooks",
       group: "Hooks",
       order: 110,
-      help: "Inbound webhook automation surface for mapping external events into wake or agent actions in Player One. Keep this locked down with explicit token/session/agent controls before exposing it beyond trusted networks.",
+      help: "Inbound webhook automation surface for mapping external events into wake or agent actions in Arc. Keep this locked down with explicit token/session/agent controls before exposing it beyond trusted networks.",
       tags: ["advanced"],
     },
     ui: {
@@ -11082,12 +11082,12 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
     },
     meta: {
       label: "Metadata",
-      help: "Metadata fields automatically maintained by Player One to record write/version history for this config file. Keep these values system-managed and avoid manual edits unless debugging migration history.",
+      help: "Metadata fields automatically maintained by Arc to record write/version history for this config file. Keep these values system-managed and avoid manual edits unless debugging migration history.",
       tags: ["advanced"],
     },
     "meta.lastTouchedVersion": {
       label: "Config Last Touched Version",
-      help: "Auto-set when Player One writes the config.",
+      help: "Auto-set when Arc writes the config.",
       tags: ["media"],
     },
     "meta.lastTouchedAt": {
@@ -11117,7 +11117,7 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
     },
     "env.vars": {
       label: "Environment Variable Overrides",
-      help: "Explicit key/value environment variable overrides merged into runtime process environment for Player One. Use this for deterministic env configuration instead of relying only on shell profile side effects.",
+      help: "Explicit key/value environment variable overrides merged into runtime process environment for Arc. Use this for deterministic env configuration instead of relying only on shell profile side effects.",
       tags: ["advanced"],
     },
     "wizard.lastRunAt": {
@@ -11127,7 +11127,7 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
     },
     "wizard.lastRunVersion": {
       label: "Wizard Last Run Version",
-      help: "Player One version recorded at the time of the most recent wizard run on this config. Use this when diagnosing behavior differences across version-to-version setup changes.",
+      help: "Arc version recorded at the time of the most recent wizard run on this config. Use this when diagnosing behavior differences across version-to-version setup changes.",
       tags: ["advanced"],
     },
     "wizard.lastRunCommit": {
@@ -11337,12 +11337,12 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
     },
     "agents.list[].runtime": {
       label: "Agent Runtime",
-      help: "Optional runtime descriptor for this agent. Use embedded for default Player One execution, acp for external ACP harness defaults, or a2a for an agent imported from another instance.",
+      help: "Optional runtime descriptor for this agent. Use embedded for default Arc execution, acp for external ACP harness defaults, or a2a for an agent imported from another instance.",
       tags: ["advanced"],
     },
     "agents.list[].runtime.type": {
       label: "Agent Runtime Type",
-      help: 'Runtime type for this agent: "embedded" (default Player One runtime), "acp" (ACP harness defaults) or "a2a" (imported from a paired instance and executed there; it gets no local memory, workspaces, tools or credentials).',
+      help: 'Runtime type for this agent: "embedded" (default Arc runtime), "acp" (ACP harness defaults) or "a2a" (imported from a paired instance and executed there; it gets no local memory, workspaces, tools or credentials).',
       tags: ["advanced"],
     },
     "agents.list[].runtime.acp": {
@@ -11352,7 +11352,7 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
     },
     "agents.list[].runtime.acp.agent": {
       label: "Agent ACP Harness Agent",
-      help: "Optional ACP harness agent id to use for this Player One agent (for example codex, claude).",
+      help: "Optional ACP harness agent id to use for this Arc agent (for example codex, claude).",
       tags: ["advanced"],
     },
     "agents.list[].runtime.acp.backend": {
@@ -11567,7 +11567,7 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
     },
     "gateway.apiKeys": {
       label: "Gateway API Keys",
-      help: "API keys Player One makes itself rather than the operator on the API keys page.",
+      help: "API keys Arc makes itself rather than the operator on the API keys page.",
       tags: ["security", "auth", "network"],
     },
     "gateway.apiKeys.seatKeys": {
@@ -12563,7 +12563,7 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
     },
     "nodeHost.browserProxy.allowProfiles": {
       label: "Node Browser Proxy Allowed Profiles",
-      help: "Optional allowlist of browser profile names exposed through node proxy routing. Leave empty to preserve the default full profile surface, including profile create/delete routes. When set, Player One enforces least-privilege profile access and blocks persistent profile create/delete through the proxy.",
+      help: "Optional allowlist of browser profile names exposed through node proxy routing. Leave empty to preserve the default full profile surface, including profile create/delete routes. When set, Arc enforces least-privilege profile access and blocks persistent profile create/delete through the proxy.",
       tags: ["access", "network", "storage"],
     },
     media: {
@@ -12923,7 +12923,7 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
     },
     "models.providers.*.injectNumCtxForOpenAICompat": {
       label: "Model Provider Inject num_ctx (OpenAI Compat)",
-      help: "Controls whether Player One injects `options.num_ctx` for Ollama providers configured with the OpenAI-compatible adapter (`openai-completions`). Default is true. Set false only if your proxy/upstream rejects unknown `options` payload fields.",
+      help: "Controls whether Arc injects `options.num_ctx` for Ollama providers configured with the OpenAI-compatible adapter (`openai-completions`). Default is true. Set false only if your proxy/upstream rejects unknown `options` payload fields.",
       tags: ["models"],
     },
     "models.providers.*.headers": {
@@ -13038,17 +13038,17 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
     },
     "agents.defaults.voiceModels": {
       label: "Voice Models",
-      help: "The installation's voice models, for each purpose a model id per voice provider, such as { <provider>: <model> }. An agent's own voice setting wins; with none, these; with none, the model catalogue's default for the provider. A superseded id runs as its successor, and one the provider no longer offers for the purpose falls to the catalogue's default. Admin > Voice Models sets them.",
+      help: "The installation's voice models, for each purpose a model id per voice provider, such as { <provider>: <model> }. An agent's own voice setting wins; with none, these; with none, the model catalogue's default for the provider. A superseded id runs as its successor, and one the provider no longer offers for the purpose falls to the catalogue's default. Admin > Voice > Services sets them.",
       tags: ["advanced"],
     },
     "agents.defaults.callMode": {
       label: "Call Mode",
-      help: "The installation's call mode, for an agent with none of its own: chained (it listens, thinks with its own model and speaks, the default) or realtime (one speech-to-speech model of the Realtime list hears, thinks and speaks). Admin > Voice Models > Calls sets it; an agent's own call mode wins.",
+      help: "The installation's call mode, for an agent with none of its own: chained (it listens, thinks with its own model and speaks, the default) or realtime (one speech-to-speech model of the Realtime list hears, thinks and speaks). Admin > Voice > Services sets it; an agent's own call mode wins.",
       tags: ["advanced"],
     },
     "agents.defaults.callTurnPause": {
       label: "Call Turn Pause",
-      help: "How long a caller may pause before a call takes their words as finished, on every call on this installation: short (about half a second), normal (about a second, the default) or long (about two seconds). Chat settings > Voice > All agents sets it.",
+      help: "How long a caller may pause before a call takes their words as finished, on every call on this installation: short (about half a second), normal (about a second, the default) or long (about two seconds). Admin > Voice > Services sets it.",
       tags: ["advanced"],
     },
     "agents.defaults.voiceModels.speech": {
@@ -13163,7 +13163,7 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
     },
     "agents.defaults.compaction.trigger": {
       label: "Compaction Trigger",
-      help: 'When a session compacts, unless its own settings say otherwise: "full" compacts only once a request no longer fits, and { percent: 1-100 } once the conversation passes that share of the room above the base prompt (default: { percent: 95 }). A session changes its own through sessions.patch; Player One raises a value that would compact too little and lowers one past the window.',
+      help: 'When a session compacts, unless its own settings say otherwise: "full" compacts only once a request no longer fits, and { percent: 1-100 } once the conversation passes that share of the room above the base prompt (default: { percent: 95 }, or { percent: 65 } for the main chat of an arc). A session changes its own through sessions.patch; Arc raises a value that would compact too little and lowers one past the window.',
       tags: ["advanced"],
     },
     "agents.defaults.compaction.summary": {
@@ -13173,7 +13173,7 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
     },
     "agents.defaults.compaction.idle": {
       label: "Idle Compaction",
-      help: "Whether a session compacts while idle, just before its prompt cache would expire, unless its own settings say otherwise. Default: on at 40% of the room above the base prompt for a chat the operator uses directly, off for sub-agents and scheduled tasks.",
+      help: "Whether a session compacts while idle, just before its prompt cache would expire, unless its own settings say otherwise. Default: on at 30% of the room above the base prompt for a chat the operator uses directly, off for sub-agents and scheduled tasks.",
       tags: ["advanced"],
     },
     "agents.defaults.compaction.idle.enabled": {
@@ -13183,22 +13183,22 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
     },
     "agents.defaults.compaction.idle.percent": {
       label: "Idle Compaction Threshold (%)",
-      help: "The share of the room above the base prompt past which an idle session is compacted (default: 40). Use a higher value to leave smaller sessions alone, and a lower one to compact more of them.",
+      help: "The share of the room above the base prompt past which an idle session is compacted (default: 30). Use a higher value to leave smaller sessions alone, and a lower one to compact more of them.",
       tags: ["advanced"],
     },
     "agents.defaults.compaction.reportOutputAllowanceTokens": {
       label: "Compaction History Output Target",
-      help: "Soft output target for the searchable compaction history summary (default: 15000 tokens). Player One preserves a valid history summary that modestly exceeds this target; the combined provider output, context and storage budgets remain the hard safety bounds.",
+      help: "Soft output target for the searchable compaction history summary (default: 15000 tokens). Arc preserves a valid history summary that modestly exceeds this target; the combined provider output, context and storage budgets remain the hard safety bounds.",
       tags: ["security", "auth", "access"],
     },
     "agents.defaults.compaction.reportInstructions": {
       label: "Compaction History Instructions",
-      help: "Optional operator-owned content template for searchable compaction history summaries (maximum 4,000 characters). It controls which substantive facts are listed; Player One still enforces the history tag, one-item-per-line format and exact entry-id citation grammar.",
+      help: "Optional operator-owned content template for searchable compaction history summaries (maximum 4,000 characters). It controls which substantive facts are listed; Arc still enforces the history tag, one-item-per-line format and exact entry-id citation grammar.",
       tags: ["advanced"],
     },
     "agents.defaults.compaction.openaiServerCompaction": {
       label: "OpenAI Server Compaction",
-      help: "Explicitly enables OpenAI Responses server-side compaction for managed sessions (default: false). Leave disabled to use Player One-owned warning, scheduling and persistence semantics.",
+      help: "Explicitly enables OpenAI Responses server-side compaction for managed sessions (default: false). Leave disabled to use Arc-owned warning, scheduling and persistence semantics.",
       tags: ["advanced"],
     },
     "agents.defaults.compaction.reserveTokensFloor": {
@@ -13263,7 +13263,7 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
     },
     "agents.defaults.embeddedPi": {
       label: "Embedded Pi",
-      help: "Embedded Pi runner hardening controls for how workspace-local Pi settings are trusted and applied in Player One sessions.",
+      help: "Embedded Pi runner hardening controls for how workspace-local Pi settings are trusted and applied in Arc sessions.",
       tags: ["advanced"],
     },
     "agents.defaults.embeddedPi.projectSettingsPolicy": {
@@ -13338,7 +13338,7 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
     },
     "commands.mcp": {
       label: "Allow /mcp",
-      help: "Allow /mcp chat command to manage Player One MCP server config under mcp.servers (default: false).",
+      help: "Allow /mcp chat command to manage Arc's MCP server config under mcp.servers (default: false).",
       tags: ["advanced"],
     },
     "commands.plugins": {
@@ -13384,12 +13384,12 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
     },
     mcp: {
       label: "MCP",
-      help: "Global MCP server definitions managed by Player One. Embedded Pi and other runtime adapters can consume these servers without storing them inside Pi-owned project settings.",
+      help: "Global MCP server definitions managed by Arc. Embedded Pi and other runtime adapters can consume these servers without storing them inside Pi-owned project settings.",
       tags: ["advanced"],
     },
     "mcp.servers": {
       label: "MCP Servers",
-      help: "Named MCP server definitions. Player One stores them in its own config and runtime adapters decide which transports are supported at execution time.",
+      help: "Named MCP server definitions. Arc stores them in its own config and runtime adapters decide which transports are supported at execution time.",
       tags: ["advanced"],
     },
     "mcp.servers.*.resident": {
@@ -13594,7 +13594,7 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
     },
     "session.parentForkMaxTokens": {
       label: "Session Parent Fork Max Tokens",
-      help: "Maximum parent-session token count allowed for thread/session inheritance forking. If the parent exceeds this, Player One starts a fresh thread session instead of forking; set 0 to disable this protection.",
+      help: "Maximum parent-session token count allowed for thread/session inheritance forking. If the parent exceeds this, Arc starts a fresh thread session instead of forking; set 0 to disable this protection.",
       tags: ["security", "auth", "performance", "storage"],
     },
     "session.mainKey": {
@@ -14478,7 +14478,7 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
     },
     "channels.irc": {
       label: "IRC",
-      help: "IRC channel provider configuration and compatibility settings for classic IRC transport workflows. Use this section when bridging legacy chat infrastructure into Player One.",
+      help: "IRC channel provider configuration and compatibility settings for classic IRC transport workflows. Use this section when bridging legacy chat infrastructure into Arc.",
       tags: ["network", "channels"],
     },
     "channels.irc.dmPolicy": {
@@ -14805,7 +14805,7 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
     },
     "channels.discord.eventQueue.listenerTimeout": {
       label: "Discord EventQueue Listener Timeout (ms)",
-      help: "Canonical Discord listener timeout control in ms for gateway normalization/enqueue handlers. Default is 120000 in Player One; set per account via channels.discord.accounts.<id>.eventQueue.listenerTimeout.",
+      help: "Canonical Discord listener timeout control in ms for gateway normalization/enqueue handlers. Default is 120000 in Arc; set per account via channels.discord.accounts.<id>.eventQueue.listenerTimeout.",
       tags: ["network", "performance", "channels"],
     },
     "channels.discord.eventQueue.maxQueueSize": {

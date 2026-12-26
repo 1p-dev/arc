@@ -11,6 +11,14 @@ export const DEFAULT_EXEC_RESERVE_FRACTION = 0.25;
 export const DEFAULT_EXEC_MIN_RESERVE_MIB = 1024;
 export const DEFAULT_EXEC_MEMORY_MIN_MIB = 384;
 export const DEFAULT_EXEC_LIGHTWEIGHT_MEMORY_MIB = 128;
+/**
+ * What commands of the lightweight size may hold above the shared pool, so a
+ * pool full of larger commands never shuts out a small one. It is no more than
+ * the headroom the exec scope caps keep above the pool
+ * (`EXEC_SCOPE_MEMORY_BUDGET_HIGH_HEADROOM_BYTES`), and measured memory still
+ * has to have the room.
+ */
+export const EXEC_SMALL_COMMAND_ALLOWANCE_MIB = 256;
 export const DEFAULT_EXEC_MEMORY_SAMPLE_MS = 500;
 export const DEFAULT_EXEC_MEMORY_ADMISSION_WAIT_MS = 10_000;
 const EXEC_NODE_HEADROOM_MIB = 256;
@@ -305,7 +313,10 @@ export function resolveExecMemoryAdmission(params: ExecMemoryAdmissionInput): Ex
     resolved,
     containerLimitBytes,
   );
-  const aggregateRemainingBytes = Math.max(0, aggregatePoolBytes - Math.max(0, params.activeReservedBytes));
+  const isSmallCommand =
+    typeof params.requestedMemoryMiB === "number" && params.requestedMemoryMiB <= DEFAULT_EXEC_LIGHTWEIGHT_MEMORY_MIB;
+  const openPoolBytes = aggregatePoolBytes + (isSmallCommand ? EXEC_SMALL_COMMAND_ALLOWANCE_MIB * MIB : 0);
+  const aggregateRemainingBytes = Math.max(0, openPoolBytes - Math.max(0, params.activeReservedBytes));
   const safeHeadroomBytes = Math.max(0, containerLimitBytes - containerWorkingSetBytes - reserveBytes);
   const requestedCeilingBytes =
     typeof params.requestedMemoryMiB === "number" && Number.isFinite(params.requestedMemoryMiB)

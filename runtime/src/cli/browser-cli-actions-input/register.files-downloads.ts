@@ -84,7 +84,7 @@ export function registerBrowserFilesAndDownloadsCommands(
     .description("Set files on a file input, or arm them for the next file chooser")
     .argument(
       "<paths...>",
-      "File paths to upload (must be within the Player One temp uploads dir, e.g. /tmp/player-one/uploads/file.pdf)",
+      "File paths to upload (must be within the Arc temp uploads dir, e.g. /tmp/player-one/uploads/file.pdf)",
     )
     .option("--ref <ref>", "Ref id from snapshot to click after arming")
     .option("--input-ref <ref>", "Ref id for <input type=file> to set directly")
@@ -124,7 +124,7 @@ export function registerBrowserFilesAndDownloadsCommands(
     .description("Wait for the next download (and save it)")
     .argument(
       "[path]",
-      "Save path within the Player One temp downloads dir (default: /tmp/player-one/downloads/...; fallback: os.tmpdir()/player-one/downloads/...)",
+      "Save path within the Arc temp downloads dir (default: /tmp/player-one/downloads/...; fallback: os.tmpdir()/player-one/downloads/...)",
     )
     .option("--target-id <id>", "CDP target id (or unique prefix)")
     .option("--timeout-ms <ms>", "How long to wait for the next download (default: 120000)", (v: string) => Number(v))
@@ -143,7 +143,7 @@ export function registerBrowserFilesAndDownloadsCommands(
     .argument("<ref>", "Ref id from snapshot to click")
     .argument(
       "<path>",
-      "Save path within the Player One temp downloads dir (e.g. report.pdf or /tmp/player-one/downloads/report.pdf)",
+      "Save path within the Arc temp downloads dir (e.g. report.pdf or /tmp/player-one/downloads/report.pdf)",
     )
     .option("--target-id <id>", "CDP target id (or unique prefix)")
     .option("--timeout-ms <ms>", "How long to wait for the download to start (default: 120000)", (v: string) =>

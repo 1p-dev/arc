@@ -91,6 +91,8 @@ export type MachineQuotaStartHoldResult =
       resetAt?: number;
       readAt: number;
       message: string;
+      /** For the operator's own turn: the name can be an email. */
+      namedMessage?: string;
     };
 
 /** Default store id for a paired computer OS (`"file"` on Windows, `"default"` on POSIX/WSL). */
@@ -163,15 +165,6 @@ function formatWindowWords(window: string): string {
     return "weekly";
   }
   return window.trim() || "limit";
-}
-
-function formatReadAge(readAt: number, now: number): string {
-  const deltaMs = Math.max(0, now - readAt);
-  const minutes = Math.round(deltaMs / 60_000);
-  if (minutes < 1) {
-    return "just now";
-  }
-  return `${minutes}m ago`;
 }
 
 function formatShortGroupName(name: string): string {
@@ -254,9 +247,11 @@ export function buildMachineQuotaSnapshot(params: {
     now - entry.readAt <= MACHINE_QUOTA_STALE_DISPLAY_MS;
 
   if (!hasDisplayableReading) {
+    // The stored reason is from the last attempt: a computer that has reconnected since is not offline.
+    const storedReason = online && entry.reason === "offline" ? "not_read_yet" : entry.reason;
     return {
       status: "not_reported",
-      reason: entry.reason ?? (online ? "command_failed" : "offline"),
+      reason: storedReason ?? (online ? "command_failed" : "offline"),
       observedAt: entry.observedAt,
       nextRefreshAt: entry.nextRefreshAt,
       groups: [],
@@ -318,6 +313,8 @@ export function evaluateMachineQuotaStartHold(params: {
   /** The sign-in's own home on the computer; none for the account's own home. */
   home?: string;
   computerName: string;
+  /** The sign-in by its name and computer, where that computer holds several: `namedMessage` uses it. */
+  namedSignIn?: string;
   pinnedModel?: string;
   thresholdPercent: number;
   now: number;
@@ -361,12 +358,11 @@ export function evaluateMachineQuotaStartHold(params: {
   }
   const windowLabel = formatWindowWords(lowest.window);
   const shortGroup = formatShortGroupName(group.name);
-  const resetPart = lowest.resetAt !== undefined ? `, resets at ${new Date(lowest.resetAt).toISOString()}` : "";
-  const ageText = formatReadAge(entry.readAt, now);
-  const message =
-    `${displayName} was not started: ${shortGroup} ${windowLabel} quota is at ${lowest.remainingPercent}% on ${computerName}${resetPart}; ` +
-    `new coders wait until then (hold threshold ${thresholdPercent}%, read ${ageText}). ` +
-    `The operator can lower or turn off this hold in Admin > Harnesses (quotaHoldPercent).`;
+  const until = lowest.resetAt !== undefined ? new Date(lowest.resetAt).toISOString() : "it resets";
+  const say = (whose: string) =>
+    `${displayName} was not started: the ${shortGroup} ${windowLabel} quota ${whose} has ${lowest.remainingPercent}% left. ` +
+    `New chats on ${shortGroup} models can't start until ${until}. ` +
+    `To start sooner, lower Quota hold in Admin > Harnesses.`;
   return {
     held: true,
     groupName: group.name,
@@ -376,6 +372,7 @@ export function evaluateMachineQuotaStartHold(params: {
     thresholdPercent,
     ...(lowest.resetAt !== undefined ? { resetAt: lowest.resetAt } : {}),
     readAt: entry.readAt,
-    message,
+    message: say(`on ${computerName}`),
+    ...(params.namedSignIn ? { namedMessage: say(`of ${params.namedSignIn}`) } : {}),
   };
 }

@@ -77,6 +77,7 @@ export async function planSearch(
   const { foldSources, unusableSourceIds } = policy;
   const caller: SearchCaller = {
     agentId,
+    ...(callerPolicy.kind === "agent" && callerPolicy.sessionKey ? { sessionKey: callerPolicy.sessionKey } : {}),
     workspaceDir,
     projectId,
     projectScope: policy.projectScope,
@@ -171,7 +172,7 @@ export async function planSearch(
     foldSources,
     trimmedSources: policy.trimmedSources,
     unusableSourceIds,
-    searchedSourceCount: foldSources.length,
+    searchedSourceCount: foldSources.filter((source) => source.availability !== "missing").length,
     foldRoots: policy.foldRoots,
     ignoredSourceIds: policy.ignoredSourceIds,
     ...(policy.sourceNote ? { sourceNote: policy.sourceNote } : {}),

@@ -52,6 +52,65 @@ describe("fetchCodexUsage", () => {
     ]);
   });
 
+  describe("limit resets", () => {
+    const RESETS_URL = "https://chatgpt.com/backend-api/wham/rate-limit-reset-credits";
+    const usage = (available: number) => ({
+      rate_limit: { primary_window: { limit_window_seconds: 604_800, used_percent: 100, reset_at: 1_700_500_000 } },
+      rate_limit_reset_credits: { available_count: available },
+    });
+
+    it("lists them with the account's own headers when the usage answer counts some", async () => {
+      const mockFetch = createProviderUsageFetch(async (url, init) => {
+        const headers = (init?.headers as Record<string, string> | undefined) ?? {};
+        expect(headers["ChatGPT-Account-Id"]).toBe("acct-1");
+        expect(init?.method).toBe("GET");
+        return url === RESETS_URL
+          ? makeResponse(200, {
+              available_count: 1,
+              credits: [{ id: "credit-1", reset_type: "codex_rate_limits", status: "available", expires_at: null }],
+            })
+          : makeResponse(200, usage(1));
+      });
+
+      const result = await fetchCodexUsage("token", "acct-1", 5000, mockFetch);
+
+      expect(mockFetch).toHaveBeenCalledTimes(2);
+      expect(result.limitResets).toEqual({
+        count: 1,
+        use: "arc",
+        linkUrl: "https://chatgpt.com/settings/usage",
+        resets: [{ id: "credit-1", left: 1, refills: ["Week"], usableNow: true }],
+        readAt: expect.any(Number),
+      });
+    });
+
+    it("asks for no list when there are none", async () => {
+      const mockFetch = createProviderUsageFetch(async () => makeResponse(200, usage(0)));
+
+      const result = await fetchCodexUsage("token", undefined, 5000, mockFetch);
+
+      expect(mockFetch).toHaveBeenCalledTimes(1);
+      expect(result.limitResets).toBeUndefined();
+    });
+
+    it.each([
+      ["is refused", async () => makeResponse(500, "down")],
+      ["isn't JSON", async () => new Response("<html>", { status: 200 })],
+      ["can't be reached", async () => Promise.reject(new Error("network"))],
+      ["never answers", async () => await new Promise<Response>(() => {})],
+    ])("keeps the usage and the count when the list %s", async (_name, answer) => {
+      const mockFetch = createProviderUsageFetch(async (url) =>
+        url === RESETS_URL ? await answer() : makeResponse(200, usage(2)),
+      );
+
+      const result = await fetchCodexUsage("token", undefined, 400, mockFetch);
+
+      expect(result.error).toBeUndefined();
+      expect(result.windows).toMatchObject([{ label: "Week", usedPercent: 100 }]);
+      expect(result.limitResets).toMatchObject({ count: 2, resets: [] });
+    });
+  });
+
   it("labels weekly secondary window as Week", async () => {
     const mockFetch = createProviderUsageFetch(async () =>
       makeResponse(200, {

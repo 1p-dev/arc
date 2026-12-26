@@ -430,6 +430,86 @@ describe("control requests", () => {
     expect(start).not.toHaveProperty("startedByOperatorId");
   });
 
+  it("starts no phone call from the voice-bot, and passes on any other transport", async () => {
+    sessions.startVoiceSession.mockReturnValue({ sessionKey: "k", callId: "c", instanceId: "i" });
+    const { socket } = connected();
+    await control(socket, "control.start", { sessionKey: "k", transport: " telephony " });
+    expect(sessions.startVoiceSession.mock.calls.at(-1)?.[0]).not.toHaveProperty("transport");
+    await control(socket, "control.start", { sessionKey: "k", transport: "pipecat" });
+    expect(sessions.startVoiceSession.mock.calls.at(-1)?.[0]).toHaveProperty("transport", "pipecat");
+  });
+
+  it("leaves a live phone call a phone call, with its phone fields, when the voice-bot starts on it", async () => {
+    // The real registry behind the doubled one.
+    const registry = await vi.importActual<typeof import("./sessions.js")>("./sessions.js");
+    const { readTelephonyCallMetadata } = await import("./telephony/entries.js");
+    sessions.startVoiceSession.mockImplementation(registry.startVoiceSession);
+    sessions.getVoiceSession.mockImplementation(registry.getVoiceSession);
+    const call = { sessionKey: "agent:ada:voice:bot-on-phone", callId: "bot-on-phone" };
+    registry.startVoiceSession({
+      ...call,
+      agentId: "ada",
+      transport: "telephony",
+      startedByOrigin: "phone",
+      metadata: { lineId: "line-1", direction: "inbound", provider: "vapi", from: "+15550001111" },
+    });
+    const { socket } = connected();
+    expect(await control(socket, "control.start", { ...call, transport: "pipecat" })).toMatchObject({ status: 200 });
+    const after = registry.getVoiceSession(call);
+    expect(after?.transport).toBe("telephony");
+    expect(readTelephonyCallMetadata(after!)).toMatchObject({ lineId: "line-1", from: "+15550001111" });
+    registry.endVoiceSession(call);
+  });
+
+  it("joins a live phone call by call id alone without re-priming it", async () => {
+    const registry = await vi.importActual<typeof import("./sessions.js")>("./sessions.js");
+    const { readTelephonyCallMetadata } = await import("./telephony/entries.js");
+    sessions.startVoiceSession.mockImplementation(registry.startVoiceSession);
+    sessions.getVoiceSession.mockImplementation(registry.getVoiceSession);
+    const call = { sessionKey: "agent:ada:voice:bot-by-call-id", callId: "bot-by-call-id" };
+    const live = registry.startVoiceSession({
+      ...call,
+      agentId: "ada",
+      transport: "telephony",
+      startedByOrigin: "phone",
+      sttProvider: "openai",
+      metadata: { lineId: "line-1", direction: "inbound", provider: "vapi", from: "+15550001111" },
+    });
+    try {
+      const { socket } = connected();
+      expect(
+        await control(socket, "control.start", { callId: call.callId, agentId: "ada", transport: "pipecat" }),
+      ).toMatchObject({ status: 200 });
+      expect(credentials.resolveVoiceCallConnections).toHaveBeenCalledWith(
+        expect.objectContaining({ sttProvider: "openai" }),
+      );
+      expect(sessions.primeVoiceCall).not.toHaveBeenCalled();
+      expect(sessions.armVoiceSessionPreparationLease).not.toHaveBeenCalled();
+      const after = registry.getVoiceSession(call);
+      if (!after) {
+        throw new Error("expected live phone call");
+      }
+      expect(after).toMatchObject({
+        sessionKey: call.sessionKey,
+        instanceId: live.instanceId,
+        transport: "telephony",
+        startedByOrigin: "phone",
+      });
+      expect(readTelephonyCallMetadata(after)).toMatchObject({ lineId: "line-1", from: "+15550001111" });
+    } finally {
+      registry.endVoiceSession(call);
+      sessions.startVoiceSession.mockReset();
+      sessions.getVoiceSession.mockReset();
+    }
+  });
+
+  it("takes no metadata from the voice-bot: the live call's stays", async () => {
+    sessions.startVoiceSession.mockReturnValue({ sessionKey: "k", callId: "c", instanceId: "i" });
+    const { socket } = connected();
+    await control(socket, "control.start", { sessionKey: "k", metadata: { ownerAuthority: true } });
+    expect(sessions.startVoiceSession.mock.calls.at(-1)?.[0]).not.toHaveProperty("metadata");
+  });
+
   it("arms no lease when the voice-bot cannot acknowledge one", async () => {
     sessions.startVoiceSession.mockReturnValue({ sessionKey: "k", callId: "c", instanceId: "i" });
     const { socket } = connected([]);
@@ -721,6 +801,46 @@ describe("LLM proxying", () => {
       const headers = fetchMock.mock.calls[0][1]!.headers as Record<string, string>;
       expect(headers["x-player-one-routing-surface"]).toBe("voice");
       expect(headers.Authorization).toBe("Bearer tok-abc");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("carries its own request mark, open during the fetch and ended after, in place of a peer's", async () => {
+    const { isVoiceTunnelRequestMark, VOICE_TUNNEL_REQUEST_HEADER } = await import("./tunnel-request-marks.js");
+    const openDuringFetch: boolean[] = [];
+    const fetchMock = vi.fn(async (_url: string, init?: RequestInit) => {
+      const headers = init!.headers as Record<string, string>;
+      openDuringFetch.push(isVoiceTunnelRequestMark(headers[VOICE_TUNNEL_REQUEST_HEADER]));
+      return new Response("{}", { status: 200 });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    try {
+      const { socket } = connected();
+      socket.sent.length = 0;
+      socket.emit(
+        "message",
+        JSON.stringify({
+          type: "request",
+          id: "llm-mark",
+          method: "llm.chat",
+          headers: {
+            [VOICE_TUNNEL_REQUEST_HEADER]: "peer-chosen",
+            "X-Player-One-Voice-Tunnel-Request": "peer-chosen-upper",
+            "x-easy-voice-tunnel-request": "peer-chosen-legacy",
+          },
+          body: { stream: false },
+        }),
+      );
+      await vi.waitFor(() => expect(fetchMock).toHaveBeenCalled());
+      const headers = fetchMock.mock.calls[0][1]!.headers as Record<string, string>;
+      const sent = Object.entries(headers).filter(([name]) => name.toLowerCase() === VOICE_TUNNEL_REQUEST_HEADER);
+      expect(sent).toHaveLength(1);
+      const mark = sent[0][1];
+      expect(mark).not.toMatch(/^peer-chosen/);
+      expect(openDuringFetch).toEqual([true]);
+      await vi.waitFor(() => expect(socket.sent.length).toBeGreaterThan(0));
+      await vi.waitFor(() => expect(isVoiceTunnelRequestMark(mark)).toBe(false));
     } finally {
       vi.unstubAllGlobals();
     }

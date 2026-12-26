@@ -255,6 +255,56 @@ describe("onboard.status: manifest-driven extension status & UI metadata (Step 4
     );
   });
 
+  it("says what Vertex uses instead of a saved API key, and never advises an extension for it", async () => {
+    const {
+      formatMissingExtensionError,
+      formatMissingExtensionFallbackRefusal,
+      formatPinnedMissingExtensionRefusal,
+      missingExtensionHintForCredential,
+    } = await import("./extension-ready.js");
+    const { presentTerminalModelFailure } = await import("../model-fallback-failure.js");
+    const reason = "Claude on Vertex AI uses this computer's Google Cloud login, not an API key";
+    const cred = { type: "api_key" as const, provider: "anthropic-vertex", key: TEST_KEY };
+    writeProfiles({ "anthropic-vertex:default": cred });
+
+    const row = checkOnboardStatus(stateDir, { activePlugins: [] }).providers.find(
+      (entry) => entry.id === "anthropic-vertex:default",
+    );
+    expect(row?.extensionStatus).toBe("extension_not_installed");
+    expect(row?.missingExtensionHint).toBe(`${reason}.`);
+    expect(row?.keyNeverUsed).toBe(true);
+    expect(row?.extensionRetired).toBeUndefined();
+
+    const refusal = formatPinnedMissingExtensionRefusal(cred);
+    expect(refusal).toContain(reason);
+    expect(formatMissingExtensionFallbackRefusal("anthropic-vertex")).toBe(refusal);
+    const card = presentTerminalModelFailure({
+      attempts: [
+        {
+          provider: "anthropic-vertex",
+          model: "model-x",
+          error: refusal,
+          reason: "auth_permanent",
+          code: "extension_not_installed",
+        },
+      ],
+    });
+    expect(card.title).toBe("This API key can't be used");
+    // Said of a saved key alone: a sign-in held on a paired computer keeps its own hint.
+    expect(
+      missingExtensionHintForCredential({
+        type: "machine",
+        provider: "anthropic-vertex",
+        nodeId: "node-1",
+        status: "signed-in",
+        statusAt: 1,
+      }),
+    ).toBe('the "anthropic-vertex" machine sign-in extension is not installed');
+    for (const text of [refusal, formatMissingExtensionError(cred), card.title, card.message, card.remedy]) {
+      expect(text).not.toMatch(/extension/i);
+    }
+  });
+
   it("derives keyless config providers from manifest providerCatalogWithoutAuth and skips keyless curated entries without a hardcoded list", () => {
     writeProfiles({});
     writeConfig({

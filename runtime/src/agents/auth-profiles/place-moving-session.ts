@@ -5,7 +5,10 @@
  */
 
 import type { PlayerOneConfig } from "../../config/config.js";
+import { chainAccountMove, fellOver, standingAccountMove } from "../../config/sessions/account-move.js";
+import { noteFastModeAccount } from "../../config/sessions/fast-mode-account.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
+import { awakeOrAll, isAccountResting } from "./account-rest.js";
 import { isProfileUnavailableForModel, resolveAuthProfileOrder } from "./order.js";
 import {
   candidateOf,
@@ -16,7 +19,10 @@ import {
   type SessionPlacementDeps,
   settleSessionAccount,
 } from "./place-session-account.js";
-import { isPastStopPoint } from "./placer.js";
+import { isAtLimit, isPastStopPoint } from "./placer.js";
+import { accountMoveFacts, billsInPlaceOfPlan, mayGoToPlan } from "./plan-reset.js";
+import { noteStartedInPlaceOfPlan, returnToPlanAccount } from "./return-to-plan.js";
+import { providerKeepsOneAccount } from "./stays-at-limit.js";
 import type { AuthProfileStore } from "./types.js";
 
 /**
@@ -50,16 +56,18 @@ export function placeMovingSession(params: {
  *
  * - When the session's cache has gone cold (`cacheColdAt` has passed: its next request is a full write anywhere), the
  *   placer may move it for free (`cause: "cache_cold"`): under `fill`, when the first non-limit account in order
- *   differs from the current one; under `spread` and `reserve`, off an account past its stop point on a current
- *   reading onto another account with room.
+ *   differs from the current one, unless the chat fell over to the one it is on and that one still has room: it never
+ *   goes back because its old account recovered. Nor does it leave the account a default or a rule names
+ *   (`namedByRoute`) while that has room: that one goes first, wherever the pool's order has it. Under `spread` and
+ *   `reserve`, off an account past its stop point on a current reading onto another account with room.
  * - Under `spread` and `reserve`, an `auto` session on a plan whose provider declares an early stop
  *   (`profile.stopNewAt`, e.g. Claude Pro at 75%) that is past that stop on a current reading also evacuates at turn
  *   start even while warm (`cause: "plan_stop"`, paying one full cache write) when another account has room, so one
  *   busy session cannot run a Pro to 100%.
  *
  * Pinned sessions (`authProfileOverrideSource !== "auto"`), plans without a provider `stopNewAt` while warm (Max),
- * warm `fill` sessions, unread/stale accounts, and sessions with no other open account stay put. The caller persists
- * the row.
+ * warm `fill` sessions, unread/stale accounts, sessions with no other open account, and every session of a provider that
+ * allows no move between accounts stay put. The caller persists the row.
  */
 export function moveColdSessionAccount(params: {
   entry: SessionEntry;
@@ -70,6 +78,8 @@ export function moveColdSessionAccount(params: {
   poolId?: string;
   /** When the session's last request stops being in its route's cache (`requestCacheColdAt`); undefined: unknown. */
   cacheColdAt: number | undefined;
+  /** The account a default or a rule names for the turn. */
+  namedByRoute?: string;
   now?: number;
   deps?: SessionPlacementDeps;
 }): string | undefined {
@@ -77,6 +87,9 @@ export function moveColdSessionAccount(params: {
   const now = params.now ?? Date.now();
   const current = entry.authProfileOverride?.trim();
   if (!current || entry.authProfileOverrideSource !== "auto" || store.profiles[current]?.provider !== provider) {
+    return undefined;
+  }
+  if (providerKeepsOneAccount(provider)) {
     return undefined;
   }
   const deps = params.deps ?? liveDeps(cfg);
@@ -94,6 +107,11 @@ export function moveColdSessionAccount(params: {
   if (strategy !== "fill" && !pastOwnPlanStop && !isPastStopPoint(currentCandidate, stopLeft)) {
     return undefined;
   }
+  const rests = isAccountResting(current, params.modelId, now);
+  const isMeantToBeHere = current === params.namedByRoute || fellOver(entry);
+  if (strategy === "fill" && isMeantToBeHere && !rests && !isAtLimit(currentCandidate)) {
+    return undefined;
+  }
   const order = resolveAuthProfileOrder({
     cfg,
     store,
@@ -103,8 +121,18 @@ export function moveColdSessionAccount(params: {
     ...(params.poolId ? { poolId: params.poolId } : {}),
     routableFor: "chat",
   });
-  const candidates = order.filter(
-    (id) => (strategy === "fill" || id !== current) && !isProfileUnavailableForModel(store, id, params.modelId, now),
+  const plans = standingAccountMove(entry)?.plans;
+  const candidates = awakeOrAll(
+    order.filter(
+      (id) =>
+        (strategy === "fill" || id !== current) &&
+        !isProfileUnavailableForModel(store, id, params.modelId, now) &&
+        // Nor from an account that bills per use onto a plan that has yet to reset before it takes the chat back (`plan-reset.ts`).
+        (!billsInPlaceOfPlan(store, current, id, params.modelId) ||
+          mayGoToPlan({ plans, plan: id, modelId: params.modelId, now })),
+    ),
+    params.modelId,
+    now,
   );
   if (candidates.length === 0) {
     return undefined;
@@ -125,17 +153,23 @@ export function moveColdSessionAccount(params: {
     return undefined;
   }
   deps.recent.record(next, now);
+  noteFastModeAccount(entry, current, now);
   entry.authProfileOverride = next;
   entry.authProfileOverrideSource = "auto";
   entry.authProfileOverrideCompactionCount = entry.compactionCount ?? 0;
-  entry.authProfileMove = { from: current, to: next, at: now, cause: isCold ? "cache_cold" : "plan_stop" };
+  entry.authProfileMove = chainAccountMove(
+    entry.authProfileMove,
+    { from: current, to: next, at: now, cause: rests ? "unavailable" : isCold ? "cache_cold" : "plan_stop" },
+    accountMoveFacts({ store, from: current, to: next, modelId: params.modelId, now, usageOf: deps.usageOf }),
+  );
   entry.updatedAt = now;
   return next;
 }
 
 /**
  * The account for a turn about to start, on either path (the chat's `resolveSessionAuthProfileOverride`, the `agent`
- * path in `commands/agent.ts`): `settleSessionAccount`'s rule (placed once, kept until it cannot serve), then, when
+ * path in `commands/agent.ts`): back to its plan for a chat on an account that bills per use (`return-to-plan.ts`), else
+ * `settleSessionAccount`'s rule (placed once, kept until it cannot serve), then, when
  * the caller says the turn may move (`coldMove`: no run is active for the session), a quiet session's free move. Writes
  * the account on the row and returns it when it changed; undefined when nothing was written. The caller persists.
  */
@@ -149,10 +183,22 @@ export function settleSessionAccountForTurn(params: {
   mayUseReserved?: boolean;
   /** No run is active for the session, so its cache is as old as its last request; with when that request goes cold. */
   coldMove?: { cacheColdAt: number | undefined };
+  /** The account a default or a rule names for the turn (`returnToPlanAccount`, `moveColdSessionAccount`). */
+  namedByRoute?: string;
+  /** The account in the chat's model that can't be used (`settleSessionAccount`). */
+  leaves?: string;
+  /** A turn starts and no run is active, so a chat may go back to its plan. Implied by `coldMove`. */
+  startsTurn?: boolean;
   now?: number;
   deps?: SessionPlacementDeps;
 }): string | undefined {
-  const settled = settleSessionAccount(params);
+  const isNew = !params.entry.authProfileOverride?.trim() && !params.leaves;
+  const mayReturn = params.startsTurn === true || params.coldMove !== undefined;
+  const settled = (mayReturn ? returnToPlanAccount(params) : undefined) ?? settleSessionAccount(params);
+  if (settled && isNew) {
+    const mayUseReserved = params.mayUseReserved ?? params.entry.role === "manager";
+    noteStartedInPlaceOfPlan(params.entry, { ...params, placed: settled, mayUseReserved });
+  }
   if (settled || !params.coldMove) {
     return settled;
   }
@@ -164,6 +210,7 @@ export function settleSessionAccountForTurn(params: {
     ...(params.modelId ? { modelId: params.modelId } : {}),
     ...(params.poolId ? { poolId: params.poolId } : {}),
     cacheColdAt: params.coldMove.cacheColdAt,
+    ...(params.namedByRoute ? { namedByRoute: params.namedByRoute } : {}),
     ...(params.now !== undefined ? { now: params.now } : {}),
     ...(params.deps ? { deps: params.deps } : {}),
   });

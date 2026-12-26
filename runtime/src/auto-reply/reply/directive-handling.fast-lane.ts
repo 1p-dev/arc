@@ -77,6 +77,7 @@ export async function applyInlineDirectivesFastLane(
     initialModelLabel: params.initialModelLabel,
     formatModelSwitchEvent,
     ...(params.modelRefusalRequestId ? { modelRefusalRequestId: params.modelRefusalRequestId } : {}),
+    ...(params.fromOperator ? { fromOperator: true } : {}),
     currentThinkLevel,
     currentFastMode,
     currentVerboseLevel,

@@ -4,7 +4,7 @@
  * `createPlayerOneCodingTools` (`pi-tools.ts`) applies `resolveSubagentToolPolicyForSession`
  * for every subagent session, stripping `SUBAGENT_TOOL_DENY_ALWAYS` (including
  * `oc_session_status`), `SUBAGENT_TOOL_DENY_LEAF` (`oc_subagents`, `oc_sessions_spawn`,
- * `oc_agents_list` when `role === "leaf"`), and any configured `tools.subagents.tools` rules.
+ * `oc_agents_list` when `role === "leaf"`; a manager keeps `oc_subagents`), and any configured `tools.subagents.tools` rules.
  *
  * Consulting the same resolver here keeps `tools_load`, hydrated `context_search` attach,
  * the deferred tool plan, and the not-found classifier aligned with construction so a
@@ -66,8 +66,10 @@ export function resolveSubagentToolDenial(
       return (
         `Not available to this subagent session (subagent policy): ${list}. ` +
         `This session has subagent role "leaf" (depth ${capabilities.depth}, maxSpawnDepth ${maxSpawnDepth}), ` +
-        "where subagent policy denies subagent spawning and management tools " +
-        "(oc_subagents, oc_sessions_spawn, oc_agents_list). " +
+        (capabilities.canControlChildren
+          ? "where subagent policy denies the spawning tools (oc_sessions_spawn, oc_agents_list). "
+          : "where subagent policy denies subagent spawning and management tools " +
+            "(oc_subagents, oc_sessions_spawn, oc_agents_list). ") +
         `${one ? "It" : "They"} will not attach on this turn or the next turn. ` +
         "Do NOT retry; ask your parent/lead session to handle it, or raise agents.defaults.subagents.maxSpawnDepth."
       );

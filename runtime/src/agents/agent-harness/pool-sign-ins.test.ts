@@ -254,7 +254,7 @@ describe("Commit 4: pool harnessSignInRefs enforcement for Antigravity", () => {
     if (agentUseOff.kind === "refused") {
       expect(agentUseOff.code).toBe("pool_sign_in_agent_use_off");
       expect(agentUseOff.error).toContain("Team Pool");
-      expect(agentUseOff.error).toContain("Accounts");
+      expect(agentUseOff.error).toContain("on Accounts & Pools");
       expect(agentUseOff.error).not.toContain("dev-box");
       expect(agentUseOff.error).not.toContain("default home");
       expect(agentUseOff.error).not.toContain("node-dev-id-1111");
@@ -275,17 +275,24 @@ describe("Commit 4: pool harnessSignInRefs enforcement for Antigravity", () => {
       cfg: {},
       poolScope: { agentId: "pc-claude" },
       forAgent: true,
-      store: {
-        ...store,
-        // Quota cooldown on first entry must NOT move to second entry.
-        usageStats: { [defaultRef]: { usageCooldownUntil: Date.now() + 3_600_000 } },
-      },
+      store,
     });
     expect(firstInOrder.kind).toBe("target");
     if (firstInOrder.kind === "target") {
       expect(firstInOrder.target.harness).toBe("antigravity");
       expect(firstInOrder.target.signInHome).toBeUndefined();
     }
+
+    // The first entry at its limit is waited for: the start never moves to the second one.
+    const firstAtLimit = await resolveSessionStartTarget({
+      agentId: "pc-claude",
+      cfg: {},
+      poolScope: { agentId: "pc-claude" },
+      requestedHarness: "antigravity",
+      forAgent: true,
+      store: { ...store, usageStats: { [defaultRef]: { usageCooldownUntil: Date.now() + 3_600_000 } } },
+    });
+    expect(firstAtLimit).toMatchObject({ kind: "refused", code: "pool_sign_in_resting" });
 
     // Reordering list puts namedRef first -> new sessions pick namedRef, while an existing session pinned to
     // defaultRef keeps defaultRef on resume.
@@ -386,7 +393,7 @@ describe("Commit 4: pool harnessSignInRefs enforcement for Antigravity", () => {
     if (noneUsable.kind === "refused") {
       expect(noneUsable.code).toBe("pool_sign_in_none_usable");
       expect(noneUsable.error).toContain("Team Pool");
-      expect(noneUsable.error).toContain("Accounts");
+      expect(noneUsable.error).toContain("on Accounts & Pools");
       expect(noneUsable.error).not.toContain("dev-box");
       expect(noneUsable.error).not.toContain("agy2-home");
       expect(noneUsable.error).not.toContain("default home");

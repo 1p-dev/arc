@@ -52,6 +52,7 @@ export type SpeechKindDeps = {
   /**
    * The turn the list is read for (T-1207): a row whose accounts are all refused for it by their own switch is passed
    * over with the seam's reason (`not-for-others`, `not-for-unattended`), so the next row speaks and the notice says why.
+   * Its pool orders the providers and says which accounts are judged.
    */
   turnContext?: TurnContextInput;
 };
@@ -79,7 +80,7 @@ export function speechKindOrder(
   params: { cfg: PlayerOneConfig; config: ResolvedTtsConfig } & SpeechKindDeps,
 ): KindOrder {
   const { cfg, config } = params;
-  const sources = params.sources ?? productionKindSources("spoken-replies");
+  const sources = params.sources ?? productionKindSources("spoken-replies", { turnContext: params.turnContext });
   const providers = params.providers ?? listSpeechProviders(cfg);
   const byKey = new Map(providers.map((provider) => [speechRowKey(provider), provider] as const));
   const ignored = sources.ignored();
@@ -119,7 +120,11 @@ export function speechKindOrder(
         const key = provider ? speechModelKey(cfg, provider) : undefined;
         return key !== undefined && ignored.has(key);
       },
-      ...kindAccountFacts({ kind: "spoken-replies", authStore: params.authStore }),
+      ...kindAccountFacts({
+        kind: "spoken-replies",
+        authStore: params.authStore,
+        turnContext: params.turnContext,
+      }),
     },
   });
 }
@@ -216,5 +221,5 @@ export function speechFallbackNotice(params: {
   if (ahead.length === 0) {
     return undefined;
   }
-  return `Spoken on ${labelOf(used)}, not on ${ahead.join(", ")}: the next provider in the Spoken replies list (Voice Models) answered.`;
+  return `Spoken on ${labelOf(used)}, not on ${ahead.join(", ")}: the next provider in the Spoken replies list (Voice > Services) answered.`;
 }

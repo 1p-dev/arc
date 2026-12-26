@@ -75,6 +75,7 @@ import {
   ensureStableBinding,
   liveBindingsFor,
   releasePublicAllocation,
+  uncheckedBinding,
 } from "./host-app/player-one-admin-binding.js";
 import { isHostAppProcessAlive } from "./host-app/process-alive.js";
 import { parseLoopbackRouterPort, shouldAutostart } from "./host-app/reconciler.js";
@@ -1223,6 +1224,43 @@ function supervisorDeps(): SupervisorDeps {
   };
 }
 
+const HOSTED_SITE_PATH = /^\/__files__\/([^/]+)/;
+const SAME_SITE_BASE = "http://same-site.invalid";
+
+/** The site an address names: a path on this site, or one on this instance's own content or public address. */
+function siteIdOfAddress(address: string): string | undefined {
+  let url: URL;
+  try {
+    url = new URL(address, SAME_SITE_BASE);
+  } catch {
+    return undefined;
+  }
+  const siteId = HOSTED_SITE_PATH.exec(url.pathname)?.[1];
+  if (!siteId) {
+    return undefined;
+  }
+  const own = address.startsWith("/") ? [SAME_SITE_BASE] : [resolveContentOrigin(), resolvePublicOrigin()];
+  return own.includes(url.origin) ? siteId : undefined;
+}
+
+/**
+ * The folder behind a hosted site's address, relative to its workspace ("" for the root). Undefined for an address of
+ * no site of that workspace, and for a site that would not be served: expired, or led out of the workspace by a link.
+ */
+export async function hostedSiteFolder(address: string, workspaceId: string): Promise<string | undefined> {
+  const siteId = siteIdOfAddress(address);
+  const mount = siteId ? await getMount(siteId) : undefined;
+  if (!mount || mount.kind === "app" || mount.workspaceId !== workspaceId) {
+    return undefined;
+  }
+  const workspace = await workspaceGet(workspaceId);
+  if (!workspace?.localPath || !(await resolveMountRoot(workspace.localPath, mount.dirPath))) {
+    return undefined;
+  }
+  const folder = path.posix.normalize(mount.dirPath).replace(/\/+$/, "");
+  return folder === "." ? "" : folder;
+}
+
 /** Read durable `kind === "app"` entries from `site-mounts.json`, reconciled against live supervisor truth. */
 export async function listHostApps(): Promise<HostAppMountSummary[]> {
   const map = await loadMountsFreshForManagement();
@@ -1277,7 +1315,8 @@ export async function listHostApps(): Promise<HostAppMountSummary[]> {
 /**
  * Re-register a managed app's public URL binding on boot (moving it to the
  * current port while keeping any dashboard turn-off/removal). Best-effort;
- * records `notRouting` loudly if re-registration fails (#487).
+ * records `notRouting` loudly if re-registration fails (#487), and `unchecked`
+ * when the platform could not be read, which says nothing about the address.
  */
 async function rebindAppUrlBestEffort(
   m: SiteMount,
@@ -1303,15 +1342,12 @@ async function rebindAppUrlBestEffort(
       );
     }
   } catch (err) {
-    // Losing a working public URL is not a best-effort outcome, and the
-    // registry must not keep advertising one. Mark it and say so loudly.
+    // The platform did not say what the site is, and nothing was changed: the
+    // address is unchecked, not dead.
     const reason = err instanceof Error ? err.message : String(err);
-    g().__hostSiteApi?.logger?.error?.(`[hosting] URL re-register failed for ${m.id}: ${reason}`);
+    g().__hostSiteApi?.logger?.warn?.(`[hosting] public URL for ${m.id} could not be checked: ${reason}`);
     if (m.app?.urlBinding) {
-      await setAppUrlBinding(m.id, {
-        ...m.app.urlBinding,
-        notRouting: { since: Date.now(), reason },
-      }).catch(() => undefined);
+      await setAppUrlBinding(m.id, uncheckedBinding(m.app.urlBinding, err)).catch(() => undefined);
     }
   }
 }
@@ -1897,7 +1933,7 @@ export function createHostSiteTool(ctx: WorkspaceCallerContext = {}) {
                 id +
                 '/", workspaceId: "' +
                 ws.id +
-                '" }). Passing workspaceId makes the tab reload whenever you edit a file in that workspace, so the operator sees ' +
+                '" }). Passing workspaceId makes the tab reload when you edit the page, or a stylesheet, script or picture it links, so the operator sees ' +
                 "your edits without refreshing. The tab survives a page reload; no reopen link is needed. Index.html loads by " +
                 "default; sibling assets resolve relative to the mount; the trailing slash matters." +
                 (interactive

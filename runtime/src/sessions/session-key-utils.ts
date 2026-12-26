@@ -147,8 +147,8 @@ export function extractCronJobIdFromSessionKey(sessionKey: string | undefined | 
  * `a2a/conversation/hosted-turn.ts` answers through it.
  */
 export function isA2aSessionKeyShape(sessionKey: string | undefined | null): boolean {
-  const parts = (sessionKey ?? "").split(":");
-  return parts[0] === "agent" && parts[2] === "a2a" && Boolean(parts[3]);
+  const parts = normalizeSessionKey(sessionKey).split(":");
+  return parts[0] === "agent" && Boolean(parts[1]) && parts[2] === "a2a" && Boolean(parts[3]);
 }
 
 export function isSubagentSessionKey(sessionKey: string | undefined | null): boolean {
@@ -190,7 +190,20 @@ export const VOICE_SESSION_KEY_MARKER = ":voice:";
 
 /** Whether a session key names a live voice call's session. */
 export function isVoiceSessionKey(sessionKey: string): boolean {
-  return sessionKey.includes(VOICE_SESSION_KEY_MARKER);
+  return normalizeSessionKey(sessionKey).includes(VOICE_SESSION_KEY_MARKER);
+}
+
+const VOICE_CALL_EXTENSION_SESSION_KEY =
+  /^(?:voice:.*|agent:[^:]+:voice:(?:\d*(?::(?:thread|topic):[^:]+)*|call:[^:]+(?::(?:thread|topic):[^:]+)*))$/;
+
+/**
+ * Whether a session key belongs to the `voice-call` extension (`voice:*`,
+ * `agent:<id>:voice:<digits>`, or `agent:<id>:voice:call:<id>`). Browser voice
+ * calls use `agent:<id>:voice:<uuid>` and do not match.
+ */
+export function isVoiceCallExtensionSessionKey(sessionKey: string | undefined | null): boolean {
+  const key = (sessionKey ?? "").trim().toLowerCase();
+  return key.length > 0 && VOICE_CALL_EXTENSION_SESSION_KEY.test(key);
 }
 
 export function isAcpSessionKey(sessionKey: string | undefined | null): boolean {
@@ -224,6 +237,19 @@ export function isFlowdownSessionKey(sessionKey: string | undefined | null): boo
   }
   const parsed = parseAgentSessionKey(raw);
   return Boolean((parsed?.rest ?? "").toLowerCase().startsWith("flowdown:"));
+}
+
+/**
+ * True when a session key sits in the dedicated software platform-caller
+ * namespace (`agent:<agentId>:software:<id>`).
+ */
+export function isSoftwareSessionKey(sessionKey: string | undefined | null): boolean {
+  const parsed = parseAgentSessionKey(sessionKey);
+  if (!parsed) {
+    return false;
+  }
+  const rest = parsed.rest.trim().toLowerCase();
+  return rest.startsWith("software:") && rest.length > "software:".length;
 }
 
 /**

@@ -93,6 +93,21 @@ export type PluginManifestRegistry = {
   diagnostics: PluginDiagnostic[];
 };
 
+const MANIFEST_READ_ERROR_PREFIXES = [
+  "failed to read extensions dir:",
+  "failed to parse plugin manifest:",
+  "unsafe plugin manifest path:",
+  "failed to read plugin manifest:",
+] as const;
+
+/** True when plugin discovery or manifest loading reported an I/O or read failure on an existing path. */
+export function hasExtensionsDirReadError(diagnostics: readonly PluginDiagnostic[] | undefined): boolean {
+  if (!diagnostics || diagnostics.length === 0) {
+    return false;
+  }
+  return diagnostics.some((diag) => MANIFEST_READ_ERROR_PREFIXES.some((prefix) => diag.message.startsWith(prefix)));
+}
+
 const registryCache = new Map<string, { expiresAt: number; registry: PluginManifestRegistry }>();
 const MANIFEST_REGISTRY_GENERATION_KEY = Symbol.for("player-one.plugins.manifest-registry-generation");
 
@@ -121,6 +136,7 @@ function bumpManifestRegistryGeneration(expiresAt = 0): void {
 // made the boot-time per-workspace skill/watcher train miss on almost every
 // call (#234).
 const DEFAULT_MANIFEST_CACHE_MS = 60_000;
+const READ_ERROR_MANIFEST_CACHE_MS = 3_000;
 
 export function clearPluginManifestRegistryCache(): void {
   registryCache.clear();
@@ -458,8 +474,8 @@ export function loadPluginManifestRegistry(
           minHostVersionCheck.kind === "invalid"
             ? `plugin manifest invalid | ${minHostVersionCheck.error}`
             : minHostVersionCheck.kind === "unknown_host_version"
-              ? `plugin requires Player One >=${minHostVersionCheck.requirement.minimumLabel}, but this host version could not be determined; skipping load`
-              : `plugin requires Player One >=${minHostVersionCheck.requirement.minimumLabel}, but this host is ${minHostVersionCheck.currentVersion}; skipping load`,
+              ? `plugin requires Arc >=${minHostVersionCheck.requirement.minimumLabel}, but this host version could not be determined; skipping load`
+              : `plugin requires Arc >=${minHostVersionCheck.requirement.minimumLabel}, but this host is ${minHostVersionCheck.currentVersion}; skipping load`,
       });
       continue;
     }
@@ -564,9 +580,11 @@ export function loadPluginManifestRegistry(
   }
 
   const registry = { plugins: records, diagnostics };
+  const hasReadError = hasExtensionsDirReadError(diagnostics);
   let expiresAt = 0;
   if (cacheEnabled) {
-    const ttl = resolveManifestCacheMs(env);
+    const baseTtl = resolveManifestCacheMs(env);
+    const ttl = hasReadError ? Math.min(baseTtl, READ_ERROR_MANIFEST_CACHE_MS) : baseTtl;
     if (ttl > 0) {
       expiresAt = Date.now() + ttl;
       registryCache.set(cacheKey, { expiresAt, registry });

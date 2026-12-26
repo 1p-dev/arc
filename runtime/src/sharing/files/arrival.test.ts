@@ -206,6 +206,6 @@ describe("the join wake is the owner's to fire (code review AG-2)", () => {
     expect(entryEvents()).toEqual(["arrived"]);
     expect(world.effects.bells).toHaveLength(1);
     // Still armed for the owner's real join offer.
-    expect(await takeShareJoinWake(world.sessionKey, world.share().localId, T0)).toBe(true);
+    expect(await takeShareJoinWake(world.sessionKey, world.share().localId, T0)).not.toBeNull();
   });
 });

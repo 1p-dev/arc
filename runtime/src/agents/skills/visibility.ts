@@ -98,14 +98,22 @@ export interface SkillVisibilityInputs {
 }
 
 function promptScopeForResolvedSource(source: string): PromptSkillScope {
-  if (source === "workspace") return "agent";
-  if (source.startsWith("project/") || source.startsWith("global/")) return "role";
+  if (source === "workspace") {
+    return "agent";
+  }
+  if (source.startsWith("project/") || source.startsWith("global/")) {
+    return "role";
+  }
   return "shared";
 }
 
 function promptScopeForSearchEntry(entry: SearchableSkill): PromptSkillScope {
-  if (entry.isWorkspaceLocal) return "agent";
-  if (entry.isProjectLocal || entry.role) return "role";
+  if (entry.isWorkspaceLocal) {
+    return "agent";
+  }
+  if (entry.isProjectLocal || entry.role) {
+    return "role";
+  }
   return "shared";
 }
 
@@ -148,7 +156,9 @@ async function discoverWorkspaceSkillsCached(
     return []; // no skills dir -> nothing to merge (cheap path for non-forged agents)
   }
   const cached = workspaceSkillsCache.get(workspaceDir);
-  if (cached && cached.mtimeMs === mtimeMs && cached.size === size) return cached.skills;
+  if (cached && cached.mtimeMs === mtimeMs && cached.size === size) {
+    return cached.skills;
+  }
   const skills = await discover(workspaceDir);
   workspaceSkillsCache.set(workspaceDir, { mtimeMs, size, skills });
   return skills;
@@ -173,7 +183,7 @@ const reportedLoadMisses = resolveGlobalSingleton(LOAD_MISSES_KEY, () => new Map
  * if it recurs after being fixed.
  */
 export function reportForceLoadMisses(agentId: string, missing: readonly string[]): void {
-  const key = [...new Set(missing)].sort().join(",");
+  const key = [...new Set(missing)].toSorted().join(",");
   if (!key) {
     reportedLoadMisses.delete(agentId);
     return;
@@ -282,7 +292,9 @@ export async function resolveSkillVisibilityFromInputs(
   const merged = [...effective.forceLoaded, ...projectConfig.forceLoaded, ...loadedSessionSkills, ...inputs.modeForced];
   const seen = new Set<string>();
   const deduped = merged.filter((n) => {
-    if (seen.has(n)) return false;
+    if (seen.has(n)) {
+      return false;
+    }
     seen.add(n);
     return true;
   });
@@ -331,7 +343,9 @@ export async function resolveSkillVisibilityFromInputs(
   for (const name of hintedNames) {
     const entry = allSkills.find((s) => s.name === name);
     if (entry) {
-      if (!entry.description) console.log(`[skills-visibility] WARN: skill "${name}" in index but no description`);
+      if (!entry.description) {
+        console.log(`[skills-visibility] WARN: skill "${name}" in index but no description`);
+      }
       hinted.push({
         name: entry.name,
         description: entry.description,

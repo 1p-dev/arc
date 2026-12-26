@@ -2,6 +2,7 @@ import os from "node:os";
 import path from "node:path";
 import type { AgentToolResult, AgentToolUpdateCallback } from "@earendil-works/pi-agent-core";
 import { createAgentProtectedPathPolicy, type AgentProtectedPathPolicy } from "../infra/agent-protected-path.js";
+import { decodeUtf8ForEdit } from "../infra/utf8-text-edit.js";
 import type { AnyAgentTool } from "./pi-tools.types.js";
 
 /** Resolve path for host edit: expand ~ and resolve relative paths against root. */
@@ -142,8 +143,10 @@ export function wrapHostEditToolWithPostWriteRecovery(
       let expectedContent: string | undefined;
       if (absolutePath && replacements.length > 0) {
         try {
-          const before = (await protectedPathPolicy.readFile({ path: absolutePath, operation: "edit" })).toString(
-            "utf8",
+          // A file that is not UTF-8 throws here and leaves nothing to recover: the edit tool refuses it.
+          const before = decodeUtf8ForEdit(
+            await protectedPathPolicy.readFile({ path: absolutePath, operation: "edit" }),
+            pathParam ?? absolutePath,
           );
           expectedContent = expectedExactEditContent(before, replacements);
         } catch {

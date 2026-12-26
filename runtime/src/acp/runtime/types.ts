@@ -206,6 +206,8 @@ export type AcpRuntimeEvent =
       size?: number;
       /** A notice the harness gave (a usage or rate limit): the turn writes it as Arc's own typed entry. */
       notice?: AcpHarnessNotice;
+      /** Arc's own line that the session runs on another model than the one it was to run: the chat keeps it. */
+      modelNotice?: true;
     }
   | {
       type: "tool_call";
@@ -248,6 +250,10 @@ export type AcpRuntimeEvent =
        * notice may carry it (`journal/lifecycle-events.ts`).
        */
       endReason?: string;
+      /** The account limit that ended the turn and its reset, in words that name no computer or home. */
+      limitText?: string;
+      /** A refusal Arc understands, set only by the harness client (`AcpRuntimeError.knownRefusal`). */
+      knownRefusal?: true;
     };
 
 export interface AcpRuntime {
@@ -377,6 +383,9 @@ export interface AcpRuntime {
 
   /** Whether paired computer `nodeId` is currently connected. */
   isComputerConnected?(nodeId: string): boolean;
+
+  /** Waits until paired computer `nodeId` connects: true then, false at the time-out or an abort. Absent, nothing waits. */
+  waitForComputerConnected?(nodeId: string, opts: { timeoutMs: number; signal?: AbortSignal }): Promise<boolean>;
 
   /** Per-computer Sidekick process stream cap used for FIFO queue admission (observed refusal > advertised cap > 16). */
   streamLimitCap?(nodeId?: string): number;

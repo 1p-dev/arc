@@ -226,6 +226,20 @@ describe("secrets apply", () => {
     expect(nextEnv).toContain("UNRELATED=value");
   });
 
+  it("refuses to scrub a .env that is not UTF-8 before anything is applied", async () => {
+    const env = Buffer.concat([await fs.readFile(fixture.envPath), Buffer.from("NAME=caf\u00e9\n", "latin1")]);
+    await fs.writeFile(fixture.envPath, env);
+    const configBefore = await fs.readFile(fixture.configPath, "utf8");
+    const plan = createPlan({ targets: [createOpenAiProviderHeaderTarget()], options: createOneWayScrubOptions() });
+
+    await expect(runSecretsApply({ plan, env: fixture.env, write: true })).rejects.toMatchObject({
+      code: "file_not_utf8",
+    });
+
+    expect((await fs.readFile(fixture.envPath)).equals(env)).toBe(true);
+    await expect(fs.readFile(fixture.configPath, "utf8")).resolves.toBe(configBefore);
+  });
+
   it("rebases auth-profile changes around a credential rotation committed while waiting", async () => {
     await writeJsonFile(fixture.authStorePath, {
       version: 1,

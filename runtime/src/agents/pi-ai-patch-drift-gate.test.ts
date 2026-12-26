@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   CODEX_SESSION_HEADER_PATCH,
+  NULLABLE_ARGUMENTS_PATCH,
   PI_AI_POSTINSTALL_PATCHES,
   type PiAiPostinstallPatch,
 } from "./pi-ai-patch-state.test-support.js";
@@ -121,6 +122,22 @@ describe("pi-ai patch drift gate", () => {
     expect(patched).toContain(
       "buildWebSocketHeaders(model.headers, options?.headers, accountId, apiKey, websocketRequestId, cacheSessionHeader)",
     );
+  });
+
+  it("lands the nullable tool arguments patch on pi's own validation", () => {
+    // The real file, as above: pristine or already patched, the patched lines must be there afterwards.
+    const target = installed(NULLABLE_ARGUMENTS_PATCH.file);
+    const root = makeTree({
+      ...sentinels,
+      [target]: fs.readFileSync(path.join(runtimePackageRoot, target), "utf8"),
+    });
+
+    const result = runGate(root);
+    expect(result.status).toBe(0);
+    expect(result.output).toMatch(new RegExp(`${NULLABLE_ARGUMENTS_PATCH.label}: (applied|already patched)`));
+    const patched = fs.readFileSync(path.join(root, target), "utf8");
+    expect(patched).toContain("return compiledCheck(value);");
+    expect(patched).toContain("return Value.Check(schema, value);");
   });
 
   it("treats a group's alternatives as one requirement", () => {

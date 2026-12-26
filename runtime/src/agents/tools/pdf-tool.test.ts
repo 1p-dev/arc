@@ -15,6 +15,7 @@ import type { PlayerOneConfig } from "../../config/config.js";
 import { getMediaScratchRoot } from "../../media/local-roots.js";
 import { placeKindRowsFromConfig } from "../../test-utils/kind-lists.js";
 import { saveAuthProfileStore } from "../auth-profiles.js";
+import type { SystemUsageReport } from "../usage-sink.js";
 import {
   coercePdfAssistantText,
   parsePageRange,
@@ -493,6 +494,80 @@ describe("createPdfTool", () => {
     });
   });
 
+  it.each([
+    { session: "a sandboxed session", mode: "all" as const, sandboxed: true },
+    { session: "a session with no sandbox", mode: "off" as const, sandboxed: undefined },
+  ])("tells the model walk whether it runs for a sandboxed session: $session", async ({ mode, sandboxed }) => {
+    await withTempAgentDir(async (agentDir) => {
+      await stubPdfToolInfra(agentDir, { modelFound: false });
+      const modelFallback = await import("../model-fallback.js");
+      const walk = vi.spyOn(modelFallback, "runWithImageModelFallback");
+      const base = withPdfModel(ANTHROPIC_PDF_MODEL);
+      const config: PlayerOneConfig = {
+        ...base,
+        agents: { ...base.agents, defaults: { ...base.agents?.defaults, sandbox: { mode } } },
+      };
+      const tool = requirePdfTool(createPdfTool({ config, agentDir, sessionKey: "agent:main:telegram:group:1" }));
+
+      await expect(tool.execute("t1", { prompt: "test", pdf: "/tmp/nonexistent.pdf" })).rejects.toThrow(
+        "Unknown model",
+      );
+
+      expect(walk).toHaveBeenCalledTimes(1);
+      expect(walk.mock.calls[0]?.[0].sandboxed).toBe(sandboxed);
+    });
+  });
+
+  it.each([
+    { session: "a sandboxed session", mode: "all" as const },
+    { session: "a session with no sandbox", mode: "off" as const },
+  ])("words the key pick's refusal for its reader, in a scheduled job: $session", async ({ mode }) => {
+    await withTempAgentDir(async (agentDir) => {
+      const modelId = ANTHROPIC_PDF_MODEL.slice("anthropic/".length);
+      await stubPdfToolInfra(agentDir, { model: { id: modelId, api: "anthropic-messages" } });
+      // The real key pick answers.
+      const modelAuth = await import("../model-auth.js");
+      vi.mocked(modelAuth.getApiKeyForModel).mockRestore();
+      const base = withPdfModel(ANTHROPIC_PDF_MODEL);
+      const config: PlayerOneConfig = {
+        ...base,
+        agents: { ...base.agents, defaults: { ...base.agents?.defaults, sandbox: { mode } } },
+      };
+      const tool = requirePdfTool(createPdfTool({ config, agentDir, sessionKey: "agent:main:telegram:group:1" }));
+      saveAuthProfileStore(
+        {
+          version: 1,
+          profiles: {
+            "anthropic:default": {
+              type: "api_key",
+              provider: "anthropic",
+              key: "fixture-anthropic-key", // secret-scan-ok: inert fixture
+              metadata: { displayName: "Sam" },
+            },
+          },
+          unattendedUse: { "anthropic:default": { allowed: false, by: "operator", at: "2026-01-01T00:00:00.000Z" } },
+        },
+        agentDir,
+      );
+      const { runInTurnUseScope } = await import("../turn-use-scope.js");
+
+      const failure = await runInTurnUseScope({ outside: false, unattended: true }, () =>
+        tool.execute("t1", { prompt: "test", pdf: "/tmp/doc.pdf" }),
+      ).then(
+        () => undefined,
+        (error: unknown) => error as Error,
+      );
+
+      expect(failure?.message).toContain("used for unattended work");
+      if (mode === "all") {
+        expect(failure?.message).toContain("This isn't used for unattended work.");
+        expect(failure?.message).not.toContain("Sam");
+      } else {
+        expect(failure?.message).toContain("Sam");
+      }
+    });
+  });
+
   it("deduplicates pdf inputs before loading", async () => {
     await withTempAgentDir(async (agentDir) => {
       const { loadSpy } = await stubPdfToolInfra(agentDir, { modelFound: false });
@@ -676,6 +751,96 @@ describe("createPdfTool", () => {
     });
   });
 
+  describe("usage", () => {
+    const PRICE = { input: 1, output: 10, cacheRead: 0.1, cacheWrite: 1.25 };
+    const priorFetch = global.fetch;
+
+    afterEach(() => {
+      global.fetch = priorFetch;
+    });
+
+    async function readAPdf(params: { ref: string; input: string[]; answer?: unknown }): Promise<SystemUsageReport[]> {
+      const slash = params.ref.indexOf("/");
+      const provider = params.ref.slice(0, slash);
+      return await withTempAgentDir(async (agentDir) => {
+        await stubPdfToolInfra(agentDir, {
+          provider,
+          input: params.input,
+          model: { id: params.ref.slice(slash + 1), cost: PRICE },
+        });
+        const modelAuth = await import("../model-auth.js");
+        vi.spyOn(modelAuth, "getApiKeyForModel").mockResolvedValue({
+          apiKey: "fixture-key", // pragma: allowlist secret
+          profileId: `${provider}:default`,
+        } as never);
+        const extractModule = await import("../../media/pdf-extract.js");
+        vi.spyOn(extractModule, "extractPdfContent").mockResolvedValue({ text: "Extracted content", images: [] });
+        const fetchMock = vi.fn().mockResolvedValue({ ok: true, json: async () => params.answer });
+        global.fetch = Object.assign(fetchMock, { preconnect: vi.fn() }) as typeof global.fetch;
+        const reports: SystemUsageReport[] = [];
+        const { setSystemUsageSink } = await import("../usage-sink.js");
+        setSystemUsageSink((report) => reports.push(report));
+        const cfg = withPdfModel(params.ref);
+        const tool = requirePdfTool(createPdfTool({ config: cfg, agentDir, sessionKey: "agent:main:aa:chat" }));
+        await tool.execute("t1", { prompt: "summarize", pdf: "/tmp/doc.pdf" }).catch(() => undefined);
+        return reports;
+      });
+    }
+
+    it("reports a PDF Claude reads itself, cached tokens apart, under the chat and account", async () => {
+      const usage = {
+        input_tokens: 1_000_000, // secret-scan-ok: token count
+        output_tokens: 100_000, // secret-scan-ok: token count
+        cache_read_input_tokens: 1_000_000, // secret-scan-ok: token count
+      };
+      const answer = { content: [{ type: "text", text: "native summary" }], usage };
+
+      const reports = await readAPdf({ ref: ANTHROPIC_PDF_MODEL, input: ["text", "document"], answer });
+
+      expect(reports).toMatchObject([
+        {
+          purpose: "reading PDFs",
+          model: ANTHROPIC_PDF_MODEL.slice("anthropic/".length),
+          inputTokens: 1_000_000, // secret-scan-ok: token count
+          outputTokens: 100_000, // secret-scan-ok: token count
+          cacheReadTokens: 1_000_000, // secret-scan-ok: token count
+          sessionKey: "agent:main:aa:chat",
+          accountProfileId: "anthropic:default",
+        },
+      ]);
+      expect(reports[0]?.costUsd).toBeCloseTo(2.1);
+    });
+
+    it("reports a PDF that was answered without text", async () => {
+      const answer = { content: [], usage: { input_tokens: 500, output_tokens: 0 } }; // secret-scan-ok: token count
+
+      const reports = await readAPdf({ ref: ANTHROPIC_PDF_MODEL, input: ["text", "document"], answer });
+
+      expect(reports).toMatchObject([{ purpose: "reading PDFs", inputTokens: 500, outputTokens: 0 }]);
+    });
+
+    it("reports a PDF read from its extracted text", async () => {
+      completeMock.mockResolvedValue({
+        role: "assistant",
+        stopReason: "stop",
+        content: [{ type: "text", text: "summary" }],
+        usage: { input: 2_000, output: 300, cacheRead: 0, cacheWrite: 0, totalTokens: 2_300 }, // secret-scan-ok: token count
+      } as never);
+
+      const reports = await readAPdf({ ref: OPENAI_PDF_MODEL, input: ["text"] });
+
+      expect(reports).toMatchObject([
+        {
+          purpose: "reading PDFs",
+          model: OPENAI_PDF_MODEL.slice("openai/".length),
+          inputTokens: 2_000,
+          outputTokens: 300,
+          sessionKey: "agent:main:aa:chat",
+        },
+      ]);
+    });
+  });
+
   it("tool parameters have correct schema shape", async () => {
     await withAnthropicPdfTool(async (tool) => {
       const schema = tool.parameters;
@@ -790,6 +955,27 @@ describe("native PDF provider API calls", () => {
     expect(body.contents[0].parts).toHaveLength(2);
     expect(body.contents[0].parts[0].inline_data.mime_type).toBe("application/pdf");
     expect(body.contents[0].parts[1].text).toBe("Summarize this");
+  });
+
+  it("geminiAnalyzePdf hands on its tokens, the cached ones taken out of the prompt and thinking added to the answer", async () => {
+    const { geminiAnalyzePdf } = await import("./pdf-native-providers.js");
+    mockFetchResponse({
+      ok: true,
+      json: async () => ({
+        candidates: [{ content: { parts: [{ text: "ok" }] } }],
+        usageMetadata: {
+          promptTokenCount: 1_000, // secret-scan-ok: token count
+          cachedContentTokenCount: 400, // secret-scan-ok: token count
+          candidatesTokenCount: 50, // secret-scan-ok: token count
+          thoughtsTokenCount: 25, // secret-scan-ok: token count
+        },
+      }),
+    });
+    const onUsage = vi.fn();
+
+    await geminiAnalyzePdf({ ...makeGeminiAnalyzeParams(), onUsage });
+
+    expect(onUsage).toHaveBeenCalledExactlyOnceWith({ input: 600, output: 75, cacheRead: 400 });
   });
 
   it("geminiAnalyzePdf throws on API error", async () => {

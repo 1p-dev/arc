@@ -206,4 +206,89 @@ describe("TelegramExecApprovalHandler", () => {
       }),
     );
   });
+
+  it("sends operatorOnly approval requests only to the operator DM and never to non-operator approvers or groups", async () => {
+    const cfg = {
+      commands: { ownerAllowFrom: ["telegram:8460800771"] },
+      channels: {
+        telegram: {
+          execApprovals: {
+            enabled: true,
+            approvers: ["8460800771", "999999"],
+            target: "both",
+          },
+        },
+      },
+    } as PlayerOneConfig;
+    const { handler, sendMessage } = createHandler(cfg);
+
+    const operatorOnlyRequest = {
+      ...baseRequest,
+      request: { ...baseRequest.request, openCommand: true, operatorOnly: true },
+    };
+    expect(handler.shouldHandle(operatorOnlyRequest)).toBe(true);
+    await handler.handleRequested(operatorOnlyRequest);
+    expect(sendMessage).toHaveBeenCalledTimes(1);
+    expect(sendMessage.mock.calls[0]?.[0]).toBe("8460800771");
+  });
+
+  it("sends operatorOnly approval requests to the operator's own direct chat when target=channel", async () => {
+    const cfg = {
+      commands: { ownerAllowFrom: ["telegram:8460800771"] },
+      channels: {
+        telegram: {
+          execApprovals: {
+            enabled: true,
+            approvers: ["8460800771", "999999"],
+            target: "channel",
+          },
+        },
+      },
+    } as PlayerOneConfig;
+    const { handler, sendMessage } = createHandler(cfg);
+
+    const operatorDmRequest = {
+      ...baseRequest,
+      request: {
+        ...baseRequest.request,
+        sessionKey: "agent:main:telegram:direct:8460800771",
+        turnSourceTo: "8460800771",
+        turnSourceThreadId: "42",
+        openCommand: true,
+        operatorOnly: true,
+      },
+    };
+    expect(handler.shouldHandle(operatorDmRequest)).toBe(true);
+    await handler.handleRequested(operatorDmRequest);
+    expect(sendMessage).toHaveBeenCalledTimes(1);
+    expect(sendMessage).toHaveBeenCalledWith(
+      "8460800771",
+      expect.any(String),
+      expect.objectContaining({ messageThreadId: 42 }),
+    );
+  });
+
+  it("ignores operatorOnly approval requests when no configured Telegram approver is the operator", async () => {
+    const cfg = {
+      commands: { ownerAllowFrom: ["telegram:8460800771"] },
+      channels: {
+        telegram: {
+          execApprovals: {
+            enabled: true,
+            approvers: ["999999"],
+            target: "both",
+          },
+        },
+      },
+    } as PlayerOneConfig;
+    const { handler, sendMessage } = createHandler(cfg);
+
+    const operatorOnlyRequest = {
+      ...baseRequest,
+      request: { ...baseRequest.request, openCommand: true, operatorOnly: true },
+    };
+    expect(handler.shouldHandle(operatorOnlyRequest)).toBe(false);
+    await handler.handleRequested(operatorOnlyRequest);
+    expect(sendMessage).not.toHaveBeenCalled();
+  });
 });

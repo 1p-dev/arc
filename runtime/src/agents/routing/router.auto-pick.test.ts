@@ -5,9 +5,9 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { fixtureModel } from "../../../test/helpers/models.js";
 import { resetLogger, setLoggerOverride } from "../../logging/logger.js";
 import { setProvidersDbPathForTests, upsertProvider } from "../providers/store.js";
-import { writeAccountPool } from "./pools-store.js";
+import { DEFAULT_ACCOUNT_POOL_ID, writeAccountPool } from "./pools-store.js";
 import { _routerInternals, autoProvidersInRoutingOrder, flushRouterCaches, resolveRoute } from "./router.js";
-import { setRoutingDbPathForTests, writeRoutingTable } from "./store.js";
+import { setModelIgnored, setRoutingDbPathForTests, writeRoutingTable } from "./store.js";
 
 /**
  * An Auto pick (`{ auto: true }`) marks the chats a rule or the default serves
@@ -89,6 +89,66 @@ describe("an Auto pick in routing", () => {
     expect(route.source).toBe("platform");
     expect(route.primary).toEqual({ provider: FLAGSHIP.provider, model: FLAGSHIP.id });
     expect(route.autoPick).toEqual({ models: [] });
+  });
+
+  it("leaves a rule whose listed models are all skipped to the next matching rule", () => {
+    setModelIgnored(THINKER.ref, true);
+    const when = [{ provider: "agent", value: "coder" }];
+    const limited = { id: "limited", when, use: { auto: true as const, models: [THINKER.ref] } };
+    writeRoutingTable({
+      rules: [limited, { id: "next", when, use: { auto: true, models: [FLAGSHIP.ref] } }],
+      default: { auto: true },
+    });
+    const toAuto = resolveRoute({ cfg: {}, context: { agentId: "coder" } });
+    expect(toAuto.matchedRuleId).toBe("next");
+    expect(toAuto.autoPick).toEqual({ models: [FLAGSHIP.ref], ruleId: "next" });
+
+    writeRoutingTable({ rules: [limited, { id: "plain", when, use: { models: [FLAGSHIP.ref] } }] });
+    const toPlain = resolveRoute({ cfg: {}, context: { agentId: "coder" } });
+    expect(toPlain.matchedRuleId).toBe("plain");
+    expect(toPlain.autoPick).toBeUndefined();
+  });
+
+  it("leaves a rule whose listed models are all skipped to the default, and keeps its limit for Auto", () => {
+    setModelIgnored(THINKER.ref, true);
+    writeRoutingTable({
+      rules: [
+        {
+          id: "limited",
+          when: [{ provider: "agent", value: "coder" }],
+          use: { auto: true, models: [THINKER.ref] },
+        },
+      ],
+      default: { models: [FLAGSHIP.ref] },
+    });
+    const route = resolveRoute({ cfg: {}, context: { agentId: "coder" } });
+    expect(route.source).toBe("default");
+    expect(route.primary).toEqual({ provider: FLAGSHIP.provider, model: FLAGSHIP.id });
+    expect(route.autoPick).toEqual({ models: [THINKER.ref], ruleId: "limited" });
+  });
+
+  it("keeps the default's limit when all its listed models are skipped", () => {
+    setModelIgnored(THINKER.ref, true);
+    writeRoutingTable({ default: { auto: true, models: [THINKER.ref] } });
+    const route = resolveRoute({ cfg: {}, context: {} });
+    expect(route.source).toBe("platform");
+    expect(route.primary).toEqual({ provider: FLAGSHIP.provider, model: FLAGSHIP.id });
+    expect(route.autoPick).toEqual({ models: [THINKER.ref] });
+  });
+
+  it("keeps a pool's limit when all its listed models are skipped", () => {
+    setModelIgnored(THINKER.ref, true);
+    writeAccountPool({
+      id: DEFAULT_ACCOUNT_POOL_ID,
+      name: "Default Pool",
+      isDefault: true,
+      accountOrder: [],
+      strategy: { kind: "auto", models: [THINKER.ref] },
+    });
+    writeRoutingTable({ default: { models: [FLAGSHIP.ref] } });
+    const route = resolveRoute({ cfg: {}, context: {} });
+    expect(route.source).toBe("default");
+    expect(route.autoPick).toEqual({ models: [THINKER.ref] });
   });
 
   it("is not an Auto pick for a context an ordinary rule matches first", () => {

@@ -11,6 +11,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import type { PlayerOneConfig } from "../../config/config.js";
 import type { SessionEntry } from "../../config/sessions.js";
+import { buildRepinNoticePayload } from "../../sessions/repin-notice-delivery.js";
 import { withStateDirEnv } from "../../test-helpers/state-dir-env.js";
 import { UNREADABLE_ACCOUNT_POOL_ID } from "../routing/pools-store.js";
 import { resolveSessionAuthProfileOverride } from "./session-override.js";
@@ -60,6 +61,79 @@ describe("resolveSessionAuthProfileOverride", () => {
   });
 });
 
+describe("a chat whose account can no longer be used", () => {
+  it.each([
+    { source: "user" as const, what: "is told once when a person picked it", told: true },
+    { source: "auto" as const, what: "isn't told when Arc placed it", told: false },
+  ])("$what", async ({ source, told }) => {
+    await withStateDirEnv("player-one-auth-", async ({ stateDir }) => {
+      const agentDir = path.join(stateDir, "agent");
+      await fs.mkdir(agentDir, { recursive: true });
+      await writeAuthStore(agentDir);
+      const sessionEntry: SessionEntry = {
+        sessionId: "s-cleared",
+        updatedAt: 1,
+        authProfileOverride: "zai:gone",
+        authProfileOverrideSource: source,
+      };
+      const resolve = () =>
+        resolveSessionAuthProfileOverride({
+          cfg: {} as PlayerOneConfig,
+          provider: "zai",
+          modelId: "glm-5",
+          agentDir,
+          sessionEntry,
+          sessionStore: { "agent:main:main": sessionEntry },
+          sessionKey: "agent:main:main",
+        });
+
+      expect(await resolve()).toBe("zai:work");
+      expect(sessionEntry.authProfileOverrideSource).toBe("auto");
+      expect(sessionEntry.fastModeFor?.accounts).toEqual(["zai:gone"]);
+      const notice = sessionEntry.repinNotice;
+      if (!told) {
+        expect(notice).toBeUndefined();
+        return;
+      }
+      expect(notice).toMatchObject({ oldModel: "zai/glm-5", newModel: "zai/glm-5", accountOnly: true });
+      expect(buildRepinNoticePayload({ entry: sessionEntry })?.text).toBe(
+        "The account picked for this chat can't be used for it any more, so Arc now chooses the account.",
+      );
+      await resolve();
+      expect(sessionEntry.repinNotice).toBe(notice);
+    });
+  });
+});
+
+describe("a chat put on the first account in the order", () => {
+  it("keeps its fast mode for the account it lost", async () => {
+    await withStateDirEnv("player-one-auth-", async ({ stateDir }) => {
+      const agentDir = path.join(stateDir, "agent");
+      await fs.mkdir(agentDir, { recursive: true });
+      await writeAuthStore(agentDir);
+      const sessionEntry: SessionEntry = {
+        sessionId: "s-alias",
+        updatedAt: 1,
+        authProfileOverride: "zai:gone",
+        authProfileOverrideSource: "auto",
+        fastMode: true,
+        fastModeCostShown: true,
+      };
+      // The placer writes no account stored under another spelling of the provider.
+      const resolved = await resolveSessionAuthProfileOverride({
+        cfg: {} as PlayerOneConfig,
+        provider: "z.ai",
+        agentDir,
+        sessionEntry,
+        sessionStore: { "agent:main:main": sessionEntry },
+        sessionKey: "agent:main:main",
+      });
+      expect(resolved).toBe("zai:work");
+      expect(sessionEntry.fastModeFor?.accounts).toEqual(["zai:gone"]);
+    });
+  });
+});
+
 describe("a new chat's account comes from the placer", () => {
   it("spreads new sessions across the accounts instead of piling them on the first", async () => {
     await withStateDirEnv("player-one-auth-", async ({ stateDir }) => {
@@ -101,6 +175,55 @@ describe("a new chat's account comes from the placer", () => {
       }
 
       expect(new Set(placed)).toEqual(new Set(ids));
+    });
+  });
+});
+
+describe("a new chat's account while the first in the order rests after a provider overload", () => {
+  // The placer writes no account stored under another spelling of the provider; the order's own first is taken then.
+  it.each(["anthropic", "Anthropic"])("is the next one, asked for %s", async (provider) => {
+    const { clearRestingAccountsForTests, noteAccountResting } = await import("./account-rest.js");
+    await withStateDirEnv("player-one-auth-", async ({ stateDir }) => {
+      const agentDir = path.join(stateDir, "agent");
+      await fs.mkdir(agentDir, { recursive: true });
+      const ids = ["anthropic:d2", "anthropic:d4"];
+      const expires = Date.now() + 60 * 60 * 1000;
+      await fs.writeFile(
+        path.join(agentDir, "auth-profiles.json"),
+        JSON.stringify({
+          version: 1,
+          profiles: Object.fromEntries(
+            ids.map((id) => [
+              id,
+              { type: "oauth", provider: "anthropic", access: `at-${id}`, refresh: `rt-${id}`, expires },
+            ]),
+          ),
+          order: { anthropic: ids },
+        }),
+        "utf-8",
+      );
+      const modelId = "claude-opus-5-5";
+      const sessionKey = "agent:main:chat:1";
+      const sessionEntry: SessionEntry = { sessionId: "s1", updatedAt: Date.now() };
+      noteAccountResting({ profileId: "anthropic:d2", modelId, until: Date.now() + 60_000 });
+      try {
+        await resolveSessionAuthProfileOverride({
+          cfg: { auth: { placement: { strategy: "fill" } } } as PlayerOneConfig,
+          provider,
+          modelId,
+          agentDir,
+          sessionEntry,
+          sessionStore: { [sessionKey]: sessionEntry },
+          sessionKey,
+          storePath: undefined,
+        });
+      } finally {
+        clearRestingAccountsForTests();
+      }
+      expect(sessionEntry).toMatchObject({
+        authProfileOverride: "anthropic:d4",
+        authProfileOverrideSource: "auto",
+      });
     });
   });
 });

@@ -136,11 +136,11 @@ const AudioSayInput = {
       type: "string",
       enum: ["elevenlabs", "openai"],
       description:
-        "Optional provider override; it must be connected, and it is never swapped for another. Default: the agent's own voice-config ttsProvider (never moved to another provider), else the first provider of the Spoken replies list (Voice Models) that can serve.",
+        "Optional provider override; it must be connected, and it is never swapped for another. Default: the agent's own voice-config ttsProvider (never moved to another provider), else the first provider of the Spoken replies list (Admin > Voice > Services) that can serve.",
     },
     model: {
       type: "string",
-      description: `Optional. A model id, or "narration" for the agent's narration model (voice set_voice narrationModel, else the installation's narration model, else the provider's expressive narration model). Default: the agent's ttsModel from voice setup, else the installation's speech model (Admin > Voice Models), else the provider's fast reply model. The result names the model used.`,
+      description: `Optional. A model id, or "narration" for the agent's narration model (voice set_voice narrationModel, else the installation's narration model, else the provider's expressive narration model). Default: the agent's ttsModel from voice setup, else the installation's speech model (Admin > Voice > Services), else the provider's fast reply model. The result names the model used.`,
     },
     stability: {
       type: "number",

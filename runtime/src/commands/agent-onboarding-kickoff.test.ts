@@ -89,7 +89,7 @@ describe("onboarding kickoff routing and effort (T-1208)", () => {
     });
     expect(["minimal", "low"]).toContain(turn1Thinking.level);
 
-    // Turn 2: operator reply (no inputSystemEntry) returns to the normal flagship route at high effort.
+    // Turn 2: operator reply (no inputSystemEntry) returns to the normal flagship route at that model's own default effort.
     const turn2Context = applyOnboardingKickoffRouting(baseContext, undefined);
     expect(turn2Context.need).toBeUndefined();
     expect(turn2Context.attended).toBeUndefined();
@@ -114,7 +114,7 @@ describe("onboarding kickoff routing and effort (T-1208)", () => {
       agentId: "main",
       once: turn2Once,
     });
-    expect(turn2Thinking.level).toBe("high");
+    expect(turn2Thinking.level).toBe(realCatalogue.recommended("anthropic").row.effort?.default);
   });
 
   it("picks the cheap OpenAI model at minimal/low effort on Turn 1 and flagship on Turn 2", () => {

@@ -38,7 +38,7 @@ export const INBOUND_MEDIA_SEND_BACK_HINT =
  */
 export const INBOUND_MEDIA_WITHOUT_CAPTION_BODY = "[User sent media without caption]";
 
-const INBOUND_MEDIA_ENTRY_TYPE = "inbound-media" as const;
+export const INBOUND_MEDIA_ENTRY_TYPE = "inbound-media" as const;
 
 function formatMediaAttachedLine(params: {
   path: string;

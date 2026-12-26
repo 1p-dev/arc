@@ -155,6 +155,54 @@ export const ExecApprovalRequestParamsSchema = Type.Object(
     // A take-on card (agents/tools/policy/take-on-card.ts): the card shows the
     // whole command open, and its approve stays off until it has been seen.
     openCommand: Type.Optional(Type.Boolean()),
+    // A take-on card that only the operator may approve directly in Arc, never through an app.
+    operatorOnly: Type.Optional(Type.Boolean()),
+    // What a take-on card that asks to use a provider's limit reset draws beside its sentence.
+    limitReset: Type.Optional(
+      Type.Object(
+        {
+          provider: NonEmptyString,
+          account: NonEmptyString,
+          plan: Type.Optional(Type.String()),
+          reset: Type.Optional(Type.String()),
+          left: Type.Integer({ minimum: 1 }),
+          count: Type.Integer({ minimum: 1 }),
+          behindRouter: Type.Boolean(),
+          windows: Type.Array(
+            Type.Object(
+              {
+                label: Type.String(),
+                usedPercent: Type.Number(),
+                resetAt: Type.Optional(Type.Number()),
+                accountWide: Type.Optional(Type.Literal(false)),
+                blocked: Type.Optional(Type.Literal(true)),
+              },
+              { additionalProperties: false },
+            ),
+          ),
+          expiresAt: Type.Optional(Type.Number()),
+          reason: Type.String(),
+        },
+        { additionalProperties: false },
+      ),
+    ),
+    // What a take-on card that asks to turn a provider or account back on draws in place of its sentence.
+    turnOn: Type.Optional(
+      Type.Object(
+        {
+          target: Type.Union([Type.Literal("provider"), Type.Literal("account"), Type.Literal("both")]),
+          provider: NonEmptyString,
+          providerName: NonEmptyString,
+          account: NonEmptyString,
+          saved: Type.Union([Type.Literal("key"), Type.Literal("sign_in")]),
+          body: NonEmptyString,
+          bills: Type.Array(
+            Type.Object({ account: NonEmptyString, how: NonEmptyString }, { additionalProperties: false }),
+          ),
+        },
+        { additionalProperties: false },
+      ),
+    ),
     timeoutMs: Type.Optional(Type.Integer({ minimum: 1 })),
     twoPhase: Type.Optional(Type.Boolean()),
   },
@@ -165,6 +213,8 @@ export const ExecApprovalResolveParamsSchema = Type.Object(
   {
     id: NonEmptyString,
     decision: NonEmptyString,
+    // The answer was typed in a chat by an app: it is held to what an app may answer. Only ever narrows.
+    viaApp: Type.Optional(Type.Boolean()),
   },
   { additionalProperties: false },
 );

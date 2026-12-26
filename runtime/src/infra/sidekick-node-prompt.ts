@@ -99,6 +99,21 @@ export function setSidekickPromptNodeSource(source: SidekickPromptNodeSource | n
   nodeSource = source;
 }
 
+/**
+ * Read-only check of whether `nodeId` is currently connected in the bound node registry (no probe).
+ * Returns `undefined` when no node registry is bound (e.g. unit tests or CLI calls without a live gateway).
+ */
+export function isSidekickNodeConnected(nodeId: string): boolean | undefined {
+  if (!nodeSource) {
+    return undefined;
+  }
+  const trimmed = nodeId.trim();
+  if (!trimmed) {
+    return false;
+  }
+  return nodeSource.listConnected().some((node) => node.nodeId === trimmed);
+}
+
 export { SIDEKICK_SHELL_CAP_PREFIX };
 
 /**

@@ -26,6 +26,7 @@ vi.mock("../context-engine/registry.js", () => ({
 }));
 
 vi.mock("../infra/agent-events.js", () => ({
+  QUEUED_LIFECYCLE_PHASE: "queued",
   onAgentEvent: mocks.onAgentEvent,
 }));
 

@@ -226,7 +226,7 @@ describe("contacts.modes.* gateway RPCs and contacts.modes.changed event (N-06)"
         },
       },
     } as GatewayWsClient;
-    // An API key has no owner flag, so its stamp is checked on another contact's modes (the operator card refuses it).
+    // An API key without owner authority is refused on every contact's modes.
     const supplier = createContact({ displayName: "Supplier", kind: "customer" });
     const supplierRouting = {
       urgent: { channels: ["*"], strategy: "best-one" },
@@ -251,10 +251,17 @@ describe("contacts.modes.* gateway RPCs and contacts.modes.changed event (N-06)"
       owner,
     );
     expect(supplierSwitched.ok, JSON.stringify(supplierSwitched.payload)).toBe(true);
-    const ended = await invoke(
+    const refusedEnd = await invoke(
       "contacts.modes.end",
       { contactId: supplier.id, setBy: { kind: "system", id: "spoof", label: "Spoofed" } },
       apiKeyClient,
+    );
+    expect(refusedEnd.ok).toBe(false);
+    expect(refusedEnd.payload.error).toBe("owner_only");
+    const ended = await invoke(
+      "contacts.modes.end",
+      { contactId: supplier.id, setBy: { kind: "system", id: "spoof", label: "Spoofed" } },
+      owner,
     );
     expect(ended.ok, JSON.stringify(ended.payload)).toBe(true);
     expect(ended.payload.ended).toBe(true);
@@ -264,9 +271,8 @@ describe("contacts.modes.* gateway RPCs and contacts.modes.changed event (N-06)"
     };
     expect(activeAfterEnd.modeId).toBe(awayId);
     expect(activeAfterEnd.setBy).toEqual({
-      kind: "agent",
-      id: "contact_harness_1",
-      label: "Codex Harness",
+      kind: "operator",
+      label: "You",
     });
 
     // This installation's own apps are stamped as an agent with their app caller key and title (N4). This one an owner
@@ -312,7 +318,7 @@ describe("contacts.modes.* gateway RPCs and contacts.modes.changed event (N-06)"
     expect(deleted.payload.deleted).toBe(true);
   });
 
-  it("refuses the five writes on the operator card to a caller without the owner flag; the owner's paths are allowed", async () => {
+  it("refuses the five writes on every contact to a caller without the owner flag; the owner's paths keep working", async () => {
     const operator = ensureOperatorCard();
     const owner = makeWsClient([ADMIN_SCOPE, WRITE_SCOPE]).client;
     const routing = {
@@ -359,7 +365,7 @@ describe("contacts.modes.* gateway RPCs and contacts.modes.changed event (N-06)"
       ["no connection", null],
     ];
     const writes: Array<[keyof typeof contactModesHandlers, Record<string, unknown>]> = [
-      ["contacts.modes.create", { name: "Hijack", routing }],
+      ["contacts.modes.create", { name: "Extra", routing }],
       ["contacts.modes.update", { modeId: seededId, name: "Renamed" }],
       ["contacts.modes.delete", { modeId: seededId }],
       ["contacts.modes.switch", { modeId: "sleep" }],
@@ -380,7 +386,7 @@ describe("contacts.modes.* gateway RPCs and contacts.modes.changed event (N-06)"
     expect((after.payload.active as { modeId: string }).modeId).toBe("current");
     const modes = after.payload.modes as Array<{ id: string; name: string }>;
     expect(modes.find((m) => m.id === seededId)?.name).toBe("Seeded");
-    expect(modes.some((m) => m.name === "Hijack")).toBe(false);
+    expect(modes.some((m) => m.name === "Extra")).toBe(false);
 
     // The owner's paths: the Control UI, the phone and the admin CLI (admin operator connections) and an app an owner
     // minted.
@@ -404,31 +410,50 @@ describe("contacts.modes.* gateway RPCs and contacts.modes.changed event (N-06)"
       expect(deleted.ok, `${who} delete`).toBe(true);
     }
 
-    // Another contact's modes.
+    // Another contact's modes: write-only devices are refused; owner connections still write them.
     const writer = makeWsClient([WRITE_SCOPE]).client;
     const other = createContact({ displayName: "Supplier", kind: "customer" });
     const otherIds: string[] = [];
     for (const name of ["Away", "Out"]) {
-      const made = await invoke("contacts.modes.create", { contactId: other.id, name, routing }, writer);
+      const made = await invoke("contacts.modes.create", { contactId: other.id, name, routing }, owner);
       expect(made.ok, JSON.stringify(made.payload)).toBe(true);
       otherIds.push((made.payload.mode as { id: string }).id);
     }
     const [otherAway, otherOut] = otherIds;
+    for (const [who, client] of refused) {
+      for (const [method, params] of [
+        ["contacts.modes.create", { contactId: other.id, name: "Blocked", routing }],
+        ["contacts.modes.update", { contactId: other.id, modeId: otherOut, name: "Blocked" }],
+        ["contacts.modes.delete", { contactId: other.id, modeId: otherOut }],
+        ["contacts.modes.switch", { contactId: other.id, modeId: otherAway }],
+        ["contacts.modes.end", { contactId: other.id }],
+      ] as Array<[keyof typeof contactModesHandlers, Record<string, unknown>]>) {
+        const res = await invoke(method, params, client);
+        expect(res.ok, `${who} ${method} other`).toBe(false);
+        expect(res.payload.error, `${who} ${method} other`).toBe("owner_only");
+      }
+    }
     const otherUpdated = await invoke(
       "contacts.modes.update",
       { contactId: other.id, modeId: otherOut, name: "Off" },
-      writer,
+      owner,
     );
     expect(otherUpdated.ok).toBe(true);
-    expect((await invoke("contacts.modes.switch", { contactId: other.id, modeId: otherAway }, writer)).ok).toBe(true);
+    expect((await invoke("contacts.modes.switch", { contactId: other.id, modeId: otherAway }, owner)).ok).toBe(true);
     const timed = { contactId: other.id, modeId: otherOut, endsAt: new Date(Date.now() + 60 * 60_000).toISOString() };
-    expect((await invoke("contacts.modes.switch", timed, writer)).ok).toBe(true);
-    const otherEnded = await invoke("contacts.modes.end", { contactId: other.id }, writer);
+    expect((await invoke("contacts.modes.switch", timed, app(true))).ok).toBe(true);
+    const otherEnded = await invoke("contacts.modes.end", { contactId: other.id }, owner);
     expect(otherEnded.payload.ended).toBe(true);
-    expect((await invoke("contacts.modes.delete", { contactId: other.id, modeId: otherOut }, writer)).ok).toBe(true);
+    expect((await invoke("contacts.modes.delete", { contactId: other.id, modeId: otherOut }, owner)).ok).toBe(true);
 
-    // An unknown contact still answers as the store does, not as a refusal.
-    const unknown = await invoke("contacts.modes.switch", { contactId: "no-such-contact", modeId: "sleep" }, writer);
+    // An unknown contact still answers as the store does for an owner caller, and refuses a write-only device.
+    const unknownRefused = await invoke(
+      "contacts.modes.switch",
+      { contactId: "no-such-contact", modeId: "sleep" },
+      writer,
+    );
+    expect(unknownRefused.payload.error).toBe("owner_only");
+    const unknown = await invoke("contacts.modes.switch", { contactId: "no-such-contact", modeId: "sleep" }, owner);
     expect(unknown.payload.error).toBe("contact_not_found");
   });
 

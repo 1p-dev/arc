@@ -1,6 +1,6 @@
 import { resolveSendableOutboundReplyParts } from "player-one/plugin-sdk/reply-payload";
 import { resolveSessionAgentId } from "../../agents/agent-scope.js";
-import { rowPoolKeptForOwnRuns } from "../../agents/routing/session-pool-rule.js";
+import { sessionRowPoolInput } from "../../agents/routing/session-pool-rule.js";
 import { resolveConversationBindingRecord, touchConversationBindingRecord } from "../../bindings/records.js";
 import { stampInboundSessionProject } from "../../channels/inbound-session-project.js";
 import { logInboundUnclaimedDrop, resolveInboundUnclaimedPolicy } from "../../channels/inbound-unclaimed.js";
@@ -23,6 +23,7 @@ import {
 } from "../../hooks/message-hook-mappers.js";
 import { isDiagnosticsEnabled } from "../../infra/diagnostic-events.js";
 import { channelShowsProgressNotes, withoutProgressNotes } from "../../infra/outbound/progress-notes.js";
+import { generateSecureUuid } from "../../infra/secure-random.js";
 import { logMessageProcessed, logMessageQueued, logSessionStateChange } from "../../logging/diagnostic.js";
 import {
   buildPluginBindingDeclinedText,
@@ -36,13 +37,17 @@ import {
 import { coreOwnsPluginId } from "../../plugins/core-registrations.js";
 import { getGlobalHookRunner, getGlobalPluginRegistry } from "../../plugins/hook-runner-global.js";
 import { readSessionProjectId } from "../../projects/pool-read.js";
+import { type DamagedChat, readDamagedChat } from "../../sessions/damaged-chat.js";
 import { resolveSendPolicy } from "../../sessions/send-policy.js";
 import { type TurnUseContext, UNKNOWN_TURN_USE_CONTEXT } from "../../sessions/turn-use-context.js";
 import { normalizeTtsAutoMode, resolveConfiguredTtsMode } from "../../tts/tts-config.js";
 import { INTERNAL_MESSAGE_CHANNEL, normalizeMessageChannel } from "../../utils/message-channel.js";
+import { isNonUserReplyTurn } from "../command-auth.js";
 import type { FinalizedMsgContext } from "../templating.js";
 import type { BlockReplyContext, GetReplyOptions, ReplyPayload } from "../types.js";
+import { CONTACT_FAILURE_TEXT, recordContactFailure } from "./failure-reply.js";
 import { shouldSkipDuplicateInbound } from "./inbound-dedupe.js";
+import { inboundReaderIsContact } from "./inbound-turn-use.js";
 import type { ReplyDispatcher, ReplyDispatchKind } from "./reply-dispatcher.js";
 import { resolveRunTypingPolicy } from "./typing-policy.js";
 
@@ -117,6 +122,7 @@ const resolveSessionStoreLookup = (
 ): {
   sessionKey?: string;
   entry?: SessionEntry;
+  damaged?: DamagedChat;
 } => {
   const targetSessionKey = ctx.CommandSource === "native" ? ctx.CommandTargetSessionKey?.trim() : undefined;
   const sessionKey = (targetSessionKey ?? ctx.SessionKey)?.trim();
@@ -126,10 +132,9 @@ const resolveSessionStoreLookup = (
   const agentId = resolveSessionAgentId({ sessionKey, config: cfg });
   const storePath = resolveStorePath(cfg.session?.store, { agentId });
   try {
-    return {
-      sessionKey,
-      entry: SessionStore.get(storePath, sessionKey),
-    };
+    const entry = SessionStore.get(storePath, sessionKey);
+    const damaged = entry ? undefined : readDamagedChat(storePath, sessionKey, { mainKey: cfg.session?.mainKey });
+    return { sessionKey, entry, ...(damaged ? { damaged } : {}) };
   } catch {
     return {
       sessionKey,
@@ -223,15 +228,15 @@ export async function dispatchReplyFromConfig(params: {
   const ttsProjectId = ttsSessionKey ? readSessionProjectId(ttsSessionKey) : undefined;
   const ttsSession = {
     agentId: resolveSessionAgentId({ sessionKey: ttsSessionKey, config: cfg }),
+    // With no project read above, the summary reads it again by this key and stops when it cannot be read.
+    ...(ttsSessionKey ? { sessionKey: ttsSessionKey } : {}),
     ...(ttsProjectId ? { projectId: ttsProjectId } : {}),
     ...(ttsSessionEntry?.modelProvider ? { modelProvider: ttsSessionEntry.modelProvider } : {}),
     ...(ttsSessionEntry?.model ? { model: ttsSessionEntry.model } : {}),
     ...(ttsSessionEntry?.authProfileOverride ? { authProfileOverride: ttsSessionEntry.authProfileOverride } : {}),
-    ...(ttsSessionEntry?.poolId ? { poolId: ttsSessionEntry.poolId } : {}),
-    ...(ttsSessionEntry?.poolAssignedBy ? { poolAssignedBy: ttsSessionEntry.poolAssignedBy } : {}),
-    ...(ttsSessionEntry?.poolId && rowPoolKeptForOwnRuns(ttsSessionEntry)
-      ? { poolInheritedFromOperator: true as const }
-      : {}),
+    // Read from the whole row, before the turn: an inherited pool is confirmed through the chat that started this one,
+    // and the summary has to know when that chat could not be read.
+    ...(ttsSessionEntry?.poolId ? { sessionPool: sessionRowPoolInput(ttsSessionEntry) } : {}),
   };
   const hookRunner = getGlobalHookRunner();
 
@@ -428,6 +433,7 @@ export async function dispatchReplyFromConfig(params: {
           return pluginLoaded ? ({ status: "no_handler" } as const) : ({ status: "missing_plugin" } as const);
         })();
 
+    const pluginBindingContact = inboundReaderIsContact({ ctx, cfg, sessionKey: ctx.SessionKey, sessionCtx: ctx });
     switch (targetedClaimOutcome.status) {
       case "handled": {
         markIdle("plugin_binding_dispatch");
@@ -440,7 +446,7 @@ export async function dispatchReplyFromConfig(params: {
           targetedClaimOutcome.status === "missing_plugin"
             ? "plugin-bound-fallback-missing-plugin"
             : "plugin-bound-fallback-no-handler";
-        if (!hasShownPluginBindingFallbackNotice(pluginOwnedBinding.bindingId)) {
+        if (!pluginBindingContact && !hasShownPluginBindingFallbackNotice(pluginOwnedBinding.bindingId)) {
           const didSendNotice = await sendBindingNotice(
             { text: buildPluginBindingUnavailableText(pluginOwnedBinding) },
             "additive",
@@ -452,7 +458,18 @@ export async function dispatchReplyFromConfig(params: {
         break;
       }
       case "declined": {
-        await sendBindingNotice({ text: buildPluginBindingDeclinedText(pluginOwnedBinding) }, "terminal");
+        const declinedText = buildPluginBindingDeclinedText(pluginOwnedBinding);
+        if (pluginBindingContact) {
+          recordContactFailure({
+            sessionKey: ctx.SessionKey,
+            runId: generateSecureUuid(),
+            error: undefined,
+            message: declinedText,
+          });
+          await sendBindingNotice({ text: CONTACT_FAILURE_TEXT }, "terminal");
+        } else {
+          await sendBindingNotice({ text: declinedText }, "terminal");
+        }
         markIdle("plugin_binding_declined");
         recordProcessed("completed", { reason: "plugin-bound-declined" });
         return { queuedFinal: false, counts: dispatcher.getQueuedCounts() };
@@ -461,7 +478,18 @@ export async function dispatchReplyFromConfig(params: {
         logVerbose(
           `plugin-bound inbound claim failed for ${pluginOwnedBinding.pluginId}: ${targetedClaimOutcome.error}`,
         );
-        await sendBindingNotice({ text: buildPluginBindingErrorText(pluginOwnedBinding) }, "terminal");
+        const errorText = buildPluginBindingErrorText(pluginOwnedBinding);
+        if (pluginBindingContact) {
+          recordContactFailure({
+            sessionKey: ctx.SessionKey,
+            runId: generateSecureUuid(),
+            error: undefined,
+            message: `${errorText} (${targetedClaimOutcome.error})`,
+          });
+          await sendBindingNotice({ text: CONTACT_FAILURE_TEXT }, "terminal");
+        } else {
+          await sendBindingNotice({ text: errorText }, "terminal");
+        }
         markIdle("plugin_binding_error");
         recordProcessed("completed", { reason: "plugin-bound-error" });
         return { queuedFinal: false, counts: dispatcher.getQueuedCounts() };
@@ -558,6 +586,24 @@ export async function dispatchReplyFromConfig(params: {
     if (sendPolicy === "deny" && !bypassAcpForCommand) {
       return finishDenied();
     }
+    // Before a harness or a model is asked: Stop has been answered above, and nothing else runs in a damaged chat.
+    if (sessionStoreEntry.damaged && sessionStoreEntry.sessionKey) {
+      const { damagedChatReply } = await import("./damaged-chat-reply.runtime.js");
+      const payload = damagedChatReply({
+        chat: sessionStoreEntry.damaged,
+        ctx,
+        sessionKey: sessionStoreEntry.sessionKey,
+        heartbeat: params.replyOptions?.isSentry === true,
+      });
+      const queuedFinal = params.replyOptions?.isSentry ? false : await sendBindingNotice(payload, "terminal");
+      const counts = dispatcher.getQueuedCounts();
+      if (queuedFinal && shouldRouteToOriginating) {
+        counts.final += 1;
+      }
+      recordProcessed("completed", { reason: "chat_settings_damaged" });
+      markIdle("message_completed");
+      return { queuedFinal, counts };
+    }
 
     const shouldSendToolSummaries = ctx.ChatType !== "group" && ctx.CommandSource !== "native";
     const acpDispatchParams = {
@@ -589,10 +635,17 @@ export async function dispatchReplyFromConfig(params: {
       return acpDispatch;
     }
     // A chat on a coding harness hands outside messages to the harness alone: a command there is answered only when it
-    // needs no model, and anything else goes to the harness below, as a plain message does.
+    // needs no model, and anything else goes to the harness below, as a plain message does. So does a message whose text
+    // is never read as a command, whoever sent it. The operator's own commands stay Arc's to answer, without a model
+    // for a command with a message after it.
+    const commandInHarnessChat =
+      bypassAcpForCommand && dispatchAcpRuntime.isHarnessChat({ cfg, sessionKey: acpDispatchSessionKey });
     const harnessOnly =
-      bypassAcpForCommand && dispatchAcpRuntime.isHarnessOnlyTurn({ ctx, cfg, sessionKey: acpDispatchSessionKey });
-    const handOver = { asked: false };
+      commandInHarnessChat &&
+      (isNonUserReplyTurn(ctx) ||
+        ctx.UiResponse !== undefined ||
+        dispatchAcpRuntime.isHarnessOnlyTurn({ ctx, cfg, sessionKey: acpDispatchSessionKey }));
+    const handOver: { asked: boolean; text?: string } = { asked: false };
 
     // Track accumulated block text for TTS generation after streaming completes.
     // When block streaming succeeds, there's no final reply, so we need to generate
@@ -656,7 +709,14 @@ export async function dispatchReplyFromConfig(params: {
                 handOver.asked = true;
               },
             }
-          : {}),
+          : commandInHarnessChat
+            ? {
+                onHandSkillToHarness: (text: string) => {
+                  handOver.asked = true;
+                  handOver.text = text;
+                },
+              }
+            : {}),
         // The turn the run reads (T-1207): every spoken reply below is judged by it, after the run has returned.
         onTurnUseContext: (context: TurnUseContext) => {
           replyTurnContext = context;
@@ -753,6 +813,8 @@ export async function dispatchReplyFromConfig(params: {
       }
       const handedOver = await dispatchAcpRuntime.tryDispatchAcpReply({
         ...acpDispatchParams,
+        // Both bodies: a file sent with the message is added to `Body`, which the prompt is then read from.
+        ...(handOver.text === undefined ? {} : { ctx: { ...ctx, Body: handOver.text, BodyForAgent: handOver.text } }),
         bypassForCommand: false,
       });
       if (handedOver) {

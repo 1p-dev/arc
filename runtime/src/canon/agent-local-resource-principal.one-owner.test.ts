@@ -179,6 +179,8 @@ const ALLOWED_VOCABULARY = new Map<string, string>([
  */
 const ROUTED_THROUGH_THE_RESOLVER = [
   "agents/agent-scope.ts",
+  // Command-line models run only for agents whose local resource principal is `"local"` (`chatMayRunProgramsHere`).
+  "agents/cli-owner-turn.ts",
   "agents/player-one-tools.ts",
   "agents/pi-tools.search-regex-gate.ts",
   "agents/pi-tools.ts",
@@ -214,6 +216,7 @@ const ROUTED_THROUGH_THE_RESOLVER = [
   "agents/tools/dynamic/reprovision.ts",
   "agents/tools/dynamic/tool-create.ts",
   "agents/tools/flowdown/flowdown-lint.ts",
+  "agents/tools/harness-computer-consent.ts",
   // The shared instruction files: a sandboxed agent's instructions are its own AGENTS.md alone.
   "agents/tools/instructions-tool.ts",
   "agents/tools/memory-accounts.ts",

@@ -196,7 +196,7 @@ describe("resolvePlayerOneMetadata", () => {
         "player-one": {
           events: ["command"],
           install: [
-            { id: "bundled", kind: "bundled", label: "Bundled with Player One" },
+            { id: "bundled", kind: "bundled", label: "Bundled with Arc" },
             { id: "npm", kind: "npm", package: "@1p-dev/hook" },
           ],
         },
@@ -236,7 +236,7 @@ metadata:
         "emoji": "💾",
         "events": ["command:new", "command:reset"],
         "requires": { "config": ["workspace.dir"] },
-        "install": [{ "id": "bundled", "kind": "bundled", "label": "Bundled with Player One" }],
+        "install": [{ "id": "bundled", "kind": "bundled", "label": "Bundled with Arc" }],
       },
   }
 ---

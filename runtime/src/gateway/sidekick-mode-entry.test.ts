@@ -9,6 +9,7 @@ const buildSessionLookup = (sessionKey: string): ReturnType<typeof loadSessionEn
   entry: { sessionId: `sid-${sessionKey}`, updatedAt: Date.now() },
   canonicalKey: sessionKey,
   legacyKey: undefined,
+  requestedKey: sessionKey,
 });
 
 /**

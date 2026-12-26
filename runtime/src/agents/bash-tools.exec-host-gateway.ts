@@ -55,6 +55,10 @@ import {
 } from "./bash-tools.exec-host-shared.js";
 import { createApprovalSlug, runExecProcess } from "./bash-tools.exec-runtime.js";
 import type { ExecToolDetails } from "./bash-tools.exec-types.js";
+import {
+  describeExpandedVaultReferenceRefusal,
+  isPlayerOneVaultExecutable,
+} from "./bash-tools.exec-vault-expanded-refs.js";
 import { runExecConfirmGate, type ConfirmedRun } from "./exec-confirm/gate.js";
 import { recordConfirmedRun } from "./exec-confirm/record.js";
 import { buildConfirmRequiredResult } from "./exec-confirm/result.js";
@@ -209,10 +213,6 @@ export type ProcessGatewayAllowlistResult = {
   /** The agent confirmed this command itself; the caller records it when it starts (`exec-confirm/record.ts`). */
   confirmedRun?: ConfirmedRun;
 };
-
-function isPlayerOneVaultExecutable(executable: string | undefined): boolean {
-  return executable === "player-one-vault" || executable === "/usr/local/bin/player-one-vault";
-}
 
 function isAnalyzablePlayerOneVaultReferenceCommand(
   params: ProcessGatewayAllowlistParams,
@@ -746,6 +746,14 @@ export async function processGatewayAllowlist(
     cwd: params.workdir,
     env: params.env,
   });
+  const expandedReferenceRefusal = describeExpandedVaultReferenceRefusal({
+    command: params.command,
+    cwd: params.workdir,
+    env: params.env,
+  });
+  if (expandedReferenceRefusal) {
+    throw new PlatformRefusalError(expandedReferenceRefusal);
+  }
   const allowlistEval = evaluateShellAllowlist({
     command: params.command,
     allowlist: approvals.allowlist,

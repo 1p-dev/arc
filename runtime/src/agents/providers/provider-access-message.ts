@@ -1,7 +1,9 @@
+import { ROUTING_STORE_UNAVAILABLE_POOL_REFUSAL } from "../../canon/account-pools-unreadable.js";
 import type { RoutableKind } from "../../canon/account-routability.js";
 import { type AccountUseRefusalAudience, accountUseRefusalSentence } from "../../canon/account-use.js";
+import { CONTACT_FAILURE_TEXT } from "../../canon/contact-failure.js";
 import { DEFAULT_ACCOUNT_POOL_ID, readAccountPool } from "../routing/pools-store.js";
-import { type TurnContextInput, effectiveTurnUseContext } from "../turn-use-scope.js";
+import { type TurnContextInput, refusalMayNameAccounts } from "../turn-use-scope.js";
 import { getKnownProvider } from "./known-providers.js";
 import type { ProviderAccessReason } from "./provider-access.js";
 
@@ -33,15 +35,15 @@ export function describeConnectionUnavailable(
   const name = connectionProviderName(provider);
   switch (reason) {
     case "not-connected":
-      return `${name} is not connected. Connect ${name} on the Accounts page (Admin → Accounts).`;
+      return `${name} is not connected. Connect ${name} on the Accounts page (Admin → Accounts & Pools).`;
     case "switched-off":
-      return `${name} is switched off on the Accounts page. Switch it on there (Admin → Accounts).`;
+      return `${name} is switched off on the Accounts page. Switch it on there (Admin → Accounts & Pools).`;
     case "unavailable":
-      return `${name} has no account that can serve right now. Check its accounts on the Accounts page (Admin → Accounts).`;
+      return `${name} has no account that can serve right now. Check its accounts on the Accounts page (Admin → Accounts & Pools).`;
     case "needs-api-key":
-      return `${name} is connected by a sign-in, and this needs an API key. Add an API key to ${name} on the Accounts page (Admin → Accounts).`;
+      return `${name} is connected by a sign-in, and this needs an API key. Add an API key to ${name} on the Accounts page (Admin → Accounts & Pools).`;
     case "kept-out":
-      return `${name} is used for this only when it is picked: its accounts are not used automatically for it. Switch the use on in the account's Used for panel on the Accounts page (Admin → Accounts), or pick ${name} on purpose.`;
+      return `${name} is used for this only when it is picked: its accounts are not used automatically for it. Switch the use on in the account's Used for panel on the Accounts page (Admin → Accounts & Pools), or pick ${name} on purpose.`;
     case "not-for-others":
       return accountUseRefusalSentence("not_for_others", name, turnAudience(turn));
     case "not-for-unattended":
@@ -53,7 +55,7 @@ export function describeConnectionUnavailable(
       if (turnAudience(turn).outside) {
         return "This isn't used automatically in this chat.";
       }
-      return `${name}'s account for this can't serve, and its other accounts are used only when you pick them, so Arc won't fall back to them. Pick one of them, or switch the use on in its Used for panel on the Accounts page (Admin → Accounts).`;
+      return `${name}'s account for this can't serve, and its other accounts are used only when you pick them, so Arc won't fall back to them. Pick one of them, or switch the use on in its Used for panel on the Accounts page (Admin → Accounts & Pools).`;
   }
 }
 
@@ -86,6 +88,14 @@ export function describeNotInPool(params: {
 }
 
 /**
+ * The sentence while the chat's account pools can't be read: what stopped and how to fix it, for the turn's own person;
+ * an outsider is told nothing of the pools.
+ */
+export function describePoolsUnreadable(params: { outside?: boolean }): string {
+  return params.outside === true ? CONTACT_FAILURE_TEXT : ROUTING_STORE_UNAVAILABLE_POOL_REFUSAL;
+}
+
+/**
  * Reads `poolId`'s display name and `disabledKinds` from `routing.db` and formats the plain-words
  * `not-in-pool` refusal via {@link describeNotInPool}, never exposing a raw pool id.
  */
@@ -114,7 +124,7 @@ export function describeProviderNotInPool(params: {
 
 /** Who reads a refusal: the turn it answers, `turn` joined with the run's scope, as the doors judge it. */
 function turnAudience(turn: TurnContextInput | undefined): AccountUseRefusalAudience {
-  return { outside: effectiveTurnUseContext(turn).outside };
+  return { outside: !refusalMayNameAccounts(turn) };
 }
 
 /**

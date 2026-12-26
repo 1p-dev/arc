@@ -2,9 +2,13 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { setProviderExtensionInstalledStateResolver } from "../../canon/provider-extension-installed.js";
 import { setProvidersDbPathForTests, upsertProvider } from "../providers/store.js";
+import { clearVirtualAccountAdaptersForTests } from "../providers/virtual-account-adapter.js";
+import { resolveAuthProfileOrderForUse } from "./order.js";
 import {
   accountUsedFor,
+  partitionRoutableProfiles,
   providerRoutability,
   resolveProviderAccountRoutability,
   servedKindsOfStoredProfile,
@@ -74,6 +78,40 @@ function syncedRouterStore(): AuthProfileStore {
     },
   } as AuthProfileStore;
 }
+
+describe("a router account whose adapter isn't loaded yet", () => {
+  beforeEach(() => {
+    clearVirtualAccountAdaptersForTests();
+    setProviderExtensionInstalledStateResolver(() => "installed");
+  });
+
+  afterEach(() => {
+    setProviderExtensionInstalledStateResolver(undefined);
+  });
+
+  it("serves only its own pick when it is used only when picked", () => {
+    const store = syncedRouterStore();
+    store.accountPlace![CLAUDE_COPY] = "not_routable";
+    const call = { store, provider: "anthropic", kind: "chat", order: [CLAUDE_COPY], use: "automatic" } as const;
+    expect(partitionRoutableProfiles(call)).toMatchObject({
+      routable: [],
+      keptOut: [{ profileId: CLAUDE_COPY }],
+      refused: true,
+    });
+    expect(partitionRoutableProfiles({ ...call, named: [CLAUDE_COPY] }).routable).toEqual([CLAUDE_COPY]);
+
+    const ask = { store, provider: "anthropic", routableFor: "chat", use: "automatic" } as const;
+    expect(resolveAuthProfileOrderForUse(ask).order).toEqual([]);
+    expect(resolveAuthProfileOrderForUse({ ...ask, named: [CLAUDE_COPY] }).order).toEqual([CLAUDE_COPY]);
+  });
+
+  it("stays among the accounts Arc may use by itself when it is placed there", () => {
+    const store = syncedRouterStore();
+    expect(resolveProviderAccountRoutability({ store, provider: "anthropic", kind: "chat" }).get(CLAUDE_COPY)).toEqual({
+      routable: true,
+    });
+  });
+});
 
 describe("a router connection serves no image generation", () => {
   it("a synced router's connection serves chat only; its Codex copy keeps making images", () => {

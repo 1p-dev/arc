@@ -1,6 +1,7 @@
 import type { AuthProfileStore } from "../agents/auth-profiles/types.js";
 import { resolveKindOrder, type KindOrder, type KindRow } from "../agents/routing/kind-resolver.js";
 import { kindAccountFacts, productionKindSources, type KindSources } from "../agents/routing/kind-sources.js";
+import type { TurnContextInput } from "../agents/turn-use-scope.js";
 import {
   FAST_VOICE_PROVIDER,
   NO_VOICE_BOT_CAPABILITIES,
@@ -30,6 +31,8 @@ export type RealtimeDeps = {
   connected: readonly string[];
   sources?: KindSources;
   authStore?: AuthProfileStore;
+  /** The turn the call is, when the caller is not in its scope: its pool's accounts are the ones judged. */
+  turnContext?: TurnContextInput;
   /** What the connected voice-bot announced: which providers' realtime rows it can run. Absent, OpenAI's alone. */
   supports?: VoiceBotSupports;
   /**
@@ -65,7 +68,7 @@ export function realtimeRows(
 }
 
 export function realtimeKindOrder(deps: RealtimeDeps): KindOrder {
-  const sources = deps.sources ?? productionKindSources("realtime");
+  const sources = deps.sources ?? productionKindSources("realtime", { turnContext: deps.turnContext });
   const connected = new Set(deps.connected);
   return resolveKindOrder({
     kind: "realtime",
@@ -74,7 +77,7 @@ export function realtimeKindOrder(deps: RealtimeDeps): KindOrder {
     facts: {
       providerOrder: sources.providerOrder(),
       providerBlock: (row) => (connected.has(row.provider) ? undefined : "not-connected"),
-      ...kindAccountFacts({ kind: "realtime", authStore: deps.authStore }),
+      ...kindAccountFacts({ kind: "realtime", authStore: deps.authStore, turnContext: deps.turnContext }),
     },
   });
 }

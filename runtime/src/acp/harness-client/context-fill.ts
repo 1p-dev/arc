@@ -19,6 +19,7 @@ import type { HarnessDefinition } from "../../canon/harnesses/index.js";
 import { SessionStore } from "../../config/sessions.js";
 import type { HarnessContextFill, SessionEntry } from "../../config/sessions/types.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
+import { resolveGlobalMap } from "../../shared/global-singleton.js";
 import type { HarnessDriftState } from "../harness-nudge/drift.js";
 import { resolveSessionStorePathForAcp } from "../runtime/session-meta.js";
 
@@ -117,6 +118,22 @@ export type HarnessContextFillDeps = {
   readSearchedRepos?: (sessionKey: string) => readonly string[];
 };
 
+/**
+ * What each open session last reported, ahead of its row, which is written only when a turn ends: an agent that asks how
+ * full its context is asks during a turn. One map per process, since the tools can be a second evaluation of this module.
+ */
+const liveFills = resolveGlobalMap<string, { from: HarnessContextFillRecorder; fill: HarnessContextFill }>(
+  Symbol.for("player-one.acp.harness-context-fill.live"),
+);
+
+/** What a harness session last reported: the open session's own, else what its row recorded. */
+export function latestHarnessContextFill(
+  sessionKey: string,
+  entry: Pick<SessionEntry, "harnessContextFill"> | undefined,
+): HarnessContextFill | undefined {
+  return liveFills.get(sessionKey)?.fill ?? readHarnessContextFill(entry);
+}
+
 /** One harness session's fill, as its updates come. */
 export class HarnessContextFillRecorder {
   private fill: HarnessContextFill | undefined;
@@ -125,6 +142,8 @@ export class HarnessContextFillRecorder {
   private unstored = false;
   /** It was opened from a stored id, so it has had a prompt before (`HarnessLiveSession.open`). */
   private resumed = false;
+  /** The session closed: an update that still arrives is kept for the row and no longer answers for the key. */
+  private ended = false;
   private readonly now: () => number;
 
   constructor(
@@ -182,6 +201,9 @@ export class HarnessContextFillRecorder {
         ...(used !== undefined ? { used } : {}),
         ...(size !== undefined ? { size } : {}),
       };
+      if (!this.ended) {
+        liveFills.set(this.sessionKey, { from: this, fill: this.fill });
+      }
       // A row with no fill yet gets its first at once, not at the turn's end: a session already running when the
       // fill began to be kept is then known by its next send.
       if (this.unstored) {
@@ -191,6 +213,14 @@ export class HarnessContextFillRecorder {
     }
     if (isMemorySearchCall(this.definition, update)) {
       this.fill = { ...this.current(), memorySearchAt: this.now() };
+    }
+  }
+
+  /** The session closed: its row answers from here on, unless a newer session already reports under the same key. */
+  closed(): void {
+    this.ended = true;
+    if (liveFills.get(this.sessionKey)?.from === this) {
+      liveFills.delete(this.sessionKey);
     }
   }
 
@@ -205,7 +235,6 @@ export class HarnessContextFillRecorder {
     const fill = this.current();
     this.fill = {
       ...fill,
-      at: this.now(),
       steps: state.steps,
       driftNudgeBucket: state.bucket,
     };

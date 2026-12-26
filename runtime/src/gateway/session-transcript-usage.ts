@@ -121,13 +121,24 @@ function newTotals(): UsageTotals {
 function addLine(totals: UsageTotals, line: string): void {
   // Everything counted below sits under one of these keys. Most of a large
   // transcript is tool output without any of them, and is never parsed.
-  if (!line.includes('"usage"') && !line.includes('"model"') && !line.includes('"provider"')) {
+  if (
+    !line.includes('"usage"') &&
+    !line.includes('"model"') &&
+    !line.includes('"provider"') &&
+    !line.includes('"compaction"')
+  ) {
     return;
   }
   let parsed: Record<string, unknown> | undefined;
   try {
     parsed = asRecord(JSON.parse(line));
   } catch {
+    return;
+  }
+  if (parsed && parsed.type === "compaction" && !parsed.message) {
+    // The last total was the size before this compaction. The record does not
+    // say the new size, so there is none until the next turn reports it.
+    delete totals.totalTokens;
     return;
   }
   const message = asRecord(parsed?.message);

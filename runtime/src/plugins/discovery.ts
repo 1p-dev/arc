@@ -999,8 +999,10 @@ export function discoverPlayerOnePlugins(params: {
   });
 
   const result = { candidates, diagnostics };
+  const hasReadError = diagnostics.some((diag) => diag.message.startsWith("failed to read extensions dir:"));
   if (cacheEnabled) {
-    const ttl = resolveDiscoveryCacheMs(env);
+    const baseTtl = resolveDiscoveryCacheMs(env);
+    const ttl = hasReadError ? Math.min(baseTtl, 3_000) : baseTtl;
     if (ttl > 0) {
       discoveryCache.set(cacheKey, { expiresAt: Date.now() + ttl, result });
     }

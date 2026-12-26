@@ -74,6 +74,13 @@ export const EXEC_APPROVAL_ALWAYS_NOT_KEPT_MESSAGE =
   "Always would not be kept for this command, so nothing was run. Answer once or no.";
 
 /**
+ * The answer when an Arc app tries to approve a card that requires the operator
+ * directly (over RPC or by typing `/approve` in an app).
+ */
+export const EXEC_APPROVAL_APP_CANNOT_APPROVE_MESSAGE =
+  "An app can't approve this. Answer the card in the chat that asked.";
+
+/**
  * What a recursive forced delete would remove, read off the rendered command
  * (shown and stored, never the raw one) without the hash that names it
  * (`[#caabe5a0]`), which is no part of the line and no target.

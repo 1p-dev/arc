@@ -403,7 +403,7 @@ function buildNoImageGenerationModelConfiguredMessage(cfg: PlayerOneConfig): str
     : (curatedImageGenerationChain()[0] ?? "<provider>/<model>");
   return [
     `No image-generation model can serve. Put a model like "${sampleRef}" in the routable list on Routing & Models → Other Uses → Images.`,
-    "Its provider must be connected on the Accounts page (Admin → Accounts), or with the `providers` tool.",
+    "Its provider must be connected on the Accounts page (Admin → Accounts & Pools), or with the `providers` tool.",
   ].join(" ");
 }
 
@@ -421,12 +421,12 @@ function buildEmptySelectionPlanMessage(params: { cfg: PlayerOneConfig; plan: Im
   if (plan.excluded.length === 0) {
     const keptOut = plan.keptOut ?? [];
     // Why the lists could not serve comes with the message when they hold rows the connections, the switches or the ignore keep out.
-    const why = keptOut.length > 0 ? [`The Image Models lists keep these out: ${keptOut.slice(0, 4).join(" ")}`] : [];
+    const why = keptOut.length > 0 ? [`The Images lists keep these out: ${keptOut.slice(0, 4).join(" ")}`] : [];
     // Credential problems lead: with no provider connected, that is the thing to fix.
     return plan.connectedProviders.length === 0
       ? [
           "No image-generation provider is connected for this request.",
-          "Connect one on the Accounts page (Admin → Accounts), or with the `providers` tool.",
+          "Connect one on the Accounts page (Admin → Accounts & Pools), or with the `providers` tool.",
           ...why,
         ].join(" ")
       : [buildNoImageGenerationModelConfiguredMessage(params.cfg), ...why].join(" ");
@@ -463,7 +463,7 @@ function buildEmptySelectionPlanMessage(params: { cfg: PlayerOneConfig; plan: Im
   return [
     "No image-generation provider is connected for this request.",
     ...(unknown.length > 0 ? [`Unregistered providers in the configured chain: ${unknown.join(", ")}.`] : []),
-    "Connect one on the Accounts page (Admin → Accounts), or with the `providers` tool.",
+    "Connect one on the Accounts page (Admin → Accounts & Pools), or with the `providers` tool.",
   ].join(" ");
 }
 
@@ -532,7 +532,7 @@ export async function generateImage(params: GenerateImageParams): Promise<Genera
     }
 
     if (ignored.has(modelKey(provider.id, candidate.model))) {
-      const error = `${provider.id}/${candidate.model} is ignored on the Agent Models page, so it serves nothing`;
+      const error = `${provider.id}/${candidate.model} is ignored on Routing & Models → Chat & Rules, so it serves nothing`;
       attempts.push({ provider: candidate.provider, model: candidate.model, error });
       lastError = new Error(error);
       continue;

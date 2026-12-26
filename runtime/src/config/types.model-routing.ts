@@ -146,6 +146,18 @@ export type ModelRoutingConfig = {
    * At most AUTO_NOTE_MAX_CHARS.
    */
   autoNote?: string;
+  /**
+   * The model (`provider/model`) the operator took from Arc's own offer to move their default to it. While it is the
+   * default's first entry, its provider's next model answers when the connection refuses it, as for the recommended
+   * model of an install with no saved default. An entry they wrote themselves is their choice and stays. Cleared as soon
+   * as the first entry is another model (`defaultStillFromOffer`).
+   */
+  defaultFromOffer?: string;
+  /**
+   * The entries naming an account that an agent wrote, by place (`list:<id>`, `rule:<id>`, `default`), kept by the
+   * table's write gate and never taken from what a caller hands in (`agents/routing/agent-named-entries.ts`).
+   */
+  agentNamed?: Record<string, string[]>;
   /** Set by the boot migration for debuggability (e.g. "agents.defaults.model@<date>"). */
   migratedFrom?: string;
 };
@@ -166,6 +178,7 @@ export type RoutingDiagnosticCode =
   | "empty_model_chain"
   | "invalid_chain_entry"
   | "model_not_routable_in_chain"
+  | "router_name_in_chain"
   | "shadowed_rule"
   | "flowdown_stages_collapsed";
 

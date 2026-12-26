@@ -136,6 +136,11 @@ export function harnessRunsOnOwnSignIn(value: string | undefined): boolean {
   return harnessDefinitionOf(value)?.transportMode === "machine-signed-in";
 }
 
+/** True for a harness whose chats take an account a person names (`endpoint.changesAccount`). */
+export function harnessTakesNamedAccount(value: string | undefined): boolean {
+  return harnessDefinitionOf(value)?.endpoint?.changesAccount !== undefined;
+}
+
 /** The technical transport mode declared for a harness, or undefined for an unknown harness id. */
 export function harnessTransportModeOf(value: string | undefined): "endpoint-routed" | "machine-signed-in" | undefined {
   return harnessDefinitionOf(value)?.transportMode;

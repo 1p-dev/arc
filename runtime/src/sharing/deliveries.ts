@@ -211,6 +211,7 @@ export async function onNewMemberAcked(share: ShareRecord, participantId: string
       shareName: share.name,
       by: "operator",
       member,
+      causedBy: member.keyId,
       idempotencyKey: `share-notice:${share.shareId}:member-joined:${participantId}`,
       now,
     });

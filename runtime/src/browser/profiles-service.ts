@@ -5,6 +5,7 @@ import { mutateConfigFile, SKIP_WRITE } from "../config/mutate.js";
 import { deriveDefaultBrowserCdpPortRange } from "../config/port-defaults.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { resolveUserPath } from "../utils.js";
+import { browserStopKey, trackBrowserStop } from "./browser-stops.js";
 import { resolvePlayerOneUserDataDir } from "./chrome.js";
 import { parseHttpUrl, resolveProfile } from "./config.js";
 import {
@@ -231,6 +232,11 @@ export function createBrowserProfilesService(ctx: BrowserRouteContext) {
     }
 
     const state = ctx.state();
+    // Taken before the write: once the config no longer has the profile, asking
+    // for it is refused, and its browser would be left running.
+    const resolved = resolveProfile(state.resolved, name);
+    const managed = resolved?.cdpIsLoopback && resolved.driver === "player-one" ? resolved : null;
+    const managedCtx = managed ? ctx.forProfile(name) : null;
     let refusal: Error | null = null;
     await mutateConfigFile(
       (config) => {
@@ -264,17 +270,16 @@ export function createBrowserProfilesService(ctx: BrowserRouteContext) {
 
     let deleted = false;
     let leftBehindDir: string | undefined;
-    const resolved = resolveProfile(state.resolved, name);
 
-    try {
-      if (resolved?.cdpIsLoopback && resolved.driver === "player-one") {
+    const removeProfile = async (): Promise<void> => {
+      if (managed) {
         try {
-          await ctx.forProfile(name).stopRunningBrowser();
+          await managedCtx?.stopRunningBrowser();
         } catch {
           // ignore
         }
 
-        const userDataDir = resolvePlayerOneUserDataDir(name, resolved.userDataDir);
+        const userDataDir = resolvePlayerOneUserDataDir(name, managed.userDataDir);
         const profileDir = path.dirname(userDataDir);
         if (fs.existsSync(profileDir)) {
           try {
@@ -288,10 +293,11 @@ export function createBrowserProfilesService(ctx: BrowserRouteContext) {
           }
         }
       }
-    } finally {
       delete state.resolved.profiles[name];
       state.profiles.delete(name);
-    }
+    };
+    // One stop from start to end, so a call that waits for it finds the profile gone.
+    await (managed ? trackBrowserStop(browserStopKey(managed), removeProfile) : removeProfile());
 
     return {
       ok: true,

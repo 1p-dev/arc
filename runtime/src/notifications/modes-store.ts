@@ -965,6 +965,22 @@ export function switchContactMode(input: SwitchContactModeInput): SwitchContactM
   return { active, previous, warnings };
 }
 
+/** What ending `current` goes back to, before fallbacks; null when there is nothing to end. */
+function endRevertOf(contactId: string, current: ActiveContactMode) {
+  if (current.endsAt || current.overrideRouting) {
+    return { modeId: current.previousModeId, endsAt: current.previousEndsAt };
+  }
+  const fallback = readModeRow(contactId, "current");
+  return !fallback || current.modeId === fallback.id ? null : { modeId: fallback.id, endsAt: null };
+}
+
+/** The mode `endContactMode` would return to now: undefined with nothing to end, null when no mode is left. */
+export function readModeAfterEnd(contactId: string, now: number): ContactNotificationMode | null | undefined {
+  const current = getActiveContactMode(contactId, now);
+  const revert = current && endRevertOf(contactId, current);
+  return revert ? (resolveRevertTarget(contactId, revert.modeId, revert.endsAt, now)?.mode ?? null) : undefined;
+}
+
 /**
  * End the active mode with no replay (A4):
  * - Timed mode or one-off override: reverts to `previousModeId` (restoring `previousEndsAt`
@@ -984,22 +1000,13 @@ export function endContactMode(input: EndContactModeInput = {}): EndContactModeR
     return { active: null, ended: false };
   }
 
-  const isTimedOrOverride = Boolean(current.endsAt) || Boolean(current.overrideRouting);
-  if (!isTimedOrOverride) {
-    const currentFallback = readModeRow(contactId, "current");
-    if (!currentFallback || current.modeId === currentFallback.id) {
-      return { active: current, ended: false };
-    }
-    const nextActive = runImmediateTransaction(() =>
-      applyRevertInTransaction(contactId, currentFallback.id, null, setBy, now),
-    );
-    armContactModeExpiryTimer();
-    notifyModeChange(contactId, nextActive, nowIso);
-    return { active: nextActive, ended: true };
+  const revert = endRevertOf(contactId, current);
+  if (!revert) {
+    return { active: current, ended: false };
   }
 
   const nextActive = runImmediateTransaction(() =>
-    applyRevertInTransaction(contactId, current.previousModeId, current.previousEndsAt, setBy, now),
+    applyRevertInTransaction(contactId, revert.modeId, revert.endsAt, setBy, now),
   );
   armContactModeExpiryTimer();
   notifyModeChange(contactId, nextActive, nowIso);

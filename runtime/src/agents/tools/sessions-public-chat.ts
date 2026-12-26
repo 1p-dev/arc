@@ -15,6 +15,7 @@
 import { LEGACY_TRANSCRIPT_KEYS } from "../../canon/legacy-names.js";
 import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
 import { chatRowSpeaker } from "../../sessions/chat-row-speaker.js";
+import { userSpeakerKind } from "../../sessions/message-speaker.js";
 import {
   chatDescription,
   chatFenceSender,
@@ -49,12 +50,62 @@ function capitalised(label: string): string {
   return label ? `${label[0].toUpperCase()}${label.slice(1)}` : label;
 }
 
+const EMBEDDED_UNTRUSTED_MARKER = /<<<(?:END_)?EXTERNAL_UNTRUSTED_CONTENT\b/;
+
+/** True when a text carries an embedded untrusted-content fence (such as a linked visitor suggestion). */
+export function containsEmbeddedUntrustedContent(text: string): boolean {
+  return EMBEDDED_UNTRUSTED_MARKER.test(text);
+}
+
+function messageContainsEmbeddedUntrustedContent(message: unknown): boolean {
+  const record = historyRecord(message);
+  if (!record) {
+    return false;
+  }
+  if (typeof record.content === "string" && containsEmbeddedUntrustedContent(record.content)) {
+    return true;
+  }
+  if (Array.isArray(record.content)) {
+    for (const block of record.content) {
+      if (typeof block === "string" && containsEmbeddedUntrustedContent(block)) {
+        return true;
+      }
+      const blockRecord = historyRecord(block);
+      if (!blockRecord) {
+        continue;
+      }
+      for (const field of ["text", "thinking", "partialJson"]) {
+        const value = blockRecord[field];
+        if (typeof value === "string" && containsEmbeddedUntrustedContent(value)) {
+          return true;
+        }
+      }
+    }
+  }
+  return typeof record.text === "string" && containsEmbeddedUntrustedContent(record.text);
+}
+
 /**
- * Who said a message of a public chat: every user row is a visitor's, an
- * assistant row the chat's agent's, a typed system entry the platform's. A
- * chat that counts as public only because the registry or the marks cannot be
- * read claims its user rows as nobody's: "User (unverified)" (review of A3,
- * round 3, N2). `unverified` is that answer when the caller has it already.
+ * True only for a user-role row stamped by the runtime as the owner's private
+ * message (`provenance.kind === "external_user"` with `localAuthor.kind === "owner"`,
+ * and no higher-precedence non-owner speaker such as `remote_peer`, `app`,
+ * `flow`, `teamChat`, or phone caller). A visitor's row never satisfies this.
+ */
+export function isPublicChatOwnerPrivateMessage(message: unknown): boolean {
+  const record = historyRecord(message);
+  if (!record || record.role !== "user" || isSystemHistoryMessage(record)) {
+    return false;
+  }
+  return userSpeakerKind(record) === "owner";
+}
+
+/**
+ * Who said a message of a public chat: an owner-authored private turn renders
+ * as "owner, private", every other user row is a visitor's, an assistant row
+ * the chat's agent's, a typed system entry the platform's. A chat that counts
+ * as public only because the registry or the marks cannot be read claims its
+ * user rows as nobody's: "User (unverified)" (review of A3, round 3, N2).
+ * `unverified` is that answer when the caller has it already.
  */
 export function publicChatMessageLabel(
   message: unknown,
@@ -64,6 +115,9 @@ export function publicChatMessageLabel(
   const record = historyRecord(message);
   if (!record || isSystemHistoryMessage(record) || (record.role !== "user" && record.role !== "assistant")) {
     return historyMessageLabel(message);
+  }
+  if (isPublicChatOwnerPrivateMessage(record)) {
+    return historyMessageLabel(record);
   }
   return capitalised(
     chatRowSpeaker({
@@ -116,17 +170,32 @@ function fenceBlock(block: unknown, fence: (text: string) => string): unknown {
 
 /**
  * One message of a public chat as a reader gets it: its speaker in `speaker`,
- * its text fenced, and only the fields in `KEPT_FIELDS`.
+ * its text fenced (except an owner-authored private turn), and only the fields
+ * in `KEPT_FIELDS`.
  */
 export function projectPublicChatMessage(message: unknown, sessionKey: string): unknown {
   const unverified = isUnverifiedPublicChat(sessionKey);
-  return projectFencedMessage(
-    message,
-    sessionKey,
-    publicChatMessageLabel(message, sessionKey, unverified),
-    true,
-    unverified,
-  );
+  const speaker = publicChatMessageLabel(message, sessionKey, unverified);
+  if (isPublicChatOwnerPrivateMessage(message) && !messageContainsEmbeddedUntrustedContent(message)) {
+    return projectUnfencedMessage(message, speaker);
+  }
+  return projectFencedMessage(message, sessionKey, speaker, true, unverified);
+}
+
+function projectUnfencedMessage(message: unknown, speaker: string): unknown {
+  const record = historyRecord(message);
+  if (!record) {
+    return message;
+  }
+  const kept: Record<string, unknown> = {};
+  for (const field of KEPT_FIELDS) {
+    if (record[field] !== undefined) {
+      kept[field] = record[field];
+    }
+  }
+  kept.speaker = speaker;
+  PROJECTED.add(kept);
+  return kept;
 }
 
 /**
@@ -185,7 +254,7 @@ export function projectedSpeaker(message: unknown): string | undefined {
   return typeof speaker === "string" ? speaker : undefined;
 }
 
-/** A summary row of a public chat: its speaker named, its excerpt fenced. */
+/** A summary row of a public chat: its speaker named, its excerpt fenced unless owner-authored private. */
 export function fencePublicChatSummaryRow<T extends { excerpt: string }>(
   row: T,
   message: unknown,
@@ -193,6 +262,9 @@ export function fencePublicChatSummaryRow<T extends { excerpt: string }>(
 ): T & { speaker: string } {
   const unverified = isUnverifiedPublicChat(sessionKey);
   const speaker = publicChatMessageLabel(message, sessionKey, unverified);
+  if (isPublicChatOwnerPrivateMessage(message) && !containsEmbeddedUntrustedContent(row.excerpt)) {
+    return { ...row, speaker };
+  }
   return { ...row, speaker, excerpt: fenceChatText(row.excerpt, fenceFrom(speaker, sessionKey, true, unverified)) };
 }
 

@@ -372,9 +372,18 @@ function buildChatCommands(): ChatCommandDefinition[] {
     defineChatCommand({
       key: "unfocus",
       nativeName: "unfocus",
-      description: "Remove the current thread (Discord) or topic/conversation (Telegram) binding.",
+      description: "Remove the current thread/topic binding, or list/unbind stored channel bindings.",
       textAlias: "/unfocus",
+      acceptsArgs: true,
       category: "management",
+      args: [
+        {
+          name: "target",
+          description: "Optional: 'list' or '<channel>:<conversationId>'",
+          type: "string",
+          captureRemaining: true,
+        },
+      ],
     }),
     defineChatCommand({
       key: "agents",
@@ -449,7 +458,7 @@ function buildChatCommands(): ChatCommandDefinition[] {
     defineChatCommand({
       key: "mcp",
       nativeName: "mcp",
-      description: "Show or set Player One MCP servers.",
+      description: "Show or set Arc MCP servers.",
       textAlias: "/mcp",
       category: "management",
       args: [
@@ -550,7 +559,7 @@ function buildChatCommands(): ChatCommandDefinition[] {
     defineChatCommand({
       key: "restart",
       nativeName: "restart",
-      description: "Restart Player One.",
+      description: "Restart Arc.",
       textAlias: "/restart",
       category: "tools",
     }),

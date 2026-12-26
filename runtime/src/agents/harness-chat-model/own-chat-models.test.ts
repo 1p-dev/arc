@@ -264,12 +264,17 @@ describe("an Antigravity CLI chat with no open session", () => {
       deps({ lastOffered: () => ultra, row: () => row({ model: refOf(onPro) }) }),
     );
     expect(own?.agentDefault).toBe(refOf(onPro));
+    const byRow = await harnessChatModels(
+      { cfg, sessionKey: KEY },
+      deps({ lastOffered: () => ultra, row: () => row({ model: `google/${onPro}` }) }),
+    );
+    expect(byRow?.agentDefault).toBe(refOf(onPro));
   });
 });
 
 /**
  * A-1127: Gemini 4 Neon and Hydrogen now have Google API rows, which bill per use. An agy chat shows them, in the
- * person's plan, and never stores them: a pick of the row's own ref is refused, and what it stores is agy's ref.
+ * person's plan, and never stores them: a pick by the row's own ref is read as agy's ref, and that is what it stores.
  */
 describe("the Google API rows of agy's models", () => {
   it("are shown, never stored, and leave every model the chat offers in the plan", async () => {
@@ -284,12 +289,17 @@ describe("the Google API rows of agy's models", () => {
       expect(models.models).toContain(ref);
       expect(models.models).not.toContain(row);
       expect(models.catalogue?.[ref]).toBe(row);
-      expect(writeHarnessChatModel({ next: entry(), models, model: row }).kind).toBe("refused");
-      const pick = entry();
-      expect(writeHarnessChatModel({ next: pick, models, model: ref })).toMatchObject({ kind: "applied", ref });
-      expect(pick.acp?.runtimeOptions?.model).toBe(ref);
-      expect(`${pick.providerOverride}/${pick.modelOverride}`).toBe(ref);
+      for (const name of [ref, row]) {
+        const pick = entry();
+        expect(writeHarnessChatModel({ next: pick, models, model: name }), name).toMatchObject({
+          kind: "applied",
+          ref,
+        });
+        expect(pick.acp?.runtimeOptions?.model).toBe(ref);
+        expect(`${pick.providerOverride}/${pick.modelOverride}`).toBe(ref);
+      }
     }
+    expect(writeHarnessChatModel({ next: entry(), models, model: "anthropic/claude-haiku-4-5" }).kind).toBe("refused");
   });
 });
 

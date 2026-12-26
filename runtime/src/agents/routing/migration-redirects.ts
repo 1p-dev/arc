@@ -662,3 +662,50 @@ export function clearVirtualAccountSavedChoicesMarkerForTests(): void {
   handle.db.prepare(`DELETE FROM routing_settings WHERE key = ?`).run(VIRTUAL_ACCOUNT_SAVED_CHOICES_V1_KEY);
   handle.bump();
 }
+
+// ── Notices still to ring for routers whose plain connection was switched off ──
+
+const ROUTER_SWITCH_OFF_NOTICE_PREFIX = "routerSwitchOffNotice:";
+
+/**
+ * The notices still to ring, by the router's connection profile id: one row each in `routing_settings`, so two routers
+ * never write over each other. The value is the caller's to check (`auth-profiles/router-switch-off.ts`). Throws when
+ * the store is unavailable, so a caller never mistakes that for no notice.
+ */
+export function readRouterSwitchOffNotices(): Map<string, unknown> {
+  const handle = openRoutingStoreHandle();
+  if (!handle) {
+    throw new Error("routing store unavailable");
+  }
+  const rows = handle
+    .stmt(`SELECT key, value_json FROM routing_settings WHERE key LIKE ? ORDER BY key`)
+    .all(`${ROUTER_SWITCH_OFF_NOTICE_PREFIX}%`) as Array<{ key: string; value_json: string }>;
+  const out = new Map<string, unknown>();
+  for (const row of rows) {
+    try {
+      out.set(row.key.slice(ROUTER_SWITCH_OFF_NOTICE_PREFIX.length), JSON.parse(row.value_json) as unknown);
+    } catch {
+      // An unreadable row says nothing; the next switch-off of that router replaces it.
+    }
+  }
+  return out;
+}
+
+/** Saves one router's notice, or with none removes it. Routing itself reads none of this, so no revision is bumped. */
+export function writeRouterSwitchOffNotice(connectionProfileId: string, notice: object | undefined): void {
+  const handle = openRoutingStoreHandle();
+  if (!handle) {
+    throw new Error("routing store unavailable");
+  }
+  const key = `${ROUTER_SWITCH_OFF_NOTICE_PREFIX}${connectionProfileId}`;
+  if (!notice) {
+    handle.db.prepare(`DELETE FROM routing_settings WHERE key = ?`).run(key);
+    return;
+  }
+  handle.db
+    .prepare(
+      `INSERT INTO routing_settings (key, value_json) VALUES (?, ?)
+       ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json`,
+    )
+    .run(key, JSON.stringify(notice));
+}

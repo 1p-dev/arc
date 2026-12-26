@@ -33,7 +33,7 @@ describe("the model actor, runtime and UI", () => {
 
   it("reads the same actors, and nothing else", async () => {
     const ui = (await import(uiModule)) as UiModule;
-    for (const value of ["agent", "auto", "operator", "", undefined, null, 1, "AUTO"]) {
+    for (const value of ["agent", "auto", "rule", "operator", "", undefined, null, 1, "AUTO"]) {
       expect(ui.readModelInitiatedBy(value)).toBe(readModelInitiatedBy(value));
     }
   });

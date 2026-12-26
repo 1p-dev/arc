@@ -1,4 +1,10 @@
-import type { ExecAsk, ExecSecurity, SystemRunApprovalPlan } from "../infra/exec-approvals.js";
+import type {
+  ExecApprovalLimitReset,
+  ExecApprovalTurnOn,
+  ExecAsk,
+  ExecSecurity,
+  SystemRunApprovalPlan,
+} from "../infra/exec-approvals.js";
 import { DEFAULT_APPROVAL_REQUEST_TIMEOUT_MS, DEFAULT_APPROVAL_TIMEOUT_MS } from "./bash-tools.exec-runtime.js";
 import { callGatewayTool } from "./tools/gateway.js";
 
@@ -39,6 +45,12 @@ export type RequestExecApprovalDecisionParams = {
    * command open, and its approve stays off until it has been seen.
    */
   openCommand?: boolean;
+  /** With `openCommand`: the card asks to use a provider's limit reset, and draws this beside its sentence. */
+  limitReset?: ExecApprovalLimitReset;
+  /** With `openCommand`: only the operator may approve directly in Arc, never through an app. */
+  operatorOnly?: boolean;
+  /** With `openCommand`: the card asks to turn something back on, and draws this in place of its sentence. */
+  turnOn?: ExecApprovalTurnOn;
 } & ExecApprovalCardFacts;
 
 /**
@@ -87,6 +99,9 @@ function buildExecApprovalRequestToolParams(params: RequestExecApprovalDecisionP
     ...(params.recursiveForceDelete ? { recursiveForceDelete: true } : {}),
     ...(params.permissionMode ? { permissionMode: params.permissionMode } : {}),
     ...(params.openCommand === true ? { openCommand: true } : {}),
+    ...(params.limitReset ? { limitReset: params.limitReset } : {}),
+    ...(params.operatorOnly === true ? { operatorOnly: true } : {}),
+    ...(params.turnOn ? { turnOn: params.turnOn } : {}),
     timeoutMs: params.timeoutMs ?? DEFAULT_APPROVAL_TIMEOUT_MS,
     twoPhase: true,
   };

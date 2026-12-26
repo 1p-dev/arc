@@ -393,6 +393,8 @@ function skippedCompactionStatusText(reason?: string): string {
       return "Conversation compaction could not run: the most recent message and its replies are too large to keep whole for this model. Start a new chat, or remove the large attachment or pasted text from the last message.";
     case "keep_recent_consumed_history":
       return "Conversation compaction could not reduce the thread any further.";
+    case "account_pools_unreadable":
+      return "Conversation compaction did not run: the account pools could not be read.";
     default:
       return "Conversation compaction did not reduce the thread.";
   }

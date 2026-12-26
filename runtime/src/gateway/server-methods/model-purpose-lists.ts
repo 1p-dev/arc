@@ -1,3 +1,5 @@
+import type { CoveredAccount } from "../../agents/auth-profiles/covered-accounts.js";
+import { canonicalModelKey } from "../../agents/model-key.js";
 import type { KindOrder, KindRowState, ListedKind } from "../../agents/routing/kind-resolver.js";
 import type { AccountKind } from "../../canon/account-kind.js";
 import { type BillingPhrase, billingPhraseOfRow } from "../../canon/billing-phrase.js";
@@ -52,10 +54,14 @@ export type PurposeListRow = {
   needsOk?: true;
   /** The account (an account id) the row's Allow asks to use for the kind. */
   needsOkAccount?: string;
+  /** A model that bills and waits for its own yes: the accounts allowing it covers, for the page to ask about. */
+  allowAccounts?: CoveredAccount[];
   /** Kept out by an account that can bill, allowed or not: an agent naming it waits for the account's yes (kind-resolver.ts). */
   accountBills?: true;
   /** For such a row: the account that yes is for. */
   billingAccount?: string;
+  /** Search chats by meaning is on and built on this model: turning the row off for the kind pauses it. */
+  meaningIndex?: true;
 };
 
 export type PurposeLists = {
@@ -67,10 +73,24 @@ export type PurposeLists = {
   customised: boolean;
 };
 
+/** The lists with the row of the model Search chats by meaning is built on marked; `keys` are that row's (none: no mark). */
+export function markMeaningIndex(lists: PurposeLists, keys: readonly string[]): PurposeLists {
+  if (keys.length === 0) {
+    return lists;
+  }
+  const wanted = new Set(keys.map((key) => key.toLowerCase()));
+  const mark = (rows: PurposeListRow[]) =>
+    rows.map((row) =>
+      wanted.has(canonicalModelKey(row.key).toLowerCase()) ? { ...row, meaningIndex: true as const } : row,
+    );
+  return { ...lists, routable: mark(lists.routable), notRoutable: mark(lists.notRoutable), off: mark(lists.off) };
+}
+
 export type PurposeListRowBilling = {
   accountKind?: (provider: string, modelId?: string) => AccountKind | undefined;
   chargedApart?: (provider: string, modelId?: string) => boolean;
   ownerBilling?: (provider: string, modelId?: string) => BillingPhrase | undefined;
+  allowAccounts?: (provider: string, modelId: string) => CoveredAccount[];
 };
 
 function rowOf(
@@ -102,6 +122,7 @@ function rowOf(
       ? rowBilling.chargedApart(entry.provider, id)
       : entry.chargedApart === true;
   const resolvedBilling = rowBilling?.ownerBilling?.(entry.provider, id);
+  const allowAccounts = id !== undefined ? (rowBilling?.allowAccounts?.(entry.provider, id) ?? []) : [];
   return {
     key: row.key,
     provider: entry.provider,
@@ -130,6 +151,7 @@ function rowOf(
     ...(uses ? { uses } : {}),
     ...(state.needsOk ? { needsOk: true as const } : {}),
     ...(state.needsOkAccount ? { needsOkAccount: state.needsOkAccount } : {}),
+    ...(allowAccounts.length > 0 ? { allowAccounts } : {}),
     ...(state.accountBills ? { accountBills: true as const } : {}),
     ...(state.billingAccount ? { billingAccount: state.billingAccount } : {}),
   };

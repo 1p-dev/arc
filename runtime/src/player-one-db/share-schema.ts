@@ -188,10 +188,39 @@ export function ensureShareTables(db: DatabaseSync): void {
       injection_counts_json TEXT CHECK (injection_counts_json IS NULL OR json_valid(injection_counts_json)),
       updated_at            INTEGER NOT NULL
     );
+
+    -- Not a schema version of its own, nor are announce_answer and entry_json below: all are made at every open, touch
+    -- no row that is there, and older code ignores them, so an update that brings them need not copy the database first.
+    CREATE TABLE IF NOT EXISTS share_messages_kept (
+      idempotency_key   TEXT PRIMARY KEY,
+      share_local_id    TEXT NOT NULL REFERENCES shares(local_id) ON DELETE CASCADE,
+      local_session_key TEXT NOT NULL,
+      text              TEXT NOT NULL,
+      provenance_json   TEXT NOT NULL CHECK (json_valid(provenance_json)),
+      created_at        INTEGER NOT NULL
+    );
   `);
+  ensureShareSendAnswerColumn(db);
+  ensureShareKeptEntryColumn(db);
 }
 
-/** The seven tables `ensureShareTables` creates, for the census and the migration test. */
+/** What the member that announced a send was answered (`sharing/sends.ts`); null on rows from before it. */
+function ensureShareSendAnswerColumn(db: DatabaseSync): void {
+  const columns = db.prepare("PRAGMA table_info(share_sends)").all() as Array<{ name: string }>;
+  if (!columns.some((column) => column.name === "announce_answer")) {
+    db.exec("ALTER TABLE share_sends ADD COLUMN announce_answer TEXT");
+  }
+}
+
+/** A share's own line on its way into a chat (`sharing/kept-messages.ts`), as its entry; null for a member's words. */
+function ensureShareKeptEntryColumn(db: DatabaseSync): void {
+  const columns = db.prepare("PRAGMA table_info(share_messages_kept)").all() as Array<{ name: string }>;
+  if (!columns.some((column) => column.name === "entry_json")) {
+    db.exec("ALTER TABLE share_messages_kept ADD COLUMN entry_json TEXT");
+  }
+}
+
+/** The eight tables `ensureShareTables` creates, for the census and the migration test. */
 export const SHARE_TABLE_NAMES = [
   "shares",
   "share_requests",
@@ -200,4 +229,5 @@ export const SHARE_TABLE_NAMES = [
   "share_sends",
   "share_chat_wake",
   "share_chat_budget",
+  "share_messages_kept",
 ] as const;

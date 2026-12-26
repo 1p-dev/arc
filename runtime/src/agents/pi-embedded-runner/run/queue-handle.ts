@@ -83,6 +83,8 @@ export function createEmbeddedRunQueueHandle(params: {
   closedToSteering?: EmbeddedRunSteeringClosure;
   /** The run holds the owner's authority for its turn (`EmbeddedPiQueueHandle.ownerTurn`). */
   ownerTurn?: boolean;
+  /** That authority is the session's own stamp (`EmbeddedPiQueueHandle.ownerBySessionStamp`). */
+  ownerBySessionStamp?: boolean;
   /**
    * The attempt's run signal. Once it has aborted (Stop, a run timeout, a
    * yield) the run is ending and answers nothing more, so a steer is refused
@@ -92,10 +94,13 @@ export function createEmbeddedRunQueueHandle(params: {
   runAbortSignal: AbortSignal;
   /** The run this handle is, whose held turn origin the steer check reads at push (`steerEmbeddedPiMessages`). */
   runId?: string;
+  /** The turn's own start id (`EmbeddedPiQueueHandle.turnStartId`). */
+  turnStartId?: string;
 }): EmbeddedPiQueueHandle {
   const { session } = params;
   return {
     ...(params.runId ? { runId: params.runId } : {}),
+    ...(params.turnStartId ? { turnStartId: params.turnStartId } : {}),
     queueMessage: async (text: string) => {
       await session.steer(text);
     },
@@ -131,6 +136,7 @@ export function createEmbeddedRunQueueHandle(params: {
     sourceId: createEmbeddedRunSourceId(params.origin),
     ...(params.closedToSteering ? { closedToSteering: params.closedToSteering } : {}),
     ...(params.ownerTurn ? { ownerTurn: true } : {}),
+    ...(params.ownerBySessionStamp ? { ownerBySessionStamp: true } : {}),
   };
 }
 

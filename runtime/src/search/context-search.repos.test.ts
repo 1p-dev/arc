@@ -15,7 +15,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const stubs = vi.hoisted(() => ({
   getClientForSource: vi.fn(),
-  extraAutoSources: [] as Array<{ id: string; slug: string }>,
+  extraAutoSources: [] as Array<{
+    id: string;
+    slug: string;
+    availability?: "ok" | "missing" | "unreachable";
+    availabilityCheckedAt?: string;
+  }>,
   reachableIds: new Set<string>(),
   namedOnlyIds: new Set<string>(),
   spaces: [] as Array<Record<string, unknown>>,
@@ -114,7 +119,10 @@ const BASE_SOURCES = [
 ];
 
 function allSources() {
-  return [...BASE_SOURCES, ...stubs.extraAutoSources.map((s) => foldSource(s.id, s.slug))];
+  return [
+    ...BASE_SOURCES,
+    ...stubs.extraAutoSources.map(({ id, slug, ...availability }) => ({ ...foldSource(id, slug), ...availability })),
+  ];
 }
 
 function repoSpace(
@@ -494,6 +502,58 @@ describe("context_search repos parameter", () => {
     expect(out).toContain("SOURCES TRIMMED");
     expect(out).toContain("fold:auto-extra-9");
     expect(out).not.toMatch(/SOURCES TRIMMED:[^\n]*(repo-arc|repo-fold)/);
+  });
+
+  it.each([
+    { availability: "missing", searchesTheLast: true },
+    { availability: "unreachable", searchesTheLast: false },
+  ] as const)(
+    "with a $availability source among the first ten, searches the last one: $searchesTheLast",
+    async ({ availability, searchesTheLast }) => {
+      // The caller's own space, the project's one and ten more: one past the limit.
+      stubs.extraAutoSources = Array.from({ length: 10 }, (_, i) => ({
+        id: `fold:auto-extra-${i}`,
+        slug: `auto-extra-${i}`,
+        ...(i === 0 ? { availability, availabilityCheckedAt: new Date().toISOString() } : {}),
+      }));
+      for (const extra of stubs.extraAutoSources) {
+        stubs.reachableIds.add(extra.id);
+      }
+      const searchedProjects: string[] = [];
+      stubs.getClientForSource.mockImplementation(async () => ({
+        search: async (project: string) => {
+          searchedProjects.push(project);
+          return { results: [] };
+        },
+      }));
+
+      const out = (await tool.execute("call-1", { query: "rules", raw: true })) as unknown as string;
+
+      expect(searchedProjects.includes("project-auto-extra-9")).toBe(searchesTheLast);
+      expect(out.includes("SOURCES TRIMMED")).toBe(!searchesTheLast);
+      // Neither is asked, and both are still named with the reason.
+      expect(searchedProjects).not.toContain("project-auto-extra-0");
+      expect(out).toMatch(/auto-extra-0\] not searched: its Fold (project no longer exists|endpoint could not be)/);
+    },
+  );
+
+  it("counts a missing source the call names, as any other", async () => {
+    stubs.extraAutoSources = Array.from({ length: MAX_SEARCH_SOURCES + 1 }, (_, i) => ({
+      id: `fold:auto-extra-${i}`,
+      slug: `auto-extra-${i}`,
+      ...(i === 0 ? { availability: "missing" as const } : {}),
+    }));
+    for (const extra of stubs.extraAutoSources) {
+      stubs.reachableIds.add(extra.id);
+    }
+
+    const out = (await tool.execute("call-1", {
+      query: "rules",
+      sources: stubs.extraAutoSources.map((extra) => extra.id),
+      raw: true,
+    })) as unknown as string;
+
+    expect(out).toContain(`too many sources: ${MAX_SEARCH_SOURCES + 1} pinned`);
   });
 
   it("reports ambiguous two-branch repos near the top and searches neither branch", async () => {

@@ -17,7 +17,10 @@ import { resolveA2aExpectedOrigin } from "../a2a/http/request-url.js";
 import { joinChatShare } from "../a2a/invites/share-arm.js";
 import { flushA2aOpenRefusalTally } from "../a2a/open/refusal-tally.js";
 import { foldedShareAddress } from "../a2a/open/share-address.js";
+import { connectionCarriesOwnerAuthority } from "../agents/session-owner-authority.js";
+import { appSenderFields } from "../apps/permissions/index.js";
 import { personDrivenConnection, type PersonDrivenClient } from "../gateway/person-driven-connection.js";
+import { platformCallerSenderFields } from "../gateway/platform-caller.js";
 import { ErrorCodes, errorShape } from "../gateway/protocol/index.js";
 import type { GatewayRequestHandlers } from "../gateway/server-methods/types.js";
 import { isWellFormedSessionKey, normalizeSessionKey } from "../sessions/session-key-utils.js";
@@ -48,9 +51,35 @@ import {
 } from "./types.js";
 import { shareRequestView, shareView } from "./views.js";
 
+/**
+ * Whether this connection carries the owner's authority, by the rule a call's starter and `/compact` use
+ * (`connectionCarriesOwnerAuthority`): admin scope or an app that is the operator, never an API key, software or
+ * another app.
+ */
+function ownerConnection(client: PersonDrivenClient): boolean {
+  const connection = client as Parameters<typeof appSenderFields>[0] & {
+    internal?: { apiKeyCaller?: unknown };
+    connect?: { scopes?: readonly string[] };
+  };
+  return (
+    !connection?.internal?.apiKeyCaller &&
+    connectionCarriesOwnerAuthority({
+      scopes: connection?.connect?.scopes ? [...connection.connect.scopes] : undefined,
+      ...appSenderFields(connection).ownerConnection,
+      ...platformCallerSenderFields(connection as Parameters<typeof platformCallerSenderFields>[0]).ownerConnection,
+    })
+  );
+}
+
 /** The one place a connection becomes an authority (finding 6). */
 export function shareAuthorityForConnection(client: PersonDrivenClient): ShareAuthority {
-  return { kind: "operator", connection: { personDriven: personDrivenConnection(client) } };
+  return {
+    kind: "operator",
+    connection: {
+      personDriven: personDrivenConnection(client),
+      owner: ownerConnection(client),
+    },
+  };
 }
 
 const HUMAN_REQUIRED: ShareRefusal = {
@@ -75,6 +104,13 @@ function shareAnswer(result: { ok: true; share: ShareRecord } | ShareRefusal, ex
   return result.ok ? { ok: true, share: shareView(result.share, Date.now()), ...extra } : result;
 }
 
+const SHARES_READ_ONLY_RPC_METHODS: ReadonlySet<SharesRpcMethod> = new Set([
+  SHARES_RPC_METHODS.list,
+  SHARES_RPC_METHODS.get,
+  SHARES_RPC_METHODS.requestsList,
+  SHARES_RPC_METHODS.sendsList,
+]);
+
 /**
  * Build one handler: validate the params (an error frame when malformed), gate
  * the person-only methods, then answer whatever the body returns.
@@ -92,7 +128,15 @@ function handler<S extends TSchema>(
     const authority = shareAuthorityForConnection(client);
     if (
       SHARES_HUMAN_ONLY_RPC_METHODS.includes(method) &&
-      !(authority.kind === "operator" && authority.connection.personDriven)
+      !(authority.kind === "operator" && authority.connection.personDriven && authority.connection.owner)
+    ) {
+      respond(true, HUMAN_REQUIRED);
+      return;
+    }
+    if (
+      !SHARES_READ_ONLY_RPC_METHODS.has(method) &&
+      authority.kind === "operator" &&
+      authority.connection.owner !== true
     ) {
       respond(true, HUMAN_REQUIRED);
       return;
@@ -110,7 +154,9 @@ function handler<S extends TSchema>(
 }
 
 function isPerson(authority: ShareAuthority): boolean {
-  return authority.kind === "operator" && authority.connection.personDriven;
+  return (
+    authority.kind === "operator" && authority.connection.personDriven === true && authority.connection.owner === true
+  );
 }
 
 export function createSharesHandlers(): GatewayRequestHandlers {

@@ -199,7 +199,7 @@ export function resolveSessionOperatorDeviceDenial(
     return "hosted-chat";
   }
   const agentId = turn.agentId?.trim() || (sessionKey ? resolveAgentIdFromSessionKey(sessionKey) : undefined);
-  if (agentId && resolveAgentLocalResourcePrincipal(agentId) !== "local") {
+  if (agentId && resolveAgentLocalResourcePrincipal(agentId, { sessionKey }) !== "local") {
     return "not-local-agent";
   }
   if (sessionKey && !insideSessionMayDrive(sessionKey)) {
@@ -215,7 +215,7 @@ export function resolveOperatorDeviceDenial(turn: OperatorDeviceTurn): OperatorD
     return "hosted-chat";
   }
   const agentId = turn.agentId?.trim() || (sessionKey ? resolveAgentIdFromSessionKey(sessionKey) : undefined);
-  if (agentId && resolveAgentLocalResourcePrincipal(agentId) !== "local") {
+  if (agentId && resolveAgentLocalResourcePrincipal(agentId, { sessionKey }) !== "local") {
     return "not-local-agent";
   }
   const runId = turn.runId?.trim();

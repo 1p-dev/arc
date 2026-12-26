@@ -676,6 +676,8 @@ export type ProxyFailureLogDetails = {
   reason: string;
   code?: string;
   destination: string;
+  /** Arc's own code for a refusal it recognizes, beside what the provider said. */
+  refusal?: string;
 };
 
 /**
@@ -744,6 +746,14 @@ export function classifyProxyFailure(params: {
     ...(code ? { code } : {}),
     destination,
   };
+}
+
+/**
+ * The short reason a log line gives for an error that stopped a call (`network_error:ECONNRESET`, `TypeError`). Never
+ * its message, which can hold what a person sent or an upstream answered.
+ */
+export function proxyErrorReason(error: unknown, secrets?: readonly (string | undefined)[]): string {
+  return classifyProxyFailure({ error, refusedLocally: false, ...(secrets ? { secrets } : {}) }).reason;
 }
 
 /**

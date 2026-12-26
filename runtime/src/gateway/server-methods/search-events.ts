@@ -34,6 +34,7 @@ import {
   triggerSearchIndexerFullReindex,
   type SearchQueryParams,
 } from "../../search/search-indexer.js";
+import { isOwnerOperatorCaller } from "./agent-config-writer.js";
 import type { GatewayRequestHandlers } from "./types.js";
 
 export const searchEventsHandlers: GatewayRequestHandlers = {
@@ -81,7 +82,11 @@ export const searchEventsHandlers: GatewayRequestHandlers = {
     }
   },
 
-  "search.index.reindexFull": async ({ respond }: any) => {
+  "search.index.reindexFull": async ({ respond, client }: any) => {
+    if (client && !isOwnerOperatorCaller(client)) {
+      respond(false, { error: "owner_only", message: "Only an owner connection may trigger a full search reindex." });
+      return;
+    }
     try {
       const result = await triggerSearchIndexerFullReindex();
       if (!result.ok) {

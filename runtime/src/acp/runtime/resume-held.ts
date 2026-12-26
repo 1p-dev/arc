@@ -28,5 +28,10 @@ export function resumeHeldMessage(reason: string): string {
 /** The error a held session's turn fails with: a session start that failed, worded as held. */
 export function resumeHeldError(error: unknown): AcpRuntimeError {
   const reason = error instanceof Error ? error.message : String(error);
-  return new AcpRuntimeError("ACP_SESSION_INIT_FAILED", resumeHeldMessage(reason), { cause: error });
+  const refused = error instanceof AcpRuntimeError ? error : undefined;
+  return new AcpRuntimeError("ACP_SESSION_INIT_FAILED", resumeHeldMessage(reason), {
+    cause: error,
+    ...(refused?.limitText ? { limitText: refused.limitText } : {}),
+    ...(refused?.knownRefusal ? { knownRefusal: true as const } : {}),
+  });
 }

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { fixtureModel, useFixtureCatalogue } from "../../../test/helpers/models.js";
 import { harnessDefinition } from "../../canon/harnesses/index.js";
-import { harnessModelRefOf } from "./model-ref.js";
+import { displayHarnessModelRef, harnessModelRefOf } from "./model-ref.js";
 
 /**
  * A harness's own name for a model reads as the catalogue ref the picker and a reply's footer speak, by the naming its
@@ -160,5 +160,37 @@ describe("a harness's model name on another family's surface", () => {
       provider: model.provider,
       model: model.id,
     });
+  });
+});
+
+describe("displayHarnessModelRef", () => {
+  it("strips trailing account and effort suffixes while preserving dated model ids and variant brackets", () => {
+    expect(displayHarnessModelRef("anthropic/claude-opus-5-5")).toBe("anthropic/claude-opus-5-5");
+    expect(displayHarnessModelRef("anthropic/claude-opus-5-5@anthropic:kept")).toBe("anthropic/claude-opus-5-5");
+    expect(displayHarnessModelRef("anthropic/claude-opus-5-5@anthropic:kept[high]")).toBe("anthropic/claude-opus-5-5");
+    expect(displayHarnessModelRef("anthropic/claude-opus-5-5@anthropic:team/user")).toBe("anthropic/claude-opus-5-5");
+    expect(displayHarnessModelRef("anthropic/claude-opus-5-5@20260101")).toBe("anthropic/claude-opus-5-5@20260101");
+    expect(displayHarnessModelRef("anthropic/claude-opus-5-5@20260101@anthropic:team/user")).toBe(
+      "anthropic/claude-opus-5-5@20260101",
+    );
+    expect(displayHarnessModelRef("anthropic/claude-opus-5-5[1m]")).toBe("anthropic/claude-opus-5-5[1m]");
+    expect(displayHarnessModelRef("anthropic/claude-opus-5-5[1m][high]")).toBe("anthropic/claude-opus-5-5[1m]");
+    expect(displayHarnessModelRef("anthropic/claude-opus-5-5[1m]@anthropic:kept")).toBe(
+      "anthropic/claude-opus-5-5[1m]",
+    );
+    expect(displayHarnessModelRef("openrouter/@preset/kimi-2-5")).toBe("openrouter/@preset/kimi-2-5");
+    expect(displayHarnessModelRef("openrouter/@preset/kimi-2-5@work")).toBe("openrouter/@preset/kimi-2-5");
+    expect(displayHarnessModelRef("openrouter/@preset/kimi-2-5@openrouter:team/user")).toBe(
+      "openrouter/@preset/kimi-2-5",
+    );
+    expect(displayHarnessModelRef("openrouter/@preset/kimi-2-5@work[high]")).toBe("openrouter/@preset/kimi-2-5");
+    expect(displayHarnessModelRef("openai/@cf/openai/gpt-oss-20b")).toBe("openai/@cf/openai/gpt-oss-20b");
+    expect(displayHarnessModelRef("openai/@cf/openai/gpt-oss-20b@cf:default")).toBe("openai/@cf/openai/gpt-oss-20b");
+    expect(displayHarnessModelRef("openai/@cf/openai/gpt-oss-20b@cf:team/user")).toBe("openai/@cf/openai/gpt-oss-20b");
+    expect(displayHarnessModelRef("@anthropic:kept")).toBeUndefined();
+    expect(displayHarnessModelRef("anthropic/@anthropic:kept")).toBeUndefined();
+    expect(displayHarnessModelRef("anthropic/@anthropic:team/user")).toBeUndefined();
+    expect(displayHarnessModelRef("")).toBeUndefined();
+    expect(displayHarnessModelRef(undefined)).toBeUndefined();
   });
 });

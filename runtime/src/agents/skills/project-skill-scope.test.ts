@@ -181,7 +181,7 @@ describe("a sub-project's scope: the levels above it, nearest first", () => {
       "g1-hinted": g1.id,
     });
     const layerOrder = searchable.map((skill) => [acme.id, europe.id, g1.id].indexOf(skill.projectId));
-    expect(layerOrder).toEqual(layerOrder.toSorted());
+    expect(layerOrder).toEqual(layerOrder.toSorted((a, b) => a - b));
   });
 
   it("names every level's skills, searchable and routed, for Flowdown", async () => {
@@ -236,6 +236,8 @@ describe("a sub-project's scope: the levels above it, nearest first", () => {
     // so there is no overlay to read and the skill's load must not fail on it.
     expect(await readScopeNoteOverlay(projectSkillScope({ projectId: g1.id }), "Synthesize")).toBeNull();
     expect(await readScopeNoteOverlay(projectSkillScope({ projectId: g1.id }), "my_skill")).toBeNull();
+    // A protected name is one no project skill can have either.
+    expect(await readScopeNoteOverlay(projectSkillScope({ projectId: g1.id }), "nano-boundaries")).toBeNull();
   });
 
   it("passes nothing up or sideways: a parent, a sibling and another tree see none of Acme's", async () => {

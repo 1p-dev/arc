@@ -22,7 +22,7 @@ import { runOutsideAnyTurn } from "../turn-use-scope.js";
 import { autoModelChoices, autoModelRowsForProvider } from "./candidates.js";
 
 export const AUTO_NEEDS_DECISION_MODEL =
-  "Auto needs a decision model connected (Admin, Decision Models), and none can answer now: start the chat without auto, or name a model.";
+  "Auto needs a decision model connected (Admin → Routing & Models → Other Uses → Decisions), and none can answer now: start the chat without auto, or name a model.";
 
 export const AUTO_NEEDS_ROUTABLE_MODEL =
   "Auto chooses only among chat models used automatically, and none is now (every account or model is kept out of automatic use): start the chat without auto, or name a model.";

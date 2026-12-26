@@ -36,7 +36,7 @@ function client(
       minProtocol: 1,
       maxProtocol: 1,
       role: opts.role ?? "operator",
-      scopes: opts.scopes ?? ["operator.read", "operator.write"],
+      scopes: opts.scopes ?? ["operator.read", "operator.write", "operator.admin"],
       client: { id: opts.id ?? "player-one-control-ui", mode: opts.mode ?? "ui", version: "1", platform: "web" },
     },
     ...(opts.internal ? { internal: opts.internal } : {}),
@@ -98,10 +98,26 @@ describe("any other caller's answer carries no origin of its own", () => {
     expect(recorded.via).toBe("mcp");
   });
 
-  it("an app no owner's device opened, though it claims the Control UI", async () => {
-    const recorded = await answer(client({ internal: { app: { ...APP_MARK, mintedByOwner: false } } }));
-    expect(recorded.answeredAsOperator).toBeUndefined();
-    expect(recorded.answerOrigin).toBe("api");
+  it("refuses an app no owner's device opened and a write-only device connection without operator.admin", async () => {
+    for (const who of [
+      client({ internal: { app: { ...APP_MARK, mintedByOwner: false } } }),
+      client({ scopes: ["operator.read", "operator.write"] }),
+      client({ internal: { localRuntimeCapability: { id: "cap" } } }),
+      client({ role: "node" }),
+    ]) {
+      registry.respond.mockClear();
+      const respond = vi.fn();
+      await operatorHandlers["operator.respondToRequest"]({
+        params: { requestId: "r-1", answer: "yes" },
+        respond,
+        client: who,
+        req: {} as never,
+        context: {} as never,
+        isWebchatConnect: () => false,
+      });
+      expect(respond).toHaveBeenCalledWith(false, expect.objectContaining({ error: "operator_only" }));
+      expect(registry.respond).not.toHaveBeenCalled();
+    }
   });
 
   it("the shared gateway token's connections: the CLI, a backend, a plugin process, even holding admin", async () => {
@@ -114,18 +130,6 @@ describe("any other caller's answer carries no origin of its own", () => {
       expect(recorded.answeredAsOperator).toBeUndefined();
       expect(recorded.answerOrigin).toBe("api");
     }
-  });
-
-  it("a local runtime capability, and a connection whose role is not the operator's, though both claim the UI", async () => {
-    expect(await answer(client({ internal: { localRuntimeCapability: { id: "cap" } } }))).toMatchObject({
-      answerOrigin: "api",
-    });
-    expect(
-      (await answer(client({ internal: { localRuntimeCapability: { id: "cap" } } }))).answeredAsOperator,
-    ).toBeUndefined();
-    const nodeRecorded = await answer(client({ role: "node" }));
-    expect(nodeRecorded.answeredAsOperator).toBeUndefined();
-    expect(nodeRecorded.answerOrigin).toBe("api");
   });
 
   it("no connection at all", async () => {

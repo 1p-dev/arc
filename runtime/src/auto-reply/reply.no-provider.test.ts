@@ -39,6 +39,8 @@ describe("a reply with no provider connected", () => {
       const cfg = {
         agents: { defaults: { workspace: path.join(home, "player-one") } },
         channels: { whatsapp: { allowFrom: ["*"] } },
+        // The owner reads the reason; anyone else gets a neutral sentence.
+        commands: { ownerAllowFrom: ["+1222"] },
         session: { store: path.join(home, "sessions.json") },
       } as PlayerOneConfig;
 

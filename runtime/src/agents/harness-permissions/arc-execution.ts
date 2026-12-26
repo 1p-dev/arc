@@ -4,6 +4,7 @@ import { isSqliteBusyError } from "../../player-one-db/write-slot.js";
 import { isAcpSessionKey, normalizeAgentId, parseAgentSessionKey } from "../../routing/session-key.js";
 import { getAgentHarnessOrUnavailable } from "../agent-harness/store.js";
 import { resolveSessionAgentIds } from "../agent-scope.js";
+import { settingsBusyError } from "../settings-busy-error.js";
 
 const BUSY_RETRY_DELAYS_MS = [25, 75, 150] as const;
 
@@ -29,7 +30,38 @@ export type ReadOnlyHarnessArcCheck =
       code: "harness_settings_unreadable";
       agentId: string;
       error: string;
+      /** The read itself failed, so a later one may answer. Absent for a row that was read and cannot be used. */
+      readFailed?: true;
+      /** With `readFailed`: Arc's database was locked by something else, and the settings themselves may be fine. */
+      busy?: true;
     };
+
+export type RefusedArcCheck = Extract<ReadOnlyHarnessArcCheck, { allowed: false }>;
+
+/** A native runner's refusal, with the check's own verdict, so a caller need not ask again and get another answer. */
+export class ArcRunRefusedError extends Error {
+  readonly verdict: RefusedArcCheck;
+  readonly code?: string;
+
+  /** `shownAs` gives the words and code a chat's failure is read from, where the verdict's own would mislead it. */
+  constructor(verdict: RefusedArcCheck, shownAs?: Error & { code?: string }) {
+    super(shownAs?.message ?? verdict.error);
+    this.verdict = verdict;
+    this.code = shownAs?.code;
+  }
+}
+
+/** The verdict behind an error, looked for through its causes: a walk over several models wraps the last one's. */
+export function arcRefusalOf(error: unknown): RefusedArcCheck | undefined {
+  let current = error;
+  for (let depth = 0; depth < 5 && current instanceof Error; depth += 1) {
+    if (current instanceof ArcRunRefusedError) {
+      return current.verdict;
+    }
+    current = current.cause;
+  }
+  return undefined;
+}
 
 export type ReadOnlyCheckRetryOptions = {
   retryDelaysMs?: readonly number[];
@@ -85,14 +117,19 @@ function readOnlyHarnessArcCheckOnce(agentIdRaw: string | undefined): {
       },
     };
   } catch (error) {
+    const busy = isSqliteBusyError(error) ? { busy: true as const } : {};
     return {
       verdict: {
         allowed: false,
         code: "harness_settings_unreadable",
         agentId,
-        error: `Could not read ${agentId}'s harness settings.`,
+        error: busy.busy
+          ? `Arc's database was busy, so ${agentId}'s settings could not be read.`
+          : `Could not read ${agentId}'s harness settings.`,
+        readFailed: true,
+        ...busy,
       },
-      ...(isSqliteBusyError(error) ? { busy: true as const } : {}),
+      ...busy,
     };
   }
 }
@@ -218,6 +255,8 @@ export async function assertAgentMayRunOnArc(
     agentId?: string;
     sessionKey?: string;
     config?: PlayerOneConfig;
+    /** The caller is sure that nothing of this turn has started and that a person can send it again. */
+    nothingStarted?: boolean;
   },
   opts?: ReadOnlyCheckRetryOptions,
 ): Promise<void> {
@@ -238,7 +277,8 @@ export async function assertAgentMayRunOnArc(
   for (const candidateId of candidates) {
     const verdict = await readOnlyHarnessArcCheckAsync(candidateId, opts);
     if (!verdict.allowed) {
-      throw new Error(verdict.error);
+      const busy = verdict.code === "harness_settings_unreadable" && verdict.busy;
+      throw new ArcRunRefusedError(verdict, busy ? settingsBusyError(params.nothingStarted === true) : undefined);
     }
   }
 }

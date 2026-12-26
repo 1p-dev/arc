@@ -13,7 +13,7 @@
  */
 
 import { resolveSessionAgentIds } from "../../agents/agent-scope.js";
-import { executeListKind, LIVE_CALLS_RETIRED } from "../../agents/tools/models-kinds.js";
+import { executeListKind, LIVE_CALLS_RETIRED, purposesCaller } from "../../agents/tools/models-kinds.js";
 import { createModelsTool } from "../../agents/tools/models.js";
 import { REALTIME_PROVIDER_CAPABILITY } from "../../canon/voice-speech-models.js";
 import { loadConfig } from "../../config/config.js";
@@ -137,13 +137,13 @@ const VoiceInput = {
       type: "string",
       enum: ["chained", "realtime"],
       description:
-        "set_voice: the agent's call mode: realtime (a speech-to-speech model of the Realtime list hears, thinks and speaks; Call mode on the agent's page) or chained (it listens, thinks with its own model and speaks). clear_voice with setting call-mode returns it to the installation's.",
+        "set_voice: the agent's call mode: realtime (a speech-to-speech model of the Realtime list hears, thinks and speaks; When you call it on Admin > Voice) or chained (it listens, thinks with its own model and speaks). clear_voice with setting call-mode returns it to the installation's.",
     },
     realtimeProvider: {
       type: "string",
       enum: Object.keys(REALTIME_PROVIDER_CAPABILITY),
       description:
-        "set_voice: Realtime with, the provider the agent's realtime calls run on (Realtime with on its voice page), outranking its own voice's provider and the Realtime list. One with no row that can serve now leaves its calls to Default, and explain says why. clear_voice with setting realtime-with returns it to Default.",
+        "set_voice: Realtime with, the provider the agent's realtime calls run on (Voice on fast calls on Admin > Voice), outranking its own voice's provider and the Realtime list. One with no row that can serve now leaves its calls to Default, and explain says why. clear_voice with setting realtime-with returns it to Default.",
     },
     realtimeVoice: {
       type: "string",
@@ -177,7 +177,7 @@ export function createVoiceTool(ctx: NonNullable<Parameters<typeof createModelsT
     name: "voice",
     label: "Voice",
     description:
-      "Everything about voice in one tool: what an agent speaks, listens and calls with and why (explain, the first call for any voice question), the voice lists on Admin > Voice Models (list, order, set), a provider's voices (voices), a test that runs a spoken reply, a transcription or a call check for real (test), and an agent's own voice (set_voice, clear_voice). An agent's own voice outranks the lists: to change how an agent sounds, change the agent, not a list. Reads are open; an agent changes its own voice and the main agent any agent's; order and set change the whole instance under the models tool's rules. Voice runs on each provider's account on the Accounts page; this tool takes no key.",
+      "Everything about voice in one tool: what an agent speaks, listens and calls with and why (explain, the first call for any voice question), the voice lists on Admin > Voice > Services (list, order, set), a provider's voices (voices), a test that runs a spoken reply, a transcription or a call check for real (test), and an agent's own voice (set_voice, clear_voice). An agent's own voice outranks the lists: to change how an agent sounds, change the agent, not a list. Reads are open; an agent changes its own voice and the main agent any agent's; order and set change the whole instance under the models tool's rules. Voice runs on each provider's account on the Accounts page; this tool takes no key.",
     parameters: VoiceInput,
     async execute(id: string, params: Record<string, unknown>) {
       const action = params.action as VoiceAction;
@@ -195,7 +195,14 @@ export function createVoiceTool(ctx: NonNullable<Parameters<typeof createModelsT
           if (!list || !Object.hasOwn(LISTS, list)) {
             return fail("invalid_list", `list is one of ${Object.keys(LISTS).join(", ")}.`);
           }
-          return text(await executeListKind({ kind: LIST_KINDS[list], format: "compact", gradeBounds: {} }));
+          return text(
+            await executeListKind({
+              kind: LIST_KINDS[list],
+              format: "compact",
+              gradeBounds: {},
+              caller: purposesCaller(sessionKey, ctx.operatorDeviceTurn?.runId ?? undefined),
+            }),
+          );
         }
         case "voices":
           return runVoiceSetupAction(str(params.voiceId) ? "get_voice" : "list_voices", {

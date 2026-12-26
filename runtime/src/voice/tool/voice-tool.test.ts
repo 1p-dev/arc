@@ -105,7 +105,7 @@ describe("explain", () => {
       },
     } as unknown as Parameters<typeof explainView>[0];
     const view = explainView(explanation) as { functions: Record<string, { steps: Array<{ change: string }> }> };
-    expect(view.functions.transcription.steps[0].change).toContain("Admin > Voice Models > Transcription");
+    expect(view.functions.transcription.steps[0].change).toContain("Admin > Voice > Services, Voice notes");
     expect(view.functions.transcription.steps[0].change).not.toContain("action=order");
   });
 
@@ -159,7 +159,7 @@ describe("explain", () => {
     });
     type View = { functions: Record<string, { steps: Array<{ change: string; passedBy?: unknown[] }> }> };
     const named = explainView(conversing("agent", []) as unknown as Parameters<typeof explainView>[0]) as View;
-    expect(named.functions.call.steps[0].change).toContain("Realtime with on its voice page");
+    expect(named.functions.call.steps[0].change).toContain("Voice on fast calls on Admin > Voice");
     expect(named.functions.call.steps[0].change).toContain("setting=realtime-with");
     const passed = explainView(
       conversing("call-mode", [{ key: "xai", why: "its connection cannot serve voice now" }]) as unknown as Parameters<

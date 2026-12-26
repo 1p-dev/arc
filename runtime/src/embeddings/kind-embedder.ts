@@ -8,6 +8,8 @@ import { offeredDimensions } from "./kind.js";
 import { embeddingModelKey } from "./model-key.js";
 import { resolveEmbeddingMaxInputTokens } from "./model-limits.js";
 import type { EmbeddingProvider, EmbeddingUnavailable } from "./provider.js";
+import { EmbeddingModelTurnedOffError } from "./turned-off-error.js";
+import { embeddingModelOff } from "./turned-off.js";
 
 /**
  * The embedding model for a use that is not a file index of its own: the
@@ -45,6 +47,38 @@ export type KindEmbedderDeps = { load: typeof loadEmbeddingProvider };
 
 const productionDeps: KindEmbedderDeps = { load: (params) => loadEmbeddingProvider(params) };
 
+/**
+ * The provider, asking before every call whether the operator took its model out of use. An embedder is kept between
+ * searches and across the batches of a back-fill, so a model turned off or ignored meanwhile is not called again.
+ */
+function whileInUse(provider: EmbeddingProvider): EmbeddingProvider {
+  const { embedBatchInputs } = provider;
+  const checkSwitch = () => {
+    if (embeddingModelOff({ provider: provider.id, model: provider.model })) {
+      throw new EmbeddingModelTurnedOffError(provider.model);
+    }
+  };
+  return {
+    ...provider,
+    embedQuery: async (text) => {
+      checkSwitch();
+      return await provider.embedQuery(text);
+    },
+    embedBatch: async (texts) => {
+      checkSwitch();
+      return await provider.embedBatch(texts);
+    },
+    ...(embedBatchInputs
+      ? {
+          embedBatchInputs: async (inputs) => {
+            checkSwitch();
+            return await embedBatchInputs(inputs);
+          },
+        }
+      : {}),
+  };
+}
+
 export async function openKindEmbedder(
   params: { cfg: PlayerOneConfig; binding: EmbeddingBinding | null; agentDir?: string },
   deps: KindEmbedderDeps = productionDeps,
@@ -71,7 +105,7 @@ export async function openKindEmbedder(
   return {
     ok: true,
     embedder: {
-      provider: made,
+      provider: whileInUse(made),
       binding,
       modelKey: embeddingModelKey(binding),
       providerName,

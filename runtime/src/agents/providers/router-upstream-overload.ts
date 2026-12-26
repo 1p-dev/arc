@@ -23,6 +23,12 @@ const OVERLOAD_RE =
 const SERVER_STATUS_RE =
   /^\W*(?:http\W*)?(?:50[0234]|52\d)\b|\b(?:http|status|code|error)\b\W{0,4}(?:50[0234]|52\d)\b/iu;
 
+/**
+ * Anthropic's own word that it has no such model for the account. Another vendor's plain 404 is not one: Google has
+ * answered it for a model the account was serving a minute before.
+ */
+const MODEL_NOT_FOUND_RE = /\bnot_found_error\b[\s\S]{0,40}?\bmodel\b/iu;
+
 /** A quote that opens or closes a JSON string, not one written inside it. */
 const BARE_QUOTE_RE = /(?<!\\)"/gu;
 
@@ -77,4 +83,19 @@ export function isRouterUpstreamOverload(text: string | undefined): boolean {
     return false;
   }
   return OVERLOAD_RE.test(quoted) || SERVER_STATUS_RE.test(quoted);
+}
+
+/**
+ * True when a router's answer is Anthropic's "no such model" for the account: its 404 passed on, or the
+ * `auth_unavailable` the router answers with itself for hours afterwards, quoting that 404.
+ */
+export function isRouterModelNotFound(status: number | undefined, text: string | undefined): boolean {
+  if (!text) {
+    return false;
+  }
+  if (status === 404) {
+    return MODEL_NOT_FOUND_RE.test(text);
+  }
+  const quoted = NO_ACCOUNT_RE.test(text) ? quotedUpstreamError(text) : undefined;
+  return quoted !== undefined && MODEL_NOT_FOUND_RE.test(quoted);
 }

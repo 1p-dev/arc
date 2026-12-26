@@ -261,6 +261,97 @@ describe("discordPlugin outbound", () => {
 });
 
 describe("discordPlugin security", () => {
+  it("prefers top-level dmPolicy and allowFrom over legacy nested dm fields", () => {
+    const resolveDmPolicy = discordPlugin.security?.resolveDmPolicy;
+    if (!resolveDmPolicy) {
+      throw new Error("resolveDmPolicy unavailable");
+    }
+
+    const cfg = {
+      channels: {
+        discord: {
+          dmPolicy: "allowlist",
+          allowFrom: ["user:111111111"],
+          dm: { policy: "disabled", allowFrom: ["222222222"] },
+        },
+      },
+    } as PlayerOneConfig;
+
+    const result = resolveDmPolicy({
+      cfg,
+      account: discordPlugin.config.resolveAccount(cfg, "default") as ResolvedDiscordAccount,
+    });
+    if (!result) {
+      throw new Error("discord resolveDmPolicy returned null");
+    }
+
+    expect(result.policy).toBe("allowlist");
+    expect(result.allowFrom).toEqual(["user:111111111"]);
+    expect(result.policyPath).toBe("channels.discord.dmPolicy");
+    expect(result.allowFromPath).toBe("channels.discord.");
+  });
+
+  it("resolves account-scoped dmPolicy and allowFrom paths", () => {
+    const resolveDmPolicy = discordPlugin.security?.resolveDmPolicy;
+    if (!resolveDmPolicy) {
+      throw new Error("resolveDmPolicy unavailable");
+    }
+
+    const cfg = {
+      channels: {
+        discord: {
+          dmPolicy: "pairing",
+          accounts: {
+            work: {
+              dmPolicy: "allowlist",
+              allowFrom: ["123456789"],
+            },
+          },
+        },
+      },
+    } as PlayerOneConfig;
+
+    const result = resolveDmPolicy({
+      cfg,
+      accountId: "work",
+      account: discordPlugin.config.resolveAccount(cfg, "work") as ResolvedDiscordAccount,
+    });
+    if (!result) {
+      throw new Error("discord resolveDmPolicy returned null");
+    }
+
+    expect(result.policy).toBe("allowlist");
+    expect(result.allowFrom).toEqual(["123456789"]);
+    expect(result.policyPath).toBe("channels.discord.accounts.work.dmPolicy");
+    expect(result.allowFromPath).toBe("channels.discord.accounts.work.");
+  });
+
+  it("prefers top-level allowFrom over legacy nested dm.allowFrom on the config adapter", () => {
+    const resolveAllowFrom = discordPlugin.config.resolveAllowFrom;
+    if (!resolveAllowFrom) {
+      throw new Error("discord resolveAllowFrom unavailable");
+    }
+
+    const topCfg = {
+      channels: {
+        discord: {
+          allowFrom: ["111111111"],
+          dm: { allowFrom: ["222222222"] },
+        },
+      },
+    } as PlayerOneConfig;
+    const legacyCfg = {
+      channels: {
+        discord: {
+          dm: { allowFrom: ["222222222"] },
+        },
+      },
+    } as PlayerOneConfig;
+
+    expect(resolveAllowFrom({ cfg: topCfg, accountId: "default" })).toEqual(["111111111"]);
+    expect(resolveAllowFrom({ cfg: legacyCfg, accountId: "default" })).toEqual(["222222222"]);
+  });
+
   it("normalizes dm allowlist entries with trimmed prefixes and mentions", () => {
     const resolveDmPolicy = discordPlugin.security?.resolveDmPolicy;
     if (!resolveDmPolicy) {

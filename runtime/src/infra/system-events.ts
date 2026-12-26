@@ -179,7 +179,12 @@ export function enqueueSystemEvent(text: string, options: SystemEventOptions) {
 
 export function drainSystemEventEntries(
   sessionKey: string,
-  options?: { runAuthority?: SystemEventRunAuthority; originClass?: SystemEventOriginClass },
+  options?: {
+    runAuthority?: SystemEventRunAuthority;
+    originClass?: SystemEventOriginClass;
+    /** Only the events this accepts, on top of the other filters. */
+    where?: (event: SystemEvent) => boolean;
+  },
 ): SystemEvent[] {
   const key = requireSessionKey(sessionKey);
   const entry = getSessionQueue(key);
@@ -188,10 +193,12 @@ export function drainSystemEventEntries(
   }
   const runAuthority = options?.runAuthority;
   const originClass = options?.originClass;
-  if (runAuthority || originClass) {
+  const where = options?.where;
+  if (runAuthority || originClass || where) {
     const matches = (event: SystemEvent) =>
       (!runAuthority || event.runAuthority === runAuthority) &&
-      (!originClass || resolveSystemEventOriginClass(event.origin) === originClass);
+      (!originClass || resolveSystemEventOriginClass(event.origin) === originClass) &&
+      (!where || where(event));
     const out = entry.queue.filter(matches);
     if (out.length === 0) {
       return [];

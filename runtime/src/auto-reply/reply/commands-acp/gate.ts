@@ -25,6 +25,13 @@
  */
 
 import { harnessTargetRefusal, isHarnessSession } from "../../../agents/harness-permissions/index.js";
+import { appMessageIsOutside, isOwnerAppProvenance } from "../../../apps/permissions/index.js";
+import { normalizeChatType } from "../../../channels/chat-type.js";
+import { arrivedWithoutOperatorAuthority } from "../../../channels/operator/inbound-authority.js";
+import { logVerbose } from "../../../globals.js";
+import { isChannelOperatorIdentity, isGroupOperatorContext } from "../../../infra/exec-approval-chat-approver.js";
+import { redactIdentifier } from "../../../logging/redact-identifier.js";
+import { isInternalMessageChannel } from "../../../utils/message-channel.js";
 import { requireGatewayClientScope } from "../command-gates.js";
 import type { CommandHandlerResult, HandleCommandsParams } from "../commands-types.js";
 import { readMessageTurnOrigin } from "../message-turn-origin.js";
@@ -44,6 +51,9 @@ export const ACP_SESSION_ACTIONS: ReadonlySet<AcpAction> = new Set<AcpAction>([
   "model",
   "reset-options",
 ]);
+
+/** Diagnostic and setup actions available only to the operator on the dashboard or in their own direct message chat. */
+export const ACP_DIAGNOSTIC_ACTIONS: ReadonlySet<AcpAction> = new Set<AcpAction>(["sessions", "doctor", "install"]);
 
 /**
  * What the gate reads of a command: the command layer's params, or the same fields the fast abort builds from its
@@ -73,6 +83,88 @@ export function acpSessionActionScopeBlock(
     allowedScopes: ["operator.admin"],
     missingText: `${ACP_SESSION_FIX} /acp ${action} acts on a coding harness, so it requires operator.admin, which no messaging channel carries.`,
   });
+}
+
+const ACP_DIAGNOSTIC_REFUSAL =
+  "/acp sessions, doctor, and install are available only to the operator from the dashboard or their own direct message chat.";
+
+function normalizeConversationId(channel: string, raw: string | undefined): string | undefined {
+  const value = raw?.trim();
+  if (!value) {
+    return undefined;
+  }
+  const prefix = `${channel.trim().toLowerCase()}:`;
+  return value.toLowerCase().startsWith(prefix) ? value.slice(prefix.length).trim() || undefined : value;
+}
+
+function isDirectChannelChat(params: HandleCommandsParams): boolean {
+  if (params.isGroup === true) {
+    return false;
+  }
+  const chatType = normalizeChatType(params.ctx.ChatType);
+  if (chatType && chatType !== "direct") {
+    return false;
+  }
+  const channel = params.command.channel;
+  const conversationId =
+    normalizeConversationId(channel, params.ctx.OriginatingTo) ??
+    normalizeConversationId(channel, params.ctx.To) ??
+    normalizeConversationId(channel, params.ctx.From);
+  return !isGroupOperatorContext({
+    channel,
+    conversationId,
+    sessionKey: params.sessionKey,
+    isGroup: params.isGroup,
+  });
+}
+
+/**
+ * Allows `/acp sessions`, `/acp doctor`, and `/acp install` for the operator on the dashboard (including owner apps)
+ * and in the operator's own direct message chat on a channel; refuses non-owners and group or channel chats.
+ */
+export function acpDiagnosticActionBlock(params: HandleCommandsParams, action: AcpAction): CommandHandlerResult | null {
+  const reject = (): CommandHandlerResult => {
+    logVerbose(
+      `Ignoring /acp ${action} from non-operator or non-direct chat: ${redactIdentifier(params.command.senderId)}`,
+    );
+    return {
+      shouldContinue: false,
+      reply: { text: ACP_DIAGNOSTIC_REFUSAL },
+    };
+  };
+
+  if (
+    appMessageIsOutside(params.ctx) ||
+    params.ctx.SenderIsSoftware === true ||
+    params.ctx.SenderIdentityUnverified === true ||
+    arrivedWithoutOperatorAuthority({ provider: params.ctx.Provider, surface: params.ctx.Surface }) ||
+    (params.ctx.InputProvenance !== undefined && params.ctx.InputProvenance.kind !== "external_user")
+  ) {
+    return reject();
+  }
+
+  if (isInternalMessageChannel(params.command.channel)) {
+    if (params.command.senderIsOwner === true || isOwnerAppProvenance(params.ctx.InputProvenance)) {
+      return null;
+    }
+    return reject();
+  }
+
+  if (!isDirectChannelChat(params)) {
+    return reject();
+  }
+
+  const isOperator = isChannelOperatorIdentity({
+    channel: params.command.channel,
+    provider: params.ctx.Provider,
+    surface: params.ctx.Surface,
+    accountId: params.ctx.AccountId,
+    senderId: params.ctx.SenderId ?? params.command.senderId,
+    senderIsOwner: params.command.senderIsOwner,
+    senderIdentityUnverified: false,
+    isGroup: false,
+  });
+  return isOperator ? null : reject();
 }
 
 /** Why the turn that sent this command may not act on the session it names, or undefined when it may. */

@@ -21,6 +21,7 @@ const COMMAND_MESSAGE_BASE = {
   From: "+1222",
   To: "+1222",
   CommandAuthorized: true,
+  SessionOwnerAuthority: true,
 } as const;
 
 async function runCommand(
@@ -47,7 +48,11 @@ async function runCommand(
 }
 
 async function runElevatedCommand(home: string, body: string) {
-  return getReplyFromConfig({ ...AUTHORIZED_WHATSAPP_COMMAND, Body: body }, {}, makeElevatedDirectiveConfig(home));
+  return getReplyFromConfig(
+    { ...AUTHORIZED_WHATSAPP_COMMAND, SessionOwnerAuthority: true, Body: body },
+    {},
+    makeElevatedDirectiveConfig(home),
+  );
 }
 
 async function runQueueDirective(home: string, body: string) {
@@ -118,6 +123,7 @@ function makeCommandMessage(body: string, from = "+1222") {
     Provider: "whatsapp",
     SenderE164: from,
     CommandAuthorized: true,
+    SessionOwnerAuthority: true,
   } as const;
 }
 
@@ -187,7 +193,9 @@ describe("directive behavior", () => {
       const storePath = sessionStorePath(home);
 
       const onText = await runCommand(home, "/fast on");
-      expect(onText).toContain("Fast mode enabled");
+      expect(onText).toMatch(
+        /Fast mode is on for this chat\. Fast answers sooner and (costs twice the price|can cost more)/,
+      );
       expect(loadSessionStore(storePath, "test")["agent:main:main"]?.fastMode).toBe(true);
 
       const statusText = await runCommand(home, "/status");
@@ -237,12 +245,31 @@ describe("directive behavior", () => {
           SenderE164: "+1222",
           SessionKey: "agent:restricted:main",
           CommandAuthorized: true,
+          SessionOwnerAuthority: true,
         },
         {},
         makeRestrictedElevatedDisabledConfig(home) as unknown as PlayerOneConfig,
       );
       const deniedText = replyText(deniedRes);
       expect(deniedText).toContain("agents.list[].tools.elevated.enabled");
+
+      const contactDeniedRes = await getReplyFromConfig(
+        {
+          Body: "/elevated on",
+          From: "+1222",
+          To: "+1222",
+          Provider: "whatsapp",
+          SenderE164: "+1222",
+          SessionKey: "agent:restricted:main",
+          CommandAuthorized: true,
+        },
+        {},
+        makeRestrictedElevatedDisabledConfig(home) as unknown as PlayerOneConfig,
+      );
+      const contactDeniedText = replyText(contactDeniedRes);
+      expect(contactDeniedText).toBe("Elevated mode is not available here.");
+      expect(contactDeniedText).not.toContain("runtime=");
+      expect(contactDeniedText).not.toContain("sandbox explain");
 
       const statusRes = await getReplyFromConfig(
         {
@@ -268,6 +295,7 @@ describe("directive behavior", () => {
         {
           ...makeCommandMessage("/elevated on", "+1222"),
           SessionKey: "agent:work:main",
+          SessionOwnerAuthority: true,
         },
         {},
         makeWorkElevatedAllowlistConfig(home),

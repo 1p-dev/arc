@@ -30,6 +30,8 @@ export type ConfirmedCall = {
   tool: string;
   /** What the agent was confirming, in a few words a person reads ("reaching workspace 'Home' (project Home)"). */
   summary: string;
+  /** The same for the operator's card, when `summary` names an account by a sandboxed caller's stand-in. */
+  operatorSummary?: string;
   reason: string | undefined;
   sessionKey: string;
   runId: string;
@@ -74,7 +76,14 @@ export async function recordConfirmedCall(call: ConfirmedCall, deps: RecordConfi
     await (deps.deliver ?? deliverEntry)({
       sessionKey: call.sessionKey,
       text: `The agent confirmed ${summary} (${call.tool}). Reason: ${reason}`,
-      data: { ...call.data, kind: call.kind, tool: call.tool, summary, reason },
+      data: {
+        ...call.data,
+        kind: call.kind,
+        tool: call.tool,
+        summary,
+        ...(call.operatorSummary ? { operatorSummary: clip(call.operatorSummary, ENTRY_TEXT_LIMIT) } : {}),
+        reason,
+      },
       idempotencyKey: `agent-confirmed:${randomUUID()}`,
     });
   } catch (error) {

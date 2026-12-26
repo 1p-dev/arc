@@ -75,7 +75,7 @@ export async function prepareHarnessOpen(params: {
             endpoints: deps.computer?.publicEndpoints(),
             // A process of its own took its environment when it started: its key files are told in words.
             keyFiles: ownProcess ? {} : computerSide.keyFileEnvironment(),
-            harnessesRoot: computerSide.harnessesRoot(place),
+            harnessesRoot: place.harnessesRoot,
             paths: computerSide.where.paths,
           },
         }
@@ -129,7 +129,10 @@ export async function prepareHarnessOpen(params: {
   // with git's and the XDG settings kept the account's own (`place/sign-in-home-env.ts`). In the launch, so it is in
   // the signature: a session opened in another home reopens in this one.
   const signInHome = place && ownProcess ? await computerSide?.signInHomeEnv() : undefined;
-  const sessionProcessEnv = signInHome ? { ...first.processEnv, ...signInHome } : first.processEnv;
+  // With no home of its own it runs on the coders' own sign-in store there when that holds a sign-in, the account Arc
+  // shows for the computer; in the launch, and so in the signature, for the same reason.
+  const signInEnv = signInHome ?? (place && ownProcess ? await computerSide?.signInStoreEnv() : undefined);
+  const sessionProcessEnv = signInEnv ? { ...first.processEnv, ...signInEnv } : first.processEnv;
   const processEnv = ownProcess ? sessionProcessEnv : homeEnv && home ? { [homeEnv]: home } : undefined;
   // On a paired computer, the place supplies the adapter's command (and resolves any CLI path it finds there)
   // and any computer-side launch environment (such as PATH with ~/.local/bin on a POSIX computer).

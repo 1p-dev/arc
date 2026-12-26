@@ -12,15 +12,23 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const state = vi.hoisted(() => ({
   entry: {} as Record<string, unknown>,
-  stored: null as { group: string; alsoAllow: string[]; deny: string[] } | null,
+  stored: null as { group: string; alsoAllow: string[]; deny: string[]; operatorDeny?: string[] } | null,
   set: vi.fn(),
 }));
 
 vi.mock("./registry/agent-tool-config.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   getAgentToolConfig: () => state.stored,
-  setAgentToolConfig: async (_agentId: string, next: { group: string; alsoAllow?: string[]; deny?: string[] }) => {
-    state.stored = { group: next.group, alsoAllow: next.alsoAllow ?? [], deny: next.deny ?? [] };
+  setAgentToolConfig: async (
+    _agentId: string,
+    next: { group: string; alsoAllow?: string[]; deny?: string[]; operatorDeny?: string[] },
+  ) => {
+    state.stored = {
+      group: next.group,
+      alsoAllow: next.alsoAllow ?? [],
+      deny: next.deny ?? [],
+      ...(next.operatorDeny && next.operatorDeny.length > 0 ? { operatorDeny: next.operatorDeny } : {}),
+    };
     state.set(next);
     return state.stored;
   },
@@ -82,6 +90,7 @@ describe("applying an approved tool request", () => {
       group: "worker",
       alsoAllow: ["browser", "web_fetch"],
       deny: ["exec", "oc_cron"],
+      operatorDeny: [],
     });
   });
 
@@ -90,7 +99,7 @@ describe("applying an approved tool request", () => {
 
     await applyAgentToolRequest("helper", { allow: ["web_fetch"], deny: [] }, logger);
 
-    expect(state.set).toHaveBeenCalledWith({ group: "worker", alsoAllow: ["web_fetch"], deny: [] });
+    expect(state.set).toHaveBeenCalledWith({ group: "worker", alsoAllow: ["web_fetch"], deny: [], operatorDeny: [] });
   });
 
   it("applies a request that names the former coder group to worker, and refuses a name that was never one", async () => {
@@ -98,7 +107,7 @@ describe("applying an approved tool request", () => {
     writeAgent({ id: "helper", tools: { profile: "coding" } });
 
     await applyAgentToolRequest("helper", { group: "coder", allow: ["web_fetch"], deny: [] }, logger);
-    expect(state.set).toHaveBeenCalledWith({ group: "worker", alsoAllow: ["web_fetch"], deny: [] });
+    expect(state.set).toHaveBeenCalledWith({ group: "worker", alsoAllow: ["web_fetch"], deny: [], operatorDeny: [] });
 
     state.set.mockClear();
     await expect(applyAgentToolRequest("helper", { group: "wizards", allow: [], deny: [] }, logger)).rejects.toThrow(

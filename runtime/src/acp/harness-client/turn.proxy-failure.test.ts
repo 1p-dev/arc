@@ -2,7 +2,15 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { KIMI_HARNESS, type HarnessDefinition } from "../../canon/harnesses/index.js";
+import {
+  CLAUDE_HARNESS,
+  CODEX_HARNESS,
+  COPILOT_HARNESS,
+  type HarnessDefinition,
+  KIMI_HARNESS,
+  OPENCODE_HARNESS,
+} from "../../canon/harnesses/index.js";
+import { CLAUDE_SIGN_IN_REFUSED, CLAUDE_SIGN_IN_REFUSED_MESSAGE } from "../../gateway/claude-sign-in-refusal.js";
 import { closeUsageDb, setUsageDbPathForTests } from "../../gateway/usage-db/database.js";
 import { recordUsageEvent, type UsageEventInput } from "../../gateway/usage-db/store.js";
 import { holdHarnessSessionKey, resetHarnessSessionKeysForTests } from "../../seat-keys/harness-session-registry.js";
@@ -314,5 +322,102 @@ describe("runHarnessTurn endpoint proxy failure promotion", () => {
     expect(byAbortEvents.at(-1)).toEqual({ type: "done", stopReason: "end_turn" });
     expect(byAbortEvents.some((event) => event.type === "error")).toBe(false);
     expect(fakeByAbort.turnEnded).toHaveBeenCalledWith("killed");
+  });
+
+  it("returns without events or sending session/prompt when the signal is already aborted", async () => {
+    const ac = new AbortController();
+    ac.abort();
+    const fake = makeFakeSession(KIMI_HARNESS);
+    const events = await collect(
+      runHarnessTurn({
+        session: fake.session,
+        prompt: [{ type: "text", text: "already cancelled" }],
+        signal: ac.signal,
+      }),
+    );
+    expect(events).toEqual([]);
+    expect(fake.requests).toHaveLength(0);
+    expect(fake.turnEnded).not.toHaveBeenCalled();
+  });
+});
+
+describe("a turn Anthropic refused on a Claude sign-in", () => {
+  const START = 3_000_000;
+  const refused = { outcome: "error", upstreamStatus: 400, errorReason: CLAUDE_SIGN_IN_REFUSED } as const;
+  const answer = { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Done." } };
+
+  function begin(definition: HarnessDefinition) {
+    const fake = makeFakeSession(definition);
+    const clock = { now: START };
+    const events = collect(
+      runHarnessTurn({ session: fake.session, prompt: [{ type: "text", text: "hi" }], now: () => clock.now }),
+    );
+    return { fake, clock, events };
+  }
+
+  it.each([
+    ["OpenCode", OPENCODE_HARNESS],
+    ["Codex", CODEX_HARNESS],
+    ["Kimi Code", KIMI_HARNESS],
+    ["GitHub Copilot CLI", COPILOT_HARNESS],
+  ])("says so once on %s, whether the harness reports an error or ends its turn", async (_name, definition) => {
+    for (const reportsError of [true, false]) {
+      const { fake, clock, events } = begin(definition);
+      recordProxyCall({ at: START + 50, outcome: "ok" });
+      recordProxyCall({ at: START + 100, ...refused });
+      clock.now = START + 150;
+      if (reportsError) {
+        fake.requests[0]?.deferred.reject(new Error("Upstream inference failed."));
+      } else {
+        fake.requests[0]?.deferred.resolve({ stopReason: "end_turn" });
+      }
+      expect(await events).toEqual([
+        { type: "error", code: "ACP_TURN_FAILED", message: CLAUDE_SIGN_IN_REFUSED_MESSAGE },
+      ]);
+    }
+  });
+
+  it("keeps the harness's own error when a call was served after the refused one", async () => {
+    const { fake, clock, events } = begin(OPENCODE_HARNESS);
+    recordProxyCall({ at: START + 50, ...refused });
+    recordProxyCall({ at: START + 100, outcome: "ok" });
+    clock.now = START + 150;
+    fake.requests[0]?.deferred.reject(new Error("The working folder is gone."));
+    expect((await events).at(-1)).toMatchObject({ type: "error", message: "The working folder is gone." });
+  });
+
+  it("says nothing when an earlier call was refused and the turn was answered", async () => {
+    const { fake, clock, events } = begin(OPENCODE_HARNESS);
+    recordProxyCall({ at: START + 50, ...refused });
+    recordProxyCall({ at: START + 100, outcome: "ok" });
+    clock.now = START + 150;
+    fake.emitUpdate(answer);
+    fake.requests[0]?.deferred.resolve({ stopReason: "end_turn" });
+    const seen = await events;
+    expect(seen.at(-1)).toMatchObject({ type: "done", stopReason: "end_turn" });
+    expect(JSON.stringify(seen)).not.toContain("Anthropic refused");
+  });
+
+  it("says nothing when a side call is refused after the answer and the answer's call is recorded last", async () => {
+    const { fake, clock, events } = begin(OPENCODE_HARNESS);
+    clock.now = START + 50;
+    fake.emitUpdate(answer);
+    recordProxyCall({ at: START + 100, ...refused });
+    recordProxyCall({ at: START + 150, outcome: "ok" });
+    clock.now = START + 200;
+    fake.requests[0]?.deferred.resolve({ stopReason: "end_turn" });
+    expect((await events).at(-1)).toMatchObject({ type: "done", stopReason: "end_turn" });
+  });
+
+  it("keeps the harness's own error for any other failure, and for Claude Code", async () => {
+    const other = begin(OPENCODE_HARNESS);
+    recordProxyCall({ at: START + 50, outcome: "error", upstreamStatus: 400, errorReason: "bad_request" });
+    other.fake.requests[0]?.deferred.reject(new Error("Upstream inference failed."));
+    expect((await other.events).at(-1)).toMatchObject({ message: "Upstream inference failed." });
+
+    const claude = begin(CLAUDE_HARNESS);
+    recordProxyCall({ at: START + 100, ...refused });
+    claude.fake.requests[0]?.deferred.reject(new Error("Upstream inference failed."));
+    expect((await claude.events).at(-1)).toMatchObject({ message: "Upstream inference failed." });
   });
 });

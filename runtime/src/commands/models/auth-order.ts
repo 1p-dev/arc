@@ -1,6 +1,8 @@
 import { resolveAgentDir, resolveDefaultAgentId } from "../../agents/agent-scope.js";
 import { type AuthProfileStore, ensureAuthProfileStore, setAuthProfileOrder } from "../../agents/auth-profiles.js";
-import { normalizeProviderId } from "../../agents/model-selection.js";
+import { normalizeProviderId, normalizeProviderIdForAuth } from "../../agents/model-selection.js";
+import { isRoutingStoreAvailable } from "../../agents/routing/pool-fence-seen.js";
+import { DEFAULT_ACCOUNT_POOL_ID, listAccountPools } from "../../agents/routing/pools-store.js";
 import { type RuntimeEnv, writeRuntimeJson } from "../../runtime.js";
 import { normalizeStringEntries } from "../../shared/string-normalization.js";
 import { shortenHomePath } from "../../utils.js";
@@ -25,6 +27,55 @@ function describeOrder(store: AuthProfileStore, provider: string): string[] {
   return Array.isArray(order) ? order : [];
 }
 
+type PoolOrder = { poolId: string; poolName: string; order: string[] };
+
+/** What sets the order this provider's accounts are tried in: the account pools, or the stored list while there are none. */
+type OrderSource = { from: "pools"; pools: PoolOrder[] } | { from: "list" } | { from: "unknown" };
+
+function readOrderSource(store: AuthProfileStore, provider: string): OrderSource {
+  if (!isRoutingStoreAvailable()) {
+    return { from: "unknown" };
+  }
+  let pools: ReturnType<typeof listAccountPools>;
+  try {
+    pools = listAccountPools();
+  } catch {
+    return { from: "unknown" };
+  }
+  // `resolveAuthProfileOrder` falls back to the stored list only while Default Pool isn't stored.
+  if (!pools.some((pool) => pool.id === DEFAULT_ACCOUNT_POOL_ID)) {
+    return { from: "list" };
+  }
+  const key = normalizeProviderIdForAuth(provider);
+  const isOfProvider = (id: string) => normalizeProviderIdForAuth(store.profiles[id]?.provider ?? "") === key;
+  return {
+    from: "pools",
+    pools: pools
+      .map((pool) => ({ poolId: pool.id, poolName: pool.name, order: pool.accountOrder.filter(isOfProvider) }))
+      .filter((pool) => pool.order.length > 0),
+  };
+}
+
+const POOLS_UNREAD =
+  "The account pools couldn't be read, so the order accounts are tried in is unknown. Check them in Admin → Accounts & Pools.";
+
+/** The lines that say which order is used, when it isn't the stored list. */
+function describeOrderSource(source: OrderSource, provider: string): string[] {
+  if (source.from === "list") {
+    return [];
+  }
+  if (source.from === "unknown") {
+    return [POOLS_UNREAD];
+  }
+  return [
+    "Chats try accounts in their account pool's order:",
+    ...(source.pools.length > 0
+      ? source.pools.map((pool) => `${pool.poolName}: ${pool.order.join(", ")}`)
+      : [`No pool holds an account of ${provider}.`]),
+    "Change it in Admin → Accounts & Pools, or ask an agent to change it, which you approve on a card.",
+  ];
+}
+
 async function resolveAuthOrderContext(opts: { provider: string; agent?: string }, runtime: RuntimeEnv) {
   const rawProvider = opts.provider?.trim();
   if (!rawProvider) {
@@ -45,6 +96,7 @@ export async function modelsAuthOrderGetCommand(
     allowKeychainPrompt: false,
   });
   const order = describeOrder(store, provider);
+  const source = readOrderSource(store, provider);
 
   if (opts.json) {
     writeRuntimeJson(runtime, {
@@ -53,6 +105,8 @@ export async function modelsAuthOrderGetCommand(
       provider,
       authStorePath: shortenHomePath(`${agentDir}/auth-profiles.json`),
       order: order.length > 0 ? order : null,
+      orderFrom: source.from,
+      ...(source.from === "pools" ? { pools: source.pools } : {}),
     });
     return;
   }
@@ -60,7 +114,10 @@ export async function modelsAuthOrderGetCommand(
   runtime.log(`Agent: ${agentId}`);
   runtime.log(`Provider: ${provider}`);
   runtime.log(`Auth file: ${shortenHomePath(`${agentDir}/auth-profiles.json`)}`);
-  runtime.log(order.length > 0 ? `Order override: ${order.join(", ")}` : "Order override: (none)");
+  const label =
+    source.from === "pools" ? "Order override (chats follow their account pool's order instead)" : "Order override";
+  runtime.log(`${label}: ${order.length > 0 ? order.join(", ") : "(none)"}`);
+  describeOrderSource(source, provider).forEach((line) => runtime.log(line));
 }
 
 export async function modelsAuthOrderClearCommand(opts: { provider: string; agent?: string }, runtime: RuntimeEnv) {
@@ -77,6 +134,7 @@ export async function modelsAuthOrderClearCommand(opts: { provider: string; agen
   runtime.log(`Agent: ${agentId}`);
   runtime.log(`Provider: ${provider}`);
   runtime.log("Cleared per-agent order override.");
+  describeOrderSource(readOrderSource(updated, provider), provider).forEach((line) => runtime.log(line));
 }
 
 export async function modelsAuthOrderSetCommand(
@@ -88,6 +146,10 @@ export async function modelsAuthOrderSetCommand(
   const store = ensureAuthProfileStore(agentDir, {
     allowKeychainPrompt: false,
   });
+  const source = readOrderSource(store, provider);
+  if (source.from !== "list") {
+    throw new Error(["Nothing was changed.", ...describeOrderSource(source, provider)].join("\n"));
+  }
   const providerKey = provider;
   const requested = normalizeStringEntries(opts.order ?? []);
   if (requested.length === 0) {

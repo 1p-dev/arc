@@ -2,6 +2,7 @@ import fs from "node:fs";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { KeyedAsyncQueue } from "../plugin-sdk/keyed-async-queue.js";
 import { getBrowserAgentActivity } from "./agent-activity.js";
+import { browserStopKey, trackBrowserStop, waitForBrowserStop } from "./browser-stops.js";
 import {
   CHROME_MCP_ATTACH_READY_POLL_MS,
   CHROME_MCP_ATTACH_READY_WINDOW_MS,
@@ -29,7 +30,11 @@ import {
   type DurablePlayerOneChromeOwner,
 } from "./chrome.js";
 import type { ResolvedBrowserProfile } from "./config.js";
-import { BrowserProfileUnavailableError, describeManagedUnhealthyBrowser } from "./errors.js";
+import {
+  BrowserProfileNotFoundError,
+  BrowserProfileUnavailableError,
+  describeManagedUnhealthyBrowser,
+} from "./errors.js";
 import { getBrowserProfileCapabilities } from "./profile-capabilities.js";
 import { isPwAiLoaded } from "./pw-ai-state.js";
 import {
@@ -82,6 +87,7 @@ export function createProfileAvailability({
   setProfileRunning,
 }: AvailabilityDeps): AvailabilityOps {
   const capabilities = getBrowserProfileCapabilities(profile);
+  const browserKey = browserStopKey(profile);
   const resolveTimeouts = (timeoutMs: number | undefined) =>
     resolveCdpReachabilityTimeouts({
       profileIsLoopback: profile.cdpIsLoopback,
@@ -438,7 +444,7 @@ export function createProfileAvailability({
         return;
       }
       throw new BrowserProfileUnavailableError(
-        `Port ${profile.cdpPort} is serving a browser for profile "${profile.name}", but it is not using Player One's managed profile directory. Stop the conflicting browser and retry.`,
+        `Port ${profile.cdpPort} is serving a browser for profile "${profile.name}", but it is not using Arc's managed profile directory. Stop the conflicting browser and retry.`,
       );
     }
 
@@ -490,7 +496,7 @@ export function createProfileAvailability({
       const durableOwner = readDurablePlayerOneChromeOwner({ cdpPort: profile.cdpPort, userDataDir });
       if (!durableOwner) {
         throw new BrowserProfileUnavailableError(
-          `Port ${profile.cdpPort} is in use for profile "${profile.name}" but not by Player One. ` +
+          `Port ${profile.cdpPort} is in use for profile "${profile.name}" but not by Arc. ` +
             `Run action=reset-profile profile=${profile.name} to kill the process.`,
         );
       }
@@ -513,12 +519,20 @@ export function createProfileAvailability({
     }
   };
 
-  // Keyed by endpoint as well as name, so a sandbox's profile of the same name
-  // never queues behind the host's.
-  const ensureBrowserAvailable = (): Promise<void> =>
-    ensureQueue.enqueue(`${profile.name}\u0000${profile.cdpUrl}`, ensureBrowserAvailableNow);
+  const startsItsOwnBrowser = capabilities.mode === "local-managed" && !profile.attachOnly;
+  const ensureUnlessStoppingOrRemoved = async (): Promise<void> => {
+    await waitForBrowserStop(browserKey);
+    // Asked every time: a call queued behind another starts after the delete's
+    // stop has ended, and would launch a browser for a profile that is gone.
+    if (startsItsOwnBrowser && !(profile.name in state().resolved.profiles)) {
+      throw new BrowserProfileNotFoundError(`Profile "${profile.name}" was removed, so its browser was not started.`);
+    }
+    await ensureBrowserAvailableNow();
+  };
 
-  const stopRunningBrowser = async (): Promise<{ stopped: boolean }> => {
+  const ensureBrowserAvailable = (): Promise<void> => ensureQueue.enqueue(browserKey, ensureUnlessStoppingOrRemoved);
+
+  const stopRunningBrowserNow = async (): Promise<{ stopped: boolean }> => {
     await reconcileProfileRuntime();
     if (await stopVisualBrowserBackend(profile.name)) {
       const profileState = getProfileState();
@@ -548,7 +562,9 @@ export function createProfileAvailability({
     return { stopped: true };
   };
 
-  const stopRunningBrowserIfIdle = async (options: StopIdleBrowserOptions = {}): Promise<StopIdleBrowserResult> => {
+  const stopRunningBrowser = (): Promise<{ stopped: boolean }> => trackBrowserStop(browserKey, stopRunningBrowserNow);
+
+  const stopRunningBrowserIfIdleNow = async (options: StopIdleBrowserOptions): Promise<StopIdleBrowserResult> => {
     if (capabilities.usesChromeMcp) {
       return { stopped: false, skippedReason: "not-running" };
     }
@@ -583,6 +599,9 @@ export function createProfileAvailability({
     }
     return { stopped: true };
   };
+
+  const stopRunningBrowserIfIdle = (options: StopIdleBrowserOptions = {}): Promise<StopIdleBrowserResult> =>
+    trackBrowserStop(browserKey, () => stopRunningBrowserIfIdleNow(options));
 
   return {
     isHttpReachable,

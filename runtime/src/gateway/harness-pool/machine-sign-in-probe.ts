@@ -3,7 +3,7 @@ import { signInHomeEnv } from "../../acp/harness-client/place/sign-in-home-env.j
 import type { HarnessPlace } from "../../acp/harness-client/place/types.js";
 import { listAgentHarnesses, type AgentHarnessRow } from "../../agents/agent-harness/store.js";
 import { resolvePlayerOneCodingAgentDir } from "../../agents/agent-paths.js";
-import { storedSignInHomes } from "../../agents/auth-profiles/machine-sign-in-credential.js";
+import { seenEmailOf, storedSignInHomes } from "../../agents/auth-profiles/machine-sign-in-credential.js";
 import { ensureAuthProfileStore } from "../../agents/auth-profiles/store.js";
 import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
 import { machineSignInAccountOf, recordMachineSignIn } from "../../agents/harnesses/machine-sign-in-account.js";
@@ -30,6 +30,7 @@ import { harnessComputerDeps } from "../harness-computer-deps.js";
 import type { NodeRegistry } from "../node-registry.js";
 import { getMachineLimitHits } from "./machine-sessions.js";
 import { signInHomeStore } from "./sign-in-home-store.js";
+import { bindSignInIdentityRecheck } from "./sign-in-identity-recheck.js";
 
 const log = createSubsystemLogger("gateway/harness-sign-ins");
 
@@ -410,6 +411,15 @@ async function runStoreProbe(params: {
           now,
           change: { kind: "probed", ...(parsed.email ? { email: parsed.email } : {}) },
         });
+      } else if (provider && parsed.probeStatus === "ok" && Object.keys(store.env).length > 0) {
+        // A store sessions are switched to only while it holds a sign-in (`ownSignInStoreEnv`): the last answer decides
+        // when a later check fails, a restart of the gateway included, so an answer that showed none is kept as well.
+        await (deps.recordProbedHome ?? recordMachineSignIn)({
+          provider,
+          nodeId,
+          now,
+          change: { kind: "probed", gone: true },
+        });
       }
       return entry;
     } catch (err) {
@@ -767,11 +777,67 @@ let boundNodeRegistry: Pick<NodeRegistry, "invoke" | "get"> | undefined;
 /** Binds the gateway's live node registry for `probeSignInHome`, and answers its unbinding. */
 export function bindSignInProbeNodeRegistry(registry: Pick<NodeRegistry, "invoke" | "get">): () => void {
   boundNodeRegistry = registry;
+  // A start's identity recheck after a restore reads through this registry, bound in its own slot so the start path
+  // never imports this module.
+  const recheck = async (target: Parameters<typeof recheckSignInIdentity>[0]) => await recheckSignInIdentity(target);
+  const unbindRecheck = bindSignInIdentityRecheck(recheck);
   return () => {
+    unbindRecheck();
     if (boundNodeRegistry === registry) {
       boundNodeRegistry = undefined;
     }
   };
+}
+
+/**
+ * The environment a session on a paired computer starts with so it runs on the coders' own sign-in store there, the one
+ * the Machines tab reads and signs in (Windows keeps it apart from the desktop app's, by an environment switch). Given
+ * only when that store is seen to hold a sign-in, its email shown; otherwise undefined, and the session starts on
+ * whatever sign-in the CLI finds by itself. When the store can't be asked just now, its last answer decides
+ * (`seenEmail`, unless `signInGone` marks that it showed none since), so one failed check never moves a coder to
+ * another account. Asked through the tab's own cache, never of another store. Never throws.
+ */
+export async function ownSignInStoreEnv(
+  params: { definition: HarnessDefinition; machineName: string; nodeId: string; platform: string },
+  deps: MachineSignInProbeDeps = {},
+): Promise<Readonly<Record<string, string>> | undefined> {
+  try {
+    const { definition, machineName, nodeId, platform } = params;
+    const store = signInStoresForPlatform(definition, platform).find((spec) => spec.reauthAllowed);
+    const registry = deps.nodeRegistry ?? boundNodeRegistry;
+    if (!store || Object.keys(store.env).length === 0 || (!deps.placeFor && !registry?.get(nodeId))) {
+      return undefined;
+    }
+    const now = (deps.now ?? Date.now)();
+    const connectionId = registry?.get(nodeId)?.connId;
+    const cached = probeCache.get(cacheKey(definition.id, nodeId, store.storeId));
+    // An answer holds as long as the tab's does; a probe that failed is asked again as soon as its floor allows.
+    const freshUntil =
+      cached?.probeStatus === "ok" ? cached.checkedAt + SIGN_IN_PROBE_TTL_MS : (cached?.nextRefreshAt ?? 0);
+    const probe =
+      cached && cached.connectionId === connectionId && now < freshUntil
+        ? cached
+        : await runStoreProbe({
+            harness: definition.id,
+            definition,
+            machineName,
+            nodeId,
+            store,
+            connectionId,
+            now,
+            deps: { ...deps, ...(registry ? { nodeRegistry: registry } : {}) },
+          });
+    if (probe.probeStatus === "ok") {
+      return probe.signedIn && probe.email ? store.env : undefined;
+    }
+    const provider = ownSignInProviderOf(definition.id);
+    const accounts = deps.store ? deps.store() : ensureAuthProfileStore(resolvePlayerOneCodingAgentDir());
+    const account = provider && accounts ? machineSignInAccountOf(accounts, { nodeId }, provider) : undefined;
+    const held = seenEmailOf(account) && account?.metadata?.[MACHINE_SIGN_IN_METADATA.signInGone] !== "1";
+    return held ? store.env : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 /** What `probeSignInHome` saw: signed in there, with the email the status showed. */
@@ -812,5 +878,49 @@ export async function probeSignInHome(
     return probe.probeStatus === "ok" ? { signedIn: probe.signedIn, email: probe.email } : undefined;
   } catch {
     return undefined;
+  }
+}
+
+/** What a start's identity recheck found: the probe answered and its email was recorded, or it could not be read. */
+export type SignInIdentityRecheck = "checked" | "unreachable";
+
+/**
+ * A start's own identity recheck of one sign-in (after a restore, `identityRecheckDue`): one fresh `login --status`
+ * probe of that store on its computer, never from the cache, bounded by the probe's own timeout and single-flight. A
+ * probe that saw who is signed in records it (`probed`), which clears the recheck or marks a drift; anything else
+ * (offline, no CLI, signed out, timed out, failed) is `unreachable`. Never throws.
+ */
+export async function recheckSignInIdentity(
+  params: { harness: string; machineName: string; nodeId: string; home?: string },
+  deps: MachineSignInProbeDeps = {},
+): Promise<SignInIdentityRecheck> {
+  try {
+    const harness = params.harness.trim().toLowerCase();
+    const definition = harnessDefinitionOf(harness);
+    const registry = deps.nodeRegistry ?? boundNodeRegistry;
+    if (!definition?.signInProbe || (!deps.placeFor && !registry?.get(params.nodeId))) {
+      return "unreachable";
+    }
+    const platform = registry?.get(params.nodeId)?.platform;
+    const store =
+      params.home !== undefined
+        ? signInHomeStore(params.home)
+        : signInStoresForPlatform(definition, platform).find((spec) => spec.reauthAllowed);
+    if (!store) {
+      return "unreachable";
+    }
+    const probe = await runStoreProbe({
+      harness,
+      definition,
+      machineName: params.machineName,
+      nodeId: params.nodeId,
+      ...(params.home !== undefined ? { home: params.home } : {}),
+      store,
+      now: (deps.now ?? Date.now)(),
+      deps: { ...deps, ...(registry ? { nodeRegistry: registry } : {}) },
+    });
+    return probe.probeStatus === "ok" && probe.signedIn && probe.email ? "checked" : "unreachable";
+  } catch {
+    return "unreachable";
   }
 }

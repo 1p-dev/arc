@@ -17,6 +17,8 @@ export function resolveDefaultModel(params: {
   sessionPoolInheritedFromOperator?: true;
   sessionPoolProofUnreadable?: true;
   projectId?: string;
+  /** The account the chat is on. */
+  chatAccount?: string;
 }): {
   /**
    * The route's provider, which a bare id in a directive is read against.
@@ -55,6 +57,7 @@ export function resolveDefaultModel(params: {
     ...(poolId && params.sessionPoolInheritedFromOperator ? { sessionPoolInheritedFromOperator: true as const } : {}),
     ...(poolId && params.sessionPoolProofUnreadable ? { sessionPoolProofUnreadable: true as const } : {}),
     ...(projectId ? { projectId } : {}),
+    ...(params.chatAccount ? { chatAccount: params.chatAccount } : {}),
   };
   const route = resolveRoute({ cfg: params.cfg, context: routingContext });
   const mainModel = route.primary;

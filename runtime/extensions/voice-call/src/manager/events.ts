@@ -1,10 +1,10 @@
 import crypto from "node:crypto";
 import { isAllowlistedCaller, normalizePhoneNumber } from "../allowlist.js";
-import type { CallRecord, CallState, NormalizedEvent } from "../types.js";
+import type { AccountPoolRefusal, CallRecord, CallState, NormalizedEvent } from "../types.js";
 import type { CallManagerContext } from "./context.js";
 import { findCall } from "./lookup.js";
 import { endCall } from "./outbound.js";
-import { addTranscriptEntry, transitionState } from "./state.js";
+import { addTranscriptEntry, refusalRecord, transitionState } from "./state.js";
 import { persistCallRecord } from "./store.js";
 import {
   clearMaxDurationTimer,
@@ -58,14 +58,36 @@ function shouldAcceptInbound(config: EventContext["config"], from: string | unde
   }
 }
 
-/** Whether a caller's call is refused for want of a voice account callers may use (T-1207). */
-function refuseForVoice(ctx: Pick<EventContext, "voiceRefusal">): boolean {
-  const refusal = ctx.voiceRefusal?.();
-  if (refusal) {
-    console.log("[voice-call] Inbound call rejected: no voice account may serve callers (Other people's use is off)");
-    return true;
-  }
-  return false;
+/**
+ * Why a caller's call is refused before it is answered, for want of a voice account callers may use (T-1207). A carrier
+ * that can say the closing sentence takes the call instead: the caller is told as it connects, no account is used, and
+ * the call ends (`closing-sentence.ts`).
+ */
+function voiceRefusalBeforeAnswer(
+  ctx: Pick<EventContext, "voiceRefusal" | "provider">,
+  from: string | undefined,
+): AccountPoolRefusal | undefined {
+  return ctx.provider?.playClosingSentence ? undefined : ctx.voiceRefusal?.(from);
+}
+
+/** The record of a call hung up before it was answered: the line, its pool and why. */
+function recordRefusedCall(ctx: EventContext, event: NormalizedEvent, refusal: AccountPoolRefusal): void {
+  const now = Date.now();
+  persistCallRecord(ctx.storePath, {
+    callId: crypto.randomUUID(),
+    ...(event.providerCallId ? { providerCallId: event.providerCallId } : {}),
+    provider: ctx.provider?.name || "twilio",
+    direction: "inbound",
+    state: "hangup-bot",
+    from: event.from || "unknown",
+    to: event.to || ctx.config.fromNumber || "unknown",
+    startedAt: now,
+    endedAt: now,
+    endReason: "hangup-bot",
+    transcript: [],
+    processedEventIds: [],
+    metadata: { accountPoolRefusal: refusalRecord(refusal) },
+  });
 }
 
 function createWebhookCall(params: {
@@ -126,10 +148,11 @@ export function processEvent(ctx: EventContext, event: NormalizedEvent): void {
   if (!call && providerCallId && eventDirection) {
     // Apply inbound policy for true inbound calls; external outbound-api calls
     // are implicitly trusted because the caller controls the webhook URL.
-    // A caller's call with no voice account it may use is refused the same way, before it is answered: the carrier
+    // A caller's call with no voice account it may use is refused the same way where the carrier can't say why: it
     // gives the caller its own declined-call message, and core has rung the operator's notice (T-1207).
     const refusedByPolicy = eventDirection === "inbound" && !shouldAcceptInbound(ctx.config, event.from);
-    const refusedForVoice = eventDirection === "inbound" && !refusedByPolicy && refuseForVoice(ctx);
+    const refusedForVoice =
+      eventDirection === "inbound" && !refusedByPolicy ? voiceRefusalBeforeAnswer(ctx, event.from) : undefined;
     if (refusedByPolicy || refusedForVoice) {
       const pid = providerCallId;
       if (!ctx.provider) {
@@ -142,6 +165,9 @@ export function processEvent(ctx: EventContext, event: NormalizedEvent): void {
         return;
       }
       ctx.rejectedProviderCallIds.add(pid);
+      if (refusedForVoice) {
+        recordRefusedCall(ctx, event, refusedForVoice);
+      }
       const callId = event.callId ?? pid;
       console.log(
         `[voice-call] Rejecting inbound call ${refusedForVoice ? "for want of a voice account callers may use" : "by policy"}: ${pid}`,

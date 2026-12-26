@@ -1,11 +1,24 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { CONTACT_FAILURE_TEXT } from "../../canon/contact-failure.js";
 import { resolveSystemEntryToolDisable } from "../../engram/runtime-policy.js";
 import { readRunResult } from "../../run-notice/payload.js";
 import type { MessageOrigin } from "../../sessions/message-origin.js";
+import { leadOwnerFailure } from "../../sessions/owner-failure-text.js";
 import { INBOUND_SYSTEM_ENTRY_TYPE_VALUES } from "../../sessions/system-entry.js";
 import type { ScheduledJobMakers } from "../../sessions/turn-scheduled-jobs.js";
-import { SENDER_NOTICE_ENTRY_TYPE, runNoticeFailureLeadNotice, senderNoticeFor } from "./sender-notice.js";
+import {
+  SENDER_NOTICE_ENTRY_TYPE,
+  runNoticeFailureLeadNotice,
+  senderNoticeFor,
+  unansweredNoticeFor,
+} from "./sender-notice.js";
 import type { QueuedSessionInput } from "./types.js";
+
+const inside = vi.hoisted(() => ({ keys: new Set<string>() }));
+vi.mock("../tools/policy/inside-session.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../tools/policy/inside-session.js")>()),
+  insideSessionPassesOn: (key: string) => inside.keys.has(key),
+}));
 
 const LEAD = "agent:arc-manager:subagent:lead";
 const WORKER = "agent:arc-coder:acp:worker";
@@ -44,6 +57,36 @@ function droppedTeammateMessage(overrides: { headline?: string; fromSessionKey?:
 }
 
 describe("the word a teammate's sender gets when its message was dropped (T-1206)", () => {
+  it("tells a trusted contact's chat that it was not delivered, and nothing of the chat it was for", () => {
+    const item = droppedTeammateMessage({ headline: "Budget" });
+    const input = item.payload.input;
+    if (input.kind !== "user" || !input.teamChat) {
+      throw new Error("a user input with a record");
+    }
+    input.teamChat.record.fromContact = { id: "contact_robin", name: "Robin Example" };
+    const notice = senderNoticeFor(item, 10);
+    expect(notice?.sessionKey).toBe(WORKER);
+    expect(notice?.input.text).toContain("was not delivered");
+    const said = JSON.stringify(notice?.input);
+    for (const hidden of [LEAD, "arc-manager", "ModelFallbackFailureError", "d-1"]) {
+      expect(said).not.toContain(hidden);
+    }
+    // Nor of a turn there that an overloaded provider ended, which any other sender is told of.
+    expect(unansweredNoticeFor(item, "run-1", "partway")).toBeNull();
+    expect(unansweredNoticeFor(droppedTeammateMessage(), "run-1", "partway")?.sessionKey).toBe(WORKER);
+  });
+
+  it("gives a model failure's full reason to an inside chat, and the neutral sentence to any other", () => {
+    const item = droppedTeammateMessage();
+    item.lastError = leadOwnerFailure("Work (openai-codex:work) hit its weekly limit.");
+    inside.keys.add(WORKER);
+    expect(senderNoticeFor(item, 3)?.input.text).toContain("Work (openai-codex:work) hit its weekly limit.");
+    inside.keys.clear();
+    const said = senderNoticeFor(item, 3)?.input.text;
+    expect(said).toContain(CONTACT_FAILURE_TEXT);
+    expect(said).not.toContain("openai-codex:work");
+  });
+
   it("goes to the sender, says which message, to whom and why, once per drop", () => {
     const notice = senderNoticeFor(droppedTeammateMessage({ headline: "Checks passed" }), 10);
     expect(notice).toMatchObject({

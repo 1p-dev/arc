@@ -1,7 +1,7 @@
 {
   "name": "@1p-dev/synology-chat",
   "version": "2026.3.22",
-  "description": "Synology Chat channel plugin for Player One",
+  "description": "Synology Chat channel plugin for Arc",
   "type": "module",
   "dependencies": {
     "zod": "^4.4.3"
@@ -20,7 +20,7 @@
       "selectionLabel": "Synology Chat (Webhook)",
       "docsPath": "/channels/synology-chat",
       "docsLabel": "synology-chat",
-      "blurb": "Connect your Synology NAS Chat to Player One with full agent capabilities.",
+      "blurb": "Connect your Synology NAS Chat to Arc with full agent capabilities.",
       "order": 90
     },
     "install": {

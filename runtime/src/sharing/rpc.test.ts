@@ -24,12 +24,17 @@ afterEach(() => {
 
 type Call = { ok: boolean; result?: Record<string, unknown>; error?: { code?: string } };
 
-async function call(method: string, params: Record<string, unknown>, mode?: string): Promise<Call> {
+async function call(
+  method: string,
+  params: Record<string, unknown>,
+  mode?: string,
+  scopes: string[] = ["operator.admin", "operator.write"],
+): Promise<Call> {
   const respond = vi.fn();
   await handlers[method]?.({
     params,
     respond,
-    client: { connect: { role: "operator", scopes: ["operator.write"], ...(mode ? { client: { mode } } : {}) } },
+    client: { connect: { role: "operator", scopes, ...(mode ? { client: { mode } } : {}) } },
   } as never);
   const [ok, result, error] = respond.mock.calls[0] ?? [];
   return { ok: ok === true, result, error };
@@ -92,6 +97,36 @@ describe("widening by RPC needs a person's connection (finding 6)", () => {
     const reply = await call(SHARES_RPC_METHODS.join, { link: "not a link" }, GATEWAY_CLIENT_MODES.UI);
     expect(reply.result).toMatchObject({ ok: false, code: "link_unreadable" });
   });
+
+  it("refuses a write-only device declaring ui mode on human-only share methods", async () => {
+    const before = shareRows();
+    for (const [method, params] of [
+      [SHARES_RPC_METHODS.create, { sessionKey: "agent:general:dashboard:x", documents: [{ tabId: "t1" }] }],
+      [SHARES_RPC_METHODS.join, { link: "https://owner.example/__a2a__/join/AAAAAAAAAAAAAAAAAAAA" }],
+      [SHARES_RPC_METHODS.requestsAnswer, { requestId: "r", answer: "approve" }],
+      [SHARES_RPC_METHODS.wake, { sessionKey: "agent:general:dashboard:x" }],
+    ] as const) {
+      expect(
+        (await call(method, params, GATEWAY_CLIENT_MODES.UI, ["operator.read", "operator.write"])).result,
+        method,
+      ).toMatchObject({
+        ok: false,
+        code: "human_confirmation_required",
+      });
+    }
+    const row = ownerShareRow({ expiresAt: Date.now() + 60_000 });
+    await insertShare(row);
+    for (const [method, params] of [
+      [SHARES_RPC_METHODS.rotate, { shareId: row.shareId }],
+      [SHARES_RPC_METHODS.update, { sessionKey: "agent:general:dashboard:x", dailyWakeLimit: null }],
+      [SHARES_RPC_METHODS.end, { shareId: row.shareId }],
+    ] as const) {
+      const res = await call(method, params, GATEWAY_CLIENT_MODES.UI, ["operator.read", "operator.write"]);
+      expect(res.result, method).toMatchObject({ ok: false, code: "human_confirmation_required" });
+      expect(res.result?.link).toBeUndefined();
+    }
+    expect(shareRows()).toBe(before + 1);
+  });
 });
 
 describe("refusals are answers and bad params are error frames", () => {
@@ -117,10 +152,14 @@ describe("a link reaches only a person", () => {
     return row;
   }
 
-  it("gives no link from shares.get to a non-person connection, and one to a person", async () => {
+  it("gives no link from shares.get to a non-person or non-admin connection, and one to an owner person", async () => {
     const row = await ownedWithLink();
     const cli = await call(SHARES_RPC_METHODS.get, { shareId: row.shareId }, GATEWAY_CLIENT_MODES.CLI);
     expect(cli.result?.link).toBeUndefined();
+    const readOnlyUi = await call(SHARES_RPC_METHODS.get, { shareId: row.shareId }, GATEWAY_CLIENT_MODES.UI, [
+      "operator.read",
+    ]);
+    expect(readOnlyUi.result?.link).toBeUndefined();
     const ui = await call(SHARES_RPC_METHODS.get, { shareId: row.shareId }, GATEWAY_CLIENT_MODES.UI);
     expect(String(ui.result?.link)).toMatch(/^https:\/\/owner\.example\/__a2a__\/join\/[A-Za-z0-9_-]{43}$/);
   });

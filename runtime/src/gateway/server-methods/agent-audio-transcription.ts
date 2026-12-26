@@ -19,9 +19,14 @@
 import fs from "node:fs/promises";
 import { resolveAgentDir } from "../../agents/agent-scope.js";
 import { operatorLanguageForTurn } from "../../agents/prompt/operator-section.js";
-import { runInTurnUseScope } from "../../agents/turn-use-scope.js";
+import { sessionSandboxedOrUnknown } from "../../agents/sandbox/runtime-status.js";
+import { runForSandboxedReader, runInTurnUseScope } from "../../agents/turn-use-scope.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { prepareAudioForTranscription } from "../../media-understanding/audio-silence.js";
+import {
+  emptyChainPoolRefusal,
+  failedTranscriptionPoolRefusal,
+} from "../../media-understanding/recording-pool-refusal.js";
 import {
   RECORDING_TRANSCRIBER_REFUSAL,
   transcribeWithRecordingChain,
@@ -99,6 +104,12 @@ interface TranscribeResult {
   message: string;
   nonAudioAttachments: ChatAttachmentLike[];
   voiceTranscriptionFailed?: true;
+  /**
+   * With `voiceTranscriptionFailed`, when the chat's pool is why (it holds no transcriber's account, or has transcription
+   * switched off): what the sender is told instead of the generic failure, naming only the chat's own pool (for its own
+   * person) and no account (`media-understanding/recording-pool-refusal.ts`).
+   */
+  refusal?: string;
 }
 
 type AudioFileTranscriber = typeof transcribeAudioFileWithProvider;
@@ -149,9 +160,12 @@ export type TranscribeAudioAttachmentsParams = {
 };
 
 export async function transcribeAudioAttachments(params: TranscribeAudioAttachmentsParams): Promise<TranscribeResult> {
-  return params.turnContext
-    ? await runInTurnUseScope(params.turnContext, () => transcribeAllAudio(params))
-    : await transcribeAllAudio(params);
+  // A refusal is also saved in the chat, where its agent reads it: a sandboxed one is never told the pool's name.
+  const transcribe = () =>
+    sessionSandboxedOrUnknown({ cfg: params.cfg, sessionKey: params.sessionKey })
+      ? runForSandboxedReader(() => transcribeAllAudio(params))
+      : transcribeAllAudio(params);
+  return params.turnContext ? await runInTurnUseScope(params.turnContext, transcribe) : await transcribe();
 }
 
 async function transcribeAllAudio(params: TranscribeAudioAttachmentsParams): Promise<TranscribeResult> {
@@ -190,9 +204,17 @@ async function transcribeAllAudio(params: TranscribeAudioAttachmentsParams): Pro
   const chain = transcriptionChain(params.cfg, params.agentId ? { agentId: params.agentId } : {});
   if (chain.length === 0) {
     params.log?.warn?.(`audio: ${RECORDING_TRANSCRIBER_REFUSAL}`);
-    return { message: params.message, nonAudioAttachments, voiceTranscriptionFailed: true };
+    // Read in the recording's turn (`transcribeAudioAttachments` runs this in it), as the chain was.
+    const refusal = emptyChainPoolRefusal(params.cfg);
+    return {
+      message: params.message,
+      nonAudioAttachments,
+      voiceTranscriptionFailed: true,
+      ...(refusal ? { refusal } : {}),
+    };
   }
 
+  let refusal: string | undefined;
   for (const att of audioAttachments) {
     try {
       const mime = att.mimeType || "audio/webm";
@@ -290,6 +312,7 @@ async function transcribeAllAudio(params: TranscribeAudioAttachmentsParams): Pro
       }
     } catch (err) {
       params.log?.warn?.(`audio: transcription error: ${err instanceof Error ? err.message : String(err)}`);
+      refusal ??= failedTranscriptionPoolRefusal(err);
     }
   }
 
@@ -299,6 +322,7 @@ async function transcribeAllAudio(params: TranscribeAudioAttachmentsParams): Pro
       message: params.message,
       nonAudioAttachments,
       voiceTranscriptionFailed: true,
+      ...(refusal ? { refusal } : {}),
     };
   }
   const message = [transcripts.join("\n\n"), cleanedMessage].filter(Boolean).join("\n\n");

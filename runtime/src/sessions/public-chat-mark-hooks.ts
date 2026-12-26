@@ -73,7 +73,7 @@ export function markIfPublicChat(params: { sessionKey: unknown; agentId?: unknow
     typeof params.agentId === "string" && params.agentId.trim()
       ? params.agentId.trim()
       : resolveAgentIdFromSessionKey(sessionKey);
-  const status = readAgentJailStatus(agentId);
+  const status = readAgentJailStatus(agentId, { sessionKey });
   if (status === "unknown") {
     sweepAfterOutage = true;
   }

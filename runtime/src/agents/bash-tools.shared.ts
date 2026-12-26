@@ -5,6 +5,7 @@ import path from "node:path";
 import { sliceUtf16Safe } from "../utils.js";
 import { assertSandboxPath } from "./sandbox-paths.js";
 import type { SandboxBackendExecSpec } from "./sandbox/backend.js";
+import { sanitizeEnvVars, sanitizeSandboxContainerEnv } from "./sandbox/sanitize-env-vars.js";
 
 const CHUNK_LIMIT = 8 * 1024;
 
@@ -37,10 +38,12 @@ export function buildSandboxEnv(params: {
     PATH: params.defaultPath,
     HOME: params.containerWorkdir,
   };
-  for (const [key, value] of Object.entries(params.sandboxEnv ?? {})) {
+  const sanitizedSandboxEnv = params.sandboxEnv ? sanitizeSandboxContainerEnv(params.sandboxEnv).allowed : {};
+  for (const [key, value] of Object.entries(sanitizedSandboxEnv)) {
     env[key] = value;
   }
-  for (const [key, value] of Object.entries(params.paramsEnv ?? {})) {
+  const sanitizedParamsEnv = params.paramsEnv ? sanitizeEnvVars(params.paramsEnv).allowed : {};
+  for (const [key, value] of Object.entries(sanitizedParamsEnv)) {
     env[key] = value;
   }
   return env;

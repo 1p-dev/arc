@@ -3,6 +3,9 @@
  * projects the canonical `openai-codex:default` OAuth credential into `~/.codex/auth.json`,
  * preserving unknown top-level/token fields and keeping Codex's single-slot `:default` pin.
  *
+ * The file carries the access token alone. OpenAI replaces the refresh token on every refresh, so two holders of one
+ * sign each other out: Arc is the one that refreshes, and it writes the file again after each refresh.
+ *
  * Leaf-only: filesystem resolution and atomic 0o600 writes are injected by core via
  * `CliProjectionFileContext`.
  */
@@ -24,7 +27,6 @@ export const CODEX_CLI_PROJECTION_PROFILE_ID = "openai-codex:default";
 
 export type CodexCliOauthInput = {
   access: string;
-  refresh: string;
   expires?: number;
   accountId?: string;
   idToken?: string;
@@ -42,7 +44,7 @@ function extractStringField(cred: ResolvedOAuthCredential, ...keys: string[]): s
 }
 
 export function projectCodexCliFile(input: CodexCliOauthInput, ctx: CliProjectionFileContext): CliProvisionResult {
-  if (!input.access || !input.refresh) {
+  if (!input.access) {
     return { provisioned: false, reason: "missing_tokens" };
   }
   const realPath = ctx.resolveRealPath(CODEX_CLI_AUTH_RELATIVE_PATH);
@@ -55,7 +57,8 @@ export function projectCodexCliFile(input: CodexCliOauthInput, ctx: CliProjectio
     tokens: {
       ...existingTokens,
       access_token: input.access, // secret-scan-ok: runtime OAuth credential field
-      refresh_token: input.refresh, // secret-scan-ok: runtime OAuth credential field
+      // Empty, not absent: Codex's auth.json schema requires the field. Never Arc's own (above).
+      refresh_token: "", // secret-scan-ok: deliberately empty
       // Codex's auth.json schema requires tokens.id_token; fall back to the access token
       // (same issuer, carries chatgpt_account_id) when no separate OIDC id_token is stored.
       id_token: input.idToken || input.access, // secret-scan-ok: runtime OAuth credential field
@@ -95,15 +98,13 @@ export const codexCliProjection: ProviderCliProjection = {
     return (
       typeof record.access_token === "string" &&
       record.access_token.length > 0 &&
-      typeof record.refresh_token === "string" &&
-      record.refresh_token.length > 0
+      typeof record.refresh_token === "string"
     );
   },
   projectCredential: (ctx) =>
     projectCodexCliFile(
       {
         access: ctx.credential.access,
-        refresh: ctx.credential.refresh,
         expires: ctx.credential.expires,
         accountId: extractStringField(ctx.credential, "accountId", "account_id"),
         idToken: extractStringField(ctx.credential, "idToken", "id_token"), // secret-scan-ok: runtime OAuth field lookup

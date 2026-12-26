@@ -79,7 +79,7 @@ describe("describeAdapterFetchFailure", () => {
 
   it("names the adapter and the version Player One tried to fetch, and the reason", () => {
     expect(describeAdapterFetchFailure({ harness: "codex", command: pinned, text: ACPX_ECONNREFUSED })).toBe(
-      `Player One couldn't fetch its codex adapter (@agentclientprotocol/codex-acp@${CODEX_ACP_VERSION}): connect ECONNREFUSED 127.0.0.1:9`,
+      `Arc couldn't fetch its codex adapter (@agentclientprotocol/codex-acp@${CODEX_ACP_VERSION}): connect ECONNREFUSED 127.0.0.1:9`,
     );
   });
 

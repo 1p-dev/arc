@@ -1,10 +1,19 @@
 import { exec } from "node:child_process";
 import { resolveAgentWorkspaceDir, resolveDefaultAgentId } from "../../agents/agent-scope.js";
 import {
+  CONFIG_ACCOUNT_AGENT_WRITE_REFUSAL,
+  newlyNamedConfigAccountPaths,
+} from "../../agents/auth-profiles/config-account-guard.js";
+import {
   PLACEMENT_STOP_AGENT_WRITE_REFUSAL,
   changedOperatorOnlyPlacementStopPaths,
 } from "../../agents/auth-profiles/placement-stop-guard.js";
 import { listProfilesForProvider } from "../../agents/auth-profiles/profiles.js";
+import {
+  ROUTER_MOVE_NEEDS_OPERATOR,
+  changedRouterAddressPaths,
+} from "../../agents/auth-profiles/router-address-guard.js";
+import { holdRoutersForConfig } from "../../agents/auth-profiles/router-moved.js";
 import { getAuthStoreLoadError, loadAuthProfileStore } from "../../agents/auth-profiles/store.js";
 import { flushModelProviderCaches } from "../../agents/model-provider-cache.js";
 import { removeProviderFromModelsJson } from "../../agents/models-config.js";
@@ -94,7 +103,18 @@ async function writeConfigOrRespond(
   config: PlayerOneConfig,
   options: NonNullable<Parameters<typeof writeConfigFile>[1]>,
   respond: RespondFn,
+  change: { before: PlayerOneConfig; next: PlayerOneConfig },
 ): Promise<boolean> {
+  // A router that takes its address from the config asks the operator again before the new address is live.
+  if (changedRouterAddressPaths(change.before, change.next).length > 0) {
+    try {
+      await holdRoutersForConfig(change);
+    } catch (error) {
+      const why = error instanceof Error ? error.message : String(error);
+      respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, `The config was not written. ${why}`));
+      return false;
+    }
+  }
   try {
     await writeConfigFile(config, options);
     return true;
@@ -316,7 +336,8 @@ function requireNoMailTrustedRelayHooks(params: {
  * (`gateway/control-ui-agent-write-guard.ts`), and where phone notifications
  * go and what they may say (`push/config-write-guard.ts`), and how full a paid
  * account may get before it takes no new session
- * (`agents/auth-profiles/placement-stop-guard.ts`). An agent's write
+ * (`agents/auth-profiles/placement-stop-guard.ts`), and the account a
+ * model setting names (`agents/auth-profiles/config-account-guard.ts`). An agent's write
  * that changes any of them is refused; the operator's is not.
  */
 function requireAgentLeavesOperatorOnlyConfig(params: {
@@ -335,13 +356,15 @@ function requireAgentLeavesOperatorOnlyConfig(params: {
   const push = changedOperatorOnlyPushPaths(params.currentSource, params.next);
   const outsideRelay = changedOperatorOnlyOutsideRelayPaths(params.currentSource, params.next);
   const placementStop = changedOperatorOnlyPlacementStopPaths(params.currentSource, params.next);
+  const namedAccount = newlyNamedConfigAccountPaths(params.currentSource, params.next);
   if (
     signed.length === 0 &&
     arc.length === 0 &&
     controlUi.length === 0 &&
     push.length === 0 &&
     outsideRelay.length === 0 &&
-    placementStop.length === 0
+    placementStop.length === 0 &&
+    namedAccount.length === 0
   ) {
     return true;
   }
@@ -356,13 +379,15 @@ function requireAgentLeavesOperatorOnlyConfig(params: {
             ? PUSH_AGENT_WRITE_REFUSAL
             : outsideRelay.length > 0
               ? OUTSIDE_RELAY_AGENT_WRITE_REFUSAL
-              : PLACEMENT_STOP_AGENT_WRITE_REFUSAL;
+              : placementStop.length > 0
+                ? PLACEMENT_STOP_AGENT_WRITE_REFUSAL
+                : CONFIG_ACCOUNT_AGENT_WRITE_REFUSAL;
   params.respond(
     false,
     undefined,
     errorShape(
       ErrorCodes.INVALID_REQUEST,
-      `${params.methodName} refused: ${refusal} (${[...signed, ...arc, ...controlUi, ...push, ...outsideRelay, ...placementStop].join(", ")}).`,
+      `${params.methodName} refused: ${refusal} (${[...signed, ...arc, ...controlUi, ...push, ...outsideRelay, ...placementStop, ...namedAccount].join(", ")}).`,
     ),
   );
   return false;
@@ -389,6 +414,32 @@ function requireOperatorMovesCronStore(params: {
     errorShape(
       ErrorCodes.INVALID_REQUEST,
       `${params.methodName} refused: ${CRON_STORE_MOVE_REFUSAL} (${CRON_STORE_PATH}).`,
+    ),
+  );
+  return false;
+}
+
+/** Where a connected router's calls go is the operator's (`agents/auth-profiles/router-address-guard.ts`). */
+function requireOperatorMovesRouter(params: {
+  client: GatewayClient | null | undefined;
+  methodName: string;
+  currentSource: PlayerOneConfig;
+  next: PlayerOneConfig;
+  respond: RespondFn;
+}): boolean {
+  if (isOperatorCaller(params.client)) {
+    return true;
+  }
+  const changed = changedRouterAddressPaths(params.currentSource, params.next);
+  if (changed.length === 0) {
+    return true;
+  }
+  params.respond(
+    false,
+    undefined,
+    errorShape(
+      ErrorCodes.INVALID_REQUEST,
+      `${params.methodName} refused: ${ROUTER_MOVE_NEEDS_OPERATOR} (${changed.join(", ")}).`,
     ),
   );
   return false;
@@ -650,7 +701,7 @@ export const configHandlers: GatewayRequestHandlers = {
     if (!requireSkillsAcknowledgement(params, "config.set", respond)) {
       return;
     }
-    const { snapshot, writeOptions } = await readConfigFileSnapshotForWrite();
+    const { snapshot, writeOptions } = await readConfigFileSnapshotForWrite({ writerLabel: "gateway/config.set" });
     if (!requireConfigBaseHash(params, snapshot, respond)) {
       return;
     }
@@ -700,6 +751,13 @@ export const configHandlers: GatewayRequestHandlers = {
         currentSource: snapshot.config,
         next: parsed.config,
         respond,
+      }) ||
+      !requireOperatorMovesRouter({
+        client,
+        methodName: "config.set",
+        currentSource: snapshot.config,
+        next: parsed.config,
+        respond,
       })
     ) {
       return;
@@ -710,7 +768,12 @@ export const configHandlers: GatewayRequestHandlers = {
     if (!requireNoNewModelAliasClash(snapshot, parsed.forWrite, respond)) {
       return;
     }
-    if (!(await writeConfigOrRespond(parsed.forWrite, writeOptions, respond))) {
+    if (
+      !(await writeConfigOrRespond(parsed.forWrite, writeOptions, respond, {
+        before: snapshot.config,
+        next: parsed.config,
+      }))
+    ) {
       return;
     }
     await pruneRemovedConfigProvidersFromModelsJson(snapshot.config, parsed.config);
@@ -731,7 +794,7 @@ export const configHandlers: GatewayRequestHandlers = {
     if (!requireSkillsAcknowledgement(params, "config.patch", respond)) {
       return;
     }
-    const { snapshot, writeOptions } = await readConfigFileSnapshotForWrite();
+    const { snapshot, writeOptions } = await readConfigFileSnapshotForWrite({ writerLabel: "gateway/config.patch" });
     if (!requireConfigBaseHash(params, snapshot, respond)) {
       return;
     }
@@ -832,6 +895,13 @@ export const configHandlers: GatewayRequestHandlers = {
         currentSource: snapshot.config,
         next: validated.config,
         respond,
+      }) ||
+      !requireOperatorMovesRouter({
+        client,
+        methodName: "config.patch",
+        currentSource: snapshot.config,
+        next: validated.config,
+        respond,
       })
     ) {
       return;
@@ -885,7 +955,12 @@ export const configHandlers: GatewayRequestHandlers = {
       context?.logGateway?.info(
         `config.patch write ${formatControlPlaneActor(actor)} changedPaths=${summarizeChangedPaths(changedPaths)} hot=true (no restart)`,
       );
-      if (!(await writeConfigOrRespond(forWrite, writeOptions, respond))) {
+      if (
+        !(await writeConfigOrRespond(forWrite, writeOptions, respond, {
+          before: snapshot.config,
+          next: validated.config,
+        }))
+      ) {
         return;
       }
       await pruneRemovedConfigProvidersFromModelsJson(snapshot.config, validated.config);
@@ -919,7 +994,12 @@ export const configHandlers: GatewayRequestHandlers = {
     context?.logGateway?.info(
       `config.patch write ${formatControlPlaneActor(actor)} changedPaths=${summarizeChangedPaths(changedPaths)} restartReason=config.patch`,
     );
-    if (!(await writeConfigOrRespond(forWrite, writeOptions, respond))) {
+    if (
+      !(await writeConfigOrRespond(forWrite, writeOptions, respond, {
+        before: snapshot.config,
+        next: validated.config,
+      }))
+    ) {
       return;
     }
     await pruneRemovedConfigProvidersFromModelsJson(snapshot.config, validated.config);
@@ -979,7 +1059,7 @@ export const configHandlers: GatewayRequestHandlers = {
     if (!requireSkillsAcknowledgement(params, "config.apply", respond)) {
       return;
     }
-    const { snapshot, writeOptions } = await readConfigFileSnapshotForWrite();
+    const { snapshot, writeOptions } = await readConfigFileSnapshotForWrite({ writerLabel: "gateway/config.apply" });
     if (!requireConfigBaseHash(params, snapshot, respond)) {
       return;
     }
@@ -1029,6 +1109,13 @@ export const configHandlers: GatewayRequestHandlers = {
         currentSource: snapshot.config,
         next: parsed.config,
         respond,
+      }) ||
+      !requireOperatorMovesRouter({
+        client,
+        methodName: "config.apply",
+        currentSource: snapshot.config,
+        next: parsed.config,
+        respond,
       })
     ) {
       return;
@@ -1044,7 +1131,12 @@ export const configHandlers: GatewayRequestHandlers = {
     context?.logGateway?.info(
       `config.apply write ${formatControlPlaneActor(actor)} changedPaths=${summarizeChangedPaths(changedPaths)} restartReason=config.apply`,
     );
-    if (!(await writeConfigOrRespond(parsed.forWrite, writeOptions, respond))) {
+    if (
+      !(await writeConfigOrRespond(parsed.forWrite, writeOptions, respond, {
+        before: snapshot.config,
+        next: parsed.config,
+      }))
+    ) {
       return;
     }
     await pruneRemovedConfigProvidersFromModelsJson(snapshot.config, parsed.config);

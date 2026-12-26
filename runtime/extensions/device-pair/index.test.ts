@@ -123,6 +123,7 @@ function createCommandContext(params?: Partial<PluginCommandContext>): PluginCom
   return {
     channel: "webchat",
     isAuthorizedSender: true,
+    gatewayClientScopes: ["operator.pairing"],
     commandBody: "/pair qr",
     args: "qr",
     config: {},
@@ -531,5 +532,49 @@ describe("device-pair /pair approve", () => {
     expect(result).toEqual({
       text: "⚠️ This command requires operator.pairing for internal gateway callers.",
     });
+  });
+
+  it("requires operator.pairing for all non-status webchat /pair actions", async () => {
+    vi.mocked(listDevicePairing).mockResolvedValue({ pending: [], paired: [] });
+    const command = registerPairCommand();
+
+    for (const [args, commandBody] of [
+      ["", "/pair"],
+      ["qr", "/pair qr"],
+      ["cleanup", "/pair cleanup"],
+      ["notify on", "/pair notify on"],
+    ] as const) {
+      const blocked = await command.handler(
+        createCommandContext({
+          channel: "webchat",
+          args,
+          commandBody,
+          gatewayClientScopes: ["operator.write"],
+        }),
+      );
+      expect(blocked).toEqual({
+        text: "⚠️ This command requires operator.pairing for internal gateway callers.",
+      });
+    }
+
+    const status = await command.handler(
+      createCommandContext({
+        channel: "webchat",
+        args: "status",
+        commandBody: "/pair status",
+        gatewayClientScopes: ["operator.write"],
+      }),
+    );
+    expect(requireText(status)).toContain("No pending device pairing requests.");
+
+    const cleanupAllowed = await command.handler(
+      createCommandContext({
+        channel: "webchat",
+        args: "cleanup",
+        commandBody: "/pair cleanup",
+        gatewayClientScopes: ["operator.pairing"],
+      }),
+    );
+    expect(cleanupAllowed).toEqual({ text: "Invalidated 2 unused setup codes." });
   });
 });

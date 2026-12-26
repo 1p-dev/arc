@@ -201,6 +201,9 @@ function migrate(db: DatabaseSync): void {
     CREATE INDEX IF NOT EXISTS idx_calls_provider ON calls(provider_call_id);
     CREATE INDEX IF NOT EXISTS idx_calls_token ON calls(call_token);
     CREATE INDEX IF NOT EXISTS idx_calls_open ON calls(ended_at);
+    CREATE INDEX IF NOT EXISTS idx_calls_chat_nocase ON calls(session_key COLLATE NOCASE);
+    CREATE INDEX IF NOT EXISTS idx_calls_provider_nocase ON calls(provider_call_id COLLATE NOCASE);
+    CREATE INDEX IF NOT EXISTS idx_calls_token_nocase ON calls(call_token COLLATE NOCASE);
     CREATE TABLE IF NOT EXISTS phone_lines_settings (
       key        TEXT PRIMARY KEY,
       value_json TEXT NOT NULL
@@ -434,6 +437,18 @@ export function listPhoneLines(filter?: { agentId?: string }): PhoneLineRecord[]
     log.warn(`phone lines read failed: ${err instanceof Error ? err.message : String(err)}`);
     return [];
   }
+}
+
+/**
+ * The project each of one agent's lines files its calls' chats in, undefined for a line with none. Throws when the
+ * store can't be read, for a caller that must not take that for "no lines".
+ */
+export function listPhoneLineProjectsStrict(agentId: string): Array<string | undefined> {
+  const rows = stmt(
+    requireStore(),
+    `SELECT project_id FROM phone_lines WHERE lower(trim(agent_id)) = ? ORDER BY created_at ASC`,
+  ).all(agentId.trim().toLowerCase()) as Array<{ project_id: string | null }>;
+  return rows.map((row) => row.project_id?.trim() || undefined);
 }
 
 export function getPhoneLine(lineId: string): PhoneLineRecord | undefined {
@@ -884,6 +899,39 @@ export function endCallRecord(
   } catch (err) {
     log.warn(`call end record failed: ${err instanceof Error ? err.message : String(err)}`);
     return false;
+  }
+}
+
+const VOICE_CHAT_MARKER = ":voice:";
+
+/**
+ * Which of these chats a call record names: the chat the call is in, or the voice chat named after the call, where a
+ * call waits before it moves to another chat (`updateCallSessionKey` then overwrites the row's own). Chat keys are
+ * lower-cased in the catalogue and call ids are not, so case is ignored. Undefined when the store cannot be read, which
+ * is not the same as no calls. One indexed lookup per chat.
+ */
+export function chatsWithCalls(sessionKeys: readonly string[]): ReadonlySet<string> | undefined {
+  const s = open();
+  if (!s) {
+    return undefined;
+  }
+  try {
+    const find = stmt(
+      s,
+      `SELECT 1 FROM calls
+        WHERE session_key = ? COLLATE NOCASE OR provider_call_id = ? COLLATE NOCASE OR call_token = ? COLLATE NOCASE
+        LIMIT 1`,
+    );
+    return new Set(
+      sessionKeys.filter((key) => {
+        const at = key.indexOf(VOICE_CHAT_MARKER);
+        const callId = (at < 0 ? "" : key.slice(at + VOICE_CHAT_MARKER.length)) || null;
+        return find.get(key, callId, callId) !== undefined;
+      }),
+    );
+  } catch (err) {
+    log.warn(`calls lookup by chat failed: ${err instanceof Error ? err.message : String(err)}`);
+    return undefined;
   }
 }
 

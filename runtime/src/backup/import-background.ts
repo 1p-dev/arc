@@ -31,6 +31,7 @@ import { readFileSync } from "node:fs";
 import { A2A_CONNECTIONS_PATHS } from "../a2a/contract.js";
 import { resolveA2aExpectedOrigin } from "../a2a/http/request-url.js";
 import { getTaggedLogger } from "../logging/tagged-log.js";
+import { listProjects } from "../projects/store.js";
 import type { TurnOrigin } from "../sessions/message-origin.js";
 import { chatKindOf } from "../sessions/session-key-utils.js";
 import { resolveGlobalMap } from "../shared/global-singleton.js";
@@ -59,7 +60,7 @@ import {
   type RestoreAccessStore,
 } from "./full-contracts.js";
 import { StagedArchive, isAgeFile, safeStagingPath } from "./import-archive.js";
-import { planImport, wholeRestoreOverwrites } from "./import-plan.js";
+import { planAppliesInstance, planImport, wholeRestoreOverwrites } from "./import-plan.js";
 import { applyImport, previewImport, type ApplyImportResult } from "./import-run.js";
 import {
   countStagedParts,
@@ -461,20 +462,6 @@ export function resolveV7Resolution(resolution: ImportResolutionV7, diff: readon
   return expanded;
 }
 
-/**
- * True when an apply would stage the `instance` part: the plan applies it. A
- * manifest too old for a plan applies every entity it holds, so there the
- * archive holding the part is enough. Never read from the selection alone.
- */
-export function planAppliesInstance(plan: ImportPlan | null, diff: readonly EntityDiff[]): boolean {
-  if (!plan) {
-    return diff.some((entity) => `${entity.type}:${entity.id}` === INSTANCE_ENTITY_KEY);
-  }
-  return plan.entities.some(
-    (entity) => entity.sourceKey === INSTANCE_ENTITY_KEY && entity.operation !== "skip" && entity.operation !== "keep",
-  );
-}
-
 /** Digest of the server-held plan: what apply must present, so a drifted target is refused. */
 export function planDigestOf(plan: ImportPlan | null, resolution: ImportResolution): string {
   return createHash("sha256").update(JSON.stringify({ plan, resolution })).digest("hex");
@@ -569,7 +556,9 @@ export function planImportV7WithOperations(
     createdProjects: (plan?.projects ?? [])
       .filter((project) => project.create)
       .map((project) => project.sourceProjectId),
+    ...(plan?.accountPools ? { accountPools: plan.accountPools } : {}),
     ...(plan?.excludedChatKinds ? { excludedChatKinds: plan.excludedChatKinds } : {}),
+    ...(plan ? {} : { wholeBackup: true as const }),
   };
   const operations = (plan?.entities ?? []).map((entity) => ({
     sourceKey: entity.sourceKey,
@@ -710,6 +699,22 @@ const SHARING_IDENTITY_STORES: ReadonlySet<string> = new Set([
   censusKey({ kind: "path", root: "state", path: "sharing/link-secret" }),
 ]);
 
+/** The projects whose allowed account pools can't be read and must be chosen, by name. */
+function projectsWithoutReadablePools(): string[] {
+  try {
+    return listProjects()
+      .filter((project) => project.allowedPoolsUnreadable)
+      .map((project) => project.name);
+  } catch (error) {
+    // The restore is committed by now: a line missing from its checklist must not stop it.
+    log.warn(
+      { evt: "restore-checklist-projects-unread", error: String(error) },
+      "projects not read for the restore checklist",
+    );
+    return [];
+  }
+}
+
 /** What the Finish setting up checklist starts with after a full restore. */
 export function buildFinishChecklist(params: {
   importId: string;
@@ -723,15 +728,27 @@ export function buildFinishChecklist(params: {
   a2aLeftBehind?: boolean;
   /** Hosted apps' public addresses, which stay with the source. */
   hostedAppAddresses?: readonly string[];
+  /** Projects whose allowed account pools can't be read, by name. */
+  projectsWithoutPools?: readonly string[];
 }): FinishChecklistItem[] {
   const items: FinishChecklistItem[] = [];
   if (params.held.length > 0) {
     items.push({
       kind: "goLive",
-      label: "Stop the old instance, then press Go live",
+      label: "Make sure the old Arc is stopped, then press Go live",
       link: `/admin/backups/restore?import=${params.importId}`,
       done: false,
       detail: `${params.held.length} item(s) are paused until Go live.`,
+    });
+  }
+  for (const name of params.projectsWithoutPools ?? []) {
+    items.push({
+      kind: "chooseAccountPools",
+      label: `Choose the account pools of ${name}`,
+      link: null,
+      done: false,
+      detail:
+        "The backup doesn't say which account pools this project allows, because they couldn't be read when it was made. Until you choose, its chats use your connected accounts only where you picked a pool for the chat yourself. Open the project's Advanced tab, then Account pools.",
     });
   }
   for (const item of params.omitted.vaultItems) {
@@ -918,7 +935,11 @@ export async function startApply(
   const total = plan
     ? plan.entities.filter((entity) => entity.operation !== "skip" && entity.operation !== "keep").length
     : diff.length;
-  patchRestoreState(importId, { phase: "applying", progress: { entitiesDone: 0, entitiesTotal: total } });
+  patchRestoreState(importId, {
+    phase: "applying",
+    progress: { entitiesDone: 0, entitiesTotal: total },
+    ...(fullRestore ? { fullRestoreBegan: true as const } : {}),
+  });
   const hold = fullRestore ? new RestoreHoldCollector() : undefined;
   // Set once the transaction committed and the instance part is staged: from
   // then on what the appliers held is live, whatever happens to the restart.
@@ -938,6 +959,7 @@ export async function startApply(
         revokedApiKeys: staged.revokedApiKeys, // secret-scan-ok: key names, not credentials
         a2aLeftBehind: staged.a2aLeftBehind,
         hostedAppAddresses: staged.hostedAppAddresses,
+        projectsWithoutPools: projectsWithoutReadablePools(),
       }),
     });
   };
@@ -952,6 +974,12 @@ export async function startApply(
         {
           hold,
           recordHold,
+          recordExistingProjects: (existingProjects) => {
+            patchRestoreState(importId, { existingProjects });
+          },
+          recordItemsSaved: () => {
+            patchRestoreState(importId, { itemsSaved: true });
+          },
           ...(request.actor ? { actor: request.actor } : {}),
           ...(request.approvingTurn ? { approvingTurn: request.approvingTurn } : {}),
           onArchiveOpened: () => {
@@ -1018,7 +1046,8 @@ export async function startApply(
  * A full restore whose instance part was staged but could not be scheduled
  * (applyImport has marked it needs_attention and removed the marker): what the
  * appliers held is live and still waits for Go live, and so do the plugins and
- * hooks kept aside; the rest of the hold named stores that never arrive.
+ * hooks kept aside; the rest of the hold named stores that never arrive. The
+ * projects are restored too, so the lines on their account pools stay.
  * Best-effort: the import already says what went wrong.
  */
 function keepLiveHoldOnly(
@@ -1032,7 +1061,9 @@ function keepLiveHoldOnly(
     patchRestoreState(importId, (state) => ({
       ...state,
       hold: items.length > 0 ? { importId, createdAt: now().toISOString(), items, releasedAt: null } : null,
-      checklist: items.length > 0 ? state.checklist.filter((item) => item.kind === "goLive") : [],
+      checklist: state.checklist.filter(
+        (item) => item.kind === "chooseAccountPools" || (item.kind === "goLive" && items.length > 0),
+      ),
     }));
   } catch (error) {
     log.warn({ evt: "restore-hold-settle-failed", importId, error: String(error) }, "could not settle the hold");

@@ -19,7 +19,6 @@ import {
   resolveProviderDeviceSignInWithPlugin,
   resolveProviderWebOAuthWithPlugin,
 } from "../../plugins/provider-runtime.js";
-
 /**
  * Regression proof (provider untangle step 1, review finding carried forward from step 3):
  * even on installs with `plugins.enabled: false` or with every moved provider plugin
@@ -28,6 +27,22 @@ import {
  * every sign-in route (web OAuth start/callback, device sign-in start/status, account
  * identity, OAuth refresh, and Chutes login) works identically to core.
  */
+import { GATEWAY_CLIENT_IDS } from "../protocol/client-info.js";
+import type { GatewayClient } from "./types.js";
+
+const OPERATOR_CLIENT = {
+  connect: {
+    role: "operator",
+    scopes: ["operator.admin", "operator.write", "operator.read"],
+    client: {
+      id: GATEWAY_CLIENT_IDS.CONTROL_UI,
+      displayName: "Player One",
+      version: "1",
+      platform: "test",
+      mode: "ui",
+    },
+  },
+} as unknown as GatewayClient;
 
 type StoreVaultOAuthParams = { profileId: string; credential: OAuthCredential }; // secret-scan-ok: type definition
 
@@ -343,7 +358,7 @@ describe.each([
         params: { sessionId: anthPayload.sessionId, callbackUrl: `code-anth#${anthState}` },
         respond: anthCb,
         context: { broadcast, logGateway: log },
-        client: null,
+        client: OPERATOR_CLIENT,
       } as never);
       expect(anthCb).toHaveBeenCalledWith(true, expect.objectContaining({ outcome: "connected" }));
 
@@ -388,7 +403,7 @@ describe.each([
       },
       respond: codexCb,
       context: { broadcast, logGateway: log },
-      client: null,
+      client: OPERATOR_CLIENT,
     } as never);
     expect(codexCb).toHaveBeenCalledWith(true, expect.objectContaining({ outcome: "connected" }));
 
@@ -405,7 +420,7 @@ describe.each([
       params: { sessionId: xaiPayload.sessionId, callbackUrl: "code-xai" },
       respond: xaiCb,
       context: { broadcast, logGateway: log },
-      client: null,
+      client: OPERATOR_CLIENT,
     } as never);
     expect(xaiCb).toHaveBeenCalledWith(true, expect.objectContaining({ outcome: "connected" }));
 

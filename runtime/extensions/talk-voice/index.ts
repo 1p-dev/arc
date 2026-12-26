@@ -143,6 +143,11 @@ export default definePluginEntry({
         }
 
         if (action === "set") {
+          if (ctx.channel === "webchat" && !ctx.gatewayClientScopes?.includes("operator.admin")) {
+            return {
+              text: `⚠️ ${commandLabel} set requires operator.admin for internal gateway callers.`,
+            };
+          }
           const query = tokens.slice(1).join(" ").trim();
           if (!query) {
             return { text: `Usage: ${commandLabel} set <voiceId|name>` };

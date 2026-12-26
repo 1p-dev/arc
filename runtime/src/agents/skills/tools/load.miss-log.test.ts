@@ -68,8 +68,11 @@ afterEach(() => {
   resetSearchIndexForTest();
   clearWorkspaceSkillScanCache();
   for (const [key, value] of Object.entries(saved)) {
-    if (value === undefined) delete process.env[key];
-    else process.env[key] = value;
+    if (value === undefined) {
+      delete process.env[key];
+    } else {
+      process.env[key] = value;
+    }
   }
   rmSync(home, { recursive: true, force: true });
 });

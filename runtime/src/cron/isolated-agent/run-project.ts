@@ -95,6 +95,20 @@ export function isHookIngressSessionKeyForAgent(sessionKey: string, agentId: str
   return !isSubagentSessionKey(normalizedKey) && !isAcpSessionKey(normalizedKey) && parsedKey.rest.startsWith("hook:");
 }
 
+/** The rule of `resolveHookSessionProjectId`, given the ids of the target agent's Projects. */
+export function pickHookSessionProjectId(
+  agentProjectIds: readonly string[],
+  explicitProjectId?: string,
+): string | undefined {
+  const explicit = typeof explicitProjectId === "string" ? explicitProjectId.trim() : "";
+  const picked = explicit
+    ? agentProjectIds.find((id) => id === explicit)
+    : agentProjectIds.length === 1
+      ? agentProjectIds[0]
+      : undefined;
+  return picked === DEFAULT_PROJECT_ID ? undefined : picked;
+}
+
 /**
  * Resolve the Project a hook-created session should be filed in.
  *
@@ -116,24 +130,12 @@ export function resolveHookSessionProjectId(params: {
   if (!agentId) {
     return undefined;
   }
-  let agentProjects: ReturnType<typeof listProjectsForEntity>;
   try {
-    agentProjects = listProjectsForEntity("agent", agentId);
+    const agentProjectIds = listProjectsForEntity("agent", agentId).map((project) => project.id);
+    return pickHookSessionProjectId(agentProjectIds, params.explicitProjectId);
   } catch {
     return undefined;
   }
-  const explicit = typeof params.explicitProjectId === "string" ? params.explicitProjectId.trim() : "";
-  if (explicit) {
-    const matched = agentProjects.find((project) => project.id === explicit);
-    if (!matched || matched.id === DEFAULT_PROJECT_ID) {
-      return undefined;
-    }
-    return matched.id;
-  }
-  if (agentProjects.length === 1 && agentProjects[0].id !== DEFAULT_PROJECT_ID) {
-    return agentProjects[0].id;
-  }
-  return undefined;
 }
 
 /**

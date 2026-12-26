@@ -40,6 +40,7 @@ describe("resolveCurrentDirectiveLevels", () => {
     const result = await resolveCurrentDirectiveLevels({
       sessionEntry: {
         fastMode: true,
+        fastModeCostShown: true,
       },
       agentEntry: {
         fastModeDefault: false,

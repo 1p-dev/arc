@@ -172,6 +172,21 @@ export function readVaultItemProjectId(itemId: string): string | undefined {
   return getRuntime().store.itemProjectId(itemId);
 }
 
+export async function forgetFlowVaultPrincipals(input: {
+  workspaceId: string;
+  flowName?: string;
+}): Promise<{ grantsRemoved: number; bindingsRevoked: number; requestsCancelled: number }> {
+  if (state.runtime?.service) {
+    return await state.runtime.service.forgetFlowPrincipals(input);
+  }
+  const result = getRuntime().store.forgetFlowPrincipals(input);
+  return {
+    grantsRemoved: result.grantsRemoved,
+    bindingsRevoked: result.bindingsRevoked,
+    requestsCancelled: result.requestsCancelled,
+  };
+}
+
 export async function getVaultService(): Promise<VaultService> {
   const state = getRuntime();
   if (state.service) {

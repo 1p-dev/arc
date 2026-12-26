@@ -11,6 +11,7 @@ import { createSubsystemLogger } from "../logging/subsystem.js";
 import { readProjectAvatarImage } from "../projects/avatars.js";
 import { writeAudit } from "./audit.js";
 import { resolveSelection, type ResolvedEntity } from "./deps.js";
+import { exportProjectGraphFor } from "./export-project-graph.js";
 import {
   EXPORT_SKIPPED_LISTED,
   INSTANCE_ENTITY_TYPE,
@@ -62,7 +63,6 @@ import {
   type ExportRecord,
 } from "./registry.js";
 import {
-  captureExportProjectGraph,
   type ExportProjectGraph,
   filterGraphToExportedEntities,
   filterGraphToProjects,
@@ -292,7 +292,7 @@ export async function resolveExportEntities(options: {
 }): Promise<ExportEntityPlan> {
   validateExportScope(options.scope, options.selection);
   validateSelectionExclusions(options.selection, options.exclude);
-  const projectGraph = captureExportProjectGraph(options.scope);
+  const projectGraph = await exportProjectGraphFor(options.scope, options.selection);
   const eligibleIds = scopeEligibleIds(options.scope, options.selection, projectGraph);
 
   // Resolve the operator's requested entities before adding container-owned

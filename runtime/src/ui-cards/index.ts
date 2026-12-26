@@ -1,6 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
 import { resolveSessionAgentId } from "../agents/agent-scope.js";
 import { deliverPassiveSystemEntry } from "../agents/session-input/passive-entry.js";
+import { findRecordedSessionInputOutcome } from "../agents/session-input/store.js";
 import { createUiTools, type UiToolContext, type UiTool } from "../agents/tools/ui-show.js";
 import { operatorScopesSatisfy, WRITE_SCOPE } from "../gateway/method-scopes.js";
 import { isOperatorChatConnection } from "../gateway/operator-chat-connection.js";
@@ -12,11 +13,12 @@ import { setCardOwnerLookup } from "../panels/card-owner.js";
 import { getPanelsService } from "../panels/service.js";
 import { fitPanelTitle } from "../panels/state.js";
 import { getPlayerOneDb } from "../player-one-db/database.js";
-import { readTranscriptFileSync } from "../sessions/transcript-file.js";
 import {
   type AcceptUiResponseInput,
   type AcceptUiResponseResult,
   createUiResponseAcceptor,
+  normalizeUiResponse,
+  type UiResponseAcceptance,
   type UiResponseAcceptor,
   type UiResponseRefusal,
 } from "./accept.js";
@@ -27,11 +29,14 @@ import { CARD_DELIVERY_RETENTION_MS, type CardChannels, createCardChannels } fro
 import { createUiCardDeliveriesStore } from "./channels/deliveries.js";
 import { emitUiCardsChanged, uiCardsChangeOf } from "./events.js";
 import { setAcceptedPressKeyLookup } from "./press-keys.js";
-import { rebuildSessionCards, type TranscriptEntry } from "./rebuild.js";
+import { createQueuedPresses, type QueuedPresses } from "./queued-presses.js";
+import { rebuildSessionCards } from "./rebuild.js";
 import { createUiCardsHandlers } from "./rpc.js";
 import { createUiCardsSaveHandlers } from "./save-rpc.js";
 import { createUiInstancesStore, type UiInstancesStore } from "./store.js";
+import { readCurrentTranscriptEntries } from "./transcript-entries.js";
 import type { CardRecord } from "./types.js";
+import { describeUndeliveredPress } from "./undelivered-press.js";
 import { type CardVault, type CardVaultDeps, createCardVault } from "./vault-promote.js";
 import type { CardVaultTicketGrant } from "./vault-tickets.js";
 import { ensureUiCardsTranscriptWatch } from "./watch.js";
@@ -46,6 +51,7 @@ export type {
   UiResponseRefusalReason,
 } from "./accept.js";
 export { neutraliseUiResponseMarkersForModel } from "./model-context.js";
+export { readTranscriptEntries } from "./transcript-entries.js";
 export type { CardRecord, CardSpec, CardState, UiResponse } from "./types.js";
 
 /**
@@ -87,6 +93,8 @@ export type UiCardsRuntime = {
   /** What the doors call: the acceptor with the vault field's promotion inside the lock (`vault-promote.ts`). */
   acceptPress: (input: AcceptUiResponseInput) => Promise<AcceptUiResponseResult>;
   vault: CardVault | null;
+  /** The answers that wait in their chat's queue, and the lock each gives back when its row goes (`queued-presses.ts`). */
+  queuedPresses: QueuedPresses;
   /** Cards on channels (slice 6): the projection, the press path and the settle (`channels/channels.ts`). */
   channels: CardChannels;
   /** The capture tickets `ui.cards.get` adds to an open card for its owner only. */
@@ -96,12 +104,14 @@ export type UiCardsRuntime = {
   ) => CardVaultTicketGrant[] | undefined;
   /** A card whose chat takes no secret (`secret-chats.ts`), for `ui.cards.get` to say so to the view. */
   secretsRefused: (card: CardRecord) => boolean;
+  /** A card whose answer waits in the chat's queue, for `ui.cards.get` to say so to the view. */
+  answerWaits: (card: CardRecord) => boolean;
   /** The workspace a card's list of files is in, for `ui.cards.get` to name, so the chat can open a file beside it. */
   filesWorkspace: (card: CardRecord) => Promise<string | null>;
   /** What the person types into an open card, saved as they type and read by the agent (`card-edits.ts`). */
   edits: CardEditsService;
   tools: { uiShow: (ctx: UiToolContext) => UiTool; uiUpdate: (ctx: UiToolContext) => UiTool };
-  rebuild: (sessionKey: string) => CardRecord[] | null;
+  rebuild: (sessionKey: string) => Promise<CardRecord[] | null>;
   /** Unsubscribe the watcher and forget the install. Tests only. */
   dispose: () => void;
 };
@@ -126,32 +136,6 @@ export function locateSessionTranscript(sessionKey: string): string | null {
   }
 }
 
-/** Every entry of a transcript file, in file order; a line that is not an entry is skipped. */
-export function readTranscriptEntries(transcriptPath: string): TranscriptEntry[] | null {
-  let text: string;
-  try {
-    text = readTranscriptFileSync(transcriptPath);
-  } catch {
-    return null;
-  }
-  const entries: TranscriptEntry[] = [];
-  for (const line of text.split(/\r?\n/)) {
-    const trimmed = line.trim();
-    if (!trimmed) {
-      continue;
-    }
-    try {
-      const parsed = JSON.parse(trimmed) as unknown;
-      if (parsed && typeof parsed === "object" && typeof (parsed as { id?: unknown }).id === "string") {
-        entries.push(parsed as TranscriptEntry);
-      }
-    } catch {
-      // A half-written tail line is not an entry.
-    }
-  }
-  return entries;
-}
-
 export function installUiCards(params: UiCardsInstall): UiCardsRuntime {
   current?.dispose();
   const now = params.now ?? (() => Date.now());
@@ -159,8 +143,14 @@ export function installUiCards(params: UiCardsInstall): UiCardsRuntime {
   const vault = params.vault ? createCardVault(params.vault) : null;
   // The store's moves drop a card's capture tickets and staged secrets when it is dismissed, answered or reopened,
   // and every move is published for `ui.cards.changed`.
-  const baseStore = createUiInstancesStore({ db, now, onChange: (card) => emitUiCardsChanged(uiCardsChangeOf(card)) });
+  const baseStore = createUiInstancesStore({
+    db,
+    now,
+    onChange: (card) => emitUiCardsChanged(uiCardsChangeOf(card)),
+    isQueued: (sessionKey, pressKey) => findRecordedSessionInputOutcome(db, sessionKey, pressKey) === "queued",
+  });
   const store = vault ? vault.observe(baseStore) : baseStore;
+  const queuedPresses = createQueuedPresses(store);
   const deps: CardBuildDeps = {
     validate: params.validate,
     ...(params.validateDataModel ? { validateDataModel: params.validateDataModel } : {}),
@@ -169,9 +159,8 @@ export function installUiCards(params: UiCardsInstall): UiCardsRuntime {
     ...(params.schemas ? { schemas: params.schemas } : {}),
     ...(params.resolveProjectId ? { resolveProjectId: params.resolveProjectId } : {}),
   };
-  const rebuild = (sessionKey: string): CardRecord[] | null => {
-    const path = locateSessionTranscript(sessionKey);
-    const entries = path ? readTranscriptEntries(path) : null;
+  const rebuild = async (sessionKey: string): Promise<CardRecord[] | null> => {
+    const entries = await readCurrentTranscriptEntries(() => locateSessionTranscript(sessionKey));
     if (!entries) {
       return null;
     }
@@ -220,10 +209,20 @@ export function installUiCards(params: UiCardsInstall): UiCardsRuntime {
       const result = await acceptAtDoor(input);
       if (result.ok) {
         channels.noteAccepted(result);
+        const pressKey = result.final && input.queue ? store.lockInfo(result.uiId)?.pressKey : null;
+        if (pressKey) {
+          const press = { uiId: result.uiId, pressKey };
+          if (input.queue === "entering") {
+            queuedPresses.entering(press);
+          } else {
+            queuedPresses.queued(press);
+          }
+        }
       }
       return result;
     },
     vault,
+    queuedPresses,
     channels,
     vaultTicketsFor: (card, reader) =>
       vault?.ticketsFor(card, {
@@ -232,6 +231,7 @@ export function installUiCards(params: UiCardsInstall): UiCardsRuntime {
         sessionKey: reader.sessionKey ? canonicalSessionKey(reader.sessionKey) : null,
       }),
     secretsRefused: (card) => vault?.secretsRefused(card) ?? false,
+    answerWaits: (card) => queuedPresses.waits(card.uiId),
     filesWorkspace: async (card) => (await params.filesWorkspace?.(card)) ?? null,
     edits,
     tools: createUiTools({
@@ -246,6 +246,7 @@ export function installUiCards(params: UiCardsInstall): UiCardsRuntime {
     rebuild,
     dispose: () => {
       stopWatch();
+      queuedPresses.dispose();
       channels.dispose();
       if (current === runtime) {
         current = null;
@@ -314,6 +315,26 @@ export function isCardChannelPressConnection(client: GatewayClient | null | unde
 }
 
 /**
+ * The press the queue sends on with this request, or undefined. The queue's own dispatch says so in the client's
+ * `internal`, which no connection can state, and names the one card: the row was queued by a connection this door had
+ * accepted (`acceptUiResponseAtDoor` with `entersQueue`), and that is stamped on the row.
+ */
+function queuedCardPressOf(
+  client: GatewayClient | null | undefined,
+  uiResponse: unknown,
+): { uiId: string; pressKey: string } | undefined {
+  const press = client?.internal?.queuedCardPress;
+  return press && press.uiId === (uiResponse as { uiId?: unknown } | null | undefined)?.uiId ? press : undefined;
+}
+
+/** An accepted answer has its row in the chat's queue now, and holds its card's lock while it waits there. */
+export function noteCardPressQueued(press: UiResponseAcceptance, pressKey: string): void {
+  if (press.final) {
+    current?.queuedPresses.queued({ uiId: press.uiId, pressKey });
+  }
+}
+
+/**
  * The canonical form of a session key as the doors resolve it; the key itself
  * when it cannot be resolved. Exported for the tools that check a card was
  * answered in their own chat (`import_apply`).
@@ -331,13 +352,17 @@ export function canonicalSessionKey(sessionKey: string): string {
  * `uiResponse`. The press key is the request's own idempotency key, which the
  * runtime stamps on the user row as `clientMessageId`: that is how the row is
  * matched back to the card, so the composer's copy of the key is overridden
- * rather than trusted.
+ * rather than trusted. A press the queue sends on keeps the key it was queued
+ * with, which its row and its card's lock carry; the request's own key is that
+ * of the run.
  */
 export async function acceptUiResponseAtDoor(params: {
   uiResponse: unknown;
   sessionKey: string;
   client: GatewayClient | null | undefined;
   idempotencyKey: string;
+  /** The press is about to wait in the chat's queue (`AcceptUiResponseInput.queue`). */
+  entersQueue?: boolean;
 }): Promise<AcceptUiResponseResult> {
   if (!current) {
     return {
@@ -357,17 +382,31 @@ export async function acceptUiResponseAtDoor(params: {
     }
     transcriptPath = locateSessionTranscript(params.sessionKey);
   }
+  const queuedPress = queuedCardPressOf(params.client, params.uiResponse);
   const uiResponse =
     params.uiResponse && typeof params.uiResponse === "object" && !Array.isArray(params.uiResponse)
-      ? { ...(params.uiResponse as Record<string, unknown>), idempotencyKey: params.idempotencyKey }
+      ? {
+          ...(params.uiResponse as Record<string, unknown>),
+          idempotencyKey: queuedPress?.pressKey ?? params.idempotencyKey,
+        }
       : params.uiResponse;
-  return await current.acceptPress({
+  const queue = queuedPress ? ("leaving" as const) : params.entersQueue ? ("entering" as const) : undefined;
+  const { store } = current;
+  const result = await current.acceptPress({
     uiResponse,
     sessionKey: canonicalKey,
     operatorConnection:
-      isOperatorChatConnection(params.client) || isCardChannelPressConnection(params.client, params.uiResponse),
+      isOperatorChatConnection(params.client) ||
+      isCardChannelPressConnection(params.client, params.uiResponse) ||
+      queuedPress !== undefined,
     transcriptPath,
+    ...(queue ? { queue } : {}),
   });
+  const response = !result.ok && queuedPress ? normalizeUiResponse(uiResponse) : undefined;
+  if (!result.ok && response) {
+    return { ...result, details: { ...result.details, undelivered: describeUndeliveredPress(store, response) } };
+  }
+  return result;
 }
 
 /** The refusal as the UI receives it: INVALID_REQUEST with the reason in `details.reason`. */

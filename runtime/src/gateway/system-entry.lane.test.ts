@@ -257,6 +257,37 @@ describe("appendSystemEntryInSessionLane", () => {
     });
   });
 
+  it("writes a refusal's agent wording as its text and the operator's beside it", async () => {
+    const sessionKey = `agent:main:model-refused-named-${Date.now()}`;
+    const { transcriptPath } = createTranscript(sessionKey);
+
+    const result = await appendModelFitRefusalSystemEntry({
+      sessionKey,
+      refusal: {
+        kind: "ACCOUNT_NOT_USED_IN_ARC",
+        candidate: "openai/gpt-6",
+        reason: "not_used_in_arc",
+        message: "This account is not used in Arc.",
+        operatorMessage: "Claude (Pat Work) is not used in Arc.",
+      },
+    });
+
+    expect(result).toMatchObject({ ok: true });
+    const entry = readMessageEntries(transcriptPath).at(-1) as { message: { content: unknown } };
+    expect(JSON.stringify(entry.message.content)).toContain("This account is not used in Arc.");
+    expect(JSON.stringify(entry.message.content)).not.toContain("Pat");
+    expect(entry).toMatchObject({
+      message: {
+        playerOneSystem: {
+          data: {
+            operatorText: "Claude (Pat Work) is not used in Arc.",
+            why: expect.stringContaining("Claude (Pat Work)"),
+          },
+        },
+      },
+    });
+  });
+
   // A session a start has just created has a row and no transcript: its
   // first turn makes one. An entry it must read with its first message (what
   // it took over from its position's last holder) makes the transcript, header
@@ -297,6 +328,28 @@ describe("appendSystemEntryInSessionLane", () => {
     });
 
     expect(result).toEqual({ ok: false, error: "session id not resolved" });
+  });
+
+  it("runs what follows a write in the lane, before the next task queued behind it, and only after a write", async () => {
+    const sessionKey = `agent:main:after-write-${Date.now()}`;
+    createTranscript(sessionKey);
+    const order: string[] = [];
+    const entry = { sessionKey, type: "share-announcement" as const, text: "A file arrived.", idempotencyKey: "n1" };
+    const afterTranscriptWrite = async () => {
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      order.push("after write");
+    };
+    const written = appendSystemEntryInSessionLane(entry, { afterTranscriptWrite });
+    const next = enqueueCommandInLane(resolveSessionLane(sessionKey), async () => {
+      order.push("next turn");
+    });
+    expect(await written).toMatchObject({ ok: true });
+    await next;
+    expect(order).toEqual(["after write", "next turn"]);
+
+    const missing = { ...entry, sessionKey: `${sessionKey}:none` };
+    expect(await appendSystemEntryInSessionLane(missing, { afterTranscriptWrite })).toMatchObject({ ok: false });
+    expect(order).toHaveLength(2);
   });
 
   it("does not recreate an old generation when model-fit persistence loses a reset race", async () => {

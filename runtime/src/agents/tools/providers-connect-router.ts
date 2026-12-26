@@ -18,13 +18,15 @@
  * that fails leaves the connection as it is and every account as it was.
  */
 
+import { isOperatorDisableActive } from "../../canon/availability.js";
+import { profileLabelSlug } from "../../canon/profile-label.js";
 import { withLoopbackGateway } from "../../gateway/loopback/client.js";
 import {
   type addRotatedRouterClientKey,
   addRouterClientKey,
   removeRouterClientKey,
   routerManagementWriteRoot,
-  type verifyRouterClientKey,
+  verifyRouterClientKey,
 } from "../../gateway/router-panel/client-key.js";
 import {
   isCliProxyProviderRecord,
@@ -39,6 +41,7 @@ import {
   type RouterVaultValidationResult,
   validateRouterManagementKeyVaultItem,
 } from "../../gateway/router-panel/vault-key.js";
+import { issueOperatorRouterConnectToken } from "../../gateway/server-methods/operator-router-connect-approval.js";
 import {
   buildCliProxyReplaceConfirmFacts,
   type RouterReplaceConfirmFacts,
@@ -64,7 +67,8 @@ import {
 import { resolvePlayerOneCodingAgentDir } from "../agent-paths.js";
 import type { RouterNamingResult } from "../auth-profiles/adapter-naming.js";
 import { deleteAuthProfile } from "../auth-profiles/profiles.js";
-import { clearRuntimeAuthProfileStoreSnapshots } from "../auth-profiles/store.js";
+import { clearRuntimeAuthProfileStoreSnapshots, ensureAuthProfileStore } from "../auth-profiles/store.js";
+import type { AuthProfileStore } from "../auth-profiles/types.js";
 import {
   type ToolCallConfirm,
   confirmReasonRequiredMessage,
@@ -76,14 +80,17 @@ import { recordConfirmedCall } from "../confirm/record.js";
 import { consumeConfirmToken, issueConfirmToken, type ConfirmBinding, type ConfirmRefusal } from "../confirm/tokens.js";
 import { normalizeCliProxyBaseUrl } from "../providers/cliproxy-wire.js";
 import { refreshProviderDiscoveryNow } from "../providers/discovery-cache.js";
+import { providerRowsOf } from "../providers/provider-switch.js";
 import type { recordRouterKeyRotation } from "../providers/router-key-rotation.js";
 import { deleteProvider, getProvider as getProviderDefault, type ProviderRecord } from "../providers/store.js";
+import type { OperatorDeviceTurn } from "./policy/operator-devices.js";
+import { askOperatorToTurnOnAfterConnect, type TurnOnAfterConnectDeps } from "./provider-turn-on-card.js";
 import {
   type VerifyRouterTurnConnectionParams,
   verifyRouterConnectionThroughTurnPath,
 } from "./providers-connect-router.verify.js";
 import { describeRouterReplaceSummary } from "./providers-router-replace.js";
-import { type AccountUsedFor, connectedUsesNote, readUsedFor } from "./providers-used-for.js";
+import { type AccountUsedFor, connectedUsesNote, readUsedFor, stayedOffUsesNote } from "./providers-used-for.js";
 
 export const CONNECT_ROUTER_CONFIRM_KIND = "providers:connect-router";
 
@@ -91,7 +98,13 @@ const log = createSubsystemLogger("agents/providers-connect-router");
 
 const SANDBOXED = "providers action=connect_router is not available to a sandboxed session.";
 
-export type ConnectRouterToolContext = { sessionKey: string; runId: string; agentId: string; sandboxed?: boolean };
+export type ConnectRouterToolContext = {
+  sessionKey: string;
+  runId: string;
+  agentId: string;
+  sandboxed?: boolean;
+  operatorDeviceTurn?: OperatorDeviceTurn;
+};
 
 type Result = { status: string; [key: string]: unknown };
 
@@ -116,7 +129,7 @@ export type ConnectRouterDeps = {
   /** Where the send paths learn a rotation (`agents/providers/router-key-rotation.ts`). */
   recordRotation?: typeof recordRouterKeyRotation;
   /** `providers.connect` through the loopback gateway; resolves with the account's profile id. */
-  connect?: (request: Record<string, unknown>) => Promise<{ profileId?: string }>;
+  connect?: (request: Record<string, unknown>) => Promise<RouterConnected>;
   /** Drop the frozen auth snapshot in this process and flush model/auth caches through the loopback gateway. */
   flushCaches?: () => Promise<void>;
   /** Live turn-path verification (`GET /v1/models` with the resolved turn address and key) before saying Connected. */
@@ -140,6 +153,10 @@ export type ConnectRouterDeps = {
     existing: ProviderRecord | undefined;
     nextBaseUrl?: string;
   }) => Promise<RouterReplaceConfirmFacts | undefined>;
+  /** Approval card deps when a switched-off provider or account stays off after connect (tests). */
+  turnOnCard?: TurnOnAfterConnectDeps;
+  /** Read the auth profile store (tests) to check account disable state during in-place rotation. */
+  readStore?: () => AuthProfileStore;
   now?: () => number;
 };
 
@@ -193,20 +210,18 @@ function vaultItemIdOf(raw: unknown): string {
 }
 
 /** The account label as `providers.connect` stores it. */
-function labelOf(raw: unknown): string {
-  return (
-    (typeof raw === "string"
-      ? raw
-          .trim()
-          .toLowerCase()
-          .replace(/[^a-z0-9._-]+/g, "-")
-      : "") || "default"
-  );
-}
+const labelOf = profileLabelSlug;
 
-async function connectThroughGateway(request: Record<string, unknown>): Promise<{ profileId?: string }> {
+type RouterConnected = {
+  profileId?: string;
+  chatHeldForTrial?: true;
+  providerStayedOff?: boolean;
+  accountStayedOff?: boolean;
+};
+
+async function connectThroughGateway(request: Record<string, unknown>): Promise<RouterConnected> {
   return await withLoopbackGateway(async (client) => {
-    const answer = await client.request<{ profileId?: string }>("providers.connect", request);
+    const answer = await client.request<RouterConnected>("providers.connect", request);
     await client.request("models.flushCaches", {}).catch(() => {});
     return answer ?? {};
   });
@@ -317,7 +332,7 @@ export async function executeConnectRouter(
   if (existing && existingRoot !== routerRoot) {
     return err(
       "router_elsewhere",
-      `${provider} is already connected to the router at ${existingRoot ? new URL(existingRoot).host : "another address"}. Moving it to ${writeRoot.host} moves every account on it, which is the operator's (Admin → Accounts, the router's address). Once it is at the new address, run connect_router again with it: that makes a key for it.`,
+      `${provider} is already connected to the router at ${existingRoot ? new URL(existingRoot).host : "another address"}. Moving it to ${writeRoot.host} moves every account on it, which is the operator's (Admin → Accounts & Pools, the router's address). Once it is at the new address, run connect_router again with it: that makes a key for it.`,
     );
   }
   // One key per account (T-ca59d142d96f): checked before the management key is read (review-750 P3-1).
@@ -430,6 +445,9 @@ export async function executeConnectRouter(
       by: `agent:${ctx.agentId}`,
       requestedFrom: ctx.sessionKey,
       requestedRunId: ctx.runId,
+      sessionKey: ctx.sessionKey,
+      agentId: ctx.agentId,
+      ...(ctx.operatorDeviceTurn ? { operatorDeviceTurn: ctx.operatorDeviceTurn } : {}),
     },
     recordConfirmed: verdict.recordConfirmed,
     deps,
@@ -455,7 +473,15 @@ async function mintAndConnectRouter(params: {
   alreadyThere: boolean;
   acknowledgeReplace?: string;
   /** `requestedBy` for `providers.connect`, and `by` for the link and the naming run. */
-  actor: { requestedBy: string; by: string; requestedFrom?: string; requestedRunId?: string };
+  actor: {
+    requestedBy: string;
+    by: string;
+    requestedFrom?: string;
+    requestedRunId?: string;
+    sessionKey?: string;
+    agentId?: string;
+    operatorDeviceTurn?: OperatorDeviceTurn;
+  };
   recordConfirmed: () => void;
   deps: ConnectRouterDeps;
   getProvider: (id: string) => ProviderRecord | undefined;
@@ -500,6 +526,9 @@ async function mintAndConnectRouter(params: {
     );
   }
   let profileId: string;
+  let chatHeldForTrial = false;
+  let providerStayedOff = false;
+  let accountStayedOff = false;
   try {
     const answer = await (deps.connect ?? connectThroughGateway)({
       provider: { id: provider, type: provider, baseUrl: endpoint, api: "openai-completions", discovery: true },
@@ -513,6 +542,9 @@ async function mintAndConnectRouter(params: {
       holdBillingUses: true,
     });
     profileId = answer.profileId ?? `${provider}:${label}`;
+    chatHeldForTrial = answer.chatHeldForTrial === true;
+    providerStayedOff = answer.providerStayedOff === true;
+    accountStayedOff = answer.accountStayedOff === true;
   } catch (error) {
     const removed = await (deps.removeKey ?? removeRouterClientKey)(routerParams);
     const left = await discard(stored.ref);
@@ -526,12 +558,16 @@ async function mintAndConnectRouter(params: {
     ].join(" ");
     return err("connect_failed", `${error instanceof Error ? error.message : String(error)}. ${cleanup}`);
   }
-  // Prove the connection is live through the same address and key resolution a turn uses before reporting Connected.
-  const verified = await (deps.verifyLive ?? verifyRouterConnectionThroughTurnPath)({
-    provider,
-    profileId,
-    expectedRouterRoot: routerRoot,
-  });
+  // Prove the connection is live before reporting Connected. When the provider or account stayed off,
+  // verify the minted key directly against the router because turn-path resolution refuses off targets.
+  const verified =
+    providerStayedOff || accountStayedOff
+      ? await (deps.verifyKey ?? verifyRouterClientKey)({ routerRoot, clientKey })
+      : await (deps.verifyLive ?? verifyRouterConnectionThroughTurnPath)({
+          provider,
+          profileId,
+          expectedRouterRoot: routerRoot,
+        });
   if (!verified.ok) {
     const rollbackProblem = await (deps.rollbackConnect ?? rollbackConnectThroughRuntime)({
       provider,
@@ -596,6 +632,36 @@ async function mintAndConnectRouter(params: {
     void Promise.resolve((deps.refreshDiscovery ?? defaultRefreshDiscovery)(provider)).catch(() => {});
   }
   const usedFor = await (deps.readUsedFor ?? readUsedForThroughGateway)(profileId);
+  const turnOnResult =
+    (providerStayedOff || accountStayedOff) && actor.sessionKey !== undefined
+      ? await askOperatorToTurnOnAfterConnect(
+          {
+            providerId: provider,
+            profileId,
+            providerStayedOff,
+            accountStayedOff,
+            savedKind: "key",
+          },
+          {
+            sessionKey: actor.sessionKey,
+            agentId: actor.agentId ?? "main",
+            ...(actor.requestedRunId ? { runId: actor.requestedRunId } : {}),
+            ...(actor.operatorDeviceTurn ? { operatorDeviceTurn: actor.operatorDeviceTurn } : {}),
+            sandboxed: false,
+          },
+          deps.turnOnCard,
+        )
+      : undefined;
+  const stayedOff = providerStayedOff || accountStayedOff;
+  const usesText = stayedOff ? stayedOffUsesNote(usedFor) : connectedUsesNote(usedFor);
+  const turnOnSuffix = turnOnResult ? ` ${turnOnResult.note}` : "";
+  const note = stayedOff
+    ? `Saved: Arc made a client key, added it to the router at ${host} and saved it as ${profileId}. That key goes only to ${endpoint}; nobody, you included, holds or sees it. ${linkedLine}${namingLine}${turnOnSuffix}${usesText ? ` ${usesText}` : ""}`
+    : `Connected: Arc made a client key, added it to the router at ${host} and connected it as ${profileId}. That key goes only to ${endpoint}; nobody, you included, holds or sees it. ${linkedLine}${namingLine} ${usesText}${
+        chatHeldForTrial
+          ? ' Chat on it stays off for now, because switching it on ends the operator\'s Player One free trial: providers(action=use_for, profileId, kinds: ["chat"]) asks them on a card.'
+          : ""
+      }`;
   return {
     status: "ok",
     provider,
@@ -606,7 +672,15 @@ async function mintAndConnectRouter(params: {
     clientKey: { ref: stored.ref, boundTo: endpoint },
     ...(usedFor ? { usedFor: usedFor.rows, stepOpen: usedFor.stepOpen } : {}),
     ...(naming ? { naming } : {}),
-    note: `Connected: Arc made a client key, added it to the router at ${host} and connected it as ${profileId}. That key goes only to ${endpoint}; nobody, you included, holds or sees it. ${linkedLine}${namingLine} ${connectedUsesNote(usedFor)}`,
+    ...(chatHeldForTrial ? { chatHeldForTrial } : {}),
+    ...(providerStayedOff ? { providerStayedOff: true } : {}),
+    ...(accountStayedOff ? { accountStayedOff: true } : {}),
+    ...(turnOnResult?.ok
+      ? { turnOnPending: true, turnOnApprovalId: turnOnResult.approvalId }
+      : turnOnResult
+        ? { turnOnCardError: turnOnResult.error }
+        : {}),
+    note,
   };
 }
 
@@ -632,6 +706,26 @@ async function rotateExistingRouterClientKey(params: RotateParams): Promise<Resu
   const { provider, label, endpoint, routerRoot, host, projectId, managementItem, verdict, ctx, deps, getProvider } =
     params;
   const profileId = `${provider}:${label}`;
+  const now = (deps.now ?? Date.now)();
+  const providerRecord = getProvider(provider);
+  const providerStayedOff =
+    providerRecord?.enabled === false ||
+    (deps.turnOnCard?.providerRows ?? providerRowsOf)(provider).some((row) => !row.enabled);
+  const storeForCheck = (() => {
+    try {
+      return (
+        deps.readStore ??
+        deps.turnOnCard?.readStore ??
+        (() => ensureAuthProfileStore(resolvePlayerOneCodingAgentDir(), { allowKeychainPrompt: false }))
+      )();
+    } catch {
+      return undefined;
+    }
+  })();
+  const accountStayedOff = Boolean(
+    storeForCheck && isOperatorDisableActive(storeForCheck.operatorDisabled?.[profileId], now),
+  );
+  const stayedOff = providerStayedOff || accountStayedOff;
   const rotated = await rotateRouterMintedClientKeyInPlace({
     provider,
     label,
@@ -639,6 +733,7 @@ async function rotateExistingRouterClientKey(params: RotateParams): Promise<Resu
     routerRoot,
     managementKeyItemId: managementItem.id,
     projectId,
+    ...(stayedOff ? { skipLiveTurnCheck: true } : {}),
     deps: {
       ...(deps.readManagementKey ? { readManagementKey: deps.readManagementKey } : {}),
       ...(deps.makeKey ? { makeKey: deps.makeKey } : {}),
@@ -677,6 +772,27 @@ async function rotateExistingRouterClientKey(params: RotateParams): Promise<Resu
     ? `The management key was not linked (${linkProblem}): link it with providers link_router_key.`
     : `${managementItem.name} is the router's management key.`;
   const usedFor = await (deps.readUsedFor ?? readUsedForThroughGateway)(profileId);
+  const turnOnResult = stayedOff
+    ? await askOperatorToTurnOnAfterConnect(
+        {
+          providerId: provider,
+          profileId,
+          providerStayedOff,
+          accountStayedOff,
+          savedKind: "key",
+        },
+        {
+          sessionKey: ctx.sessionKey,
+          agentId: ctx.agentId,
+          ...(ctx.runId ? { runId: ctx.runId } : {}),
+          ...(ctx.operatorDeviceTurn ? { operatorDeviceTurn: ctx.operatorDeviceTurn } : {}),
+          sandboxed: false,
+        },
+        deps.turnOnCard,
+      )
+    : undefined;
+  const usesText = stayedOff ? stayedOffUsesNote(usedFor) : connectedUsesNote(usedFor);
+  const turnOnSuffix = turnOnResult ? ` ${turnOnResult.note}` : "";
   return {
     status: "ok",
     rotated: true,
@@ -687,7 +803,16 @@ async function rotateExistingRouterClientKey(params: RotateParams): Promise<Resu
     managementKeyLinked: !linkProblem,
     clientKey: { ref: updated.ref, boundTo: endpoint },
     ...(usedFor ? { usedFor: usedFor.rows, stepOpen: usedFor.stepOpen } : {}),
-    note: `Rotated: Arc added a new client key for ${profileId} on the router at ${host}, switched every use in Arc over to it (its Vault item updated in place, keeping places, order, and billing intact), and ${oldKeyLine} That key goes only to ${endpoint}; nobody, you included, holds or sees it. ${linkedLine} ${connectedUsesNote(usedFor)}`,
+    ...(providerStayedOff ? { providerStayedOff: true } : {}),
+    ...(accountStayedOff ? { accountStayedOff: true } : {}),
+    ...(turnOnResult?.ok
+      ? { turnOnPending: true, turnOnApprovalId: turnOnResult.approvalId }
+      : turnOnResult
+        ? { turnOnCardError: turnOnResult.error }
+        : {}),
+    note: stayedOff
+      ? `Rotated: Arc added a new client key for ${profileId} on the router at ${host}, updated its Vault item in place (keeping places, order, and billing intact), and ${oldKeyLine} That key goes only to ${endpoint}; nobody, you included, holds or sees it. ${linkedLine}${turnOnSuffix}${usesText ? ` ${usesText}` : ""}`
+      : `Rotated: Arc added a new client key for ${profileId} on the router at ${host}, switched every use in Arc over to it (its Vault item updated in place, keeping places, order, and billing intact), and ${oldKeyLine} That key goes only to ${endpoint}; nobody, you included, holds or sees it. ${linkedLine} ${usesText}`,
   };
 }
 
@@ -782,6 +907,7 @@ export async function executeConnectRouterAsOperator(
         clientKeyRef: ref,
         managementKeyLinked: true,
         alreadyConnected: true,
+        ...(existing.enabled === false ? { providerStayedOff: true } : {}),
       };
     }
   }
@@ -799,6 +925,10 @@ export async function executeConnectRouterAsOperator(
       })
     : undefined;
   const by = `operator-extension:${pluginId}`;
+  const connectAsOperator = async (request: Record<string, unknown>) => {
+    const operatorConnectToken = issueOperatorRouterConnectToken({ provider, label, baseUrl: endpoint });
+    return await connectThroughGateway({ ...request, operatorConnectToken });
+  };
   const result = await mintAndConnectRouter({
     provider,
     label,
@@ -815,7 +945,7 @@ export async function executeConnectRouterAsOperator(
       (deps.audit ?? ((line) => log.info(line)))(
         `evt=router-operator-connect plugin=${pluginId} host=${writeRoot.host} provider=${provider}`,
       ),
-    deps,
+    deps: { ...deps, connect: deps.connect ?? connectAsOperator },
     getProvider,
   });
   if (result.status !== "ok") {
@@ -833,6 +963,7 @@ export async function executeConnectRouterAsOperator(
     clientKeyRef: clientKey?.ref as HostAppVaultRef,
     managementKeyLinked: result.managementKeyLinked === true,
     alreadyConnected: false,
+    ...(result.providerStayedOff === true ? { providerStayedOff: true } : {}),
   };
 }
 

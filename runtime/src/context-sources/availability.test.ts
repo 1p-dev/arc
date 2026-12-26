@@ -378,3 +378,54 @@ describe("T-1210 Fold source availability retry and consecutive-miss guard", () 
     expect(getFoldSource("fold:div-example-memory")?.availability).toBe("ok");
   });
 });
+
+describe("a source searched with a key of its own", () => {
+  const ID = "fold:local-memory";
+  const OWN_KEY = { source: "vault", provider: "player-one", id: "item-1" };
+
+  /** Not in the list the instance's own key gets, as a project only the source's key can see. */
+  function giveItsOwnKey(credentialRef: unknown): void {
+    getPlayerOneDb()
+      .prepare("UPDATE fold_sources SET config_json = ?, fold_project_id = ? WHERE id = ?")
+      .run(
+        JSON.stringify({ slug: "private", url: ENDPOINT, tokenVar: "FOLD_TOKEN", credentialRef }),
+        "project-private",
+        ID,
+      );
+  }
+
+  it.each([
+    ["an object", OWN_KEY],
+    ["a string", "vault:item-1"],
+  ])("is not judged by the instance's project list, with its key stored as %s", async (_form, credentialRef) => {
+    await syncSources();
+    giveItsOwnKey(credentialRef);
+
+    const sweep = await reconcileFoldSourceAvailability();
+
+    expect(getFoldSource(ID)?.availability).toBe("ok");
+    expect(sweep.changed).toEqual([]);
+    expect(markFoldProjectSourcesMissing("project-private", ENDPOINT)).toEqual([]);
+    expect(getFoldSource(ID)?.availability).toBe("ok");
+  });
+
+  it.each([
+    { availability: "missing", endpoint: "answers" },
+    { availability: "missing", endpoint: "is silent" },
+    { availability: "unreachable", endpoint: "answers" },
+    { availability: "unreachable", endpoint: "is silent" },
+  ] as const)(
+    "loses an old $availability mark in the next pass and is not cleaned up, when the endpoint $endpoint",
+    async ({ availability, endpoint }) => {
+      await syncSources();
+      giveItsOwnKey(OWN_KEY);
+      setFoldSourceAvailability([{ id: ID, availability, reason: "old" }], new Date("2026-01-01T00:00:00.000Z"));
+      endpointDown = endpoint === "is silent";
+
+      const sweep = await reconcileFoldSourceAvailability({ now: new Date("2026-03-01T00:00:00.000Z") });
+
+      expect(sweep.removed).toEqual([]);
+      expect(getFoldSource(ID)).toMatchObject({ availability: "ok", availabilityReason: null });
+    },
+  );
+});

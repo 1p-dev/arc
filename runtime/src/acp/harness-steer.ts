@@ -24,15 +24,16 @@ import {
 } from "../agents/harness-permissions/index.js";
 import { hasPendingSessionTurn } from "../agents/pi-embedded-runner/runs.js";
 import { operatorTimeZoneForTurn } from "../agents/prompt/operator-section.js";
-import { readTurnOrigin } from "../agents/turn-origin.js";
+import { operatorJoinsRun, readTurnOrigin } from "../agents/turn-origin.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { isGatewayDraining } from "../process/command-queue.js";
 import { applyClientMessageIdToUserMessage } from "../sessions/client-message-id.js";
 import { applyInputProvenanceToUserMessage, type InputProvenance } from "../sessions/input-provenance.js";
-import type { TurnOrigin } from "../sessions/message-origin.js";
+import { isHarnessWorkNotice, type TurnOrigin } from "../sessions/message-origin.js";
 import { buildSystemEntryMessage, type InputSystemEntry } from "../sessions/system-entry.js";
 import { advanceTeamChatTurnChain } from "../sessions/team-chat-turn-chain.js";
 import { applyTeamChatToPersistedMessage, type TeamChatRunContext } from "../sessions/team-chat.js";
+import { isPersonsInsideMessage } from "../sessions/turn-use-context.js";
 import { readHarnessTurnOrigin } from "./control-plane/harness-turn-origin.js";
 import { getAcpSessionManager } from "./control-plane/manager.js";
 import { buildHarnessInputText } from "./harness-input-text.js";
@@ -62,6 +63,10 @@ export type HarnessSteerInput = {
   messageChannel?: string;
   /** A typed system notice (such as `run-result`) joining the running turn under Arc's notice tag (T-1201). */
   systemEntry?: InputSystemEntry;
+  /** It waited for the turn to take messages (`AcpRunTurnInput.joinRunningTurn`), so it goes in ahead of later ones. */
+  waitedForTurn?: boolean;
+  /** The message was taken back, or its delivery ended another way: it joins nothing any more. */
+  withdrawn?: () => boolean;
 };
 
 /** Whether two turn origins are judged alike: the same origin, from the same scheduled jobs. */
@@ -121,7 +126,8 @@ function gateHarnessSteer(input: Omit<HarnessSteerInput, "text" | "clientMessage
     return { ok: false, result: "no-turn" };
   }
   if (!manager.runningTurnOffersSteering(sessionKey)) {
-    return { ok: false, result: "unsupported" };
+    // A harness says what it offers once its session is open: until its turn is set up, the answer is not known.
+    return { ok: false, result: manager.isSettingUpTurn(sessionKey) ? "no-turn" : "unsupported" };
   }
   const running = readHarnessTurnOrigin(sessionKey);
   const own = ownTurnOf(input, sessionKey);
@@ -130,7 +136,18 @@ function gateHarnessSteer(input: Omit<HarnessSteerInput, "text" | "clientMessage
   const driver = input.inputProvenance?.driverSessionKey
     ? { driverSessionKey: input.inputProvenance.driverSessionKey }
     : {};
-  if (!running.runId || harnessTurnOutsideRefusal(sessionKey, own, driver) || !sameTurnOrigin(own, running.origin)) {
+  const operatorMessage =
+    !input.systemEntry &&
+    input.inputProvenance?.kind !== "inter_session" &&
+    input.inputProvenance?.kind !== "remote_peer" &&
+    (input.senderIsOwner === true || (own.origin === "operator" && !own.passedOn && !own.ownerAuthorityWithheld));
+  if (
+    isHarnessWorkNotice(input.systemEntry) ||
+    !running.runId ||
+    harnessTurnOutsideRefusal(sessionKey, own, driver) ||
+    !sameTurnOrigin(own, running.origin) ||
+    (operatorMessage && running.origin.ownerAuthorityWithheld === true)
+  ) {
     return { ok: false, result: "origin-differs" };
   }
   return { ok: true, sessionKey, agentId: resolution.meta.agent, own };
@@ -144,14 +161,27 @@ function gateHarnessSteer(input: Omit<HarnessSteerInput, "text" | "clientMessage
  * own; `next-turn` when it is between turns, with one about to start (held by the manager or dispatched by the input
  * queue), which the armed steer joins (`steerIntoHarnessTurnWhenItStarts`); undefined for anything else (no harness, or
  * an idle one, which starts a turn on it at once). A send always says what will happen to it: the 11:07 send of 25 Nov
- * 2026, between two turns, said nothing and looked lost.
+ * 2026, between two turns, said nothing and looked lost. A harness with no running turn whose paired computer is not
+ * connected is `computer_away`: the message waits for the computer (`agents/session-input/computer-wait.ts`).
  */
 export async function harnessDeliveryOutlook(
   input: Omit<HarnessSteerInput, "text" | "clientMessageId" | "teamChat">,
 ): Promise<
-  "joins-turn" | "next-turn" | "own-turn" | { queued: "origin_mismatch" | "busy" } | { refused: string } | undefined
+  | "joins-turn"
+  | "next-turn"
+  | "own-turn"
+  | { queued: "origin_mismatch" | "busy" }
+  | { queued: "computer_away"; computerName: string }
+  | { refused: string }
+  | undefined
 > {
   const gate = gateHarnessSteer(input);
+  if (!gate.ok && gate.result === "no-turn") {
+    const computerName = getAcpSessionManager().absentComputerNameOf({ cfg: input.cfg, sessionKey: input.sessionKey });
+    if (computerName) {
+      return { queued: "computer_away", computerName };
+    }
+  }
   const joining = gate.ok || (gate.result === "no-turn" && harnessTurnIsComing(input.sessionKey));
   if (joining) {
     // The same rule the steer itself asks: a steer it would refuse is never announced as joining.
@@ -244,14 +274,22 @@ export async function steerIntoHarnessTurn(input: HarnessSteerInput): Promise<Ha
         ),
         input.teamChat,
       ) as unknown as Record<string, unknown>);
+  const operatorJoined = operatorJoinsRun(readHarnessTurnOrigin(sessionKey).runId);
   const outcome = await manager.steerTurn({
     cfg: input.cfg,
     sessionKey,
     text: harnessText,
     row,
     ...(input.systemEntry ? { doNotCutToolCalls: true } : {}),
+    ...(input.waitedForTurn ? { waitedForTurn: true } : {}),
+    ...(input.withdrawn ? { withdrawn: input.withdrawn } : {}),
   });
   if (outcome === "injected") {
+    const { inputProvenance, systemEntry } = input;
+    const entry = { inputProvenance, systemEntries: systemEntry ? [systemEntry] : [] };
+    if (isPersonsInsideMessage(gate.own, entry)) {
+      operatorJoined();
+    }
     // A teammate's message the turn read counts on its chain, as a steer into an embedded run does (`steering.ts`).
     const chain =
       (input.teamChat?.record.direction === "incoming" ? input.teamChat.record.chain : undefined) ??
@@ -261,7 +299,7 @@ export async function steerIntoHarnessTurn(input: HarnessSteerInput): Promise<Ha
   return outcome;
 }
 
-/** How long an armed steer waits at most for a turn that is coming to start. */
+/** How long an armed steer waits at most for a turn that is coming to start; the time its set-up takes is not counted. */
 export const HARNESS_STEER_ARM_MAX_MS = 15_000;
 const ARM_POLL_MS = 200;
 
@@ -278,6 +316,10 @@ export type HarnessSteerArmDeps = {
  * is a gap of a few milliseconds; a steer that met it fell back to the queue and waited behind the next turn, its whole
  * length (25 Nov 2026, 09c5c458: a send at 11:07:15 Malta met the gap 17 ms before a turn started, and reached the
  * harness 212 s later, after messages sent after it). With nothing coming, it answers `no-turn` at once.
+ *
+ * A turn being set up is certain to come, and its set-up can take minutes (a machine seat, a harness's first start), so
+ * the message stays armed all that time. Given back to the queue, it would wait out the whole turn while messages sent
+ * after it joined.
  */
 export async function steerIntoHarnessTurnWhenItStarts(
   input: HarnessSteerInput,
@@ -285,11 +327,20 @@ export async function steerIntoHarnessTurnWhenItStarts(
 ): Promise<HarnessSteerResult> {
   const now = deps.now ?? Date.now;
   const sleep = deps.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
-  const armedAt = now();
+  const manager = getAcpSessionManager();
+  let armedAt = now();
   for (;;) {
-    const outcome = await steerIntoHarnessTurn(input);
-    if (outcome !== "no-turn") {
-      return outcome;
+    if (input.withdrawn?.()) {
+      return "no-turn";
+    }
+    // Nothing is offered while the turn is being set up, so the message can still be taken back.
+    if (manager.isSettingUpTurn(input.sessionKey)) {
+      armedAt = now();
+    } else {
+      const outcome = await steerIntoHarnessTurn(input);
+      if (outcome !== "no-turn") {
+        return outcome;
+      }
     }
     if (!deps.turnComing(input.sessionKey) || now() - armedAt >= HARNESS_STEER_ARM_MAX_MS) {
       return "no-turn";

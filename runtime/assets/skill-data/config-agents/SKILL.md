@@ -57,9 +57,9 @@ The per-modality model knobs are NOT routing and DO still live in config (they
 pick a helper model when the chosen chat model lacks that input type):
 
 ```
-agents.defaults.imageModel.primary / .fallbacks            -- an old setting: read once at boot into the first rows of the Vision tab's Images list, then ignored (Admin > Image Models > Vision, or `models set`)
-agents.defaults.imageGenerationModel.primary / .fallbacks  -- an old setting: read once into the Generation list, then ignored (Admin > Image Models, or `models set`)
-agents.defaults.pdfModel                                     -- retired in 4.0.29: its value became the first rows of the Reading PDFs list (Admin > Image Models > Vision), and the key is removed on load
+agents.defaults.imageModel.primary / .fallbacks            -- an old setting: read once at boot into the first rows of the Images list on Vision & PDFs, then ignored (Admin > Routing & Models > Other Uses > Vision & PDFs, or `models set`)
+agents.defaults.imageGenerationModel.primary / .fallbacks  -- an old setting: read once into the Images list, then ignored (Admin > Routing & Models > Other Uses > Images, or `models set`)
+agents.defaults.pdfModel                                     -- retired in 4.0.29: its value became the first rows of the PDFs list (Admin > Routing & Models > Other Uses > Vision & PDFs), and the key is removed on load
 ```
 
 These ids are not schema-checked against the catalogue; a typo fails at runtime
@@ -85,7 +85,7 @@ agents.defaults.envelopeElapsed    -- "on" | "off"
 
 ### Memory search (retired)
 
-`memorySearch` (under `agents.defaults`, an agent entry or the top level) went with the per-agent memory index on 15 November 2026, with `memory.backend`, `memory.qmd` and `compaction.postIndexSync`. A stored config that still holds them loads, and the boot removes them; never write them. Agents remember through the Memory Spaces (`save_memory`, `context_search`). The embedding models are ordered on Admin > Embedding Models (the `routing` tool's `embedding` kind), and the embedding model `memorySearch` named was carried there first at the upgrade.
+`memorySearch` (under `agents.defaults`, an agent entry or the top level) went with the per-agent memory index on 15 November 2026, with `memory.backend`, `memory.qmd` and `compaction.postIndexSync`. A stored config that still holds them loads, and the boot removes them; never write them. Agents remember through the Memory Spaces (`save_memory`, `context_search`). The embedding models are ordered on Admin > Routing & Models > Other Uses > Memory search (the `routing` tool's `embedding` kind), and the embedding model `memorySearch` named was carried there first at the upgrade.
 
 ### Compaction
 

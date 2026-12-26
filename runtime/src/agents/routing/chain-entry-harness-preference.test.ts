@@ -1,7 +1,7 @@
 /**
  * Contract tests for optional harness preferences on routing list entries:
  * read, write, validate, preserve across every path, fail closed on bad input,
- * and verify zero routing behavior change until the later harness-selection step.
+ * and what a turn on Arc reads of a list that also has entries for other harnesses.
  */
 import fs from "node:fs";
 import os from "node:os";
@@ -680,7 +680,8 @@ describe("fail-closed on read and zero routing behavior change", () => {
     flushRouterCaches();
 
     const plainRoute = resolveRoute({ cfg: {}, context: { agentId: "a-plain" } });
-    const harnessRoute = resolveRoute({ cfg: {}, context: { agentId: "a-harness" } });
+    // A harness's own scope reads every entry; a turn on Arc leaves some out (below).
+    const harnessRoute = resolveRoute({ cfg: {}, context: { agentId: "a-harness", scope: "harness:claude" } });
 
     expect(plainRoute.source).toBe("rule");
     expect(harnessRoute.source).toBe("rule");
@@ -790,5 +791,94 @@ describe("fail-closed on read and zero routing behavior change", () => {
     expect(bothRoute.fallbacks).toEqual([FAKE_MODEL]);
     expect(bothRoute.primaryHarness).toBe("claude");
     expect(bothRoute.entryHarnesses).toEqual(["claude", "codex"]);
+  });
+});
+
+describe("a turn on Arc and entries written for another harness", () => {
+  const WORK = "player-one-dev-fake:work";
+  const route = (models: string[], scope?: string) => {
+    writeRoutingTable({ rules: [{ id: "r", when: [{ provider: "agent", value: "a" }], use: { models } }] });
+    flushRouterCaches();
+    return resolveRoute({ cfg: {}, context: { agentId: "a", ...(scope ? { scope } : {}) } });
+  };
+
+  it.each([
+    ["one for Arc", `${FAKE_MODEL_2}[low,harness=arc]`],
+    ["one with no harness", `${FAKE_MODEL_2}[low]`],
+  ])("leaves them out, with their account and effort, when the rule also has %s", (_what, own) => {
+    freshStores({ connectFakeProvider: true });
+    const onArc = route([`${FAKE_MODEL}@${WORK}[high,harness=claude]`, own, `${FAKE_MODEL}[harness=codex]`]);
+
+    expect(onArc).toMatchObject({
+      source: "rule",
+      primary: { provider: "player-one-dev-fake", model: "echo-64k" },
+      fallbacks: [],
+      thinking: { [FAKE_MODEL_2]: "low" },
+    });
+    expect(onArc.primaryProfileId).toBeUndefined();
+    expect(onArc.dropped).toBeUndefined();
+  });
+
+  it("reads every entry of the rule that still settles where a new chat runs, and of no other", () => {
+    freshStores({ connectFakeProvider: true });
+    const models = [`${FAKE_MODEL}[harness=claude]`, FAKE_MODEL_2];
+    const use = { auto: true as const, models };
+    const rule = (id: string) => ({ id, when: [{ provider: "agent", value: id }], use });
+    writeRoutingTable({ rules: [rule("open"), rule("other")] });
+    flushRouterCaches();
+    const ofAgent = (agentId: string) => resolveRoute({ cfg: {}, context: { agentId, placeOpenRuleId: "open" } });
+
+    expect(ofAgent("open").primary).toEqual({ provider: "player-one-dev-fake", model: "echo-32k" });
+    expect(ofAgent("open").autoPick?.models).toEqual([FAKE_MODEL, FAKE_MODEL_2]);
+    expect(ofAgent("other").autoPick?.models).toEqual([FAKE_MODEL_2]);
+    // The next turn on Arc asks without it.
+    expect(resolveRoute({ cfg: {}, context: { agentId: "open" } }).autoPick?.models).toEqual([FAKE_MODEL_2]);
+  });
+
+  it("reads a rule written for other harnesses alone as it is", () => {
+    freshStores({ connectFakeProvider: true });
+    const onArc = route([`${FAKE_MODEL}[harness=claude]`, `${FAKE_MODEL_2}[harness=codex]`]);
+
+    expect(onArc.primary).toEqual({ provider: "player-one-dev-fake", model: "echo-32k" });
+    expect(onArc.fallbacks).toEqual([FAKE_MODEL_2]);
+  });
+
+  it("leaves every entry to a harness's own scope", () => {
+    freshStores({ connectFakeProvider: true });
+    const onClaude = route([`${FAKE_MODEL}[harness=claude]`, FAKE_MODEL_2], "harness:claude");
+
+    expect(onClaude.primaryHarness).toBe("claude");
+    expect(onClaude.fallbacks).toEqual([FAKE_MODEL_2]);
+  });
+
+  it("holds for a named list, the default, one chat's own route and an activation", async () => {
+    freshStores({ connectFakeProvider: true });
+    const models = [`${FAKE_MODEL}[harness=claude]`, FAKE_MODEL_2];
+    writeRoutingTable({
+      lists: { shared: { models } },
+      rules: [{ id: "r-list", when: [{ provider: "agent", value: "a-list" }], use: { list: "shared" } }],
+      default: { models },
+    });
+    await setSessionRoute("agent:main:chat-own", { models }, "operator");
+    activateRoute({ sessionKey: "agent:main:chat-activated", owner: "test", use: { models } });
+    flushRouterCaches();
+
+    const second = { provider: "player-one-dev-fake", model: "echo-64k" };
+    for (const [context, source] of [
+      [{ agentId: "a-list" }, "rule"],
+      [{}, "default"],
+      [{ sessionId: "agent:main:chat-own" }, "session"],
+      [{ sessionId: "agent:main:chat-activated" }, "activation"],
+    ] as const) {
+      expect(resolveRoute({ cfg: {}, context })).toMatchObject({ source, primary: second, fallbacks: [] });
+    }
+  });
+
+  it("narrows an Auto pick to the entries Arc reads", () => {
+    freshStores({ connectFakeProvider: true });
+    writeRoutingTable({ default: { auto: true, models: [`${FAKE_MODEL}[harness=claude]`, FAKE_MODEL_2] } });
+    flushRouterCaches();
+
+    expect(resolveRoute({ cfg: {}, context: {} }).autoPick?.models).toEqual([FAKE_MODEL_2]);
   });
 });

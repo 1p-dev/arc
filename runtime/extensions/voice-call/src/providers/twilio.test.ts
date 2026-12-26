@@ -279,6 +279,19 @@ describe("TwilioProvider", () => {
     expect(params.Twiml).toContain("<Say");
   });
 
+  it("says the closing sentence in the carrier's voice while a media stream is active", async () => {
+    const provider = createProvider();
+    provider.registerCallStream("CA-closing", "MZ-closing");
+    const apiRequest = vi.fn(async (_endpoint: string, _params: { Twiml?: string }) => ({}));
+    Object.assign(provider, { apiRequest });
+
+    await provider.playClosingSentence({ callId: "call-1", providerCallId: "CA-closing", text: "Try <later>." });
+
+    expect(apiRequest).toHaveBeenCalledTimes(1);
+    expect(apiRequest.mock.calls[0]?.[0]).toBe("/Calls/CA-closing.json");
+    expect(apiRequest.mock.calls[0]?.[1].Twiml).toContain("Try &lt;later&gt;.</Say>");
+  });
+
   it("ignores stale stream unregister requests that do not match current stream SID", () => {
     const provider = createProvider();
     provider.registerCallStream("CA-reconnect", "MZ-new");
@@ -342,9 +355,8 @@ describe("TwilioProvider", () => {
     };
 
     provider.setMediaStreamHandler(mediaStreamHandler as never);
-    provider.setTTSProvider({
-      synthesizeForTelephony: async () => Buffer.alloc(320),
-    });
+    const synthesizeForTelephony = vi.fn(async () => Buffer.alloc(320));
+    provider.setTTSProvider({ synthesizeForTelephony });
 
     await expect(
       provider.playTts({
@@ -355,5 +367,7 @@ describe("TwilioProvider", () => {
     ).rejects.toThrow("Telephony stream playback failed");
     expect(sendAudio).toHaveBeenCalled();
     expect(sendMark).toHaveBeenCalledTimes(1);
+    // The call is named, since its own pool pays.
+    expect(synthesizeForTelephony).toHaveBeenCalledWith("Dropped audio", "CA-dropped");
   });
 });

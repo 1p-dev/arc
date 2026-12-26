@@ -58,7 +58,7 @@ happened.
 | `business-logic.test.mjs` | Unit tests for the pure rules, including that an unknown or disallowed tool is rejected by the pure mapper. |
 | `scenarios.test.mjs` | The behavioural contract `flow_build` runs as a gate. Drives the real artifact and asserts a refused command does not execute. |
 | `manifest.json` | The build manifest: trigger subscriptions, `smokeRuns`. |
-| `bindings.json` / `.smoke.json` / `.schema.json` | Operator-tunable config. **The allowlist lives here**, so an operator can permit a new check without a recompile. |
+| `bindings.json` / `.smoke.json` / `.schema.json` | Operator-tunable config. **The allowlist lives here**, so an operator can permit a new check without a code change. A run of an accepted build reads that build's own copy, so an edit takes effect once a new build is accepted. |
 
 ## The patterns to copy
 

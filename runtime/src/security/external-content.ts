@@ -357,6 +357,23 @@ export function wrapExternalContent(content: string, options: WrapExternalConten
 }
 
 /**
+ * The text inside the fence `text` starts with (`wrapExternalContent` with no long warning), or undefined when it
+ * starts with none. For code that sorts such a text or shows it to a person: what a model reads keeps its fence.
+ */
+export function readExternalContentInside(text: string): string | undefined {
+  const start = /^\s*<<<EXTERNAL_UNTRUSTED_CONTENT id="([a-f0-9]{16})">>>\n/.exec(text);
+  // The first such line closes the metadata, which has no line breaks of its own.
+  const separator = "\n---\n";
+  const metadataEnd = start ? text.indexOf(separator, start[0].length) : -1;
+  if (!start || metadataEnd < 0) {
+    return undefined;
+  }
+  const inside = text.slice(metadataEnd + separator.length);
+  const end = inside.lastIndexOf(createExternalContentEndMarker(start[1]));
+  return end < 0 ? inside : inside.slice(0, end);
+}
+
+/**
  * Several one-line items inside ONE fence, with no metadata of its own: the
  * caller says once what the fence means, outside it. The marker id is drawn
  * at random for each block and any marker an item holds is sanitised, so no

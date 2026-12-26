@@ -24,7 +24,7 @@ type InboxReadPayload = {
 const inbox = defineMcpTool({
   name: "inbox",
   description:
-    "Read what Player One's agents have said to you: messages they sent you, and replies in chats you started. " +
+    "Read what Arc's agents have said to you: messages they sent you, and replies in chats you started. " +
     "Without `after`, what is waiting (what others said since you last spoke in each chat); with `after` " +
     "(the cursor a previous inbox returned), only what is new. Each row names its chat and agent; answer with " +
     "chat_send into that chat. Returns at once; call it again when you want to check.",

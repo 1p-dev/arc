@@ -47,7 +47,7 @@ const CHAT_KEY = "agent:worker-a:aa:chat-1";
 const OPERATOR_CLIENT = {
   connect: {
     role: "operator",
-    scopes: ["operator.write"],
+    scopes: ["operator.admin", "operator.write"],
     client: {
       id: GATEWAY_CLIENT_IDS.CONTROL_UI,
       mode: "webchat",

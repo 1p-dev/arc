@@ -150,7 +150,7 @@ export async function promptRemoteGatewayConfig(
       copy: {
         modeMessage: "How do you want to provide this gateway token?",
         plaintextLabel: "Enter token now",
-        plaintextHint: "Stores the token directly in Player One config",
+        plaintextHint: "Stores the token directly in Arc config",
       },
     });
     if (selectedMode === "ref") {
@@ -182,7 +182,7 @@ export async function promptRemoteGatewayConfig(
       copy: {
         modeMessage: "How do you want to provide this gateway password?",
         plaintextLabel: "Enter password now",
-        plaintextHint: "Stores the password directly in Player One config",
+        plaintextHint: "Stores the password directly in Arc config",
       },
     });
     if (selectedMode === "ref") {

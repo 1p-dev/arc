@@ -4,8 +4,13 @@ import type { AuthProfileStore } from "../agents/auth-profiles/types.js";
 import { resolveFailoverReasonFromError } from "../agents/failover-error.js";
 import { normalizeProviderId } from "../agents/model-selection.js";
 import { providerAccessStatus } from "../agents/providers/provider-access.js";
+import {
+  describeKindPoolRefusal,
+  poolRefusesPlatformProvider,
+  turnPoolsUnreadable,
+} from "../agents/routing/kind-pool-refusal.js";
 import type { KindOrder, KindStoredLists } from "../agents/routing/kind-resolver.js";
-import { productionKindSources, splitKindKey } from "../agents/routing/kind-sources.js";
+import { namedPoolProviderOrder, productionKindSources, splitKindKey } from "../agents/routing/kind-sources.js";
 import { readRoutingTable } from "../agents/routing/store.js";
 import type { TurnContextInput } from "../agents/turn-use-scope.js";
 import {
@@ -19,7 +24,11 @@ import { defaultAudioModelFor } from "./defaults.js";
 import { isMediaUnderstandingSkipError } from "./errors.js";
 import { mediaKindOrder } from "./media-kind.js";
 import { buildMediaUnderstandingRegistry, normalizeMediaProviderId } from "./provider-registry.js";
-import { RECORDING_TRANSCRIBER_REFUSAL } from "./recording-transcription-messages.js";
+import {
+  RECORDING_TRANSCRIBER_REFUSAL,
+  recordingTranscriberPoolRefusal,
+  type TranscriptionPoolLack,
+} from "./recording-transcription-messages.js";
 import type { MediaUnderstandingProvider } from "./types.js";
 
 /**
@@ -90,6 +99,11 @@ export type RecordingTranscriberDeps = {
   authStore?: AuthProfileStore;
   /** The turn the transcription list is read for (T-1207): forwarded to `blockOf` when set. */
   turnContext?: TurnContextInput;
+  /**
+   * The name of the chat's pool a provider is refused `not-in-pool` in, as the seam sets it (`poolName`, for the turn's
+   * own person only), else undefined. Absent: read from the seam.
+   */
+  poolNameOf?: (provider: string, cfg: PlayerOneConfig, turnContext?: TurnContextInput) => string | undefined;
 };
 
 /** The providers the platform supplies (Player One Voice via the model proxy or a synced platform key). */
@@ -159,13 +173,89 @@ export function transcriptionKindOrder(
     managedProviders: () => managed,
     sources: {
       stored: deps.stored ?? production.stored,
-      providerOrder: () => deps.providerOrder().map((id) => normalizeProviderId(id)),
+      // A chat on a named pool tries that pool's providers first.
+      providerOrder: () =>
+        (namedPoolProviderOrder("transcription", deps.turnContext) ?? deps.providerOrder()).map((id) =>
+          normalizeProviderId(id),
+        ),
       ignored: deps.ignored ?? production.ignored,
     },
-    // A key the connection serves, or the platform's own: the row's provider holds one.
-    blockOf: (provider) => (managed.includes(provider) ? undefined : deps.blockOf(provider, cfg, deps.turnContext)),
+    // A key the connection serves, or the platform's own: a managed provider is never
+    // "not-connected", but still unavailable when the chat's pool refuses it (`poolRefusesPlatformProvider`).
+    blockOf: (provider) => {
+      const reason = deps.blockOf(provider, cfg, deps.turnContext);
+      if (managed.includes(provider)) {
+        return poolRefusesPlatformProvider(reason, deps.turnContext) ? reason : undefined;
+      }
+      return reason;
+    },
     ...(deps.authStore ? { authStore: deps.authStore } : {}),
+    ...(deps.turnContext ? { turnContext: deps.turnContext } : {}),
   });
+}
+
+/**
+ * Why nothing transcribes, when the reason is the chat's account pool: the Transcription order has no candidate, and a
+ * row was passed over because the pool the turn pays from holds none of its provider's accounts (the seam's
+ * `not-in-pool`). The pool's name is the seam's own field, set for the turn's own person only (never an outsider), so
+ * the refusal names the chat's own pool and no account. Undefined when something transcribes, or when the chain is empty
+ * for any other reason. A pool that can't be read, or has transcription switched off, answers with its own sentence
+ * (`message`).
+ */
+export function transcriptionPoolLack(
+  cfg: PlayerOneConfig,
+  deps: RecordingTranscriberDeps = productionRecordingTranscriberDeps,
+): TranscriptionPoolLack | undefined {
+  const order = transcriptionKindOrder(cfg, deps);
+  if (order.candidates.length > 0) {
+    return undefined;
+  }
+  const unavailable = order.passedOver.filter((entry) => entry.drop === "provider_unavailable");
+  const message = describeKindPoolRefusal("transcription", deps.turnContext);
+  // The switch is why only when a provider could serve without it, or the pool leaves one's accounts out.
+  if (
+    message &&
+    (turnPoolsUnreadable(deps.turnContext) ||
+      unavailable.some((entry) => entry.detail === "not-in-pool") ||
+      transcriptionStoppedPastSeam(cfg, deps))
+  ) {
+    return { message };
+  }
+  if (unavailable.some((entry) => entry.detail !== "not-in-pool" && entry.detail !== "not-connected")) {
+    return undefined;
+  }
+  const lacking = unavailable.find((entry) => entry.detail === "not-in-pool");
+  if (!lacking) {
+    return undefined;
+  }
+  const poolNameOf = deps.poolNameOf ?? seamPoolNameOf;
+  const poolName = poolNameOf(lacking.row.provider, cfg, deps.turnContext)?.trim();
+  return poolName ? { poolName } : {};
+}
+
+/**
+ * Whether the Transcription order has no candidate although a routable row's provider can serve the turn: the row was
+ * stopped after the seam accepted its provider, as every row is while Default Pool has transcription switched off (the
+ * order judges its rows on Default). A caller that finds the turn's pool switched off reads this to know the switch
+ * matters: with no provider able to serve, switching it on would transcribe nothing.
+ */
+export function transcriptionStoppedPastSeam(
+  cfg: PlayerOneConfig,
+  deps: RecordingTranscriberDeps = productionRecordingTranscriberDeps,
+): boolean {
+  const order = transcriptionKindOrder(cfg, deps);
+  return (
+    order.candidates.length === 0 &&
+    order.routable.some(
+      ({ row, kept }) =>
+        kept?.drop === "provider_unavailable" && deps.blockOf(row.provider, cfg, deps.turnContext) === undefined,
+    )
+  );
+}
+
+function seamPoolNameOf(provider: string, cfg: PlayerOneConfig, turnContext?: TurnContextInput): string | undefined {
+  const status = providerAccessStatus({ provider, cfg, ...(turnContext ? { turnContext } : {}) });
+  return !status.ok && status.reason === "not-in-pool" ? status.poolName : undefined;
 }
 
 /**
@@ -254,4 +344,4 @@ export async function transcribeWithRecordingChain<T>(
   }
 }
 
-export { RECORDING_TRANSCRIBER_REFUSAL };
+export { RECORDING_TRANSCRIBER_REFUSAL, recordingTranscriberPoolRefusal };

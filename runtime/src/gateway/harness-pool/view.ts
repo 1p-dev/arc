@@ -63,10 +63,12 @@ import {
 } from "./list.js";
 import { DEFAULT_MACHINE_QUOTA_HOLD_PERCENT } from "./machine-quota-store.js";
 import { buildHarnessMachinesSummary, sessionMachineTarget, type HarnessMachineSummary } from "./machine-sessions.js";
+import { keptForPick } from "./only-when-picked.js";
 import { type BelongsElsewhere, readAccountsOfOtherPools } from "./other-pools.js";
 import { resolveHarnessBoundPool } from "./pool-binding.js";
 import { chainEntryProviderReader, harnessPoolProviders } from "./providers.js";
 import { harnessSettingsView, type HarnessSettingsView } from "./reporting.js";
+import { harnessResetKeeps, type HarnessResetKeeps } from "./settings-reset.js";
 import { readPoolStanding, type PoolAccount } from "./standing.js";
 import { stickyAccountOf } from "./sticky.js";
 import { addableAccounts, listEntry, type HarnessPoolAddable, type HarnessPoolListEntry } from "./view-list.js";
@@ -152,14 +154,32 @@ export type HarnessReadyAccountPreview = {
   provider: string;
   label?: string;
   planLabel?: string;
-  state: "ready" | "cooling" | "parked" | "signed-out";
+  state: "ready" | "cooling" | "parked" | "signed-out" | "only-when-picked";
   via?: string;
   viaLabel?: string;
   viaRef?: string;
 };
 
+/**
+ * Whether the harness's stored settings (its pool, list and choices) can be read. `damaged`: they were read and are
+ * broken, so reading again changes nothing and the operator resets them (`settings-reset.ts`), which keeps the rest of
+ * them or nothing. `unavailable`: the store could not be read just now. In both, the view names no pool.
+ */
+export type HarnessStoredSettingsState =
+  | { state: "ok" }
+  | { state: "damaged"; resetKeeps: HarnessResetKeeps }
+  | { state: "unavailable" };
+
+function storedSettingsState(read: HarnessPoolRecordReadResult | undefined): HarnessStoredSettingsState {
+  if (read?.status === "malformed") {
+    return { state: "damaged", resetKeeps: harnessResetKeeps(read) };
+  }
+  return { state: read?.status === "unavailable" ? "unavailable" : "ok" };
+}
+
 export type HarnessPoolView = {
   harness: string;
+  storedSettings: HarnessStoredSettingsState;
   /** Technical transport mode (`"endpoint-routed"` or `"machine-signed-in"`). */
   transportMode: HarnessTransportMode;
   /** Mode 1 (`endpoint-routed`): bound Account Pool ID and display name. */
@@ -167,7 +187,7 @@ export type HarnessPoolView = {
   poolName?: string;
   /** Mode 1 (`endpoint-routed`): bound routing profile ID (falls back to built-in profile). */
   routingProfile?: string;
-  /** Mode 1 (`endpoint-routed`): preview of ready accounts from the bound Account Pool. */
+  /** Mode 1 (`endpoint-routed`): the bound Account Pool's ready accounts, and those used only when picked, as such. */
   readyAccounts?: HarnessReadyAccountPreview[];
   /** Mode 2 (`machine-signed-in`): paired Sidekick machines with sign-in/quota/session freshness. */
   machines?: HarnessMachineSummary[];
@@ -493,7 +513,13 @@ export async function readHarnessPoolView(
               provider,
               cfg: deps.cfg,
               now: deps.now,
-              listed: usableListedAccounts(walkable, provider, store),
+              // Every account named, so one used only when picked has its own standing: signed out reads as that.
+              listed: usableListedAccounts(
+                walkable,
+                provider,
+                store,
+                walkable.map((account) => account.profileId),
+              ),
             }).accounts,
         )
       : [];
@@ -661,13 +687,14 @@ export async function readHarnessPoolView(
             : cooling
               ? "cooling"
               : "ready";
-        if (state === "ready") {
+        const kept = (state === "ready" || state === "cooling") && keptForPick(store, profileId);
+        if (state === "ready" || kept) {
           readyAccounts.push({
             profileId,
             provider,
             ...(label ? { label } : {}),
             ...(planLabel ? { planLabel } : {}),
-            state,
+            state: kept ? "only-when-picked" : state,
             ...(isVirtual ? { via: cred.via.adapter, viaLabel: cred.via.label, viaRef: cred.via.ref } : {}),
           });
         }
@@ -698,6 +725,7 @@ export async function readHarnessPoolView(
 
   return {
     harness,
+    storedSettings: storedSettingsState(recordRead),
     transportMode,
     ...modeFields,
     scope: harnessRoutingScope(harness),

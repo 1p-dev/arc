@@ -55,7 +55,7 @@ export const REAUTH_REFUSAL_MESSAGES: Record<ReauthRefusalCode, string> = {
   reauth_failed: "That did not confirm it is you: the password is wrong, or the sign-in did not match. Try again.",
   reauth_locked: "Too many failed attempts. Wait 15 minutes and try again.",
   reauth_unavailable:
-    "This needs a signed-in administrator; sign in to Player One in the browser as an administrator and try again.",
+    "This needs a signed-in administrator; sign in to Arc in the browser as an administrator and try again.",
 };
 
 /** The part of a gateway connection the check reads: the browser device it signed in with. */

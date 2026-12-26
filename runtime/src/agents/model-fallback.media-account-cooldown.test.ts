@@ -132,6 +132,33 @@ describe("runWithImageModelFallback and the account store", () => {
     expect(result.attempts[0]?.dispatched).toBeUndefined();
   });
 
+  it.each([true, false])(
+    "names a resting account by its stand-in only for a sandboxed call (sandboxed: %s)",
+    async (sandboxed) => {
+      const disk = makeDisk({
+        errorCount: 0,
+        usageCooldownUntil: NOW + 60 * 60 * 1000,
+        usageCooldownReason: "weekly-limit",
+      });
+      mockedEnsureAuthProfileStore.mockReturnValue(disk);
+      const result = await runWithImageModelFallback({
+        cfg: mediaCfg(),
+        agentDir: "/agent",
+        kind: KIND,
+        run: mediaRun(),
+        ...(sandboxed ? { sandboxed: true } : {}),
+      });
+      const said = String(result.attempts[0]?.error);
+      expect(said).toMatch(/usage limit/);
+      if (sandboxed) {
+        expect(said).not.toMatch(/Org|org-oauth/);
+        expect(said).toMatch(/anthropic:acct-[0-9a-f]+/);
+      } else {
+        expect(said).toMatch(/Org|org-oauth/);
+      }
+    },
+  );
+
   it("records the refusal against the account, so the next call does not ask again", async () => {
     const disk = makeDisk();
     mockedEnsureAuthProfileStore.mockReturnValue(disk);
@@ -174,6 +201,55 @@ describe("runWithImageModelFallback and the account store", () => {
     expect(issue?.message).toContain("reconnecting will not help");
     expect(issue?.message).toContain("Add a Claude API key under Admin → Accounts");
     expect(`${issue?.title} ${issue?.actionLabel}`).not.toMatch(/Reconnect/);
+  });
+
+  it("reads the next picture on another account while a router rests the first after an overload, and on the first again when alone", async () => {
+    const FIRST = "cliproxy:first";
+    const SECOND = "cliproxy:second";
+    const { resolveAuthProfileOrderForUse } = await import("./auth-profiles/order.js");
+    const cfg = makeCfg({
+      agents: { defaults: { imageModel: { primary: "cliproxy/claude-opus-5-5", fallbacks: [] } } },
+    } as unknown as Partial<PlayerOneConfig>);
+    const disk = makeDisk();
+    for (const id of [FIRST, SECOND]) {
+      disk.profiles[id] = { provider: "cliproxy", type: "api_key", key: `test-${id}` };
+    }
+    disk.order = { cliproxy: [FIRST, SECOND] };
+    disk.accountKindPlaces = {
+      [FIRST]: { places: { [KIND]: "routable" } },
+      [SECOND]: { places: { [KIND]: "routable" } },
+    };
+    mockedEnsureAuthProfileStore.mockReturnValue(disk);
+    const asked: Array<string | undefined> = [];
+    // The key pick media makes (`resolveApiKeyForProvider`): the first account of this same order.
+    const describePicture = vi.fn(async (provider: string, model: string) => {
+      const account = resolveAuthProfileOrderForUse({
+        cfg,
+        store: disk,
+        provider,
+        modelId: model,
+        routableFor: KIND,
+        use: "automatic",
+      }).order[0];
+      asked.push(account);
+      if (account === FIRST) {
+        throw new Error(
+          '503 {"error":{"message":"auth_unavailable: no auth available (last upstream error: overloaded_error: Overloaded)"}}',
+        );
+      }
+      return "described";
+    });
+    const read = () => runWithImageModelFallback({ cfg, agentDir: "/agent", kind: KIND, run: describePicture });
+
+    await expect(read()).rejects.toThrow();
+    expect((await read()).result).toBe("described");
+    expect(asked).toEqual([FIRST, SECOND]);
+    expect(disk.usageStats?.[FIRST]?.modelCooldowns).toBeUndefined();
+
+    delete disk.profiles[SECOND];
+    disk.order = { cliproxy: [FIRST] };
+    await expect(read()).rejects.toThrow();
+    expect(asked).toEqual([FIRST, SECOND, FIRST]);
   });
 
   it("still tries the last candidate, so a single-provider setup can recover", async () => {

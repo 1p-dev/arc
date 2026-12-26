@@ -7,7 +7,7 @@
 
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import { isHostedOwnerInputProvenance, localSourceModelMarker } from "../sessions/input-provenance.js";
-import { FLOW_SOURCE_CHANNEL, isHttpApiSourceChannel } from "../sessions/remote-author.js";
+import { FLOW_SOURCE_CHANNEL, isHttpApiSourceChannel, isLocalAppSourceChannel } from "../sessions/remote-author.js";
 import { normalizeTeamChatRecord } from "../sessions/team-chat.js";
 
 /**
@@ -26,7 +26,8 @@ export function carriesSenderRecord(message: unknown): boolean {
     return false;
   }
   const provenance = row.provenance as { kind?: unknown; localAuthor?: unknown; sourceChannel?: unknown } | undefined;
-  if (provenance?.sourceChannel === FLOW_SOURCE_CHANNEL || isHttpApiSourceChannel(provenance?.sourceChannel)) {
+  const channel = provenance?.sourceChannel;
+  if (channel === FLOW_SOURCE_CHANNEL || isHttpApiSourceChannel(channel) || isLocalAppSourceChannel(channel)) {
     if (localSourceModelMarker(provenance)) {
       return true;
     }

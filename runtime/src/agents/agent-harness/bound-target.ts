@@ -22,14 +22,19 @@ export function boundHarnessTargetConflict(params: {
   bound: HarnessSessionTarget;
   resolved: ResolvedHarnessBinding;
   agentId: string;
+  redactLocations?: boolean;
 }): string | undefined {
   const { bound, resolved, agentId } = params;
   if (bound.place.kind === "gateway" && resolved.machine !== null) {
-    return `bound to the gateway and cannot move to paired computer "${resolved.machine.name}"`;
+    return params.redactLocations
+      ? "bound to the gateway and cannot move to another computer"
+      : `bound to the gateway and cannot move to paired computer "${resolved.machine.name}"`;
   }
   if (bound.place.kind === "sidekick") {
     if (resolved.machine === null || resolved.machine.nodeId !== bound.place.nodeId) {
-      return `bound to paired computer "${bound.place.name}" and cannot run on another machine or this installation`;
+      return params.redactLocations
+        ? "bound to another computer and cannot run on a different machine or this installation"
+        : `bound to paired computer "${bound.place.name}" and cannot run on another machine or this installation`;
     }
     if (
       isMachineSignedInHarness(bound.harness) &&

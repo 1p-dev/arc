@@ -1,16 +1,23 @@
 import type { PlayerOneConfig } from "../../config/config.js";
 import type {
+  HarnessChosenBy,
   SessionAcpIdentity,
   SessionAcpIdentityReconcile,
   AcpSessionRuntimeOptions,
   ModelInitiatedBy,
+  ModelRule,
   SessionAcpMeta,
   SessionEntry,
 } from "../../config/sessions/types.js";
 import type { HarnessSeatWaitInfo } from "../harness-seat.js";
 import type { AcpRuntimeError } from "../runtime/errors.js";
 import { requireAcpRuntimeBackend } from "../runtime/registry.js";
-import { listAcpSessionEntries, readAcpSessionEntry, type upsertAcpSessionMeta } from "../runtime/session-meta.js";
+import {
+  listAcpSessionEntries,
+  type PickedSessionPool,
+  readAcpSessionEntry,
+  type upsertAcpSessionMeta,
+} from "../runtime/session-meta.js";
 import type {
   AcpRuntime,
   AcpRuntimeCapabilities,
@@ -29,6 +36,8 @@ import type { HarnessSessionStart } from "./manager.hand-over-meta.js";
 export type HarnessAgentRouting = {
   /** Its routing profile; absent for its harness's built-in one. */
   routingProfile?: string;
+  /** True when an agent (rather than the operator) attached `routingProfile`. */
+  routingProfileNotByPerson?: true;
   /** The paired computer its sessions run on; absent for this installation. */
   machine?: string;
   /** Its own sign-in's home on that computer (`signInHome`); absent for the account's own home. */
@@ -46,6 +55,12 @@ export type AcpSessionResolution =
       error: AcpRuntimeError;
     }
   | {
+      /** The chat's stored place is Arc itself: Arc runs its turns, and a harness operation on it fails with `error`. */
+      kind: "native";
+      sessionKey: string;
+      error: AcpRuntimeError;
+    }
+  | {
       kind: "ready";
       sessionKey: string;
       meta: SessionAcpMeta;
@@ -57,6 +72,8 @@ export type AcpInitializeSessionInput = {
   sessionKey: string;
   agent: string;
   mode: AcpRuntimeSessionMode;
+  /** The caller decided this start for a chat with no session: it fails if the chat gained one before the row is written. */
+  expectNoSession?: true;
   resumeSessionId?: string;
   cwd?: string;
   /** The model the session's harness runs on, as `/acp model` sets it; absent, its route decides. */
@@ -69,6 +86,8 @@ export type AcpInitializeSessionInput = {
   pinModel?: boolean;
   /** Who chose the explicit start model, when not the operator (e.g. `"agent"` for a `teammate` start). */
   modelInitiatedBy?: ModelInitiatedBy;
+  /** The rule it is from, with `modelInitiatedBy: "rule"`. */
+  modelRule?: ModelRule;
   /** The effort it runs at, by the harness's own name for it, already checked; absent, its harness's own. */
   effort?: string;
   /** True when `effort` was seeded from the agent's `harness.effort` default rather than explicitly picked. */
@@ -77,6 +96,12 @@ export type AcpInitializeSessionInput = {
   machine?: string;
   /** Sign-in home chosen from the settled pool for a switched machine-signed-in harness start. */
   signInHome?: string;
+  /** What chose the harness, recorded on the session's row with its target. */
+  harnessChosenBy?: HarnessChosenBy;
+  /** The account pool the person picked for this new chat: the start is checked on it, and its row is given it. */
+  pickedPool?: PickedSessionPool;
+  /** True only when a verified operator start opened this session; omitted fails closed. */
+  forOperator?: boolean;
   backendId?: string;
   /** Optional abort signal to cancel a queued explicit-resume stream/seat wait. */
   signal?: AbortSignal;
@@ -99,6 +124,14 @@ export type ReportedSessionModels = {
 export type AcpTurnAttachment = {
   mediaType: string;
   data: string;
+};
+
+/** How a message sent as a prompt joins the turn ahead of it instead, once that turn takes messages. */
+export type JoinRunningTurn = {
+  /** Offers it to the running turn; true when the turn took it. */
+  join: () => Promise<boolean>;
+  /** Called once when the turn took it: it has no turn of its own, and none of the prompt's hooks is called. */
+  onJoined: () => void;
 };
 
 export type AcpRunTurnInput = {
@@ -156,6 +189,12 @@ export type AcpRunTurnInput = {
    * write for it, so the turn's own transcript writer writes it in place, between what the turn wrote before and after.
    */
   onSteered?: (row: Record<string, unknown>) => Promise<void> | void;
+  /**
+   * For a prompt that found no turn to join when it was sent: it is offered to the turn ahead of it as soon as that turn
+   * takes messages, before any message sent later (`turn-messages.ts`), and `runTurn` returns once it was taken. Not
+   * taken, it has its own turn, and cuts the one ahead only if that one already ran when the prompt came.
+   */
+  joinRunningTurn?: JoinRunningTurn;
 };
 
 export type AcpCloseSessionInput = {

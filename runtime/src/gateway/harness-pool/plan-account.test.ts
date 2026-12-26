@@ -87,6 +87,81 @@ describe("a harness's plan account", () => {
     },
   );
 
+  it.skipIf(!isOptionalAddonPresent("anthropic-subscription"))(
+    "is asked of each routing entry on its own: the account one names, or any for one that names none",
+    () => {
+      const ask = (...models: { id: string; profileId?: string }[]) =>
+        harnessPoolRoutingAccount({
+          harness: "claude",
+          store: store({ "anthropic:work": signIn }),
+          now: NOW,
+          readCandidates: () => ({
+            providers: ["anthropic"],
+            models: models.map((model) => ({ provider: "anthropic", ...model })),
+          }),
+          readList: (name, st) =>
+            harnessPoolList({ harness: name, record: undefined, store: st, familyHarnessesOf: family }),
+          familyHarnessesOf: family,
+        });
+      const gone = { id: "claude-opus-5-5", profileId: "anthropic:gone" };
+      expect(ask(gone)).toBe("no-account");
+      expect(ask({ id: "claude-opus-5-5", profileId: "anthropic:work" })).toBe("routes");
+      expect(ask(gone, { id: "claude-sonnet-5-5" })).toBe("routes");
+    },
+  );
+
+  it.skipIf(!isOptionalAddonPresent("anthropic-subscription"))(
+    "is not one used only when picked while another of its provider is on for chat, unless the model names it",
+    () => {
+      const two = store(
+        { "anthropic:kept": signIn, "anthropic:on": signIn },
+        { accountPlace: { "anthropic:kept": "not_routable" } },
+      );
+      // The one that is on is out of this harness's list, so only the kept one is left in it.
+      const record = { accounts: [], out: ["anthropic:on"] };
+      expect(has(two, ["anthropic"], record)).toBe(false);
+      const unnamed = harnessPoolRoutingAccount({
+        harness: "claude",
+        store: two,
+        now: NOW,
+        readProviders: () => ["anthropic"],
+        readList: (name, st) => harnessPoolList({ harness: name, record, store: st, familyHarnessesOf: family }),
+        familyHarnessesOf: family,
+      });
+      expect(unnamed).toBe("only-when-picked");
+      const named = harnessPoolRoutingAccount({
+        harness: "claude",
+        store: two,
+        now: NOW,
+        readCandidates: () => {
+          const model = { provider: "anthropic", id: "claude-opus-5-5", profileId: "anthropic:kept" };
+          return { providers: ["anthropic"], models: [model], pinned: model } as never;
+        },
+        readList: (name, st) => harnessPoolList({ harness: name, record, store: st, familyHarnessesOf: family }),
+        familyHarnessesOf: family,
+      });
+      expect(named).toBe("routes");
+      // The same account named by an agent is no person's pick.
+      const byAgent = harnessPoolRoutingAccount({
+        harness: "claude",
+        store: two,
+        now: NOW,
+        readCandidates: () => {
+          const model = {
+            provider: "anthropic",
+            id: "claude-opus-5-5",
+            profileId: "anthropic:kept",
+            notByPerson: true,
+          };
+          return { providers: ["anthropic"], models: [model], pinned: model } as never;
+        },
+        readList: (name, st) => harnessPoolList({ harness: name, record, store: st, familyHarnessesOf: family }),
+        familyHarnessesOf: family,
+      });
+      expect(byAgent).toBe("only-when-picked");
+    },
+  );
+
   it("is not an account the operator parked", () => {
     expect(
       has(store({ "anthropic:work": signIn }, { operatorDisabled: { "anthropic:work": { at: NOW - HOUR } } } as never)),

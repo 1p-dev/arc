@@ -72,10 +72,16 @@ import {
 import { agentNameFrom, isImportedAgentEntry } from "../agent-name.js";
 import { resolveAgentWorkspaceDir, resolveDefaultAgentId } from "../agent-scope.js";
 import {
+  CONFIG_ACCOUNT_AGENT_WRITE_REFUSAL,
+  newlyNamedConfigAccountPaths,
+} from "../auth-profiles/config-account-guard.js";
+import {
   PLACEMENT_STOP_AGENT_WRITE_REFUSAL,
   changedOperatorOnlyPlacementStopPaths,
 } from "../auth-profiles/placement-stop-guard.js";
+import { ROUTER_MOVE_NEEDS_OPERATOR, changedRouterAddressPaths } from "../auth-profiles/router-address-guard.js";
 import { toolCallConfirmOf } from "../confirm/call.js";
+import { programModelConfigChanges, programModelConfirm } from "../confirm/program-model.js";
 import { ENGRAM_AGENT_ID, systemAgentRefusal } from "../policy/system-agents.js";
 import { resolveDefaultAgentWorkspaceDirSync } from "../registry/agent-workspace.js";
 import {
@@ -413,6 +419,11 @@ async function writeConfig(
   opts?: { confirmedDangerouslySkipValidation?: boolean },
   baseConfig?: Record<string, any>,
 ): Promise<WriteConfigResult> {
+  // Every write of this tool passes here, whichever action made it.
+  const namedAccounts = baseConfig ? newlyNamedConfigAccountPaths(baseConfig, config) : [];
+  if (namedAccounts.length > 0) {
+    throw new Error(`${CONFIG_ACCOUNT_AGENT_WRITE_REFUSAL} (${namedAccounts.join(", ")}). Nothing was written.`);
+  }
   const issues = await validateConfig(config);
   if (issues && issues.length > 0) {
     const validatorUnavailable = issues.length === 1 && issues[0].startsWith(VALIDATOR_UNAVAILABLE_PREFIX);
@@ -1219,6 +1230,8 @@ export function applyConfigOp(
   const hooksBefore = section === "hooks" ? structuredClone(config.hooks) : undefined;
   // Nor how full a paid account may get before it takes no new session (`auth-profiles/placement-stop-guard.ts`).
   const authBefore = section === "auth" ? structuredClone(config.auth) : undefined;
+  // Nor where a connected router's calls go (`auth-profiles/router-address-guard.ts`).
+  const addressBefore = section === "models" || section === "plugins" ? structuredClone(config[section]) : undefined;
 
   const updated: string[] = [];
   const unchanged: string[] = [];
@@ -1369,6 +1382,22 @@ export function applyConfigOp(
         ok: false,
         error: "operator_only",
         message: `Refusing update_config: ${PLACEMENT_STOP_AGENT_WRITE_REFUSAL} (${changed.join(", ")}).`,
+      };
+    }
+  }
+
+  if (section === "models" || section === "plugins") {
+    const changed = changedRouterAddressPaths({ [section]: addressBefore }, { [section]: config[section] });
+    if (changed.length > 0) {
+      if (addressBefore === undefined) {
+        delete config[section];
+      } else {
+        config[section] = addressBefore;
+      }
+      return {
+        ok: false,
+        error: "operator_only",
+        message: `Refusing update_config: ${ROUTER_MOVE_NEEDS_OPERATOR} (${changed.join(", ")}).`,
       };
     }
   }
@@ -1576,6 +1605,13 @@ export function createSiteAdminTool(
         return err("config_not_found", `Could not read ${configPath()}`);
       }
       const baseConfig = structuredClone(config);
+      // Asked once a write is worked out and before it is made, by each of the three that write settings.
+      const confirmProgramModels = () =>
+        programModelConfirm(programModelConfigChanges(baseConfig, config), {
+          confirm: toolCallConfirmOf("site_admin", params),
+          sessionKey,
+          runId,
+        });
 
       switch (action) {
         case "list_agents": {
@@ -1799,6 +1835,10 @@ export function createSiteAdminTool(
               message: `No changes needed -- nothing was persisted.${rejectedMessage || " Values already match."}`,
             });
           }
+          const verdict = confirmProgramModels();
+          if (verdict && !verdict.ok) {
+            return err(verdict.error, verdict.message);
+          }
           let written: WriteConfigResult | null = null;
           if (result.changed.length > 0) {
             try {
@@ -1806,6 +1846,7 @@ export function createSiteAdminTool(
             } catch (e: any) {
               return writeErr(e);
             }
+            verdict?.recordConfirmed();
             const refused = await applyCardFields(config, agentId!, card.prepared);
             if (refused) {
               return err("invalid_avatar", `The rest was written, but not the picture: ${refused}`);
@@ -1937,12 +1978,17 @@ export function createSiteAdminTool(
               message: `No changes needed -- '${section}' already matches the requested values.${skippedNote}`,
             });
           }
+          const verdict = confirmProgramModels();
+          if (verdict && !verdict.ok) {
+            return err(verdict.error, verdict.message);
+          }
           let cw: WriteConfigResult;
           try {
             cw = await writeConfig(config, writeOpts, baseConfig);
           } catch (e: any) {
             return writeErr(e);
           }
+          verdict?.recordConfirmed();
           const skippedNote = result.skipped.length
             ? ` IGNORED ${result.skipped.length} null/absent value(s) (${result.skipped.join(", ")}) -- update_config cannot delete keys.`
             : "";
@@ -2110,6 +2156,10 @@ export function createSiteAdminTool(
             });
           }
 
+          const verdict = confirmProgramModels();
+          if (verdict && !verdict.ok) {
+            return err(verdict.error, verdict.message);
+          }
           // Single validated write for every operation that changed state.
           let bw: WriteConfigResult;
           try {
@@ -2117,6 +2167,7 @@ export function createSiteAdminTool(
           } catch (e: any) {
             return writeErr(e);
           }
+          verdict?.recordConfirmed();
           const pictureRefusals: string[] = [];
           for (const [cardAgentId, prepared] of cardsToApply) {
             const refused = await applyCardFields(config, cardAgentId, prepared);

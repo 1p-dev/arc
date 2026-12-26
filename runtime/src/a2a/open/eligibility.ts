@@ -31,7 +31,7 @@
  * runs unsandboxed on the host can never be admitted as eligible here.
  */
 
-import { resolveAgentLocalResourcePrincipal } from "../../agents/policy/local-resource-principal.js";
+import { agentPrincipalOnRegistration } from "../../agents/policy/local-resource-principal.js";
 import type { AgentLocalResourcePrincipal } from "../../canon/agent-local-resource-principal.js";
 
 /**
@@ -60,7 +60,7 @@ export type A2aOpenEligibility =
  * same answer about the same agent.
  */
 export function resolveA2aOpenEligibility(agentId: string | null | undefined): A2aOpenEligibility {
-  const principal = resolveAgentLocalResourcePrincipal(agentId);
+  const principal = agentPrincipalOnRegistration(agentId) ?? "local";
   return principal === "sandboxed" ? { eligible: true, principal } : { eligible: false, principal };
 }
 

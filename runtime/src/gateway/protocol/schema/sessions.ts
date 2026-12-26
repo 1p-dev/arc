@@ -114,6 +114,11 @@ export const SessionsCreateParamsSchema = Type.Object(
     message: Type.Optional(Type.String()),
     /** Files the new chat under this project before its first message. */
     projectId: Type.Optional(NonEmptyString),
+    /**
+     * The new chat runs on Arc itself, recorded on its row as its `sessionTarget`: how a harness agent's chat on Arc is
+     * made. Only the runtime's own connection states it, and only for a new chat.
+     */
+    nativeTarget: Type.Optional(Type.Literal(true)),
   },
   { additionalProperties: false },
 );
@@ -221,6 +226,8 @@ export const SessionsPatchParamsSchema = Type.Object(
     thinkingLevel: Type.Optional(Type.Union([NonEmptyString, Type.Null()])),
     rejectUnsupportedThinkingLevel: Type.Optional(Type.Boolean()),
     fastMode: Type.Optional(Type.Union([Type.Boolean(), Type.Null()])),
+    /** The sender showed what fast mode costs. `fastMode: true` counts only with it. */
+    fastModeCostShown: Type.Optional(Type.Literal(true)),
     verboseLevel: Type.Optional(Type.Union([NonEmptyString, Type.Null()])),
     reasoningLevel: Type.Optional(Type.Union([NonEmptyString, Type.Null()])),
     responseUsage: Type.Optional(
@@ -315,6 +322,8 @@ export const SessionsResetParamsSchema = Type.Object(
   {
     key: NonEmptyString,
     reason: Type.Optional(Type.Union([Type.Literal("new"), Type.Literal("reset")])),
+    /** The operator has read that the chat's settings can't be read and go back to their defaults. */
+    replaceDamagedSettings: Type.Optional(Type.Boolean()),
   },
   { additionalProperties: false },
 );

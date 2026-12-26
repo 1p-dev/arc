@@ -34,11 +34,17 @@ const NOT_A_USE_DECISION: Record<string, string> = {
   "src/agents/harness-permissions/start.ts": "the agents switch's refusal, as above",
   "src/agents/harnesses/machine-sign-in-account.ts":
     "the machine sign-in writer: copies the computer's own agents switch onto a home's account once, when it is made; decides no use",
+  "src/agents/providers/player-one-plans-own-chat.ts":
+    "says on a copy whether switching chat on would end the free trial; the verdict it reads asks the decider",
   "src/agents/providers/retarget/stores.ts": "moves stored references; uses nothing",
   "src/agents/tools/providers-agent-use.ts":
     "the agent tool: reads the switch only to freeze what the operator's card shows (T-1207); decides no use",
   "src/agents/routing/kept-out-providers.ts": "judges through providerRoutability, which asks the decider",
+  "src/agents/routing/router-name-entries.ts":
+    "says whether an entry is written on a router's own name, from what is stored; decides no use",
   "src/agents/routing/router.ts": "reads the place only for an account the verdict already found temporarily out",
+  "src/gateway/harness-pool/list.ts":
+    "whether a listed key has its yes for the provider asked; the pool's walk and its readiness reads ask the decider",
   "src/gateway/routable-keys-notice.ts": "a notice's wording",
   "src/gateway/store-strip-notice.ts": "an alert's wording: reads the heal's restored-agentUse flag",
   "src/gateway/server-methods/onboard-account-use.ts": "Accounts rows: shows the switches",

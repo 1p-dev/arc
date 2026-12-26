@@ -13,13 +13,16 @@
  * keeps a session filed in a non-Default project for ever, and Fold makes
  * thousands of calls a day.
  *
- * Nothing here refuses. No header, a Fold project no space made, a space with
- * no project, a shared space whose projects pay from different pools, or a
- * store that can't be read: the call keeps the Default route, with a log line
- * where something is wrong.
+ * No header, a Fold project no space made, a space with no project, or a shared
+ * space whose projects pay from different pools: the call keeps the Default
+ * route, with a log line where something is wrong. A store or a project's
+ * account pools that can't be read: the call is routed as
+ * `UNREADABLE_PROJECT_ID`, whose pools never read, so it is refused rather than
+ * paid from the Default Pool.
  */
 
 import { resolveActivePoolForContext } from "../agents/routing/active-pool.js";
+import { payingPoolIdOf } from "../agents/routing/session-pool-rule.js";
 import { memorySpaceProjectAssociations } from "../knowledge/memory-space-projects.js";
 import {
   resolveMemorySpaceRoutingProject,
@@ -29,6 +32,7 @@ import {
 import { getMemorySystemByMemoryId, type MemorySystemRow } from "../knowledge/memory-systems.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { findStoredMemorySpacesByIndexMade, type StoredMemorySpace } from "../memory-space-registry/store.js";
+import { UNREADABLE_PROJECT_ID } from "../projects/pool-read.js";
 import { PASSTHROUGH_AGENT_ID } from "../projects/types.js";
 
 const log = createSubsystemLogger("gateway/fold-project");
@@ -50,7 +54,7 @@ export type FoldProjectRoutingDeps = {
 };
 
 function passthroughProjectPoolId(projectId: string): string {
-  return resolveActivePoolForContext({ agentId: PASSTHROUGH_AGENT_ID, projectId }).poolId;
+  return payingPoolIdOf(resolveActivePoolForContext({ agentId: PASSTHROUGH_AGENT_ID, projectId }));
 }
 
 /** The space's kind, owner and projects, as the shared rule reads them. */
@@ -104,7 +108,7 @@ export function describeFoldProjectPoolsDiffer(
 
 /**
  * The project a Fold call is routed as, or undefined for the Default route.
- * Never throws: a read that fails keeps the Default route and logs.
+ * Never throws: a read that fails gives `UNREADABLE_PROJECT_ID` and logs.
  */
 export function foldProjectRoutingProjectId(
   headerValue: string | undefined,
@@ -119,12 +123,16 @@ export function foldProjectRoutingProjectId(
     routing = resolveFoldProjectRouting(foldProjectId, deps);
   } catch (error) {
     log.warn(
-      `evt=fold-project-route-unreadable error=${error instanceof Error ? error.name : "unknown"} route=default`,
+      `evt=fold-project-route-unreadable error=${error instanceof Error ? error.name : "unknown"} route=refused`,
     );
-    return undefined;
+    return UNREADABLE_PROJECT_ID;
   }
   if (routing.kind === "project") {
     return routing.projectId;
+  }
+  if (routing.kind === "pools_unreadable") {
+    log.warn(`evt=fold-project-route-pools-unreadable space=${JSON.stringify(routing.slug)} route=refused`);
+    return UNREADABLE_PROJECT_ID;
   }
   if (routing.kind === "pools_differ") {
     log.warn(describeFoldProjectPoolsDiffer(routing));

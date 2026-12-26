@@ -52,3 +52,13 @@ export function projectIdForOperatorRequest(source: NotificationSource): string 
   }
   return undefined;
 }
+
+/** Is this entry about the whole installation, not one project? Only Arc's own code marks a source so. */
+export function isInstallationWideSource(source: NotificationSource): boolean {
+  return (
+    source.kind === "system" &&
+    "installationWide" in source &&
+    source.installationWide === true &&
+    projectIdForOperatorRequest(source) === undefined
+  );
+}

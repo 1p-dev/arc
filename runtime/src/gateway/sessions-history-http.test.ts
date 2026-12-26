@@ -7,6 +7,8 @@ import { appendAssistantMessageToSessionTranscript } from "../config/sessions/tr
 import { closePlayerOneDb, getPlayerOneDb } from "../player-one-db/database.js";
 import { markPublicChat, resetPublicChatMarksForTests } from "../sessions/public-chat-marks.js";
 import { emitSessionTranscriptUpdate } from "../sessions/transcript-events.js";
+import { buildCallerTurn } from "../voice/telephony/caller-turn.js";
+import { closePhoneLinesStore, insertCall, setPhoneLinesDbPathForTests } from "../voice/telephony/line-store.js";
 import { createApiKey } from "./api-keys-store.js";
 import { readHistoryPage } from "./chat-history-index.js";
 import { testState } from "./test-helpers.mocks.js";
@@ -356,6 +358,56 @@ describe("session history HTTP endpoints", () => {
     } finally {
       await harness.close();
       resetPublicChatMarksForTests();
+    }
+  });
+
+  test("names a phone caller's row the caller's, in a chat the catalog marks as one with phone calls", async () => {
+    const { sessionFile } = await seedSession({ text: "agent reply" });
+    const phoneDir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-session-history-calls-"));
+    cleanupDirs.push(phoneDir);
+    setPhoneLinesDbPathForTests(path.join(phoneDir, "phone-lines.db"));
+    const row = (id: string, content: string) =>
+      JSON.stringify({
+        type: "message",
+        id,
+        timestamp: "2026-11-15T12:00:00.000Z",
+        message: { role: "user", content, timestamp: 1_794_744_000_000 },
+      });
+    const callerWords = buildCallerTurn({ words: "Quarterly report, please", from: "+15550001111" }).body;
+    await fs.appendFile(
+      sessionFile!,
+      `${row("caller01", callerWords)}\n${row("person01", "Quarterly report, please")}\n`,
+      "utf8",
+    );
+    insertCall({
+      id: "call_1",
+      providerCallId: "vapi-1",
+      lineId: "line_1",
+      sessionKey: "agent:main:main",
+      transport: "telephony",
+      direction: "inbound",
+      startedAt: 1_000,
+      lastTurnAt: 1_000,
+    });
+
+    const harness = await createGatewaySuiteHarness();
+    try {
+      const read = async (pathname: string) =>
+        await (
+          await fetch(`http://127.0.0.1:${harness.port}${pathname}`, { headers: apiKeyHeader("history.read") })
+        ).json();
+      const key = encodeURIComponent("agent:main:main");
+      expect(await read(`/sessions/catalog?sessionKey=${key}`)).toMatchObject({ sessions: [{ phoneCalls: true }] });
+      const history = (await read(`/sessions/${key}/history?after=0`)) as {
+        items: Array<{ __playerOne?: { id?: string; speaker?: string } }>;
+      };
+      const speakers = new Map(history.items.map((item) => [item.__playerOne?.id, item.__playerOne?.speaker]));
+      expect(speakers.get("caller01")).toBe("phone_caller");
+      expect(speakers.get("person01")).toBe("operator");
+    } finally {
+      await harness.close();
+      closePhoneLinesStore();
+      setPhoneLinesDbPathForTests(null);
     }
   });
 

@@ -7,6 +7,7 @@ import {
   tellOfEmptyHarnessTurn,
   tellOfHeldHarnessTurn,
 } from "./harness-held-notice.js";
+import { HELD_NOTICE_WINDOW_MS } from "./held-notice-window.js";
 import { arcMcpMissingMessage } from "./runtime/arc-mcp-missing.js";
 import { resumeHeldMessage } from "./runtime/resume-held.js";
 
@@ -18,6 +19,8 @@ const fromPeer = { kind: "inter_session" as const, sourceSessionKey: PEER, sourc
 
 /** 25 Nov 2026, Frank: a harness that cannot resume its own session fails "and lets you know". */
 describe("who hears that a harness turn failed held", () => {
+  beforeEach(() => resetEmptyHarnessTurnState());
+
   it("is the message's sender and the harness's lead, each once, never the harness itself", () => {
     const base = { sessionKey: HARNESS, runId: "r1", entry: { spawnedBy: LEAD } as never, message: HELD };
     expect(heldHarnessTurnAudience({ ...base, inputProvenance: fromPeer })).toEqual([PEER, LEAD]);
@@ -68,12 +71,86 @@ describe("who hears that a harness turn failed held", () => {
         input: expect.objectContaining({
           kind: "system",
           type: "acp-progress",
-          text: expect.stringContaining(
-            "footers did not get the message: This chat's own harness session could not be resumed: workstation1-wsl is not connected now. It is held",
-          ),
+          text:
+            "footers did not get the message: its harness session is held because it could not be resumed. " +
+            `Nothing was started fresh and its session is kept. Check its chat (${HARNESS}) for the error.`,
         }),
       }),
     );
+  });
+});
+
+describe("how often a lead hears that its harness is held", () => {
+  let clock = 1_000_000;
+  const deliver = vi.fn(async (_params: { sessionKey: string; idempotencyKey: string; input: { text: string } }) => ({
+    deliveryId: "d",
+    status: "queued" as const,
+  }));
+  const fail = (runId: string, over: { from?: string; message?: string; harness?: string } = {}) =>
+    tellOfHeldHarnessTurn(
+      {
+        sessionKey: over.harness ?? HARNESS,
+        runId,
+        entry: { spawnedBy: LEAD, label: "footers" } as never,
+        // Without a sender the input is the runtime's own: a run's result, an ended wait.
+        ...(over.from
+          ? { inputProvenance: { ...fromPeer, sourceSessionKey: over.from } }
+          : { systemEntryTypes: ["run-result"] }),
+        message: over.message ?? HELD,
+      },
+      { deliver, now: () => clock },
+    );
+  const sentTo = () => deliver.mock.calls.map(([params]) => params.sessionKey);
+
+  beforeEach(() => {
+    resetEmptyHarnessTurnState();
+    deliver.mockClear();
+    clock = 1_000_000;
+  });
+
+  it("wakes the lead once for a burst of updates to a held harness, and again after the window", async () => {
+    for (const runId of ["r1", "r2", "r3", "r4"]) {
+      await fail(runId);
+      clock += 5_000;
+    }
+    expect(sentTo()).toEqual([LEAD]);
+    expect(deliver.mock.calls[0]?.[0].input.text).toContain("you hear of it again after ten minutes at the earliest");
+
+    clock = 1_000_000 + HELD_NOTICE_WINDOW_MS;
+    await fail("r5");
+    expect(sentTo()).toEqual([LEAD, LEAD]);
+  });
+
+  it("tells a sender of every message of its own, the lead's included", async () => {
+    await fail("r1", { from: PEER });
+    await fail("r2", { from: PEER });
+    expect(sentTo()).toEqual([PEER, LEAD, PEER]);
+
+    await fail("r3", { from: LEAD });
+    await fail("r4", { from: LEAD });
+    expect(sentTo()).toEqual([PEER, LEAD, PEER, LEAD, LEAD]);
+    // Told as a sender a moment ago, the lead needs no word of the next update.
+    await fail("r5");
+    expect(sentTo()).toHaveLength(5);
+  });
+
+  it("tells the lead at once when the harness worked in between, for another harness, and for another reason", async () => {
+    await fail("r1");
+    noteHarnessTurnOutput(HARNESS);
+    await fail("r2");
+    expect(sentTo()).toEqual([LEAD, LEAD]);
+
+    await fail("r3", { harness: "agent:arc-coder:acp:other" });
+    expect(sentTo()).toHaveLength(3);
+    const missing = arcMcpMissingMessage({ harnessDisplayName: "Antigravity CLI", computerName: "workstation1-wsl" });
+    await fail("r4", { message: missing });
+    expect(sentTo()).toHaveLength(4);
+  });
+
+  it("a notice that could not be delivered does not silence the next one", async () => {
+    deliver.mockRejectedValueOnce(new Error("queue closed"));
+    expect(await fail("r1")).toBe(0);
+    expect(await fail("r2")).toBe(1);
   });
 });
 

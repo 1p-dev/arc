@@ -17,7 +17,7 @@ import { describe, expect, it } from "vitest";
 import type { PlayerOneConfig } from "../config/config.js";
 import { normalizeStoreSessionKey } from "../config/sessions/store.js";
 import { canonicalizeSessionKeyForAgent, resolveSessionStoreKey } from "../gateway/session-utils.lookup.js";
-import { normalizeSessionKey } from "./session-key-utils.js";
+import { isA2aSessionKeyShape, normalizeSessionKey } from "./session-key-utils.js";
 
 const MIXED = "agent:general:subagent:a2a-SHAKE196-RECEIVER-01";
 const CANONICAL = "agent:general:subagent:a2a-shake196-receiver-01";
@@ -76,5 +76,24 @@ describe("every session-key fold in the runtime is the same fold", () => {
     const patched = resolveSessionStoreKey({ cfg, sessionKey: MIXED });
     const delivered = resolveSessionStoreKey({ cfg, sessionKey: CANONICAL });
     expect(patched).toBe(delivered);
+  });
+});
+
+describe("isA2aSessionKeyShape", () => {
+  it("recognizes hosted chat keys regardless of case or surrounding whitespace", () => {
+    expect(isA2aSessionKeyShape("agent:general:a2a:0123456789abcdef")).toBe(true);
+    expect(isA2aSessionKeyShape("AGENT:general:a2a:0123456789abcdef")).toBe(true);
+    expect(isA2aSessionKeyShape("agent:GENERAL:a2a:0123456789abcdef")).toBe(true);
+    expect(isA2aSessionKeyShape("agent:general:A2A:0123456789abcdef")).toBe(true);
+    expect(isA2aSessionKeyShape("  Agent:General:A2a:0123456789ABCDEF  ")).toBe(true);
+  });
+
+  it("returns false for empty segments and non-hosted keys", () => {
+    expect(isA2aSessionKeyShape("agent::a2a:0123456789abcdef")).toBe(false);
+    expect(isA2aSessionKeyShape("agent:general:a2a:")).toBe(false);
+    expect(isA2aSessionKeyShape("agent:general:main")).toBe(false);
+    expect(isA2aSessionKeyShape("agent:general:subagent:a2a-1")).toBe(false);
+    expect(isA2aSessionKeyShape("")).toBe(false);
+    expect(isA2aSessionKeyShape(undefined)).toBe(false);
   });
 });

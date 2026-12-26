@@ -161,6 +161,65 @@ describe("a harness's pool, on the account walk", () => {
     expect(await drain(walk)).toEqual(["anthropic-b"]);
   });
 
+  describe("held to the account a routing entry names", () => {
+    const HELD = { preferredProfile: "anthropic-b", holdTo: "anthropic-b", probeStatedRest: false };
+
+    it("offers that account alone while it is at no limit, and nothing after it refuses", async () => {
+      const walk = await walkOf(store(), HELD);
+      expect((await walk.next())?.profileId).toBe("anthropic-b");
+      // What a refusal that is no limit does: it lifts a wait's restriction, and not this hold.
+      walk.liftRestriction();
+      expect(await walk.next()).toBeUndefined();
+    });
+
+    it("goes on to an account of the same payer after a refusal, and to no other", async () => {
+      const three = store();
+      three.profiles = { ...three.profiles, "anthropic-c": oauth("c") } as never;
+      // The pool's own list, as `openHarnessPool` hands it to every held walk.
+      const listed = ["anthropic-a", "anthropic-b", "anthropic-c"];
+      const walk = await walkOf(three, { ...HELD, listed, holdWith: ["anthropic-b", "anthropic-c"] });
+      expect(await drain(walk)).toEqual(["anthropic-b", "anthropic-c"]);
+    });
+
+    it("offers no other account, nor the environment's key, when that one is not in the store", async () => {
+      expect(await drain(await walkOf(store(), { ...HELD, holdTo: "anthropic-gone" }))).toEqual([]);
+      expect(auth.resolveApiKeyForProvider).not.toHaveBeenCalled();
+    });
+
+    it("offers no other account when its credential will not resolve", async () => {
+      auth.resolveApiKeyForProvider.mockRejectedValue(new Error("sign-in could not be refreshed"));
+      expect(await drain(await walkOf(store(), HELD))).toEqual([]);
+      expect(auth.resolveApiKeyForProvider.mock.calls.map(([params]) => params.profileId)).toEqual(["anthropic-b"]);
+    });
+
+    it("offers no other account while that one rests after a failure that is no limit", async () => {
+      const failed = store({ usageStats: { "anthropic-b": { cooldownUntil: Date.now() + HOUR } } });
+      expect(await drain(await walkOf(failed, HELD))).not.toContain("anthropic-a");
+    });
+
+    it("offers the others once that account rests at its usage limit", async () => {
+      const resting = store({
+        usageStats: { "anthropic-b": { usageCooldownUntil: Date.now() + HOUR, usageCooldownReason: "5h-limit" } },
+      });
+      expect(await drain(await walkOf(resting, HELD))).toEqual(["anthropic-a"]);
+    });
+
+    it("offers no other account when that one is switched off, though it still carries a limit", async () => {
+      const off = store({
+        usageStats: { "anthropic-b": { usageCooldownUntil: Date.now() + HOUR, usageCooldownReason: "5h-limit" } },
+        operatorDisabled: { "anthropic-b": { setAt: 1 } },
+      });
+      expect(await drain(await walkOf(off, HELD))).toEqual([]);
+    });
+
+    it("offers the others once it is told of a limit that rests nothing", async () => {
+      const walk = await walkOf(store(), HELD);
+      expect((await walk.next())?.profileId).toBe("anthropic-b");
+      walk.releaseHoldAtLimit?.();
+      expect(await drain(walk)).toEqual(["anthropic-a"]);
+    });
+  });
+
   it("is held no longer to an account whose credential will not resolve", async () => {
     auth.resolveApiKeyForProvider.mockImplementation(async (params: { profileId?: string }) => {
       if (params.profileId === "anthropic-a") {

@@ -76,7 +76,9 @@ export function createSkillsSearchTool(
           hintedSkills?.add(name);
         }
         const prefixHeld =
-          agentId && resolvePrefixHeldSkills ? await resolvePrefixHeldSkills(agentId, workspaceDir) : undefined;
+          agentId && resolvePrefixHeldSkills
+            ? await resolvePrefixHeldSkills(agentId, workspaceDir, sessionKey)
+            : undefined;
         const results = await searchSkills(
           query,
           limit,

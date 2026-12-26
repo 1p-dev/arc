@@ -165,8 +165,7 @@ Execute the `## Setup` steps the same way: read the instruction, ask the operato
 - Actions you took (populated `list_team` with 5 people, prepared a `zendesk-api` binding from durable assignment).
 - One short line per amendment, dated, plain English.
 
-If the decision is a `bindings.json` value, prefer `flow_patch({set, note})` —
-it writes to REVIEW.md automatically. Otherwise append directly. Either way the
+Append it directly, a `bindings.json` value included. The
 amendment lives in REVIEW.md because the compiler honours it over FLOW.md on
 any future recompile — same Piece 1 durability rule the [[flowdown-revise]] +
 [[flow-test]] skills enforce.
@@ -194,8 +193,8 @@ The job system is not an extension of this interview. Known recipients, rosters,
   steps.
 - **agent** → the agent shape's router instantiates the concierge backbone with
   the charter.
-- **llm-stepped** → the llm-stepped router validates steps; the conductor /
-  stepper runs at invocation time.
+- **llm-stepped** → read `llm-stepped-flow-router` before you build anything: it
+  needs a tool that agents don't have by default.
 
 Each shape adds its own specifics on top of what you just did here. The
 discipline above is INVARIANT — every shape's build chat does steps 1–3 the

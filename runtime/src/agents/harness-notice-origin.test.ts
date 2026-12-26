@@ -236,7 +236,7 @@ describe("harness notices never wake the sender as the operator", () => {
       expect(delivered).toHaveLength(1);
       assertNoticeTurnNotOperatorAndOperatorFollowUpWorks(
         delivered[0],
-        "coder-1 asked for permission to run rm -rf build (execute), and Arc refused it:",
+        "coder-1 asked for permission to run an execute tool call, and Arc refused it:",
       );
     }
   });
@@ -265,7 +265,10 @@ describe("harness notices never wake the sender as the operator", () => {
       relay.dispose();
 
       expect(delivered).toHaveLength(1);
-      assertNoticeTurnNotOperatorAndOperatorFollowUpWorks(delivered[0], "claude run failed: adapter exited");
+      assertNoticeTurnNotOperatorAndOperatorFollowUpWorks(
+        delivered[0],
+        `claude run failed. Check its chat (${HARNESS}) for the error.`,
+      );
     }
   });
 
@@ -304,6 +307,7 @@ describe("harness notices never wake the sender as the operator", () => {
     };
     const opTurn = resolveDeliveredNoticeTurn(operatorStamped);
     expect(opTurn.origin).toBe("operator");
+    expect(opTurn.passedOn).toBe(true);
     expect(turnIsInside(opTurn)).toBe(true);
 
     const contactStamped: DeliveredSystemParams = {
@@ -318,9 +322,10 @@ describe("harness notices never wake the sender as the operator", () => {
     };
     const contactTurn = resolveDeliveredNoticeTurn(contactStamped);
     expect(contactTurn.origin).toBe("contact");
+    expect(contactTurn.passedOn).toBe(true);
     expect(turnIsInside(contactTurn)).toBe(false);
 
-    // Mid-turn steering also honors an explicit operator stamp on acp-progress.
+    // Mid-turn steering keeps acp-progress out of a running operator turn even when stamped.
     setActiveEmbeddedRun("sid-op", makeRunHandle({ runId: "run-op" }), OPERATOR_CHAT, "main");
     const release = holdRunTurnOrigin("run-op", { origin: "operator", passedOn: false }, OPERATOR_CHAT);
     try {
@@ -330,7 +335,7 @@ describe("harness notices never wake the sender as the operator", () => {
           { type: "acp-progress", text: "Stamped operator notice.", idempotencyKey: "steer-stamped-op" },
           { sessionKey: OPERATOR_CHAT, messageOrigin: "operator" },
         ),
-      ).toBe(true);
+      ).toBe(false);
     } finally {
       release();
     }
@@ -424,7 +429,7 @@ describe("mid-turn steering, relay fallback delivery, and queued operator turns"
       expect(steerRefusals.length).toBeGreaterThanOrEqual(1);
       expect(steerRefusals.every((reason) => reason === "origin_mismatch")).toBe(true);
       expect(turnIsInside(readRunTurnOrigin(runId))).toBe(true);
-      expect(ownTurns[0]?.text).toBe("claude run failed: adapter crashed");
+      expect(ownTurns[0]?.text).toBe(`claude run failed. Check its chat (${HARNESS}) for the error.`);
       expect(ownTurns[0]?.turnOrigin.origin).not.toBe("operator");
       expect(ownTurns[0]?.turnOrigin.passedOn).toBe(true);
       expect(turnIsInside(ownTurns[0].turnOrigin)).toBe(false);

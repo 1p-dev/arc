@@ -48,7 +48,7 @@ export function overrideChain(entries: CatalogEntry[], ctx: ResolveContext): Cat
   return entries
     .map((entry, i) => ({ entry, rank: rankEntry(entry, ctx), i }))
     .filter((r) => r.rank !== Infinity)
-    .sort((a, b) => a.rank - b.rank || a.i - b.i)
+    .toSorted((a, b) => a.rank - b.rank || a.i - b.i)
     .map((r) => r.entry);
 }
 
@@ -64,6 +64,8 @@ export function pickWinner(entries: CatalogEntry[], ctx: ResolveContext): Catalo
  */
 export function hasOverride(entries: CatalogEntry[], ctx: ResolveContext): boolean {
   const winner = pickWinner(entries, ctx);
-  if (!winner) return false;
+  if (!winner) {
+    return false;
+  }
   return winner.source.kind === "project" || winner.source.kind === "workspace";
 }

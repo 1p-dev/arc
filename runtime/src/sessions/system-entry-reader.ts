@@ -55,26 +55,50 @@ export function isTypedSystemEntry(message: unknown): boolean {
   );
 }
 
+/** The metadata a system entry carries, as stored or as the reader surfaces it. */
+function readSystemEntryMeta(message: unknown): Record<string, unknown> | undefined {
+  const record = asRecord(message);
+  return (
+    asRecord(record?.playerOneSystem ?? record?.[LEGACY_TRANSCRIPT_KEYS.system]) ??
+    asRecord(asRecord(record?.__playerOne)?.system)
+  );
+}
+
 /**
  * The type a system entry carries, as stored or as the reader surfaces it.
  * Undefined for conversation and for a platform row without a type. Not
  * checked against the catalogue: a label names what the row says it is.
  */
 export function readSystemEntryType(message: unknown): string | undefined {
-  const record = asRecord(message);
-  const meta =
-    asRecord(record?.playerOneSystem ?? record?.[LEGACY_TRANSCRIPT_KEYS.system]) ??
-    asRecord(asRecord(record?.__playerOne)?.system);
+  const meta = readSystemEntryMeta(message);
   return typeof meta?.type === "string" && meta.type ? meta.type : undefined;
 }
 
 /**
- * Is this entry the record of a refused or failed run (`RUN_REFUSAL_SYSTEM_ENTRY_TYPES`)?
- * Decided by the entry's type, never by its words.
+ * An entry for the person alone (`data.cardOnly`): the web app draws its card, and no agent answering in the chat is
+ * given it. An approval's own entries under a permission mode, a request to join a share, and a failed run whose
+ * outside contact was told one sentence.
+ */
+export function isCardOnlySystemEntry(message: unknown): boolean {
+  return asRecord(readSystemEntryMeta(message)?.data)?.cardOnly === true;
+}
+
+function isFailureType(type: string | undefined): boolean {
+  return type !== undefined && (RUN_REFUSAL_SYSTEM_ENTRY_TYPES as readonly string[]).includes(type);
+}
+
+/**
+ * Is this entry the record of a refused or failed run (`RUN_REFUSAL_SYSTEM_ENTRY_TYPES`), for whoever reads the chat
+ * as text? Decided by the entry's type, never by its words. One for the person alone isn't.
  */
 export function isRunRefusalEntry(message: unknown): boolean {
+  return isFailureType(readSystemEntryType(message)) && !isCardOnlySystemEntry(message);
+}
+
+/** A failed run's entry for the person alone. A run a restart refused has the restart's own type. */
+export function isCardOnlyFailureEntry(message: unknown): boolean {
   const type = readSystemEntryType(message);
-  return type !== undefined && (RUN_REFUSAL_SYSTEM_ENTRY_TYPES as readonly string[]).includes(type);
+  return (isFailureType(type) || type === "gateway-restart") && isCardOnlySystemEntry(message);
 }
 
 /** How every reader names a system entry: `System:<type>`, or `System` for one without a type. */

@@ -1,7 +1,11 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { isNonSecretApiKeyMarker, isSecretRefHeaderValueMarker } from "../agents/model-auth-markers.js";
+import {
+  isLocalStandInApiKey,
+  isNonSecretApiKeyMarker,
+  isSecretRefHeaderValueMarker,
+} from "../agents/model-auth-markers.js";
 import { resolveStateDir, type PlayerOneConfig } from "../config/config.js";
 import { coerceSecretRef } from "../config/types.secrets.js";
 import { resolveSecretInputRef, type SecretRef } from "../config/types.secrets.js";
@@ -240,7 +244,9 @@ function collectAuthStoreSecrets(params: {
           provider: entry.provider,
         });
       }
-      if (isNonEmptyString(entry.value)) {
+      // A local server's stand-in key is no secret.
+      const standIn = entry.kind === "api_key" && isNonEmptyString(entry.value) && isLocalStandInApiKey(entry.value);
+      if (isNonEmptyString(entry.value) && !standIn) {
         addFinding(params.collector, {
           code: "PLAINTEXT_FOUND",
           severity: "warn",

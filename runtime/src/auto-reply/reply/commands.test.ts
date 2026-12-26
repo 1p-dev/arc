@@ -2,9 +2,13 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { CONTACT_FAILURE_TEXT } from "../../canon/contact-failure.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import type { SessionEntry } from "../../config/sessions.js";
-import { EXEC_APPROVAL_ALWAYS_NOT_KEPT_MESSAGE } from "../../infra/exec-approval-reply.js";
+import {
+  EXEC_APPROVAL_ALWAYS_NOT_KEPT_MESSAGE,
+  EXEC_APPROVAL_APP_CANNOT_APPROVE_MESSAGE,
+} from "../../infra/exec-approval-reply.js";
 import { typedCases } from "../../test-utils/typed-cases.js";
 import { INTERNAL_MESSAGE_CHANNEL } from "../../utils/message-channel.js";
 import type { MsgContext } from "../templating.js";
@@ -14,6 +18,9 @@ const readConfigFileSnapshotMock = vi.hoisted(() => vi.fn());
 const readOperatorChannelConfigMock = vi.hoisted(() => vi.fn(() => ({ channels: {} })));
 const validateConfigObjectWithPluginsMock = vi.hoisted(() => vi.fn());
 const writeConfigFileMock = vi.hoisted(() => vi.fn());
+
+const recordCardMock = vi.hoisted(() => vi.fn(async (_params: Record<string, unknown>) => ({ ok: true })));
+vi.mock("../../gateway/chat-request-failure.js", () => ({ persistChatRequestFailureInSessionLane: recordCardMock }));
 
 vi.mock("../../channels/operator/store.js", async () => {
   const actual = await vi.importActual<typeof import("../../channels/operator/store.js")>(
@@ -290,6 +297,9 @@ describe("handleCommands gating", () => {
             commands: { bash: false, text: true },
             whatsapp: { allowFrom: ["*"] },
           }) as PlayerOneConfig,
+        applyParams: (params: ReturnType<typeof buildParams>) => {
+          params.command.senderIsOwner = true;
+        },
         expectedText: "bash is disabled",
       },
       {
@@ -301,6 +311,7 @@ describe("handleCommands gating", () => {
             whatsapp: { allowFrom: ["*"] },
           }) as PlayerOneConfig,
         applyParams: (params: ReturnType<typeof buildParams>) => {
+          params.command.senderIsOwner = true;
           params.elevated = {
             enabled: true,
             allowed: false,
@@ -348,6 +359,9 @@ describe("handleCommands gating", () => {
             commands: inheritedCommands as never,
             channels: { whatsapp: { allowFrom: ["*"] } },
           } as PlayerOneConfig;
+        },
+        applyParams: (params: ReturnType<typeof buildParams>) => {
+          params.command.senderIsOwner = true;
         },
         expectedText: "bash is disabled",
       },
@@ -504,6 +518,26 @@ describe("/approve command", () => {
     const result = await handleCommands(buildOwnerParams("/approve abc always", cfg, { SenderId: "123" }));
 
     expect(result.reply?.text).toBe(`⚠️ ${EXEC_APPROVAL_ALWAYS_NOT_KEPT_MESSAGE}`);
+  });
+
+  it("shows only the refusal sentence when typed /approve in an app is refused", async () => {
+    const cfg = {
+      commands: { text: true },
+    } as PlayerOneConfig;
+    callGatewayMock.mockReset();
+    callGatewayMock.mockRejectedValue(new Error(EXEC_APPROVAL_APP_CANNOT_APPROVE_MESSAGE));
+
+    const result = await handleCommands(
+      buildParams("/approve abc once", cfg, {
+        Provider: "webchat",
+        Surface: "webchat",
+        GatewayClientScopes: ["operator.admin", "operator.approvals"],
+        GatewayClientIsApp: true,
+      }),
+    );
+
+    expect(result.reply?.text).toBe(EXEC_APPROVAL_APP_CANNOT_APPROVE_MESSAGE);
+    expect(result.reply?.text).not.toContain("Failed to submit approval");
   });
 
   it("teaches the card's words in its usage line", async () => {
@@ -897,8 +931,8 @@ describe("/compact command", () => {
   // command injects no "Compacted (a -> b) • Context ..." line and no copy of
   // it into the next prompt (operator ruling 2026-09-16). Only a real failure
   // answers with a sentence.
-  function compactParams(cfg: PlayerOneConfig) {
-    const params = buildParams("/compact", cfg);
+  function compactParams(cfg: PlayerOneConfig, ctx?: Partial<MsgContext>) {
+    const params = buildParams("/compact", cfg, ctx);
     return {
       ...params,
       sessionEntry: { sessionId: "session-1", updatedAt: Date.now(), totalTokens: 12345, contextTokens: 200_000 },
@@ -960,7 +994,7 @@ describe("/compact command", () => {
       reason: "provider unavailable",
     });
 
-    const result = await handleCompactCommand(compactParams(compactCfg), true);
+    const result = await handleCompactCommand(compactParams(compactCfg, { SessionOwnerAuthority: true }), true);
 
     expect(result?.shouldContinue).toBe(false);
     const text = result?.reply?.text ?? "";
@@ -970,6 +1004,46 @@ describe("/compact command", () => {
     expect(text).not.toContain("Context");
     expect(text).not.toContain("200k");
     expect(vi.mocked(enqueueSystemEvent)).not.toHaveBeenCalled();
+  });
+
+  it("answers an outside contact with one fixed sentence on a real failure, and gives the owner's card the reason", async () => {
+    recordCardMock.mockClear();
+    vi.mocked(compactEmbeddedPiSession).mockResolvedValueOnce({
+      ok: false,
+      compacted: false,
+      reason: "provider unavailable",
+    });
+
+    const result = await handleCompactCommand(compactParams(compactCfg), true);
+
+    expect(result).toEqual({ shouldContinue: false, reply: { text: CONTACT_FAILURE_TEXT } });
+    expect(recordCardMock).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ cardOnly: true, rawError: expect.stringContaining("provider unavailable") }),
+    );
+  });
+
+  it("answers an outside contact with one fixed sentence when session id or pinned extension is missing", async () => {
+    recordCardMock.mockClear();
+    const noSession = { ...compactParams(compactCfg), sessionEntry: undefined };
+    expect(await handleCompactCommand(noSession, true)).toEqual({
+      shouldContinue: false,
+      reply: { text: CONTACT_FAILURE_TEXT },
+    });
+
+    const missingPin = compactParams(compactCfg);
+    missingPin.missingExtensionPin = {
+      profileId: "openai-codex:default",
+      credential: {
+        type: "api_key",
+        provider: "openai-codex",
+        key: "test-key-0123456789", // secret-scan-ok: test fixture
+      },
+    };
+    expect(await handleCompactCommand(missingPin, true)).toEqual({
+      shouldContinue: false,
+      reply: { text: CONTACT_FAILURE_TEXT },
+    });
+    expect(recordCardMock).toHaveBeenCalledTimes(2);
   });
 
   // `/compact` asks the compaction service (agents/compaction-request.ts): a
@@ -1496,6 +1570,7 @@ describe("handleCommands bash alias", () => {
     for (const aliasCommand of ["!poll", "!stop"]) {
       resetBashChatCommandForTests();
       const params = buildParams(aliasCommand, cfg);
+      params.command.senderIsOwner = true;
       const result = await handleCommands(params);
       expect(result.shouldContinue).toBe(false);
       expect(result.reply?.text).toContain("No active bash job");
@@ -2078,6 +2153,7 @@ describe("handleCommands context", () => {
     ] as const;
     for (const testCase of cases) {
       const params = buildParams(testCase.commandBody, cfg);
+      params.command.senderIsOwner = true;
       const result = await handleCommands(params);
       expect(result.shouldContinue).toBe(false);
       for (const expectedText of testCase.expectedText) {
@@ -2627,15 +2703,44 @@ describe("handleCommands subagents", () => {
 });
 
 describe("handleCommands /tts", () => {
-  it("returns status for bare /tts on text command surfaces", async () => {
+  it("returns status for bare /tts on text command surfaces, hiding provider details outside owner DMs, and restricts /tts provider", async () => {
     const cfg = {
       commands: { text: true },
       channels: { whatsapp: { allowFrom: ["*"] } },
       messages: { tts: { prefsPath: path.join(testWorkspaceDir, "tts.json") } },
     } as PlayerOneConfig;
-    const params = buildParams("/tts", cfg);
-    const result = await handleCommands(params);
-    expect(result.shouldContinue).toBe(false);
-    expect(result.reply?.text).toContain("TTS status");
+    const ownerParams = buildParams("/tts", cfg);
+    ownerParams.command.senderIsOwner = true;
+    ownerParams.command.ownerAuthoritySource = "connection";
+    const ownerResult = await handleCommands(ownerParams);
+    expect(ownerResult.shouldContinue).toBe(false);
+    expect(ownerResult.reply?.text).toContain("TTS status");
+    expect(ownerResult.reply?.text).toContain("Provider:");
+
+    const contactParams = buildParams("/tts", cfg);
+    const contactResult = await handleCommands(contactParams);
+    expect(contactResult.shouldContinue).toBe(false);
+    expect(contactResult.reply?.text).toContain("TTS status");
+    expect(contactResult.reply?.text).toContain("State:");
+    expect(contactResult.reply?.text).not.toContain("Provider:");
+    expect(contactResult.reply?.text).not.toContain("Last attempt");
+
+    const ownerInGroup = buildParams("/tts status", cfg, { ChatType: "group" });
+    ownerInGroup.command.senderIsOwner = true;
+    ownerInGroup.isGroup = true;
+    const groupStatus = await handleCommands(ownerInGroup);
+    expect(groupStatus.shouldContinue).toBe(false);
+    expect(groupStatus.reply?.text).toContain("TTS status");
+    expect(groupStatus.reply?.text).not.toContain("Provider:");
+
+    const providerContact = buildParams("/tts provider", cfg);
+    const providerResult = await handleCommands(providerContact);
+    expect(providerResult.shouldContinue).toBe(false);
+    expect(providerResult.reply?.text).toContain("Only the owner can run /tts provider here.");
+
+    const providerGroup = buildParams("/tts provider", cfg, { ChatType: "group" });
+    providerGroup.command.senderIsOwner = true;
+    providerGroup.isGroup = true;
+    expect(await handleCommands(providerGroup)).toEqual({ shouldContinue: false });
   });
 });

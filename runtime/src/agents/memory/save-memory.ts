@@ -23,6 +23,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { listSources } from "../../context-sources/service.js";
+import { isFileNotUtf8Error } from "../../infra/utf8-text-edit.js";
 import { resolveMemorySystemScopePolicies } from "../../knowledge/memory-system-access-store.js";
 import {
   newMemorySpaceWriteContract,
@@ -220,7 +221,7 @@ export function createSaveMemoryTool(workspaceDir?: string, context: WorkspaceCa
           );
         }
         const jailStatus: AgentJailStatus =
-          context.sandboxed === true ? "jailed" : agentId ? readAgentJailStatus(agentId) : "not_jailed";
+          context.sandboxed === true ? "jailed" : agentId ? readAgentJailStatus(agentId, { sessionKey }) : "not_jailed";
         const targetSlugInput = typeof params.target_slug === "string" ? params.target_slug.trim() : "";
         const lessonRaw = typeof params.lesson === "string" ? params.lesson.trim() : "";
         const skillName = typeof params.skill === "string" ? params.skill.trim() : "";
@@ -418,7 +419,7 @@ export function createSaveMemoryTool(workspaceDir?: string, context: WorkspaceCa
         }
         return refusalLines.join("\n");
       } catch (error) {
-        if (error instanceof MemoryWorkspaceTargetError) {
+        if (error instanceof MemoryWorkspaceTargetError || isFileNotUtf8Error(error)) {
           return err(error.code, error.message);
         }
         return err("save_failed", (error as Error).message);
@@ -674,7 +675,7 @@ async function saveSkillNote(input: SkillNoteInput): Promise<Record<string, unkn
   // text into skills other agents load; and per operator decision
   // (2026-07-02) the workspace scope stays closed for them too.
   // Sandboxed agents record via suggestion_record (to their owner) instead.
-  const effectiveJailStatus = jailStatus ?? (agentId ? readAgentJailStatus(agentId) : "not_jailed");
+  const effectiveJailStatus = jailStatus ?? (agentId ? readAgentJailStatus(agentId, { sessionKey }) : "not_jailed");
   if (effectiveJailStatus === "unknown") {
     return err(
       "sandbox_forbidden",

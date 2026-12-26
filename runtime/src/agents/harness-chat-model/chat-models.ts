@@ -22,6 +22,7 @@ import { type HarnessDefinition, harnessDefinitionOf, type HarnessId } from "../
 import { curatedEffortDefaultOf } from "../../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import type { SessionAcpMeta, SessionEntry } from "../../config/sessions/types.js";
+import type { HarnessPoolScope } from "../../gateway/harness-pool/effective-pool.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { isAcpSessionKey, parseAgentSessionKey } from "../../routing/session-key.js";
 import {
@@ -102,6 +103,7 @@ export type HarnessChatModelsDeps = {
     sessionKey?: string;
     pinned?: string;
     profile?: string;
+    poolScope?: HarnessPoolScope;
   }) => Promise<HarnessEndpointModels>;
   /** The providers the harness's pool serves it from (`readHarnessPoolProviders`). */
   poolProviders: (harness: string, cfg: PlayerOneConfig) => Promise<string[]>;
@@ -193,7 +195,14 @@ async function readSessionModels(
  * row never falls through to a wider list than the operator's own `harness.models`.
  */
 export async function harnessChatModels(
-  params: { cfg: PlayerOneConfig; sessionKey: string; entry?: SessionEntry; harness?: HarnessId },
+  params: {
+    cfg: PlayerOneConfig;
+    sessionKey: string;
+    entry?: SessionEntry;
+    harness?: HarnessId;
+    /** For a chat not made yet: the pool it will be on, where its key alone doesn't say. */
+    poolScope?: HarnessPoolScope;
+  },
   deps: HarnessChatModelsDeps = DEFAULT_HARNESS_CHAT_MODELS_DEPS,
 ): Promise<HarnessChatModels | undefined> {
   const { cfg, sessionKey, entry } = params;
@@ -261,6 +270,7 @@ export async function harnessChatModels(
               sessionKey,
               ...(own ? { pinned: own } : {}),
               ...(row?.routingProfile ? { profile: row.routingProfile } : {}),
+              ...(params.poolScope ? { poolScope: params.poolScope } : {}),
             }),
           undefined,
         ));

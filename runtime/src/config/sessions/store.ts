@@ -23,9 +23,11 @@ import {
   normalizeSessionDeliveryFields,
   type DeliveryContext,
 } from "../../utils/delivery-context.js";
+import { assertRowNotDamaged, DamagedSessionRowError, findDamagedRowKeys, isRowDamaged } from "./damaged-row.js";
 import { enforceSessionDiskBudget, type SessionDiskBudgetSweepResult } from "./disk-budget.js";
 import { LIVE_ROW_PLACE_FIELDS, mergeSessionEntryPreservingLoadState } from "./merge-load-state.js";
 import { deriveSessionMetaPatch } from "./metadata.js";
+import { applyRunChanges } from "./run-changes.js";
 import {
   closeSessionsDb,
   dbCountEntries,
@@ -33,6 +35,9 @@ import {
   dbListNamespaces,
   dbDeleteCorruptEntryExact,
   dbDeleteKeys,
+  dbFindDamagedKeysIgnoringCase,
+  dbKeepDamagedRow,
+  dbListDamagedRowKeys,
   dbForEachEntry,
   dbGetMeta,
   dbImportTitleIfUntouched,
@@ -60,8 +65,11 @@ import {
   dbReadEntry,
   dbReadEntryStrict,
   dbReadEntryCaseInsensitive,
+  dbReadRawRows,
   dbReadUpdatedAt,
   dbReplaceAllEntries,
+  dbReplaceDamagedRowAtomic,
+  dbRestoreRawRows,
   dbRestoreTitle,
   dbSetMeta,
   dbSetTitle,
@@ -69,6 +77,8 @@ import {
   inspectSessionsDbMigrationMarker,
   migrationMarkerKey,
   runSessionsDbWrite,
+  type DamagedKeysReadResult,
+  type RawStoredSessionRow,
   dbSupportsCombinedListing,
   sessionStoreNamespace,
   type SessionCombinedChunk,
@@ -780,6 +790,15 @@ export function getSessionEntryStrict(storePath: string, sessionKey: string): Se
   if (migration.migration === "failed" || migration.migration === "pending") {
     return { state: "unavailable" };
   }
+  return getStoredSessionRowStrict(storePath, sessionKey);
+}
+
+/**
+ * What the database itself holds under a chat's key: `missing` only when it answered that there is no row, whatever
+ * became of the import of an older `sessions.json`. For a start, which a chat with no row yet must pass; maintenance that
+ * deletes asks `getSessionEntryStrict`.
+ */
+export function getStoredSessionRowStrict(storePath: string, sessionKey: string): SessionDbEntryReadResult {
   const trimmed = sessionKey.trim();
   const normalizedKey = normalizeStoreSessionKey(trimmed);
   const primary = dbReadEntryStrict(storePath, normalizedKey);
@@ -787,6 +806,49 @@ export function getSessionEntryStrict(storePath: string, sessionKey: string): Se
     return primary;
   }
   return dbReadEntryStrict(storePath, trimmed);
+}
+
+/** Case-insensitive strict check over a bounded set of candidate session keys. */
+export function findDamagedSessionKeys(storePath: string, sessionKeys: readonly string[]): DamagedKeysReadResult {
+  const migration = ensureSessionStoreMigrated(storePath);
+  if (migration.migration === "failed" || migration.migration === "pending") {
+    return { state: "unavailable" };
+  }
+  return dbFindDamagedKeysIgnoringCase(storePath, sessionKeys);
+}
+
+type DegradedRawStoreFile =
+  | { kind: "missing" }
+  | { kind: "corrupt_file" }
+  | { kind: "object"; raw: Record<string, unknown>; damagedKeys: string[] };
+
+function readDegradedRawStoreFile(storePath: string): DegradedRawStoreFile {
+  let rawText: string;
+  try {
+    rawText = fs.readFileSync(storePath, "utf-8");
+  } catch {
+    return { kind: "missing" };
+  }
+  if (!rawText.trim()) {
+    return { kind: "missing" };
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(rawText);
+  } catch {
+    return { kind: "corrupt_file" };
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    return { kind: "corrupt_file" };
+  }
+  const raw = parsed as Record<string, unknown>;
+  const damagedKeys: string[] = [];
+  for (const [key, value] of Object.entries(raw)) {
+    if (!value || typeof value !== "object" || Array.isArray(value)) {
+      damagedKeys.push(key);
+    }
+  }
+  return { kind: "object", raw, damagedKeys };
 }
 
 /**
@@ -1578,17 +1640,46 @@ async function saveSessionStoreUnlocked(
 
   const normalizedStore = collapseToNormalizedKeys(store);
   if (dbActiveFor(storePath)) {
-    // Reconcile the (rare) whole-store write: upsert present rows, delete absent.
-    // The hot single-entry path never reaches here -- it uses dbUpsertEntry.
+    // Reconcile the (rare) whole-store write: upsert present rows, delete absent healthy rows,
+    // and preserve existing damaged rows in place. Writing over an existing damaged key is refused.
+    const existingDamaged = dbListDamagedRowKeys(storePath);
+    if (existingDamaged.length > 0) {
+      const damagedExact = new Set(existingDamaged);
+      const damagedLower = new Set(existingDamaged.map((key) => normalizeStoreSessionKey(key)));
+      for (const key of Object.keys(normalizedStore)) {
+        if (damagedExact.has(key)) {
+          throw new DamagedSessionRowError(key);
+        }
+        if (damagedLower.has(normalizeStoreSessionKey(key)) && dbReadEntryStrict(storePath, key).state !== "found") {
+          throw new DamagedSessionRowError(key);
+        }
+      }
+    }
     dbReplaceAllEntries(storePath, normalizedStore);
     return;
   }
 
-  // Fail-open: SQLite unavailable -> persist to the legacy JSON file so a
-  // degraded boot does not lose data. The write lock serialises this.
+  // Fail-open: SQLite unavailable -> persist to the legacy JSON file while
+  // preserving any existing damaged entries and refusing to overwrite them.
+  const degradedExisting = readDegradedRawStoreFile(storePath);
+  if (degradedExisting.kind === "corrupt_file") {
+    throw new DamagedSessionRowError(opts?.activeSessionKey ?? storePath);
+  }
+  const payloadToWrite: Record<string, unknown> = { ...normalizedStore };
+  if (degradedExisting.kind === "object" && degradedExisting.damagedKeys.length > 0) {
+    const damagedLower = new Set(degradedExisting.damagedKeys.map((key) => normalizeStoreSessionKey(key)));
+    for (const key of Object.keys(normalizedStore)) {
+      if (damagedLower.has(normalizeStoreSessionKey(key))) {
+        throw new DamagedSessionRowError(key);
+      }
+    }
+    for (const damagedKey of degradedExisting.damagedKeys) {
+      payloadToWrite[damagedKey] = degradedExisting.raw[damagedKey];
+    }
+  }
   try {
     await fs.promises.mkdir(path.dirname(storePath), { recursive: true });
-    await writeTextAtomic(storePath, JSON.stringify(normalizedStore), {
+    await writeTextAtomic(storePath, JSON.stringify(payloadToWrite), {
       mode: 0o600,
     });
   } catch (err) {
@@ -1676,6 +1767,10 @@ export async function updateSessionStoreKeys<T>(params: {
    */
   commit?: (result: T) => void;
   allowDropAcpMetaSessionKeys?: string[];
+  /** The one key whose damaged row this write may replace: the operator choosing the chat's account pool again. */
+  replaceDamagedRowKey?: string;
+  /** Additional alias/legacy spellings belonging to `replaceDamagedRowKey` to quarantine and clean up atomically. */
+  replaceDamagedRowAliasKeys?: readonly string[];
 }): Promise<T> {
   const { storePath, sessionKeys, mutate } = params;
   return await withSessionStoreLock(storePath, async () => {
@@ -1715,6 +1810,25 @@ export async function updateSessionStoreKeys<T>(params: {
       allowDropAcpSessionKeys: params.allowDropAcpMetaSessionKeys,
     });
 
+    // Before anything is written, verify no damaged row is overwritten unless it is the
+    // explicitly authorized replacement target, and snapshot its raw rows for rollback.
+    let replaceDamagedKeys: string[] = [];
+    let rawDamagedSnapshot: RawStoredSessionRow[] = [];
+    for (const [key, entry] of Object.entries(store)) {
+      if (!entry) {
+        continue;
+      }
+      if (key === params.replaceDamagedRowKey) {
+        const candidates = [key, ...(params.replaceDamagedRowAliasKeys ?? [])];
+        replaceDamagedKeys = findDamagedRowKeys(storePath, candidates);
+        if (replaceDamagedKeys.length > 0) {
+          rawDamagedSnapshot = dbReadRawRows(storePath, replaceDamagedKeys);
+        }
+      } else if (!before[key]) {
+        assertRowNotDamaged(storePath, key);
+      }
+    }
+
     const removed: string[] = [];
     for (const key of Object.keys(before)) {
       if (!(key in store)) {
@@ -1723,6 +1837,17 @@ export async function updateSessionStoreKeys<T>(params: {
     }
     for (const [key, entry] of Object.entries(store)) {
       if (!entry) {
+        continue;
+      }
+      if (key === params.replaceDamagedRowKey && replaceDamagedKeys.length > 0) {
+        await runSessionsDbWrite(() =>
+          dbReplaceDamagedRowAtomic({
+            storePath,
+            targetKey: key,
+            entry,
+            damagedKeys: replaceDamagedKeys,
+          }),
+        );
         continue;
       }
       const priorEntry = before[key];
@@ -1739,14 +1864,18 @@ export async function updateSessionStoreKeys<T>(params: {
         params.commit(result);
       } catch (error) {
         // Restore exactly the keys this write could have touched: re-upsert what
-        // was there, and delete anything the mutator added. Never a whole-map
-        // write, for the same reason as above.
+        // was there, delete anything newly added, and restore any replaced raw
+        // damaged rows verbatim so a failed commit never drops a damaged row.
+        const rawSnapshotKeys = new Set(rawDamagedSnapshot.map((row) => row.sessionKey));
         for (const [key, entry] of Object.entries(before)) {
           await runSessionsDbWrite(() => dbUpsertEntry(storePath, key, entry));
         }
-        const added = Object.keys(store).filter((key) => !(key in before));
+        const added = Object.keys(store).filter((key) => !(key in before) && !rawSnapshotKeys.has(key));
         if (added.length > 0) {
           await runSessionsDbWrite(() => dbDeleteKeys(storePath, added));
+        }
+        if (rawDamagedSnapshot.length > 0) {
+          await runSessionsDbWrite(() => dbRestoreRawRows(storePath, rawDamagedSnapshot));
         }
         throw error;
       }
@@ -1856,12 +1985,14 @@ function changedPluginSessionState(
       "hydrated",
       "conversationModes",
       "todos",
+      "todoLists",
       "pins",
       "postCompactionHold",
       "arcTeamsLed",
       "arcApprovedAt",
       "harnessKeys",
       "harnessAccounts",
+      "ignoredRuleModel",
       "poolId",
       "poolAssignedBy",
       "poolInheritedFromOperator",
@@ -1869,6 +2000,7 @@ function changedPluginSessionState(
       "poolCoversChildren",
       "pairedWith",
       "sessionTarget",
+      "harnessChosenBy",
       ...LIVE_ROW_PLACE_FIELDS,
     ] as const
   ).filter((field) => existing[field] === undefined && next[field] !== undefined);
@@ -1897,6 +2029,8 @@ function changedPluginSessionState(
   const hydratedChanged =
     (existing.hydrated !== undefined && !isDeepStrictEqual(existing.hydrated, next.hydrated)) ||
     (existing.pins !== undefined && !isDeepStrictEqual(existing.pins, next.pins)) ||
+    // The named TODO lists: an older copy would put back a list's items, or the mark that hides it.
+    (existing.todoLists !== undefined && !isDeepStrictEqual(existing.todoLists, next.todoLists)) ||
     (existing.postCompactionHold !== undefined &&
       !isDeepStrictEqual(existing.postCompactionHold, next.postCompactionHold)) ||
     (existing.arcTeamsLed !== undefined && !isDeepStrictEqual(existing.arcTeamsLed, next.arcTeamsLed)) ||
@@ -1905,6 +2039,8 @@ function changedPluginSessionState(
     (existing.harnessKeys !== undefined && !isDeepStrictEqual(existing.harnessKeys, next.harnessKeys)) ||
     // The harness pool's account for the session, written while the harness runs.
     (existing.harnessAccounts !== undefined && !isDeepStrictEqual(existing.harnessAccounts, next.harnessAccounts)) ||
+    // A routing rule's model the chat did not start on, kept at the start and taken by its first reply.
+    (existing.ignoredRuleModel !== undefined && !isDeepStrictEqual(existing.ignoredRuleModel, next.ignoredRuleModel)) ||
     // The session's account pool assignment, written out of band via partial updates.
     (existing.poolId !== undefined && existing.poolId !== next.poolId) ||
     (existing.poolAssignedBy !== undefined && existing.poolAssignedBy !== next.poolAssignedBy) ||
@@ -1915,7 +2051,8 @@ function changedPluginSessionState(
     // One-job peer pairing written at `teammate(action="start", pairWith=...)` (`sessions/paired-session-store.ts`).
     (existing.pairedWith !== undefined && !isDeepStrictEqual(existing.pairedWith, next.pairedWith)) ||
     // Runtime-authored per-session execution target (`sessions/session-target-store.ts`).
-    (existing.sessionTarget !== undefined && !isDeepStrictEqual(existing.sessionTarget, next.sessionTarget));
+    (existing.sessionTarget !== undefined && !isDeepStrictEqual(existing.sessionTarget, next.sessionTarget)) ||
+    (existing.harnessChosenBy !== undefined && !isDeepStrictEqual(existing.harnessChosenBy, next.harnessChosenBy));
   // A session's place, which only a move changes, and through the partial
   // update: a full-value write that differs from a set place is a stale one.
   const placeChanged = LIVE_ROW_PLACE_FIELDS.filter(
@@ -1969,6 +2106,10 @@ async function persistResolvedSessionEntry(params: {
    */
   allowLoadStateShrink?: boolean;
 }): Promise<SessionEntry> {
+  if (!params.resolved.existing || params.resolved.legacyKeys.length > 0) {
+    // Nothing was read under this key: a damaged row reads the same as none, and must not be written over.
+    assertRowNotDamaged(params.storePath, params.resolved.normalizedKey, params.resolved.legacyKeys);
+  }
   let next = params.next;
   if (!params.allowLoadStateShrink) {
     const changed = changedPluginSessionState(params.resolved.existing, next);
@@ -2044,6 +2185,18 @@ async function persistResolvedSessionEntry(params: {
     return normalized;
   }
   // Fail-open: degraded whole-store file write when SQLite is unavailable.
+  const degradedExisting = readDegradedRawStoreFile(params.storePath);
+  if (degradedExisting.kind === "corrupt_file") {
+    throw new DamagedSessionRowError(params.resolved.normalizedKey);
+  }
+  if (
+    degradedExisting.kind === "object" &&
+    degradedExisting.damagedKeys.some(
+      (key) => normalizeStoreSessionKey(key) === normalizeStoreSessionKey(params.resolved.normalizedKey),
+    )
+  ) {
+    throw new DamagedSessionRowError(params.resolved.normalizedKey);
+  }
   const store = loadSessionStore(params.storePath, "store:degraded:persist-entry");
   store[params.resolved.normalizedKey] = normalized;
   for (const legacyKey of params.resolved.legacyKeys) {
@@ -2519,8 +2672,13 @@ export async function upsertSessionStoreEntry(params: {
    * / round-3 engram entries for the full history.
    */
   preserveLoadState?: boolean;
+  /**
+   * The row as this writer last read or wrote it. Given, only what `entry` changed since then is written onto the live
+   * row, so a pick somebody made meanwhile stays (`run-changes.ts`). A row that is gone is written whole.
+   */
+  changesSince?: SessionEntry;
 }): Promise<SessionEntry> {
-  const { storePath, sessionKey, entry, preserveLoadState } = params;
+  const { storePath, sessionKey, entry, preserveLoadState, changesSince } = params;
   return await withSessionStoreLock(storePath, async () => {
     const resolved = resolveEntryFromDb(storePath, sessionKey);
     // `preserveLoadState: false` is the only case that may intentionally drop
@@ -2532,7 +2690,10 @@ export async function upsertSessionStoreEntry(params: {
     return await persistResolvedSessionEntry({
       storePath,
       resolved,
-      next: entry,
+      next:
+        changesSince && resolved.existing
+          ? applyRunChanges({ base: changesSince, run: entry, live: resolved.existing })
+          : entry,
       allowLoadStateShrink: preserveLoadState === false,
     });
   });
@@ -2540,11 +2701,15 @@ export async function upsertSessionStoreEntry(params: {
 
 /**
  * Delete one or more entries by key (normalised, collapsing any legacy-cased
- * duplicate). O(affected rows); never scans the whole store.
+ * duplicate). O(affected rows); never scans the whole store. Refuses damaged
+ * rows unless `allowDamaged: true` is explicitly passed, in which case a copy
+ * is saved to `sessions_quarantine` before deletion.
  */
 export async function deleteSessionStoreEntries(params: {
   storePath: string;
   sessionKeys: readonly string[];
+  /** Explicit opt-in for authorized paths that intend to remove a damaged row after quarantining it. */
+  allowDamaged?: boolean;
 }): Promise<number> {
   const { storePath, sessionKeys } = params;
   if (sessionKeys.length === 0) {
@@ -2552,18 +2717,54 @@ export async function deleteSessionStoreEntries(params: {
   }
   return await withSessionStoreLock(storePath, async () => {
     if (dbActiveFor(storePath)) {
-      const keys: string[] = [];
+      const keysToDelete = new Set<string>();
+      const damagedToHandle = new Set<string>();
       for (const raw of sessionKeys) {
         const trimmed = raw.trim();
         const normalized = normalizeStoreSessionKey(trimmed);
-        keys.push(normalized);
-        if (trimmed !== normalized) {
-          keys.push(trimmed);
+        const exactCandidates = trimmed !== normalized ? [normalized, trimmed] : [normalized];
+        let foundExactHealthy = false;
+        let foundExactCorrupt = false;
+        for (const candidate of exactCandidates) {
+          const strict = dbReadEntryStrict(storePath, candidate);
+          if (strict.state === "found") {
+            foundExactHealthy = true;
+            keysToDelete.add(candidate);
+          } else if (strict.state === "corrupt") {
+            foundExactCorrupt = true;
+            damagedToHandle.add(candidate);
+          }
+        }
+        if (!foundExactHealthy && !foundExactCorrupt) {
+          for (const damagedKey of findDamagedRowKeys(storePath, exactCandidates)) {
+            damagedToHandle.add(damagedKey);
+          }
         }
       }
-      return dbDeleteKeys(storePath, keys);
+      if (damagedToHandle.size > 0) {
+        const damagedList = [...damagedToHandle];
+        if (params.allowDamaged !== true) {
+          throw new DamagedSessionRowError(damagedList[0] ?? sessionKeys[0] ?? "");
+        }
+        for (const damagedKey of damagedList) {
+          dbKeepDamagedRow(storePath, damagedKey);
+          keysToDelete.add(damagedKey);
+        }
+      }
+      return dbDeleteKeys(storePath, [...keysToDelete]);
     }
     // Fail-open: degraded whole-store file delete when SQLite is unavailable.
+    const degradedExisting = readDegradedRawStoreFile(storePath);
+    if (degradedExisting.kind === "corrupt_file") {
+      throw new DamagedSessionRowError(sessionKeys[0] ?? storePath);
+    }
+    if (degradedExisting.kind === "object" && degradedExisting.damagedKeys.length > 0) {
+      const wantedLower = new Set(sessionKeys.map((key) => normalizeStoreSessionKey(key.trim())));
+      const matchedDamaged = degradedExisting.damagedKeys.find((key) => wantedLower.has(normalizeStoreSessionKey(key)));
+      if (matchedDamaged && params.allowDamaged !== true) {
+        throw new DamagedSessionRowError(matchedDamaged);
+      }
+    }
     const store = loadSessionStore(storePath, "store:degraded:delete-entries");
     let removed = 0;
     for (const raw of sessionKeys) {
@@ -2617,6 +2818,9 @@ export async function deleteSessionStoreEntryIfSessionId(params: {
     ) {
       return "conflict";
     }
+    if (resolved.legacyKeys.length > 0 && isRowDamaged(storePath, resolved.normalizedKey)) {
+      return "conflict";
+    }
     const removed = dbDeleteKeys(storePath, [resolved.normalizedKey, ...resolved.legacyKeys]);
     return removed > 0 ? "deleted" : "missing";
   });
@@ -2640,6 +2844,21 @@ export async function deleteCorruptSessionStoreEntryExact(params: {
   });
 }
 
+/**
+ * A message's route and sender details are records beside the turn, so a damaged row leaves them out instead of ending
+ * the message with an error: the turn itself stops where it opens the chat (`sessions/damaged-chat.ts`).
+ */
+function skipsRecordOnDamagedRow(storePath: string, resolved: ReturnType<typeof resolveEntryFromDb>): boolean {
+  if (resolved.existing && resolved.legacyKeys.length === 0) {
+    return false;
+  }
+  if (!isRowDamaged(storePath, resolved.normalizedKey, resolved.legacyKeys)) {
+    return false;
+  }
+  log.warn(`evt=session-record-skipped-damaged-row session=${resolved.normalizedKey}`);
+  return true;
+}
+
 export async function recordSessionMetaFromInbound(params: {
   storePath: string;
   sessionKey: string;
@@ -2651,6 +2870,9 @@ export async function recordSessionMetaFromInbound(params: {
   const createIfMissing = params.createIfMissing ?? true;
   return await withSessionStoreLock(storePath, async () => {
     const resolved = resolveEntryFromDb(storePath, sessionKey);
+    if (skipsRecordOnDamagedRow(storePath, resolved)) {
+      return null;
+    }
     const existing = resolved.existing;
     const patch = deriveSessionMetaPatch({
       ctx,
@@ -2695,6 +2917,9 @@ export async function updateLastRoute(params: {
   const { storePath, sessionKey, channel, to, accountId, threadId, ctx } = params;
   return await withSessionStoreLock(storePath, async () => {
     const resolved = resolveEntryFromDb(storePath, sessionKey);
+    if (skipsRecordOnDamagedRow(storePath, resolved)) {
+      return null;
+    }
     const existing = resolved.existing;
     const now = Date.now();
     const explicitContext = normalizeDeliveryContext(params.deliveryContext);

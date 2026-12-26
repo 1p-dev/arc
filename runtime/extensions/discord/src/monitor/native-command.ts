@@ -614,7 +614,7 @@ async function dispatchDiscordCommandInteraction(params: {
       accountId,
     });
     if (!hasRenderableReplyPayload(pluginReply)) {
-      await respond("Done.");
+      await respond(!isDirectMessage ? "Only the owner can run this command here." : "Done.");
       return;
     }
     await deliverDiscordInteractionReply({
@@ -793,6 +793,35 @@ async function dispatchDiscordCommandInteraction(params: {
   // Fallback: if the agent turn produced no deliverable replies (for example,
   // a skill only used message.send side effects), close the interaction with
   // a minimal acknowledgment so Discord does not stay in a pending state.
+  const OWNER_GATED_NATIVE_COMMANDS = new Set([
+    "restart",
+    "export",
+    "export-session",
+    "focus",
+    "unfocus",
+    "subagents",
+    "kill",
+    "steer",
+    "tell",
+    "agents",
+    "exec",
+    "allowlist",
+    "tts",
+    "voice",
+    "talkvoice",
+    "acp",
+    "elevated",
+    "config",
+    "debug",
+    "mcp",
+    "plugins",
+    "plugin",
+    "bash",
+    "session",
+    "fast",
+    "model",
+    "usage",
+  ]);
   if (
     !suppressReplies &&
     !didReply &&
@@ -800,9 +829,14 @@ async function dispatchDiscordCommandInteraction(params: {
     dispatchResult.counts.block === 0 &&
     dispatchResult.counts.tool === 0
   ) {
+    const commandKey = (command.nativeName ?? command.key).trim().toLowerCase();
+    const content =
+      !isDirectMessage && OWNER_GATED_NATIVE_COMMANDS.has(commandKey)
+        ? "Only the owner can run this command here."
+        : "✅ Done.";
     await safeDiscordInteractionCall("interaction empty fallback", async () => {
       const payload = {
-        content: "✅ Done.",
+        content,
         ephemeral: true,
       };
       if (preferFollowUp) {

@@ -30,7 +30,7 @@ export const UI_CARDS_LIST_METHOD = "ui.cards.list";
 export type UiCardsReadRuntime = {
   store: UiInstancesStore;
   /** The session's cards as the transcript says, or null when it has no transcript any more. */
-  rebuild: (sessionKey: string) => CardRecord[] | null;
+  rebuild: (sessionKey: string) => Promise<CardRecord[] | null> | CardRecord[] | null;
   /** The vault field's capture tickets for an open card, for its owner only (lane vault-field); never stored, never in the transcript. */
   vaultTicketsFor?: (
     card: CardRecord,
@@ -38,6 +38,8 @@ export type UiCardsReadRuntime = {
   ) => CardVaultTicketGrant[] | undefined;
   /** True for a card whose chat takes no secret (`secret-chats.ts`): its vault fields take no value, and the view says so. */
   secretsRefused?: (card: CardRecord) => boolean;
+  /** True for a card whose answer waits in the chat's queue (`queued-presses.ts`): the view says so. */
+  answerWaits?: (card: CardRecord) => boolean;
   /** The workspace a card's list of files is in (`file-chips-workspace.ts`), so the chat can open a file beside it; null when it offers none. */
   filesWorkspace?: (card: CardRecord) => Promise<string | null> | string | null;
 };
@@ -55,13 +57,24 @@ export function createUiCardsHandlers(params: {
   runtime: () => UiCardsReadRuntime | null;
   now: () => number;
 }): GatewayRequestHandlers {
-  const refresh = (runtime: UiCardsReadRuntime, sessionKey: string): void => {
-    const rebuilt = runtime.rebuild(sessionKey);
+  const rebuildSession = async (runtime: UiCardsReadRuntime, sessionKey: string): Promise<void> => {
+    const rebuilt = await runtime.rebuild(sessionKey);
     if (rebuilt) {
       runtime.store.replaceSession(sessionKey, rebuilt);
     } else {
       runtime.store.deleteBySession(sessionKey);
     }
+  };
+  // A chat with several cards asks for each of them at once: they share one read of its transcript.
+  const rebuilding = new Map<string, Promise<void>>();
+  const refresh = (runtime: UiCardsReadRuntime, sessionKey: string): Promise<void> => {
+    const running = rebuilding.get(sessionKey);
+    if (running) {
+      return running;
+    }
+    const started = rebuildSession(runtime, sessionKey).finally(() => rebuilding.delete(sessionKey));
+    rebuilding.set(sessionKey, started);
+    return started;
   };
 
   return {
@@ -85,10 +98,10 @@ export function createUiCardsHandlers(params: {
         card = null;
       }
       if (card && runtime.store.sessionIsStale(card.sessionKey)) {
-        refresh(runtime, card.sessionKey);
+        await refresh(runtime, card.sessionKey);
         card = runtime.store.get(uiId);
       } else if (!card && sessionKey) {
-        refresh(runtime, sessionKey);
+        await refresh(runtime, sessionKey);
         card = runtime.store.get(uiId);
       }
       if (card && softwareCaller && !isPlatformCallerOwnedSessionKey(softwareCaller.actor, card.sessionKey)) {
@@ -101,6 +114,7 @@ export function createUiCardsHandlers(params: {
       const [readable] = card ? await resolveCardsForReader([card], { deviceId: readerDeviceId }) : [];
       const vaultTickets = readable ? runtime.vaultTicketsFor?.(readable, { client, sessionKey }) : undefined;
       const secretsRefused = readable ? runtime.secretsRefused?.(readable) === true : false;
+      const answerWaits = readable ? runtime.answerWaits?.(readable) === true : false;
       const filesWorkspaceId = readable ? await readFilesWorkspace(runtime, readable) : null;
       respond(true, {
         card: readable
@@ -108,6 +122,7 @@ export function createUiCardsHandlers(params: {
               ...readable,
               ...(vaultTickets?.length ? { vaultTickets } : {}),
               ...(secretsRefused ? { secretsRefused: true } : {}),
+              ...(answerWaits ? { answerWaits: true } : {}),
               ...(filesWorkspaceId ? { filesWorkspaceId } : {}),
             }
           : null,
@@ -127,7 +142,7 @@ export function createUiCardsHandlers(params: {
       }
       settleStalePendingPresses({ store: runtime.store, now: params.now });
       if (runtime.store.sessionIsStale(sessionKey)) {
-        refresh(runtime, sessionKey);
+        await refresh(runtime, sessionKey);
       }
       const cards = await resolveCardsForReader(runtime.store.listBySession(sessionKey), {
         deviceId: client?.connect.device?.id,

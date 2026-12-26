@@ -1,9 +1,16 @@
 import { loadConfig, type PlayerOneConfig } from "../config/config.js";
+import { getSessionEntry, resolveStorePath } from "../config/sessions.js";
 import { appendSystemEntryWarm } from "../gateway/system-entry.js";
 import { clearAgentRunContext, registerAgentRunContext } from "../infra/agent-events.js";
 import { formatErrorMessage } from "../infra/errors.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import type { SessionPin } from "../sessions/session-pins.js";
+import { agentNamedAccountOfRow } from "./auth-profiles/agent-named-account.js";
+import { chatGivesUpAccount } from "./auth-profiles/drop-agent-named-account.js";
+import { operatorRouterPick } from "./auth-profiles/operator-router-pick.js";
+import { pickedAccountToHold } from "./auth-profiles/picked-account-hold.js";
+import { sessionPickedAccountId } from "./auth-profiles/session-picked-account.js";
+import { ensureAuthProfileStore } from "./auth-profiles/store.js";
 import { type CompactionActivityOutcome, compactionBroadcastKey } from "./compaction-activity.js";
 import type { CompactionCallUsage } from "./compaction-cache-call.js";
 import { COMPACT_ONLY_TIMEOUT_MS } from "./compaction-deadlines.js";
@@ -17,7 +24,11 @@ import { offerRunCompaction, type AgentCompactionOffer } from "./pi-embedded-run
 import type { CompactOnlyOutcome } from "./pi-embedded-runner/run/compact-only.js";
 import { loadStoredSessionLastTurn } from "./pi-embedded-runner/run/session-last-turn-store.js";
 import { readSessionLastTurn, type SessionLastTurn } from "./pi-embedded-runner/run/session-last-turn.js";
-import { bindLastTurnToPlace, readSessionTurnPlace } from "./pi-embedded-runner/run/session-turn-place.js";
+import {
+  bindLastTurnToPlace,
+  readSessionTurnPlace,
+  type SessionTurnPlace,
+} from "./pi-embedded-runner/run/session-turn-place.js";
 import { hasPendingSessionTurn } from "./pi-embedded-runner/runs.js";
 import { isEmbeddedPiRunActive, runEmbeddedPiAgent } from "./pi-embedded.js";
 import {
@@ -29,6 +40,8 @@ import {
   type PreCompactionCheckSkipReason,
   runPreCompactionCheck,
 } from "./pins/pre-compaction-check.js";
+import { UNREADABLE_ACCOUNT_POOL_ID } from "./routing/pools-store.js";
+import { resolveTurnPoolIdOfSession } from "./routing/session-pool-scope.js";
 
 /**
  * The one entry for a compaction someone asks for: "Compact now" (the gateway
@@ -50,6 +63,9 @@ import {
  */
 
 const log = createSubsystemLogger("compaction/request");
+
+/** The chat's account pools, or its project's, could not be read: no compaction call is made. */
+export const ACCOUNT_POOLS_UNREADABLE_REASON = "account_pools_unreadable";
 
 export type CompactionRoute = { provider: string; model: string; authProfileId?: string };
 
@@ -134,6 +150,8 @@ export type SessionCompactionDeps = {
   ) => { episodeId: string; started: boolean };
   /** Releases the latch and announces the episode's end with its outcome (compaction-activity.ts). */
   releaseRequest: (sessionKey: string, episodeId: string, outcome?: CompactionActivityOutcome) => void;
+  /** The chat's account pools cannot be read, so nothing may pay for its compaction. */
+  accountPoolsUnreadable?: (sessionKey: string) => boolean;
   runCompactOnly: (params: {
     turn: SessionLastTurn;
     request: SessionCompactionRequest;
@@ -388,6 +406,12 @@ async function compactLatched(params: {
   waitingForRunningTurn: boolean;
 }): Promise<SessionCompactionOutcome> {
   const { request, deps, episodeId, preCheck } = params;
+  // Before the pinned saves, the last turn's repeat and the separate compactor: each is a paid call, and the last turn's
+  // record names the pool it paid from, not that the chat's pools can be read now.
+  if (deps.accountPoolsUnreadable?.(request.sessionKey)) {
+    log.warn(`evt=compaction_request_pools_unreadable episode=${episodeId} session=${request.sessionKey}`);
+    return { status: "not_compacted", episodeId, reason: ACCOUNT_POOLS_UNREADABLE_REASON };
+  }
   let confirmedPins = request.confirmedPins;
   if (preCheck.state === "skipped") {
     await emitPreCompactionNoticeSafe(deps, {
@@ -505,6 +529,82 @@ async function compactLatched(params: {
 }
 
 /**
+ * Whether a compaction would run on an account the live row holds that no person named, and the chat gives it up now
+ * (`auth-profiles/drop-agent-named-account.ts`). It makes no call: the chat's next turn is placed on another account.
+ */
+function asksKeptAccount(
+  profileId: string | undefined,
+  place: SessionTurnPlace,
+  config: PlayerOneConfig,
+  turn: { model?: string; poolId?: string },
+): boolean {
+  const storePath = resolveStorePath(config.session?.store, { agentId: place.agentId });
+  const entry = getSessionEntry(storePath, place.sessionKeys[0] ?? "");
+  const account = agentNamedAccountOfRow(entry);
+  return (
+    entry !== undefined &&
+    account !== undefined &&
+    account === profileId?.trim() &&
+    chatGivesUpAccount(entry, ensureAuthProfileStore(place.agentDir, { allowKeychainPrompt: false }), account, {
+      cfg: config,
+      ...(turn.model ? { modelId: turn.model } : {}),
+      ...(turn.poolId ? { poolId: turn.poolId } : {}),
+    })
+  );
+}
+
+/** The last turn, on the live row's picked account alone while no other may answer for it (`pickedAccountToHold`). */
+function onHeldAccount(turn: SessionLastTurn, place: SessionTurnPlace, config: PlayerOneConfig): SessionLastTurn {
+  const storePath = resolveStorePath(config.session?.store, { agentId: place.agentId });
+  const entry = getSessionEntry(storePath, place.sessionKeys[0] ?? "");
+  const store = entry ? ensureAuthProfileStore(place.agentDir, { allowKeychainPrompt: false }) : undefined;
+  const held = store
+    ? pickedAccountToHold(entry, store, turn.provider, turn.poolId, { cfg: config, modelId: turn.model })
+    : undefined;
+  return held ? { ...turn, authProfileId: held, authProfileIdSource: "user", allowedProfileIds: [held] } : turn;
+}
+
+/** The last turn on the account picked for the chat now, or a thread's parent; the turn's own where neither shows. */
+function onPickOfNow(turn: SessionLastTurn, place: SessionTurnPlace, config: PlayerOneConfig): SessionLastTurn {
+  const storePath = resolveStorePath(config.session?.store, { agentId: place.agentId });
+  const sessionKey = place.sessionKeys[0] ?? "";
+  const { pickedAccountId: lastTurnPick, ...rest } = turn;
+  const picked = sessionPickedAccountId({
+    entry: getSessionEntry(storePath, sessionKey),
+    sessionKey,
+    storePath,
+    agentDir: place.agentDir,
+    turn: { cfg: config, modelId: turn.model, poolId: turn.poolId },
+    ...(lastTurnPick ? { lastTurnPick } : {}),
+  });
+  return picked ? { ...rest, pickedAccountId: picked } : rest;
+}
+
+/**
+ * Whether the live row's model is the operator's own router pick that the router's connection answers. The last turn
+ * doesn't record it (`PER_TURN_FIELDS`), so a run that repeats the turn reads it from the row as it is now.
+ */
+function asksRouterConnection(
+  turn: SessionLastTurn,
+  route: CompactionRoute | undefined,
+  place: SessionTurnPlace,
+  config: PlayerOneConfig,
+): boolean {
+  const storePath = resolveStorePath(config.session?.store, { agentId: place.agentId });
+  const entry = getSessionEntry(storePath, place.sessionKeys[0] ?? "");
+  return (
+    entry !== undefined &&
+    operatorRouterPick(entry, {
+      cfg: config,
+      store: ensureAuthProfileStore(place.agentDir, { allowKeychainPrompt: false }),
+      provider: route?.provider ?? turn.provider,
+      modelId: route?.model ?? turn.model,
+      ...(turn.poolId ? { poolId: turn.poolId } : {}),
+    })?.by === "connection"
+  );
+}
+
+/**
  * The run that only compacts, as the runner starts it: the last turn, in the
  * session's own place, with this request's route and episode.
  *
@@ -526,14 +626,19 @@ export async function runCompactOnlyTurn(params: {
     log.warn(`evt=compact_only_turn_refused reason=${bound.reason} episode=${episodeId} session=${request.sessionKey}`);
     return { compacted: false, reason: "last_turn_refused", detail: bound.reason };
   }
-  const turn = bound.turn;
   const route = request.route;
+  const pickedTurn = place ? onPickOfNow(bound.turn, place, config) : bound.turn;
+  const turn = place && !route ? onHeldAccount(pickedTurn, place, config) : pickedTurn;
+  const operatorPickedModel = place !== undefined && asksRouterConnection(turn, route, place, config);
+  if (place && asksKeptAccount(route?.authProfileId ?? turn.authProfileId, place, config, { ...turn, ...route })) {
+    return { compacted: false, reason: "last_turn_refused", detail: "account_only_when_picked" };
+  }
   const runId = `compact-${episodeId}`;
   // Its frames name the chat, as a turn's do. It emits no lifecycle end to
   // clear the context, so it is cleared here.
   registerAgentRunContext(runId, { sessionKey: compactionBroadcastKey(request.sessionKey) });
   try {
-    return await runRegisteredCompactOnly({ turn, config, route, request, episodeId, runId });
+    return await runRegisteredCompactOnly({ turn, config, route, request, episodeId, runId, operatorPickedModel });
   } finally {
     clearAgentRunContext(runId);
   }
@@ -546,6 +651,7 @@ async function runRegisteredCompactOnly(params: {
   request: SessionCompactionRequest;
   episodeId: string;
   runId: string;
+  operatorPickedModel: boolean;
 }): Promise<CompactOnlyOutcome> {
   const { turn, config, route, request, episodeId } = params;
   const result = await runEmbeddedPiAgent({
@@ -559,6 +665,7 @@ async function runRegisteredCompactOnly(params: {
           authProfileIdSource: route.authProfileId ? ("user" as const) : turn.authProfileIdSource,
         }
       : {}),
+    ...(params.operatorPickedModel ? { operatorPickedModel: true } : {}),
     prompt: "",
     runId: params.runId,
     timeoutMs: COMPACT_ONLY_TIMEOUT_MS,
@@ -596,8 +703,16 @@ async function runLivePreCompactionCheckTurn(params: {
     );
     return { status: "skipped", reason: "last_turn_refused" };
   }
-  const boundTurn = bound.turn;
   const route = request.route;
+  const pickedTurn = place ? onPickOfNow(bound.turn, place, config) : bound.turn;
+  const boundTurn = place && !route ? onHeldAccount(pickedTurn, place, config) : pickedTurn;
+  const operatorPickedModel = place !== undefined && asksRouterConnection(boundTurn, route, place, config);
+  if (
+    place &&
+    asksKeptAccount(route?.authProfileId ?? boundTurn.authProfileId, place, config, { ...boundTurn, ...route })
+  ) {
+    return { status: "skipped", reason: "last_turn_refused" };
+  }
   const runId = `pre-compaction-check-${episodeId}`;
   return await runPreCompactionCheck({
     sessionKey: request.sessionKey,
@@ -623,6 +738,7 @@ async function runLivePreCompactionCheckTurn(params: {
                 authProfileIdSource: route.authProfileId ? ("user" as const) : boundTurn.authProfileIdSource,
               }
             : {}),
+          ...(operatorPickedModel ? { operatorPickedModel: true } : {}),
           prompt: "",
           runId,
           inputSystemEntry,
@@ -664,6 +780,8 @@ export function liveSessionCompactionDeps(
       readSessionLastTurn(sessionKeys) ?? loadStoredSessionLastTurn({ config: resolveCfg(), sessionKeys }),
     latchRequest: (sessionKey, origin) => latchCompactionRequest({ sessionKey, origin }),
     releaseRequest: releaseCompactionRequest,
+    accountPoolsUnreadable: (sessionKey) =>
+      resolveTurnPoolIdOfSession({ sessionKey, config: resolveCfg() }) === UNREADABLE_ACCOUNT_POOL_ID,
     runCompactOnly: runCompactOnlyTurn,
     inspectPreCompactionCheck: ({ sessionKey, aliasKeys }) =>
       inspectPreCompactionCheckForSession({ cfg: resolveCfg(), sessionKey, aliasKeys }),

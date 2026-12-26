@@ -16,6 +16,7 @@ import {
 import { loadOrCreateDeviceIdentity } from "../infra/device-identity.js";
 import { renderExecApprovalCommandText } from "../infra/exec-approval-command-display.js";
 import { deliverNodeProcessStreamEvent } from "../infra/node-process-streams.js";
+import { holdNodeRunReport } from "../infra/node-run-reports.js";
 import { deliverNodeShellExit, deliverNodeShellOutput } from "../infra/node-shell-runs.js";
 import { deliverOutboundPayloads } from "../infra/outbound/deliver.js";
 import { buildOutboundSessionContext } from "../infra/outbound/session-context.js";
@@ -925,6 +926,18 @@ export const handleNodeEvent = async (
       }
 
       const runId = typeof obj.runId === "string" ? obj.runId.trim() : "";
+      // The exec tool may be waiting for this run's own answer, which says the same.
+      if (runId && evt.event !== "exec.started") {
+        const deliver = () => {
+          void handleNodeEvent(ctx, nodeId, evt).catch((error) => {
+            ctx.logGateway.warn(`exec report failed node=${nodeId}: ${formatForLog(error)}`);
+          });
+        };
+        if (holdNodeRunReport({ nodeId, sessionKey, runId }, deliver)) {
+          return;
+        }
+      }
+
       // #682: the entries below go into the session transcript, so they reach
       // disk, the model's context and the search index. The command line is
       // rendered here, where it is read out of the payload, so no branch can

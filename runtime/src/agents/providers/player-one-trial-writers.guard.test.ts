@@ -26,6 +26,7 @@ const MAY_NAME_THE_TRIAL: Record<string, string> = {
   "src/agents/providers/player-one-plan-refusal.ts": "the run loop's plan-key refusal: the trial is the default plan",
   "src/agents/providers/player-one-plans-own-account.ts": "an own chat account removes the trial's plan accounts",
   "src/catalog/catalogue-gateway.ts": "reloads the catalogue readers after the trial's plan row changed",
+  "src/canon/provider-page-name.ts": "the pages' provider names, the trial's included: words only, writes no account",
 };
 
 /** The only files that write plan accounts to the auth store. */

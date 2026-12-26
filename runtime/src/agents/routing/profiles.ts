@@ -45,7 +45,7 @@ const log = createSubsystemLogger("agents/routing-profiles");
 export type RoutingProfile = {
   id: string;
   label: string;
-  /** Its chain entries, primary first (`provider/model[level]`); empty for a built-in one whose rule picks otherwise. */
+  /** Its entries, primary first (`provider/model[level]`), a rule's named list's too; empty when its rule picks otherwise. */
   models: string[];
   onLimit: RoutingOnLimit;
   /** A built-in profile: the harness whose rule it is. */
@@ -57,6 +57,8 @@ export type RoutingProfile = {
    * models are the router's answer, and it is edited in Advanced Routing.
    */
   ruleUse?: RoutingListRef;
+  /** Its entries (or, for a rule on a list, that list's) naming an account that an agent wrote, as `provider/model@account` (`agent-named-entries.ts`). */
+  agentNamed?: string[];
 };
 
 /** The harness whose built-in profile `id` is; undefined for a custom one. */
@@ -79,11 +81,18 @@ function builtInProfile(
   const rule = findHarnessRule(harness, cfg, table);
   if (rule) {
     const inline = "models" in rule.use && !("auto" in rule.use);
+    const agentNamed = [
+      ...new Set([
+        ...(table.agentNamed?.[`rule:${rule.id}`] ?? []),
+        ...("list" in rule.use ? (table.agentNamed?.[`list:${rule.use.list}`] ?? []) : []),
+      ]),
+    ];
     return {
       ...base,
-      models: inline ? [...listRefModels(table, rule.use)] : [],
+      models: inline || "list" in rule.use ? [...listRefModels(table, rule.use)] : [],
       onLimit: rule.onLimit ?? DEFAULT_ON_LIMIT,
       ...(inline ? {} : { ruleUse: rule.use }),
+      ...(agentNamed.length > 0 ? { agentNamed } : {}),
     };
   }
   let models: string[] = [];
@@ -135,8 +144,15 @@ export function readRoutingProfile(
     return builtInProfile(harness, table, opts.cfg);
   }
   const list = table.lists?.[id];
+  const agentNamed = table.agentNamed?.[`list:${id}`];
   return list
-    ? { id, label: list.label?.trim() || id, models: [...list.models], onLimit: list.onLimit ?? DEFAULT_ON_LIMIT }
+    ? {
+        id,
+        label: list.label?.trim() || id,
+        models: [...list.models],
+        onLimit: list.onLimit ?? DEFAULT_ON_LIMIT,
+        ...(agentNamed ? { agentNamed } : {}),
+      }
     : undefined;
 }
 

@@ -75,23 +75,23 @@ export type PublicChatVerdict = { access: PublicChatAccess; why?: PublicChatWhy 
 export type KnownPublic = boolean | "unreadable";
 
 /** `isAgentJailed`'s answer, with an unreadable registry's guess told apart from a jail. */
-function jailStatus(agentId: string): AgentJailStatus {
-  if (!isAgentJailed(agentId)) {
+function jailStatus(agentId: string, sessionKey?: string): AgentJailStatus {
+  if (!isAgentJailed(agentId, { sessionKey })) {
     return "not_jailed";
   }
-  return readAgentJailStatus(agentId) === "unknown" ? "unknown" : "jailed";
+  return readAgentJailStatus(agentId, { sessionKey }) === "unknown" ? "unknown" : "jailed";
 }
 
 /** Why this chat counts as public, from the chat itself; undefined when it does not. */
 export function publicChatGround(
   sessionKey: string,
   knownPublic?: KnownPublic,
-  statusOf: (agentId: string) => AgentJailStatus = jailStatus,
+  statusOf: (agentId: string, sessionKey?: string) => AgentJailStatus = jailStatus,
 ): "public" | "marks_unreadable" | "registry_unreadable" | undefined {
   if (knownPublic === true) {
     return "public";
   }
-  const status = statusOf(resolveAgentIdFromSessionKey(sessionKey));
+  const status = statusOf(resolveAgentIdFromSessionKey(sessionKey), sessionKey);
   if (status === "jailed") {
     return "public";
   }
@@ -132,7 +132,7 @@ export function isPublicChat(sessionKey: string): boolean {
  */
 export function isRecordedPublicChat(sessionKey: string): boolean {
   return (
-    readAgentJailStatus(resolveAgentIdFromSessionKey(sessionKey)) === "jailed" ||
+    readAgentJailStatus(resolveAgentIdFromSessionKey(sessionKey), { sessionKey }) === "jailed" ||
     // An unreadable mark store is no evidence either.
     isMarkedPublicChat(sessionKey, false)
   );
@@ -150,11 +150,12 @@ export function createPublicChatVerdicts(params: {
 }): (sessionKey: string, knownPublic?: KnownPublic) => PublicChatVerdict {
   const requester = params.requesterAgentId === null ? null : normalizeAgentId(params.requesterAgentId);
   const statuses = new Map<string, AgentJailStatus>();
-  const statusOf = (agentId: string) => {
-    let value = statuses.get(agentId);
+  const statusOf = (agentId: string, sessionKey?: string) => {
+    const cacheKey = sessionKey ? `${agentId}\0${sessionKey}` : agentId;
+    let value = statuses.get(cacheKey);
     if (value === undefined) {
-      value = jailStatus(agentId);
-      statuses.set(agentId, value);
+      value = jailStatus(agentId, sessionKey);
+      statuses.set(cacheKey, value);
     }
     return value;
   };

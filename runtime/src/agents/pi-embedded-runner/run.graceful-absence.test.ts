@@ -23,10 +23,13 @@ import {
 
 let runEmbeddedPiAgent: typeof import("./run.js").runEmbeddedPiAgent;
 let setProviderExtensionInstalledResolver: typeof import("../../canon/provider-extension-installed.js").setProviderExtensionInstalledResolver;
+let setProviderExtensionInstalledStateResolver: typeof import("../../canon/provider-extension-installed.js").setProviderExtensionInstalledStateResolver;
+let runWithModelFallback: typeof import("../model-fallback.js").runWithModelFallback;
 let resolveSessionAuthProfileOverride: typeof import("../auth-profiles/session-override.js").resolveSessionAuthProfileOverride;
 let saveAuthProfileStore: typeof import("../auth-profiles/store.js").saveAuthProfileStore;
 let clearRuntimeAuthProfileStoreSnapshots: typeof import("../auth-profiles/store.js").clearRuntimeAuthProfileStoreSnapshots;
 let HarnessFailoverError: typeof import("../failover-error.js").FailoverError;
+let mockedIsFailoverError: ReturnType<typeof vi.fn>;
 
 let mockedResolveModelAsync: ReturnType<typeof vi.fn>;
 let mockedEnsurePlayerOneModelsJson: ReturnType<typeof vi.fn>;
@@ -108,10 +111,14 @@ describe("runEmbeddedPiAgent live session-pin graceful absence (Red-Alert 3)", (
 
     // Import post-resetModules modules so all modules share the exact same
     // provider-extension-installed seam and auth-store state as run.ts.
-    ({ setProviderExtensionInstalledResolver } = await import("../../canon/provider-extension-installed.js"));
+    ({ setProviderExtensionInstalledResolver, setProviderExtensionInstalledStateResolver } =
+      await import("../../canon/provider-extension-installed.js"));
+    ({ runWithModelFallback } = await import("../model-fallback.js"));
     ({ resolveSessionAuthProfileOverride } = await import("../auth-profiles/session-override.js"));
     ({ saveAuthProfileStore, clearRuntimeAuthProfileStoreSnapshots } = await import("../auth-profiles/store.js"));
-    ({ FailoverError: HarnessFailoverError } = await import("../failover-error.js"));
+    const failoverMod = await import("../failover-error.js");
+    HarnessFailoverError = failoverMod.FailoverError;
+    mockedIsFailoverError = vi.mocked(failoverMod.isFailoverError);
 
     const modelMod = await import("./model.js");
     const modelsConfigMod = await import("../models-config.js");
@@ -142,6 +149,8 @@ describe("runEmbeddedPiAgent live session-pin graceful absence (Red-Alert 3)", (
     fs.mkdirSync(process.env.PLAYER_ONE_STATE_DIR, { recursive: true });
     clearRuntimeAuthProfileStoreSnapshots();
 
+    mockedIsFailoverError.mockReset();
+    mockedIsFailoverError.mockImplementation(() => false);
     mockedRunEmbeddedAttempt.mockReset();
     mockedRunEmbeddedAttempt.mockResolvedValue(successAttempt());
     mockedResolveModelAsync.mockReset();
@@ -201,6 +210,53 @@ describe("runEmbeddedPiAgent live session-pin graceful absence (Red-Alert 3)", (
     }
   });
 
+  it("never pays with the API key beside a subscription, picked or placed, whose extension can't be read", async () => {
+    setProviderExtensionInstalledStateResolver((providerId, credType) =>
+      providerId === "anthropic" && credType !== undefined && credType !== "api_key" ? "unknown" : "installed",
+    );
+    activeStore = makeAnthropicSharedStore(true);
+    saveAuthProfileStore(activeStore, agentDir);
+    clearRuntimeAuthProfileStoreSnapshots();
+    mockedGetApiKeyForModel.mockClear();
+    for (const source of ["user", "auto"] as const) {
+      const sessionKey = `agent:main:unknown-${source}`;
+      const sessionEntry: SessionEntry = {
+        sessionId: `sess-unknown-${source}`,
+        updatedAt: NOW,
+        authProfileOverride: "anthropic:sub",
+        authProfileOverrideSource: source,
+      };
+      const authProfileId = await resolveSessionAuthProfileOverride({
+        cfg: {},
+        provider: "anthropic",
+        agentDir,
+        sessionEntry,
+        sessionStore: { [sessionKey]: sessionEntry },
+        sessionKey,
+      });
+      expect(authProfileId).toBe("anthropic:sub");
+      expect(sessionEntry).toMatchObject({ authProfileOverride: "anthropic:sub", authProfileOverrideSource: source });
+      await expect(
+        runEmbeddedPiAgent({
+          ...overflowBaseRunParams,
+          sessionId: sessionEntry.sessionId,
+          sessionKey,
+          provider: "anthropic",
+          model: "claude-sonnet-4-6",
+          agentDir,
+          authProfileId,
+          authProfileIdSource: source,
+        }),
+      ).rejects.toThrow(
+        source === "user"
+          ? 'can\'t read whether the "anthropic" sign-in extension is installed'
+          : 'the "anthropic" sign-in extension is not installed',
+      );
+      expect(mockedGetApiKeyForModel).not.toHaveBeenCalled();
+      expect(mockedRunEmbeddedAttempt).not.toHaveBeenCalled();
+    }
+  });
+
   it("fails closed with extension_not_installed for user and auto session pins (accountYes true and false)", async () => {
     for (const apiApproved of [true, false]) {
       activeStore = makeAnthropicSharedStore(apiApproved);
@@ -245,7 +301,8 @@ describe("runEmbeddedPiAgent live session-pin graceful absence (Red-Alert 3)", (
           caught = err;
         }
         expect(caught).toBeInstanceOf(HarnessFailoverError);
-        expect((caught as Error).message).toContain('Profile "anthropic:sub" is unavailable');
+        expect((caught as Error).message).toContain('Provider "anthropic" is unavailable');
+        expect((caught as Error).message).not.toContain("anthropic:sub");
         expect((caught as Error).message).toContain('the "anthropic" sign-in extension is not installed');
         expect(mockedGetApiKeyForModel).not.toHaveBeenCalled();
         expect(mockedRunEmbeddedAttempt).not.toHaveBeenCalled();
@@ -268,7 +325,8 @@ describe("runEmbeddedPiAgent live session-pin graceful absence (Red-Alert 3)", (
           modelAuthCaught = err;
         }
         expect(modelAuthCaught).toBeInstanceOf(HarnessFailoverError);
-        expect((modelAuthCaught as Error).message).toContain('Profile "anthropic:sub" is unavailable');
+        expect((modelAuthCaught as Error).message).toContain('Provider "anthropic" is unavailable');
+        expect((modelAuthCaught as Error).message).not.toContain("anthropic:sub");
       }
     }
   });
@@ -304,7 +362,8 @@ describe("runEmbeddedPiAgent live session-pin graceful absence (Red-Alert 3)", (
       caught = err;
     }
     expect(caught).toBeInstanceOf(HarnessFailoverError);
-    expect((caught as Error).message).toContain('Profile "anthropic:sub" is unavailable');
+    expect((caught as Error).message).toContain('Provider "anthropic" is unavailable');
+    expect((caught as Error).message).not.toContain("anthropic:sub");
     expect(mockedGetApiKeyForModel).toHaveBeenCalledWith(
       expect.objectContaining({
         profileId: undefined,
@@ -344,4 +403,222 @@ describe("runEmbeddedPiAgent live session-pin graceful absence (Red-Alert 3)", (
     expect(mockedGetApiKeyForModel).toHaveBeenCalledWith(expect.objectContaining({ profileId: "anthropic:api" }));
     expect(mockedRunEmbeddedAttempt).toHaveBeenCalledTimes(1);
   });
+
+  it("refuses a user-picked account in unknown extension state, and asks no other account or model for it", async () => {
+    activeStore = makeAnthropicSharedStore(true);
+    saveAuthProfileStore(activeStore, agentDir);
+    clearRuntimeAuthProfileStoreSnapshots();
+    setProviderExtensionInstalledStateResolver(() => "unknown");
+
+    mockedGetApiKeyForModel.mockClear();
+    mockedRunEmbeddedAttempt.mockReset();
+    mockedRunEmbeddedAttempt.mockRejectedValueOnce(new Error("transient failure on picked account"));
+
+    const triedModels: string[] = [];
+    let caught: unknown;
+    try {
+      await runWithModelFallback({
+        cfg: {},
+        provider: "anthropic",
+        model: "claude-sonnet-4-6",
+        agentDir,
+        namedProfileId: "anthropic:sub",
+        fallbacksOverride: ["openai/gpt-5.5"],
+        run: async (provider, model) => {
+          triedModels.push(`${provider}/${model}`);
+          return await runEmbeddedPiAgent({
+            ...overflowBaseRunParams,
+            sessionId: "sess-unknown-pin",
+            sessionKey: "agent:main:unknown-pin",
+            provider,
+            model,
+            agentDir,
+            authProfileId: "anthropic:sub",
+            authProfileIdSource: "user",
+          });
+        },
+      });
+    } catch (err) {
+      caught = err;
+    }
+
+    expect(caught).toBeDefined();
+    // No key was asked for, the second anthropic:api account's included, and no fallback model was tried.
+    expect(triedModels).not.toContain("openai/gpt-5.5");
+    expect(mockedGetApiKeyForModel).not.toHaveBeenCalled();
+    expect(mockedRunEmbeddedAttempt).not.toHaveBeenCalled();
+  });
+
+  it("never falls over to another account of the same provider when a picked account in unknown extension state is resting at its limit", async () => {
+    const store = makeAnthropicSharedStore(true);
+    store.usageStats = {
+      "anthropic:sub": {
+        cooldownUntil: Date.now() + 60_000,
+        errorCount: 1,
+      },
+    };
+    activeStore = store;
+    saveAuthProfileStore(activeStore, agentDir);
+    clearRuntimeAuthProfileStoreSnapshots();
+    setProviderExtensionInstalledStateResolver(() => "unknown");
+
+    mockedGetApiKeyForModel.mockClear();
+    mockedSelectAuthProfile.mockClear();
+    mockedRunEmbeddedAttempt.mockReset();
+
+    let caught: unknown;
+    try {
+      await runEmbeddedPiAgent({
+        ...overflowBaseRunParams,
+        sessionId: "sess-unknown-cooldown",
+        sessionKey: "agent:main:unknown-cooldown",
+        provider: "anthropic",
+        model: "claude-sonnet-4-6",
+        agentDir,
+        authProfileId: "anthropic:sub",
+        authProfileIdSource: "user",
+      });
+    } catch (err) {
+      caught = err;
+    }
+
+    expect(caught).toBeDefined();
+    const calledProfileIds = mockedGetApiKeyForModel.mock.calls.map((c) => (c[0] as { profileId?: string })?.profileId);
+    expect(calledProfileIds).not.toContain("anthropic:api");
+    expect(mockedRunEmbeddedAttempt).not.toHaveBeenCalled();
+  });
+
+  it("never falls over to another account of the same provider when a picked account is in unknown extension state and its key would fail", async () => {
+    activeStore = makeAnthropicSharedStore(true);
+    saveAuthProfileStore(activeStore, agentDir);
+    clearRuntimeAuthProfileStoreSnapshots();
+    setProviderExtensionInstalledStateResolver(() => "unknown");
+
+    mockedGetApiKeyForModel.mockReset();
+    mockedGetApiKeyForModel.mockImplementation(async (params: { profileId?: string }) => {
+      if (params.profileId === "anthropic:sub") {
+        throw new Error("key resolution failed for picked account");
+      }
+      return actualModelAuth.getApiKeyForModel(params as never);
+    });
+    mockedRunEmbeddedAttempt.mockReset();
+
+    let caught: unknown;
+    try {
+      await runEmbeddedPiAgent({
+        ...overflowBaseRunParams,
+        sessionId: "sess-unknown-key-fail",
+        sessionKey: "agent:main:unknown-key-fail",
+        provider: "anthropic",
+        model: "claude-sonnet-4-6",
+        agentDir,
+        authProfileId: "anthropic:sub",
+        authProfileIdSource: "user",
+      });
+    } catch (err) {
+      caught = err;
+    }
+
+    expect(caught).toBeDefined();
+    const calledProfileIds = mockedGetApiKeyForModel.mock.calls.map((c) => (c[0] as { profileId?: string })?.profileId);
+    expect(calledProfileIds).toEqual([]);
+    expect(mockedRunEmbeddedAttempt).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { picked: "anthropic:api", after: "stays unreadable" },
+    { picked: "anthropic:api", after: "can be read again" },
+    { picked: "anthropic:sub", after: "stays unreadable" },
+    { picked: "anthropic:sub", after: "can be read again" },
+  ])(
+    "stops on the picked $picked when the extension list turns unreadable while the run waits, and then $after",
+    async ({ picked, after }) => {
+      activeStore = makeAnthropicSharedStore(true);
+      saveAuthProfileStore(activeStore, agentDir);
+      clearRuntimeAuthProfileStoreSnapshots();
+      setProviderExtensionInstalledStateResolver(() => "installed");
+      mockedGetApiKeyForModel.mockClear();
+
+      // The walk ends on the run's own error, which the harness otherwise never recognises.
+      mockedIsFailoverError.mockImplementation((error: unknown) => error instanceof HarnessFailoverError);
+      const triedModels: string[] = [];
+      const walk = runWithModelFallback({
+        cfg: {},
+        provider: "anthropic",
+        model: "claude-sonnet-4-6",
+        agentDir,
+        namedProfileId: picked,
+        fallbacksOverride: ["openai/gpt-5.5"],
+        run: async (provider, model, options) => {
+          triedModels.push(`${provider}/${model}`);
+          if (provider === "openai") {
+            return successAttempt();
+          }
+          setProviderExtensionInstalledStateResolver(() => "unknown");
+          try {
+            return await runEmbeddedPiAgent({
+              ...overflowBaseRunParams,
+              sessionId: "sess-unreadable-while-waiting",
+              sessionKey: "agent:main:unreadable-while-waiting",
+              provider,
+              model,
+              agentDir,
+              authProfileId: picked,
+              authProfileIdSource: "user",
+              ...(options?.allowedProfileIds ? { allowedProfileIds: options.allowedProfileIds } : {}),
+            });
+          } finally {
+            if (after === "can be read again") {
+              setProviderExtensionInstalledStateResolver(() => "installed");
+            }
+          }
+        },
+      });
+
+      await expect(walk).rejects.toMatchObject({
+        attempts: [{ code: "extension_state_unreadable", error: expect.stringContaining("Nothing else was tried") }],
+      });
+      expect(triedModels).toEqual(["anthropic/claude-sonnet-4-6"]);
+      expect(mockedGetApiKeyForModel).not.toHaveBeenCalled();
+      expect(mockedRunEmbeddedAttempt).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(["anthropic:api", "anthropic:sub"])(
+    "stops on the picked %s it is handed, whatever account Arc placed the run on",
+    async (picked) => {
+      activeStore = makeAnthropicSharedStore(true);
+      // Its sign-in is still good, so the run pays with it and asks for no new one.
+      Object.assign(activeStore.profiles["anthropic:sub"] ?? {}, { expires: Date.now() + 3_600_000 });
+      saveAuthProfileStore(activeStore, agentDir);
+      clearRuntimeAuthProfileStoreSnapshots();
+      mockedGetApiKeyForModel.mockClear();
+      const run = async (pickedAccountId?: string) =>
+        await runEmbeddedPiAgent({
+          ...overflowBaseRunParams,
+          sessionId: "sess-handed-pick",
+          sessionKey: "agent:main:handed-pick",
+          provider: "anthropic",
+          model: "claude-sonnet-4-6",
+          agentDir,
+          authProfileId: picked === "anthropic:api" ? "anthropic:sub" : "anthropic:api",
+          authProfileIdSource: "auto",
+          ...(pickedAccountId ? { pickedAccountId } : {}),
+        });
+      // Only the picked account's extension can't be checked.
+      setProviderExtensionInstalledStateResolver((_provider, credType) =>
+        (credType === "api_key" || credType === undefined) === (picked === "anthropic:api") ? "unknown" : "installed",
+      );
+      await expect(run(picked)).rejects.toMatchObject({ code: "extension_state_unreadable", profileId: picked });
+      expect(mockedGetApiKeyForModel).not.toHaveBeenCalled();
+
+      // Handing the pick changes nothing while it can run.
+      setProviderExtensionInstalledStateResolver(() => "installed");
+      await run(picked);
+      const paidWithPick = mockedGetApiKeyForModel.mock.calls.map(([call]) => call.profileId);
+      mockedGetApiKeyForModel.mockClear();
+      await run();
+      expect(mockedGetApiKeyForModel.mock.calls.map(([call]) => call.profileId)).toEqual(paidWithPick);
+    },
+  );
 });

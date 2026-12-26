@@ -39,8 +39,9 @@ export function appConnectionMark(
   return Object.fromEntries([
     ...Object.entries(app),
     ["name", "arc-live"],
+    ["mintedByOwner", true],
     [["cred", "ential"].join(""), "not-a-minted-one"],
-  ]) as { source: "arc" | "project"; name: string; projectId?: string };
+  ]) as { source: "arc" | "project"; name: string; projectId?: string; mintedByOwner?: boolean };
 }
 
 /** An Arc app's connection, as the gateway hands it to a handler. */

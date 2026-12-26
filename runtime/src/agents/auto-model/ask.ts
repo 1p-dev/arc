@@ -15,14 +15,18 @@
 
 import type { ThinkLevel } from "../../auto-reply/thinking.js";
 import type { PlayerOneConfig } from "../../config/config.js";
+import { countedChatFastMode } from "../../config/sessions/chat-fast-mode.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
 import type { SubsystemLogger } from "../../logging/subsystem.js";
 import type { TaggedLogger } from "../../logging/tagged-log.js";
 import { AUTO_MODEL_PINNED_REASON } from "../../sessions/model-initiated-by.js";
 import { applyModelOverrideToSessionEntry } from "../../sessions/model-overrides.js";
 import { emitSessionLifecycleEvent } from "../../sessions/session-lifecycle-events.js";
+import { pinnedAccountMissingExtension } from "../auth-profiles/extension-ready.js";
+import { ensureAuthProfileStore } from "../auth-profiles/store.js";
 import { modelKey } from "../model-key.js";
 import type { RoutingContext } from "../routing/providers.js";
+import { pendingRouterDropSessionPin, removedDirectSessionPin } from "../routing/removed-account-refusal.js";
 import { type ResolvedRoute, resolveRoute } from "../routing/router.js";
 import { resolvedPoolOfRoute } from "../routing/session-pool-rule.js";
 import { readRoutingTable } from "../routing/store.js";
@@ -50,11 +54,28 @@ export async function askAutoBeforeTurn(params: {
   signal?: AbortSignal;
   /** Stores the entry once Auto has spent its flags and, when it chose, pinned its answer. */
   persist: (entry: SessionEntry) => Promise<void>;
+  /** The chat has no row yet (`agent-harness/auto-before-start.ts`): its start writes the answer, and tells of it then. */
+  beforeRow?: true;
   log: SubsystemLogger;
   autoLog: TaggedLogger;
 }): Promise<{ thinking?: ThinkLevel }> {
   const { cfg, route, routingContext, sessionKey, log, autoLog } = params;
   const sessionEntry = params.entry;
+  if (sessionEntry?.authProfileOverride?.trim() || sessionEntry?.modelOverride?.trim()) {
+    try {
+      const pinStore = ensureAuthProfileStore(params.agentDir, { allowKeychainPrompt: false });
+      if (
+        removedDirectSessionPin(sessionEntry, (id) => Boolean(pinStore.profiles[id])) ||
+        // Auto's answer would replace the pick, which is kept until its router's deletion is confirmed.
+        pendingRouterDropSessionPin(sessionEntry, (id) => Boolean(pinStore.profiles[id])) ||
+        pinnedAccountMissingExtension(sessionEntry, pinStore)
+      ) {
+        return {};
+      }
+    } catch {
+      // Fall through if the auth store cannot be read.
+    }
+  }
   const voiceRouteOverridesSessionModel = route.voiceSpecific === true;
   const startedOnAuto = sessionEntry?.autoModelPending === true;
   // The level Auto writes as the chat's own, for THIS turn too. The chat's
@@ -113,6 +134,13 @@ export async function askAutoBeforeTurn(params: {
     // The start flag is spent on the first turn, whether or not Auto could ask.
     delete entry.autoModelPending;
     delete entry.autoModelStartedByAgent;
+    // Fast mode turned on before Auto chose (in a restored chat, or by a first `/fast on`) was turned on for another
+    // model: what it costs on the one that answers now was never shown. Written as undefined, since a save merges this copy over the stored row, where a deleted field stays.
+    const dropsFastMode = autoDue && countedChatFastMode(entry) === true;
+    if (dropsFastMode) {
+      entry.fastMode = undefined;
+      entry.fastModeCostShown = undefined;
+    }
     if (autoRouteServes && autoPlan?.kind === "route" && route.primary && routingContext.scope) {
       // The operator's route for this run's kind of work serves it, in its
       // own order: nothing is pinned and no decision model is asked.
@@ -162,7 +190,9 @@ export async function askAutoBeforeTurn(params: {
                 ...poolScope,
                 ...(route.matchedRuleId ? { ownRuleId: route.matchedRuleId } : {}),
                 ...(routingContext.scope ? { ownScope: routingContext.scope } : {}),
-                routeFor: (scope) => resolveRoute({ cfg, context: { ...routingContext, scope } }),
+                // Of these no model settles where the chat runs, so they are read as a turn on Arc reads them.
+                routeFor: (scope) =>
+                  resolveRoute({ cfg, context: { ...routingContext, scope, placeOpenRuleId: undefined } }),
               }),
             }
           : {}),
@@ -221,10 +251,12 @@ export async function askAutoBeforeTurn(params: {
                 ? ` at ${outcome.thinking}`
                 : "";
         const chosen = modelKey(outcome.provider, outcome.model);
+        const chosenFromRule = outcome.route?.ruleId ?? (autoPlan.kind === "pick" ? autoPlan.ruleId : undefined);
         entry.autoModelChoice = {
           via: outcome.route ? "classified" : "auto",
           model: chosen,
           ...(outcome.route ? { route: outcome.route.scope } : {}),
+          ...(chosenFromRule ? { rule: chosenFromRule } : {}),
         };
         const rankedSummary = outcome.ranked.map((item) => `${item.key}:${item.probability.toFixed(2)}`).join(",");
         autoLog.info(
@@ -255,9 +287,15 @@ export async function askAutoBeforeTurn(params: {
       }
     }
     await params.persist(entry);
+    if (dropsFastMode) {
+      // Off the working copy too, so a later save of this turn leaves a switch turned on meanwhile alone.
+      delete entry.fastMode;
+      delete entry.fastModeCostShown;
+    }
     // An open chat learns Auto's pin now: its picker otherwise reads the pin
     // only on a full read, so it showed the routing default for the turn.
-    if (entry.modelInitiatedBy === "auto" && entry.modelOverride) {
+    // The same read shows a fast mode taken off above, also when nothing was pinned.
+    if (!params.beforeRow && ((entry.modelInitiatedBy === "auto" && entry.modelOverride) || dropsFastMode)) {
       emitSessionLifecycleEvent({ sessionKey, reason: AUTO_MODEL_PINNED_REASON });
     }
   }

@@ -33,7 +33,12 @@ function cronAgentTurnPayloadSchema(params: { message: TSchema; clearable?: bool
       // On a create only: the origin of the turn that set the job, which its
       // runs carry; only the runtime's own connection may state it
       // (`server-methods/cron.ts`). An update never changes it.
-      ...(params.clearable ? {} : { origin: Type.Optional(Type.String({ enum: [...MESSAGE_ORIGINS] })) }),
+      ...(params.clearable
+        ? {}
+        : {
+            origin: Type.Optional(Type.String({ enum: [...MESSAGE_ORIGINS] })),
+            ownerAuthorityWithheld: Type.Optional(Type.Boolean()),
+          }),
     },
     { additionalProperties: false },
   );
@@ -206,6 +211,7 @@ export const CronPayloadSchema = Type.Union([
       // The origin of the turn that set the job; only the runtime's own
       // connection may state it (`server-methods/cron.ts`).
       origin: Type.Optional(Type.String({ enum: [...MESSAGE_ORIGINS] })),
+      ownerAuthorityWithheld: Type.Optional(Type.Boolean()),
     },
     { additionalProperties: false },
   ),
@@ -223,6 +229,7 @@ export const CronPayloadSchema = Type.Union([
       // The origin of the turn that set the callback; only the runtime's own
       // connection may state it (`server-methods/cron.ts`).
       origin: Type.Optional(Type.String({ enum: [...MESSAGE_ORIGINS] })),
+      ownerAuthorityWithheld: Type.Optional(Type.Boolean()),
     },
     { additionalProperties: false },
   ),
@@ -360,7 +367,24 @@ export const CronJobStateSchema = Type.Object(
     ownerIncidentFailures: Type.Optional(Type.Integer({ minimum: 0 })),
     ownerIncidentNotifiedAt: Type.Optional(Type.Integer({ minimum: 0 })),
     ownerIncidentSuccesses: Type.Optional(Type.Integer({ minimum: 0 })),
+    // The scheduler's own marks for a one-time job that may have done part of its work (`cron/types.ts`).
+    actedAtMs: Type.Optional(Type.Integer({ minimum: 0 })),
+    stoppedAfterActing: Type.Optional(Type.Literal(true)),
+    // The scheduler's own count of tries refused because the agent's settings could not be read, and since when.
+    settingsUnreadableCount: Type.Optional(Type.Integer({ minimum: 0 })),
+    settingsUnreadableSinceMs: Type.Optional(Type.Integer({ minimum: 0 })),
   },
+  { additionalProperties: false },
+);
+
+/** The state a patch may carry: never the scheduler's marks that a one-time job may have acted, nor its record of refusals. */
+const CronJobStatePatchSchema = Type.Partial(
+  Type.Omit(CronJobStateSchema, [
+    "actedAtMs",
+    "stoppedAfterActing",
+    "settingsUnreadableCount",
+    "settingsUnreadableSinceMs",
+  ]),
   { additionalProperties: false },
 );
 
@@ -441,7 +465,7 @@ export const CronJobPatchSchema = Type.Object(
     payload: Type.Optional(CronPayloadPatchSchema),
     delivery: Type.Optional(CronDeliveryPatchSchema),
     failureAlert: Type.Optional(Type.Union([Type.Literal(false), CronFailureAlertSchema])),
-    state: Type.Optional(Type.Partial(CronJobStateSchema)),
+    state: Type.Optional(CronJobStatePatchSchema),
   },
   { additionalProperties: false },
 );
@@ -510,6 +534,7 @@ export const CronRunLogEntrySchema = Type.Object(
         { additionalProperties: false },
       ),
     ),
+    modelNotice: Type.Optional(Type.String()),
     jobName: Type.Optional(Type.String()),
   },
   { additionalProperties: false },

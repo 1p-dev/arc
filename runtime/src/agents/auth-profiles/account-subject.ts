@@ -11,7 +11,11 @@
  */
 
 import { authProfileDisplayName } from "../../canon/account-name.js";
-import { describeProviderAccount, type DescribedProviderAccount } from "../../canon/provider-account-subject.js";
+import {
+  accountNamingKind,
+  describeProviderAccount,
+  type DescribedProviderAccount,
+} from "../../canon/provider-account-subject.js";
 import { accountKindForCredential } from "../account-plan-predicate.js";
 import type { AuthProfileStore } from "./types.js";
 
@@ -36,7 +40,7 @@ export function describeStoredProviderAccount(
   const accountName = authProfileDisplayName(credential);
   const viaLabel = readViaLabel(credential);
   const accountKind = credential
-    ? (accountKindForCredential(credential.provider || provider, credential) ?? credential.type)
+    ? accountNamingKind(accountKindForCredential(credential.provider || provider, credential), credential)
     : undefined;
   return describeProviderAccount({
     provider,

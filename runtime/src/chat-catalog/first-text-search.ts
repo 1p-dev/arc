@@ -22,12 +22,16 @@ import { getPlayerOneDb } from "../player-one-db/database.js";
  * Returns catalogue keys as stored; the caller compares them with its own
  * canonical keys.
  */
-export function sessionKeysMatchingFirstText(search: string, options: { regex?: boolean } = {}): string[] {
+export function sessionKeysMatchingFirstText(
+  search: string,
+  options: { regex?: boolean; transformText?: (text: string) => string } = {},
+): string[] {
   const needle = search.trim();
   if (!needle) {
     return [];
   }
   const db = getPlayerOneDb();
+  const transform = options.transformText;
   if (options.regex === true) {
     let pattern: RegExp;
     try {
@@ -38,7 +42,18 @@ export function sessionKeysMatchingFirstText(search: string, options: { regex?: 
     const rows = db
       .prepare("SELECT sessionKey, firstText FROM session_index WHERE firstText IS NOT NULL AND firstText <> ''")
       .all() as Array<{ sessionKey: string; firstText: string }>;
-    return rows.filter((row) => pattern.test(row.firstText)).map((row) => row.sessionKey);
+    return rows
+      .filter((row) => pattern.test(transform ? transform(row.firstText) : row.firstText))
+      .map((row) => row.sessionKey);
+  }
+  if (transform) {
+    const lowerNeedle = needle.toLowerCase();
+    const rows = db
+      .prepare("SELECT sessionKey, firstText FROM session_index WHERE firstText IS NOT NULL AND firstText <> ''")
+      .all() as Array<{ sessionKey: string; firstText: string }>;
+    return rows
+      .filter((row) => transform(row.firstText).toLowerCase().includes(lowerNeedle))
+      .map((row) => row.sessionKey);
   }
   const like = `%${needle.replace(/[\\%_]/g, "\\$&")}%`.toLowerCase();
   const rows = db

@@ -219,6 +219,29 @@ describe("an agent's change of a harness chat's model to one kept out of automat
   });
 });
 
+describe("a model change from the picker on a chat with a named account", () => {
+  it("ends the account and gives the line that says so; an effort alone keeps it", async () => {
+    listed.current = { ...MODELS, efforts: { [TOP_REF]: ["low", "high"] }, effortLevels: ["low", "high"] };
+    const picked = (): SessionEntry => ({
+      ...harnessChat(),
+      providerOverride: TOP.provider,
+      modelOverride: TOP.id,
+      authProfileOverride: "anthropic:work",
+      authProfileOverrideSource: "user",
+    });
+    const patchPicked = (change: { model?: string; thinkingLevel?: string }) =>
+      applySessionsPatchToStore({ cfg, store: { [KEY]: picked() }, storeKey: KEY, patch: { key: KEY, ...change } });
+
+    const model = await patchPicked({ model: SMALL_REF });
+    expect(model.ok && model.entry.authProfileOverride).toBeUndefined();
+    expect(model.ok && model.pickEnd).toContain("no longer applies: its pool's accounts pay now");
+
+    const effort = await patchPicked({ thinkingLevel: "high" });
+    expect(effort.ok && effort.entry.authProfileOverride).toBe("anthropic:work");
+    expect(effort.ok && effort.pickEnd).toBeUndefined();
+  });
+});
+
 // Review M2: an empty or unreadable list takes nothing on trust, and a ref is a model id's shape and length.
 describe("a harness chat whose list says nothing", () => {
   it("refuses an agent's pick when its list is empty", async () => {

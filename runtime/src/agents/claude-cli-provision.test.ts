@@ -258,19 +258,12 @@ describe("provisionCliFromCanonical (codex)", () => {
     process.env.CODEX_HOME = path.join(h, ".codex");
     try {
       resetCliCredentialCachesForTest();
-      const firstStore: AuthProfileStore = {
-        version: 1,
-        profiles: {
-          "openai-codex:default": {
-            type: "oauth",
-            provider: "openai-codex",
-            access: "old-access",
-            refresh: "old-refresh",
-            expires: Date.now() + 3_600_000,
-          },
-        },
-      };
-      expect((await provisionCliFromCanonical("codex", { store: firstStore, homeDir: h })).provisioned).toBe(true);
+      // A `codex login` of the person's own, which holds a refresh token.
+      fs.mkdirSync(path.join(h, ".codex"), { recursive: true });
+      fs.writeFileSync(
+        path.join(h, ".codex", "auth.json"),
+        JSON.stringify({ tokens: { access_token: "old-access", refresh_token: "old-refresh" } }),
+      );
       expect(readCodexCliCredentialsCached({ ttlMs: 15 * 60_000 })).toMatchObject({
         access: "old-access",
         refresh: "old-refresh",
@@ -289,10 +282,10 @@ describe("provisionCliFromCanonical (codex)", () => {
         },
       };
       expect((await provisionCliFromCanonical("codex", { store: nextStore, homeDir: h })).provisioned).toBe(true);
-      expect(readCodexCliCredentialsCached({ ttlMs: 15 * 60_000 })).toMatchObject({
-        access: "fresh-access",
-        refresh: "fresh-refresh",
-      });
+      // Arc's own projection carries no refresh token, so it is never read back as a login of the CLI's.
+      expect(readCodexCliCredentialsCached({ ttlMs: 15 * 60_000 })).toBeNull();
+      const data = JSON.parse(fs.readFileSync(path.join(h, ".codex", "auth.json"), "utf8"));
+      expect(data.tokens).toMatchObject({ access_token: "fresh-access", refresh_token: "" });
     } finally {
       resetCliCredentialCachesForTest();
       if (previousCodexHome === undefined) {
@@ -393,7 +386,7 @@ describe("provisionCliFromCanonical (codex)", () => {
     expect(result.provisioned).toBe(true);
     const data = JSON.parse(fs.readFileSync(path.join(h, ".codex", "auth.json"), "utf8"));
     expect(data.tokens.access_token).toBe("account-a-access");
-    expect(data.tokens.refresh_token).toBe("account-a-refresh");
+    expect(data.tokens.refresh_token).toBe("");
   });
 });
 

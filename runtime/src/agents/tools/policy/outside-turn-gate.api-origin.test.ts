@@ -17,6 +17,7 @@ import { runBeforeToolCallHook } from "../../pi-tools.before-tool-call.js";
 import { holdRunTurnOrigin, resetRunTurnOriginsForTest } from "../../turn-origin.js";
 import {
   checkOutsideTurnToolCall,
+  holdRunInboundAttachmentPaths,
   OUTSIDE_TURN_ALLOWLIST,
   OUTSIDE_TURN_ERROR_CODE,
   OUTSIDE_TURN_REFUSAL_MESSAGE,
@@ -380,5 +381,258 @@ describe("outside-turn-gate: no agentId bypass for api-origin turns (T-b491e53fd
     );
     expect(gwSink.getStatus()).toBe(200);
     expect(historySpy).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("outside-turn-gate: exact inbound attachment read grants on api-origin turns", () => {
+  it("allows read for an attached picture on an api turn and refuses sibling files, links, other tools, later turns, and helpers", () => {
+    const ws = fs.realpathSync(fs.mkdtempSync(path.join(tmpDir, "api-own-ws-")));
+    const otherDir = fs.realpathSync(fs.mkdtempSync(path.join(tmpDir, "api-outside-")));
+    fs.mkdirSync(path.join(ws, "attachments"), { recursive: true });
+    const attached = path.join(ws, "attachments", "shot.png");
+    const sibling = path.join(ws, "attachments", "other.png");
+    const secret = path.join(otherDir, "secret.txt");
+    const linkToSibling = path.join(ws, "attachments", "link-sibling.png");
+    const linkToSecret = path.join(ws, "attachments", "link-secret.png");
+    fs.writeFileSync(attached, "png-bytes");
+    fs.writeFileSync(sibling, "sibling-secret");
+    fs.writeFileSync(secret, "host-secret");
+    fs.symlinkSync(sibling, linkToSibling);
+    fs.symlinkSync(secret, linkToSecret);
+
+    const sessionKey = "agent:alpha:aa:reply-target";
+    const runId = "run-api-inbox-reply-1";
+    holdRunTurnOrigin(runId, { origin: "api", passedOn: true }, sessionKey);
+    const release = holdRunInboundAttachmentPaths(runId, ws, undefined, [
+      {
+        workspaceId: "ws-alpha",
+        workspaceRoot: ws,
+        relativePath: "attachments/shot.png",
+        realPath: attached,
+      },
+    ]);
+    try {
+      // Exact attached picture is allowed for both unjailed and jailed agents.
+      expect(
+        checkOutsideTurnToolCall({
+          toolName: "read",
+          params: { path: "attachments/shot.png" },
+          agentId: "alpha",
+          sessionKey,
+          runId,
+          sandboxed: false,
+        }),
+      ).toEqual({ allowed: true });
+      expect(
+        checkOutsideTurnToolCall({
+          toolName: "read",
+          params: { path: "attachments/shot.png" },
+          agentId: "alpha",
+          sessionKey,
+          runId,
+          sandboxed: true,
+        }),
+      ).toEqual({ allowed: true });
+
+      // Sibling file, links, traversal, and host paths are all refused.
+      const linkDir = path.join(ws, "linked-attachments");
+      fs.symlinkSync(path.join(ws, "attachments"), linkDir);
+      for (const badPath of [
+        "attachments/other.png",
+        "attachments/link-sibling.png",
+        "attachments/link-secret.png",
+        "attachments/../../secret.txt",
+        path.join(linkDir, "shot.png"),
+        secret,
+      ]) {
+        expect(
+          checkOutsideTurnToolCall({
+            toolName: "read",
+            params: { path: badPath },
+            agentId: "alpha",
+            sessionKey,
+            runId,
+            sandboxed: false,
+          }),
+          `badPath:${badPath}`,
+        ).toEqual({
+          allowed: false,
+          code: OUTSIDE_TURN_ERROR_CODE,
+          reason: OUTSIDE_TURN_REFUSAL_MESSAGE,
+        });
+      }
+
+      // No list, search, write, or other non-allowlisted tool is opened.
+      for (const toolName of [
+        "workspace_list_files",
+        "workspace_search",
+        "workspace_write_file",
+        "memory_search",
+        "exec",
+      ]) {
+        expect(
+          checkOutsideTurnToolCall({
+            toolName,
+            params: { workspaceId: "ws-alpha", path: "attachments/shot.png" },
+            agentId: "alpha",
+            sessionKey,
+            runId,
+          }),
+          `tool:${toolName}`,
+        ).toEqual({
+          allowed: false,
+          code: OUTSIDE_TURN_ERROR_CODE,
+          reason: OUTSIDE_TURN_REFUSAL_MESSAGE,
+        });
+      }
+
+      // Another turn or a helper run cannot use this turn's grant.
+      holdRunTurnOrigin("run-api-helper", { origin: "api", passedOn: true }, "agent:helper:subagent:1");
+      expect(
+        checkOutsideTurnToolCall({
+          toolName: "read",
+          params: { path: "attachments/shot.png" },
+          agentId: "helper",
+          sessionKey: "agent:helper:subagent:1",
+          runId: "run-api-helper",
+        }),
+      ).toEqual({
+        allowed: false,
+        code: OUTSIDE_TURN_ERROR_CODE,
+        reason: OUTSIDE_TURN_REFUSAL_MESSAGE,
+      });
+    } finally {
+      release();
+    }
+
+    // After the turn ends (release), the same runId can no longer read the file.
+    expect(
+      checkOutsideTurnToolCall({
+        toolName: "read",
+        params: { path: "attachments/shot.png" },
+        agentId: "alpha",
+        sessionKey,
+        runId,
+      }),
+    ).toEqual({
+      allowed: false,
+      code: OUTSIDE_TURN_ERROR_CODE,
+      reason: OUTSIDE_TURN_REFUSAL_MESSAGE,
+    });
+
+    // If a file is swapped for a symlink before holdRunInboundAttachmentPaths runs, neither rawPaths nor
+    // workspaceFileGrants grants read access to the symlink's target.
+    const runSwapped = "run-api-swapped-link";
+    holdRunTurnOrigin(runSwapped, { origin: "api", passedOn: true }, sessionKey);
+    const releaseSwapped = holdRunInboundAttachmentPaths(
+      runSwapped,
+      ws,
+      ["attachments/link-secret.png"],
+      [
+        {
+          workspaceId: "ws-alpha",
+          workspaceRoot: ws,
+          relativePath: "attachments/link-secret.png",
+          realPath: linkToSecret,
+        },
+      ],
+    );
+    try {
+      expect(
+        checkOutsideTurnToolCall({
+          toolName: "read",
+          params: { path: secret },
+          agentId: "alpha",
+          sessionKey,
+          runId: runSwapped,
+        }),
+      ).toEqual({
+        allowed: false,
+        code: OUTSIDE_TURN_ERROR_CODE,
+        reason: OUTSIDE_TURN_REFUSAL_MESSAGE,
+      });
+    } finally {
+      releaseSwapped();
+    }
+  });
+
+  it("allows workspace_read_file strictly for an exact attached file in another project workspace, refusing siblings, links, Memory Spaces, and other tools", () => {
+    const ownWs = fs.realpathSync(fs.mkdtempSync(path.join(tmpDir, "api-own-")));
+    const sharedWs = fs.realpathSync(fs.mkdtempSync(path.join(tmpDir, "api-shared-")));
+    fs.mkdirSync(path.join(sharedWs, "designs"), { recursive: true });
+    const attached = path.join(sharedWs, "designs", "shot.png");
+    const sibling = path.join(sharedWs, "designs", "other.png");
+    const link = path.join(sharedWs, "designs", "link.png");
+    fs.writeFileSync(attached, "png-bytes");
+    fs.writeFileSync(sibling, "other-secret");
+    fs.symlinkSync(sibling, link);
+
+    const sessionKey = "agent:alpha:aa:reply-target";
+    const runId = "run-api-cross-ws-1";
+    holdRunTurnOrigin(runId, { origin: "api", passedOn: true }, sessionKey);
+    const release = holdRunInboundAttachmentPaths(runId, ownWs, undefined, [
+      {
+        workspaceId: "ws-shared",
+        workspaceRoot: sharedWs,
+        relativePath: "designs/shot.png",
+        realPath: attached,
+      },
+    ]);
+    try {
+      expect(
+        checkOutsideTurnToolCall({
+          toolName: "workspace_read_file",
+          params: { workspaceId: "ws-shared", path: "designs/shot.png" },
+          agentId: "alpha",
+          sessionKey,
+          runId,
+        }),
+      ).toEqual({ allowed: true });
+
+      // Sibling file, symlink, traversal, Memory Space, wrong/missing workspaceId all refused.
+      for (const badParams of [
+        { workspaceId: "ws-shared", path: "designs/other.png" },
+        { workspaceId: "ws-shared", path: "designs/link.png" },
+        { workspaceId: "ws-shared", path: "designs/../designs/other.png" },
+        { workspaceId: "ws-shared", path: "designs/shot.png", memorySpace: "div-arc-ui" },
+        { workspaceId: "ws-other", path: "designs/shot.png" },
+        { path: "designs/shot.png" },
+      ]) {
+        expect(
+          checkOutsideTurnToolCall({
+            toolName: "workspace_read_file",
+            params: badParams,
+            agentId: "alpha",
+            sessionKey,
+            runId,
+          }),
+          JSON.stringify(badParams),
+        ).toEqual({
+          allowed: false,
+          code: OUTSIDE_TURN_ERROR_CODE,
+          reason: OUTSIDE_TURN_REFUSAL_MESSAGE,
+        });
+      }
+
+      // List and search on the shared workspace remain refused.
+      for (const toolName of ["workspace_list_files", "workspace_search", "workspace_write_file"]) {
+        expect(
+          checkOutsideTurnToolCall({
+            toolName,
+            params: { workspaceId: "ws-shared", path: "designs" },
+            agentId: "alpha",
+            sessionKey,
+            runId,
+          }),
+          toolName,
+        ).toEqual({
+          allowed: false,
+          code: OUTSIDE_TURN_ERROR_CODE,
+          reason: OUTSIDE_TURN_REFUSAL_MESSAGE,
+        });
+      }
+    } finally {
+      release();
+    }
   });
 });

@@ -3,6 +3,7 @@ import * as path from "node:path";
 import { performance } from "node:perf_hooks";
 import { relativeWithin } from "../canon/paths.js";
 import { resolveMemorySystemFoldSourceId } from "../context-sources/service.js";
+import { decodeUtf8ForEdit } from "../infra/utf8-text-edit.js";
 import type { MemoryProviderId } from "../memory-providers/types.js";
 import { listInstanceMemorySpaces } from "../memory-space-registry/registry.js";
 import {
@@ -729,7 +730,7 @@ export function createMemorySpaceProvider(): MemorySpaceProvider {
           const currentFile = await readWorkspaceFileForDownload(ref, relativePath, {
             enforcePhysicalContainment: true,
           });
-          const current = Buffer.from(currentFile.contentBase64, "base64").toString("utf8");
+          const current = decodeUtf8ForEdit(Buffer.from(currentFile.contentBase64, "base64"), relativePath);
           let occurrences = 0;
           for (let offset = 0; ; ) {
             const found = current.indexOf(oldString, offset);
@@ -745,7 +746,11 @@ export function createMemorySpaceProvider(): MemorySpaceProvider {
           if (occurrences > 1 && !replaceAll) {
             throw new Error(`memory_space_edit_old_string_not_unique:${occurrences}`);
           }
-          const updated = replaceAll ? current.split(oldString).join(newString) : current.replace(oldString, newString);
+          // The replacement is a function because `replace` expands `$'`, `$&`
+          // and `$$` in a replacement string; the new text is written as given.
+          const updated = replaceAll
+            ? current.split(oldString).join(newString)
+            : current.replace(oldString, () => newString);
           const result = await writeWorkspaceFileFromBase64(
             ref,
             relativePath,

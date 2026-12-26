@@ -24,8 +24,8 @@
 import {
   bindPairedDeviceToPlatformDevice,
   listDevicePairing,
-  restorePlatformSignInBinding,
   rotateDeviceToken,
+  type OnRecordWrite,
   type PlatformSignInBinding,
 } from "./device-pairing.js";
 import { removePushRegistrationsOfOtherUsers } from "./push-registrations.js";
@@ -41,9 +41,10 @@ export async function bindPairedDeviceToPlatform(params: {
   deviceId: string;
   binding: PlatformSignInBinding;
   baseDir?: string;
+  onWrite?: OnRecordWrite;
 }): Promise<PlatformDeviceBindingResult> {
-  const { deviceId, binding, baseDir } = params;
-  const outcome = await bindPairedDeviceToPlatformDevice(deviceId, binding, baseDir);
+  const { deviceId, binding, baseDir, onWrite } = params;
+  const outcome = await bindPairedDeviceToPlatformDevice(deviceId, binding, baseDir, onWrite);
   if (outcome.kind === "bound-elsewhere") {
     return { ok: false, reason: "bound-elsewhere", heldBy: outcome.deviceId };
   }
@@ -56,16 +57,6 @@ export async function bindPairedDeviceToPlatform(params: {
     await removePushRegistrationsOfOtherUsers({ deviceId, userId: binding.subject, baseDir });
   }
   return { ok: true, previous };
-}
-
-/** Undo a binding whose connect did not go through (`restorePlatformSignInBinding`). */
-export async function undoPlatformDeviceBinding(params: {
-  deviceId: string;
-  binding: PlatformSignInBinding;
-  previous: PlatformSignInBinding | null;
-  baseDir?: string;
-}): Promise<boolean> {
-  return await restorePlatformSignInBinding(params.deviceId, params.binding, params.previous, params.baseDir);
 }
 
 /**

@@ -133,7 +133,25 @@ export async function clearRosterPushOwed(shareLocalId: string, participantId: s
   );
 }
 
-/** Owner side: a push is owed now (a roster change, an asker already on the roster asking again). */
+/**
+ * Owner side: a member still on the roster asked again, so it is owed its first roster once more, now. With no roster
+ * acked, the push carries the welcome a member still `asked` needs (`deliveries.ts`), and is owed at any number.
+ */
+export function markFirstRosterDueAgainInTransaction(
+  database: DatabaseSync,
+  shareLocalId: string,
+  participantId: string,
+  now: number,
+): void {
+  database
+    .prepare(
+      `UPDATE share_roster SET acked_roster_number = 0, next_push_at = ?
+        WHERE share_local_id = ? AND participant_id = ? AND is_self = 0`,
+    )
+    .run(now, shareLocalId, participantId);
+}
+
+/** Owner side: a push is owed now (a roster change, a newcomer approved). */
 export function markRosterPushDueInTransaction(
   database: DatabaseSync,
   shareLocalId: string,

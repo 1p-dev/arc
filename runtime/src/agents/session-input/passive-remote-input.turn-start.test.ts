@@ -39,6 +39,7 @@ vi.mock("../../jobs/store/job-origin.js", () => ({
   readJobScheduledJobsForSession: () => ({}),
 }));
 
+const { harnessTurnOutsideRefusal } = await import("../harness-permissions/index.js");
 const { readTurnOrigin } = await import("../turn-origin.js");
 const { recordSessionLastTurn, resetSessionLastTurnsForTests } =
   await import("../pi-embedded-runner/run/session-last-turn.js");
@@ -114,6 +115,29 @@ describe("a share member's appended words are the session's latest turn", () => 
     });
     resetSessionLastTurnsForTests();
     expect(readTurnOrigin({ sessionKey: MC, ...RESTART_RESUME }).origin).not.toBe("operator");
+  });
+
+  it.each([
+    ["an ACP key", "agent:codex:acp:11111111-2222-4333-8444-555555555555"],
+    ["an ordinary key", "agent:main:dashboard:harness-chat"],
+  ])("in a chat on a coding harness (%s) they leave its latest turn as it is", async (_name, sessionKey) => {
+    store.rows.set(sessionKey, {
+      sessionId: "s-harness",
+      ownerAuthority: true,
+      messageOrigin: "operator",
+      acp: { backend: "acpx", agent: "codex" },
+    });
+    const before = readTurnOrigin({ sessionKey, ...RESTART_RESUME });
+    expect(harnessTurnOutsideRefusal(sessionKey, before)).toBeUndefined();
+    await recordAppendedTurnStart({
+      storePath: "/x",
+      sessionKey,
+      sessionId: "s-harness",
+      origin: appendedOrigin(MEMBER),
+    });
+    const after = readTurnOrigin({ sessionKey, ...RESTART_RESUME });
+    expect(after).toEqual(before);
+    expect(harnessTurnOutsideRefusal(sessionKey, after)).toBeUndefined();
   });
 
   it("a member's words are remote, never wider", () => {

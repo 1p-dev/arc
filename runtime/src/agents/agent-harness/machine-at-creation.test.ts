@@ -6,6 +6,7 @@ import { playerOneWorkspaceDir } from "../../canon/paths.js";
 import { loadConfig } from "../../config/config.js";
 import { clearConfigCache, clearConfigSnapshotCache } from "../../config/io.js";
 import { routingProfilesHandlers } from "../../gateway/server-methods/routing-profiles.js";
+import type { GatewayClient } from "../../gateway/server-methods/types.js";
 import { changeMachine } from "../../machines/store.js";
 import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../../player-one-db/database.js";
 import { closeOrchestrationDb, setOrchestrationDbPathForTests } from "../../player-one-db/orchestration-store.js";
@@ -86,12 +87,19 @@ async function callHarnessRpc(
 ): Promise<{ ok: boolean; payload: Record<string, unknown> }> {
   const handlers = new Map<
     string,
-    (call: { params?: unknown; respond: (ok: boolean, payload?: unknown) => void }) => unknown
+    (call: {
+      params?: unknown;
+      client?: GatewayClient | null;
+      respond: (ok: boolean, payload?: unknown) => void;
+    }) => Promise<void> | void
   >();
   registerHarnessAgentRpcs({ registerGatewayMethod: (name, handler) => handlers.set(name, handler) });
   let answer: { ok: boolean; payload: Record<string, unknown> } | undefined;
   await handlers.get(method)?.({
     params,
+    client: {
+      connect: { role: "operator", scopes: ["operator.admin", "operator.write"], client: { id: "player-one-ui" } },
+    } as unknown as GatewayClient,
     respond: (ok, payload) => {
       answer = { ok, payload: (payload ?? {}) as Record<string, unknown> };
     },
@@ -480,6 +488,7 @@ describe("update doors: clearing computer refused, unplaced updates allowed, har
     let assignRpcAnswer: { ok: boolean; payload?: unknown } | undefined;
     await routingProfilesHandlers["routing.profiles.assign"]({
       params: { agentId: "agy-legacy", profile: "fast-coding" },
+      client: { connect: { client: { id: "player-one-ui" } } },
       respond: (ok: boolean, payload?: unknown) => {
         assignRpcAnswer = { ok, payload };
       },

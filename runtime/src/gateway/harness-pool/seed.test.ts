@@ -45,8 +45,13 @@ function world(table: ModelRoutingConfig = {}) {
     mark: (at) => {
       seededAt = at;
     },
-    read: (harness) => records.get(harness),
-    write: (harness, record) => records.set(harness, record),
+    add: (harness, record) => {
+      if (records.has(harness)) {
+        return false;
+      }
+      records.set(harness, record);
+      return true;
+    },
   };
   return { records, deps, providers, seeded: () => seededAt };
 }

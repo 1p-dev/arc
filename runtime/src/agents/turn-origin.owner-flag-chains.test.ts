@@ -10,6 +10,7 @@ const mockState = vi.hoisted(() => ({
   lastTurns: new Map<string, MessageOrigin>(),
   lastTurnRecorded: new Set<string>(),
   predatesTurnStarts: new Set<string>(),
+  startedBy: new Map<string, string>(),
 }));
 
 vi.mock("../config/config.js", async (importOriginal) => {
@@ -33,6 +34,7 @@ vi.mock("../sessions/session-origin.js", async (importOriginal) => {
     readSessionPreTurnStartLastTurn: () => ({}),
     readSessionScheduledJobs: () => ({}),
     readSessionLastTurnScheduledJobs: () => ({}),
+    readSessionStartedBy: (sessionKey: string) => mockState.startedBy.get(sessionKey),
     readSessionAgentCreated: (sessionKey: string) => sessionKey.includes(":subagent:") || sessionKey.includes(":acp:"),
   };
 });
@@ -116,6 +118,7 @@ beforeEach(() => {
   mockState.lastTurns.clear();
   mockState.lastTurnRecorded.clear();
   mockState.predatesTurnStarts.clear();
+  mockState.startedBy.clear();
   resetRunTurnOriginsForTest();
 });
 
@@ -194,6 +197,112 @@ describe("turnless steps (heartbeat, exec-event, internal_system) take their ses
       },
     });
     expect(turnOriginHasOwnerFlag(heartbeat)).toBe(false);
+  });
+
+  it("gives an isolated :sentry heartbeat and exec-event the operator flag when its parent is an operator dashboard session", () => {
+    mockState.dmScope = "per-peer";
+    const isolatedKey = "agent:ops-manager:main:sentry";
+
+    const heartbeat = readTurnOrigin({
+      sessionKey: isolatedKey,
+      trigger: "heartbeat",
+      inputProvenance: {
+        kind: "internal_system",
+        sourceChannel: "heartbeat",
+        sourceTool: "sentry.heartbeat",
+      },
+    });
+    expect(heartbeat.origin).toBe("operator");
+    expect(heartbeat.doorDefault).toBeUndefined();
+    expect(turnOriginHasOwnerFlag(heartbeat)).toBe(true);
+
+    const execEvent = readTurnOrigin({
+      sessionKey: isolatedKey,
+      messageProvider: "exec-event",
+      inputProvenance: {
+        kind: "internal_system",
+        sourceChannel: "exec-event",
+        sourceTool: "sentry.exec_event",
+      },
+    });
+    expect(execEvent.origin).toBe("operator");
+    expect(execEvent.doorDefault).toBeUndefined();
+    expect(turnOriginHasOwnerFlag(execEvent)).toBe(true);
+  });
+
+  it("keeps an isolated :sentry heartbeat OUTSIDE when dmScope is main, parent is outside, startedBy is set, or outside events woke it", () => {
+    const isolatedKey = "agent:ops-manager:main:sentry";
+
+    mockState.dmScope = "main";
+    expect(
+      turnOriginHasOwnerFlag(
+        readTurnOrigin({
+          sessionKey: isolatedKey,
+          trigger: "heartbeat",
+          inputProvenance: { kind: "internal_system", sourceChannel: "heartbeat", sourceTool: "sentry.heartbeat" },
+        }),
+      ),
+    ).toBe(false);
+
+    mockState.dmScope = "per-peer";
+    mockState.sessionOrigins.set("agent:ops-manager:main", "contact");
+    expect(
+      turnOriginHasOwnerFlag(
+        readTurnOrigin({
+          sessionKey: isolatedKey,
+          trigger: "heartbeat",
+          inputProvenance: { kind: "internal_system", sourceChannel: "heartbeat", sourceTool: "sentry.heartbeat" },
+        }),
+      ),
+    ).toBe(false);
+    mockState.sessionOrigins.clear();
+
+    mockState.startedBy.set(isolatedKey, "mcp:key-1");
+    expect(
+      turnOriginHasOwnerFlag(
+        readTurnOrigin({
+          sessionKey: isolatedKey,
+          trigger: "heartbeat",
+          inputProvenance: { kind: "internal_system", sourceChannel: "heartbeat", sourceTool: "sentry.heartbeat" },
+        }),
+      ),
+    ).toBe(false);
+    mockState.startedBy.clear();
+
+    expect(
+      turnOriginHasOwnerFlag(
+        readTurnOrigin({
+          sessionKey: isolatedKey,
+          trigger: "heartbeat",
+          inputProvenance: {
+            kind: "internal_system",
+            sourceChannel: "outside-events",
+            sourceTool: "sentry.outside_events",
+            origin: "hook",
+          },
+        }),
+      ),
+    ).toBe(false);
+
+    expect(
+      turnOriginHasOwnerFlag(
+        readTurnOrigin({
+          sessionKey: "agent:main:telegram:default:direct:4455:sentry",
+          trigger: "heartbeat",
+          inputProvenance: { kind: "internal_system", sourceChannel: "heartbeat", sourceTool: "sentry.heartbeat" },
+        }),
+      ),
+    ).toBe(false);
+
+    // Non-heartbeat internal_system steps on a :sentry key do not inherit the parent dashboard origin.
+    expect(
+      turnOriginHasOwnerFlag(
+        readTurnOrigin({
+          sessionKey: isolatedKey,
+          inputProvenance: { kind: "internal_system", sourceChannel: "internal", sourceTool: "maintenance" },
+        }),
+      ),
+    ).toBe(false);
   });
 });
 

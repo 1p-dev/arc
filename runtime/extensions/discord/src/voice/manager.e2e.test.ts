@@ -9,6 +9,7 @@ const {
   resolveAgentRouteMock,
   agentCommandMock,
   transcribeAudioFileMock,
+  inboundTurn,
   textToSpeechMock,
 } = vi.hoisted(() => {
   type EventHandler = (...args: unknown[]) => unknown;
@@ -71,6 +72,8 @@ const {
       }),
     ),
     transcribeAudioFileMock: vi.fn(async () => ({ text: "hello from voice" })),
+    // The turn entered around a call, while it is entered.
+    inboundTurn: { current: undefined as { sessionKey?: string; ctx?: { SenderId?: string } } | undefined },
     textToSpeechMock: vi.fn(async (_params?: unknown) => ({ success: false, error: "not spoken in this test" })),
   };
 });
@@ -113,6 +116,18 @@ vi.mock("player-one/plugin-sdk/agent-runtime", async (importOriginal) => {
     agentCommandFromIngress: agentCommandMock,
   };
 });
+
+vi.mock("player-one/plugin-sdk/reply-runtime", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("player-one/plugin-sdk/reply-runtime")>()),
+  withInboundTurnUseScope: async (params: typeof inboundTurn.current, fn: () => Promise<unknown>) => {
+    inboundTurn.current = params;
+    try {
+      return await fn();
+    } finally {
+      inboundTurn.current = undefined;
+    }
+  },
+}));
 
 vi.mock("player-one/plugin-sdk/media-understanding-runtime", () => ({
   transcribeAudioFile: transcribeAudioFileMock,
@@ -304,6 +319,17 @@ describe("DiscordVoiceManager", () => {
     expect(joinVoiceChannelMock).toHaveBeenCalledTimes(2);
   });
 
+  it("transcribes a segment in the turn of the voice channel's own chat, so that chat's account pool decides", async () => {
+    let turn: typeof inboundTurn.current;
+    transcribeAudioFileMock.mockImplementation(async () => {
+      turn = inboundTurn.current;
+      return { text: "hello from voice" };
+    });
+    await processVoiceSegment(createManager(), "u-guest");
+
+    expect(turn).toMatchObject({ sessionKey: "discord:g1:c1", ctx: { SenderId: "u-guest" } });
+  });
+
   it("passes senderIsOwner=true for allowlisted voice speakers", async () => {
     const client = createClient();
     client.fetchMember.mockResolvedValue({
@@ -318,7 +344,11 @@ describe("DiscordVoiceManager", () => {
     const manager = createManager({ allowFrom: ["discord:u-owner"] }, client);
     await processVoiceSegment(manager, "u-owner");
 
-    const commandArgs = agentCommandMock.mock.calls.at(-1)?.[0] as { senderIsOwner?: boolean } | undefined;
+    const commandArgs = agentCommandMock.mock.calls.at(-1)?.[0] as
+      | { senderIsOwner?: boolean; replyIsSpoken?: boolean }
+      | undefined;
+    // A notice for the chat is never read aloud.
+    expect(commandArgs?.replyIsSpoken).toBe(true);
     expect(commandArgs?.senderIsOwner).toBe(true);
   });
 
@@ -336,8 +366,24 @@ describe("DiscordVoiceManager", () => {
     const manager = createManager({ allowFrom: ["discord:u-owner"] }, client);
     await processVoiceSegment(manager, "u-guest");
 
-    const commandArgs = agentCommandMock.mock.calls.at(-1)?.[0] as { senderIsOwner?: boolean } | undefined;
+    const commandArgs = agentCommandMock.mock.calls.at(-1)?.[0] as
+      | { senderIsOwner?: boolean; replyIsSpoken?: boolean; parseInlineDirectives?: boolean }
+      | undefined;
     expect(commandArgs?.senderIsOwner).toBe(false);
+    expect(commandArgs?.replyIsSpoken).toBe(true);
+    expect(commandArgs?.parseInlineDirectives).toBe(false);
+  });
+
+  it("disables inline directive parsing on voice ingress turns", async () => {
+    transcribeAudioFileMock.mockResolvedValueOnce({ text: "/model openai/gpt-5@acct hello" });
+    const manager = createManager({ allowFrom: ["discord:u-owner"] });
+    await processVoiceSegment(manager, "u-owner");
+
+    const commandArgs = agentCommandMock.mock.calls.at(-1)?.[0] as
+      | { parseInlineDirectives?: boolean; allowModelOverride?: boolean }
+      | undefined;
+    expect(commandArgs?.parseInlineDirectives).toBe(false);
+    expect(commandArgs?.allowModelOverride).toBe(false);
   });
 
   // T-1207: the reply is spoken by the turn the run read (`onTurnUseContext`), never a second read: an outside turn's

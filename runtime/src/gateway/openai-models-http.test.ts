@@ -133,4 +133,21 @@ describe("GET /v1/models", () => {
     expect(res.status).toBe(405);
     expect(res.headers.get("allow")).toBe("GET");
   });
+
+  it("refuses requests when gateway auth mode is none", async () => {
+    const nonePort = await getFreePort();
+    const { startGatewayServer } = await import("./server.js");
+    const noneServer = await startGatewayServer(nonePort, {
+      host: "127.0.0.1",
+      auth: { mode: "none" },
+      controlUiEnabled: false,
+      openResponsesEnabled: true,
+    });
+    try {
+      const res = await fetch(`http://127.0.0.1:${nonePort}/v1/models`, { method: "GET" });
+      expect(res.status).toBe(401);
+    } finally {
+      await noneServer.close({ reason: "models auth-none test done" });
+    }
+  });
 });

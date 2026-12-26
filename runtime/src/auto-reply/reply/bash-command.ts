@@ -9,6 +9,14 @@ import { logVerbose } from "../../globals.js";
 import { clampInt } from "../../utils.js";
 import type { MsgContext } from "../templating.js";
 import type { ReplyPayload } from "../types.js";
+import {
+  type ChatExecTool,
+  confirmRequiredText,
+  forgetHeldBashCommand,
+  holdBashCommand,
+  resetHeldBashCommandsForTests,
+  takeHeldBashCommand,
+} from "./bash-command-confirm.js";
 import { buildDisabledCommandReply } from "./command-gates.js";
 import { formatElevatedUnavailableMessage } from "./elevated-unavailable.js";
 import { stripMentions, stripStructuralPrefixes } from "./mentions.js";
@@ -19,6 +27,7 @@ const MAX_FOREGROUND_MS = 30_000;
 
 type BashRequest =
   | { action: "help" }
+  | { action: "confirm" }
   | { action: "run"; command: string }
   | { action: "poll"; sessionId?: string }
   | { action: "stop"; sessionId?: string };
@@ -94,6 +103,9 @@ function parseBashRequest(raw: string): BashRequest | null {
   if (lowered === "help") {
     return { action: "help" };
   }
+  if (lowered === "confirm" && !remainder) {
+    return { action: "confirm" };
+  }
   return { action: "run", command: rest };
 }
 
@@ -164,6 +176,7 @@ function buildUsageReply(): ReplyPayload {
       "- ! <command>",
       "- !poll | ! poll",
       "- !stop | ! stop",
+      "- !confirm | ! confirm (run a command that asked for your confirmation)",
       "- /bash ... (alias; same subcommands as !)",
     ].join("\n"),
   };
@@ -180,6 +193,7 @@ export async function handleBashChatCommand(params: {
     allowed: boolean;
     failures: Array<{ gate: string; key: string }>;
   };
+  hideElevatedDiagnostics?: boolean;
 }): Promise<ReplyPayload> {
   if (!isCommandFlagEnabled(params.cfg, "bash")) {
     return buildDisabledCommandReply({
@@ -196,6 +210,9 @@ export async function handleBashChatCommand(params: {
     });
 
   if (!params.elevated.enabled || !params.elevated.allowed) {
+    if (params.hideElevatedDiagnostics) {
+      return { text: "elevated is not available right now." };
+    }
     const runtimeSandboxed = resolveSandboxRuntimeStatus({
       cfg: params.cfg,
       sessionKey: params.ctx.SessionKey,
@@ -300,7 +317,7 @@ export async function handleBashChatCommand(params: {
     };
   }
 
-  // request.action === "run"
+  // request.action is "run" or "confirm"
   if (liveJob) {
     const label = liveJob.state === "running" ? formatSessionSnippet(liveJob.sessionId) : "starting";
     return {
@@ -308,10 +325,19 @@ export async function handleBashChatCommand(params: {
     };
   }
 
-  const commandText = request.command.trim();
+  const senderId = params.ctx.SenderId?.trim() || undefined;
+  const confirmed =
+    request.action === "confirm"
+      ? takeHeldBashCommand({ sessionKey: params.sessionKey, senderId, isGroup: params.isGroup })
+      : undefined;
+  if (request.action === "confirm" && !confirmed) {
+    return { text: "⚙️ No command of yours is waiting for a confirmation here. Send the command again." };
+  }
+  const commandText = confirmed?.command ?? (request.action === "run" ? request.command.trim() : "");
   if (!commandText) {
     return buildUsageReply();
   }
+  forgetHeldBashCommand(params.sessionKey);
 
   activeJob = {
     state: "starting",
@@ -325,25 +351,28 @@ export async function handleBashChatCommand(params: {
     const timeoutSec = params.cfg.tools?.exec?.timeoutSec;
     const notifyOnExit = params.cfg.tools?.exec?.notifyOnExit;
     const notifyOnExitEmptySuccess = params.cfg.tools?.exec?.notifyOnExitEmptySuccess;
-    const execTool = createExecTool({
-      scopeKey: CHAT_BASH_SCOPE_KEY,
-      allowBackground: true,
-      timeoutSec,
-      sessionKey: params.sessionKey,
-      notifyOnExit,
-      notifyOnExitEmptySuccess,
-      elevated: {
-        enabled: params.elevated.enabled,
-        allowed: params.elevated.allowed,
-        defaultLevel: "on",
-      },
-    });
+    const execTool: ChatExecTool =
+      confirmed?.tool ??
+      createExecTool({
+        scopeKey: CHAT_BASH_SCOPE_KEY,
+        allowBackground: true,
+        timeoutSec,
+        sessionKey: params.sessionKey,
+        notifyOnExit,
+        notifyOnExitEmptySuccess,
+        elevated: {
+          enabled: params.elevated.enabled,
+          allowed: params.elevated.allowed,
+          defaultLevel: "on",
+        },
+      });
     const result = await execTool.execute("chat-bash", {
       command: commandText,
       background: shouldBackgroundImmediately,
       yieldMs: shouldBackgroundImmediately ? undefined : foregroundMs,
       timeout: timeoutSec,
       elevated: true,
+      ...(confirmed ? { confirm: confirmed.token, reason: "Confirmed in the chat by the person who typed it." } : {}),
     });
 
     if (result.details?.status === "running") {
@@ -363,15 +392,26 @@ export async function handleBashChatCommand(params: {
       };
     }
 
-    // Completed in foreground.
     activeJob = null;
-    const exitCode = result.details?.status === "completed" ? result.details.exitCode : 0;
-    const output =
-      result.details?.status === "completed"
-        ? result.details.aggregated
-        : result.content.map((chunk) => (chunk.type === "text" ? chunk.text : "")).join("\n");
+    if (result.details?.status === "confirm-required") {
+      holdBashCommand(params.sessionKey, {
+        tool: execTool,
+        command: commandText,
+        token: result.details.confirm.token,
+        expiresAtMs: result.details.confirm.expiresAtMs,
+        ...(senderId ? { senderId } : {}),
+      });
+      return { text: confirmRequiredText(commandText, result.details) };
+    }
+    if (result.details?.status !== "completed" && result.details?.status !== "failed") {
+      // Waiting for an approval, or refused one: it has not run, so there is no exit code to show.
+      const said = result.content.map((chunk) => (chunk.type === "text" ? chunk.text : "")).join("\n");
+      return { text: [`⚠️ bash has not run: ${commandText}`, formatOutputBlock(said)].join("\n") };
+    }
+    // Finished in the foreground.
+    const { exitCode, aggregated } = result.details;
     return {
-      text: [`⚙️ bash: ${commandText}`, `Exit: ${exitCode}`, formatOutputBlock(output || "(no output)")].join("\n"),
+      text: [`⚙️ bash: ${commandText}`, `Exit: ${exitCode ?? "none"}`, formatOutputBlock(aggregated)].join("\n"),
     };
   } catch (err) {
     activeJob = null;
@@ -384,4 +424,5 @@ export async function handleBashChatCommand(params: {
 
 export function resetBashChatCommandForTests() {
   activeJob = null;
+  resetHeldBashCommandsForTests();
 }

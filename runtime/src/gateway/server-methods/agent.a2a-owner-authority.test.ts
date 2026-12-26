@@ -238,6 +238,59 @@ describe("owner authority on a peer's turn", () => {
   });
 });
 
+describe("owner authority on a trusted contact's message", () => {
+  const OPERATORS_CHAT = "agent:general:aa:operators-chat";
+  const QUEUE = {
+    connect: { role: "operator", scopes: ["operator.write"] },
+    internal: { allowMessageOrigin: true, allowRemoteAuthorAttribution: true },
+  };
+
+  /** A team chat delivery into the operator's own chat, as the durable queue dispatches it. */
+  function delivery(origin: "trusted" | "operator") {
+    return {
+      sessionKey: OPERATORS_CHAT,
+      message: "/model other/model hello",
+      inputProvenance: {
+        kind: "inter_session",
+        sourceSessionKey: "agent:general:telegram:bot:direct:4155550100",
+        sourceTool: "teammate",
+        origin,
+      },
+      teamChat: {
+        record: {
+          threadId: "thread-trusted",
+          fromAgentId: "general",
+          fromSessionKey: "agent:general:telegram:bot:direct:4155550100",
+          toAgentId: "general",
+          toSessionKey: OPERATORS_CHAT,
+          deliveryMode: "wake",
+          direction: "incoming",
+          ...(origin === "trusted" ? { fromContact: { id: "contact_robin", name: "Robin Example" } } : {}),
+        },
+      },
+    };
+  }
+
+  it("is false in the operator's own stamped chat, and the words are no command", async () => {
+    sessionEntry.value = { ownerAuthority: true };
+
+    await invokeAgent(delivery("trusted"), QUEUE);
+
+    expect(dispatchedRun().senderIsOwner).toBe(false);
+    expect(dispatchedRun().ownerAuthoritySource).toBe("none");
+    expect(dispatchedRun().parseInlineDirectives).toBe(false);
+  });
+
+  it("leaves a teammate's message on the operator's work as it was", async () => {
+    sessionEntry.value = { ownerAuthority: true };
+
+    await invokeAgent(delivery("operator"), QUEUE);
+
+    expect(dispatchedRun().senderIsOwner).toBe(true);
+    expect(dispatchedRun().ownerAuthoritySource).toBe("session-stamp");
+  });
+});
+
 describe("an Arc app's text on the agent RPC", () => {
   // An app on this installation is the operator (Frank, 24 Nov 2026, 23:02): its text is a command or an inline
   // directive as the person's own is. A queued row that does not carry the operator's origin (an app that does not act
@@ -274,6 +327,24 @@ describe("an Arc app's text on the agent RPC", () => {
     });
 
     expect(dispatchedRun().parseInlineDirectives).toBe(false);
+  });
+
+  it("runs an inbox reply sent with a file as words, by its origin", async () => {
+    await invokeAgent(
+      {
+        sessionKey: "agent:general:main",
+        message: "/model other/model hello",
+        inputProvenance: { kind: "external_user", sourceChannel: "in-app", origin: "api" },
+      },
+      // The queue's own dispatch, which may state the origin the row was stored with.
+      {
+        connect: { role: "operator", scopes: ["operator.write"] },
+        internal: { allowRemoteAuthorAttribution: true },
+      },
+    );
+
+    expect(dispatchedRun().parseInlineDirectives).toBe(false);
+    expect(dispatchedRun().message).toBe("/model other/model hello");
   });
 
   it("still reads the person's own `/model` as a directive", async () => {

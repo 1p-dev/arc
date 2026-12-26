@@ -34,6 +34,7 @@
  */
 import { randomUUID } from "node:crypto";
 import { dirname, isAbsolute, join, relative, resolve, sep as pathSeparator } from "node:path";
+import { FileNotUtf8Error, isFileNotUtf8Error } from "../../infra/utf8-text-edit.js";
 import { ensureProjectEntityLinked } from "../../projects/entity-links.js";
 import { flowProjectEntityId } from "../../projects/store.js";
 import type { TurnOrigin } from "../../sessions/message-origin.js";
@@ -64,6 +65,7 @@ import {
   copyIntoNewFlowFolder,
   flowEntryExistsSync,
   listContainedFlowDirSync,
+  readContainedFlowFileForEditSync,
   readContainedFlowFileSync,
   removeFlowFolder,
   unlinkContainedFlowFileSync,
@@ -109,6 +111,33 @@ export function stagePatchedAcceptanceConfig(
   const configPath = join(acceptanceCwd, `.bindings.patch-${randomUUID()}.json`);
   writeContainedFlowFileAtomicSync(acceptanceCwd, configPath, bindingsText);
   return { ...artifact, acceptanceConfigPath: configPath };
+}
+
+/**
+ * Rethrows a `FileNotUtf8Error` met in an accepted build's own copy of a flow
+ * file, with the way on that works there: the copy is sealed, so it is the
+ * flow's file that is converted, and the flow compiled again.
+ */
+function refuseAcceptedFileNotUtf8(operation: string, flowName: string, file: string, error: unknown): void {
+  if (isFileNotUtf8Error(error)) {
+    throw new FileNotUtf8Error(
+      `${operation}: ${file} in the accepted build of "${flowName}" is not valid UTF-8 text, and changing it would ` +
+        `have replaced every byte that is not UTF-8. Nothing was changed. Convert the flow's ${file} to UTF-8 and ` +
+        "compile the flow again.",
+      { cause: error },
+    );
+  }
+}
+
+/** Refuses a flow file that is not UTF-8 ahead of its edit; any other fault is left to the edit itself. */
+function assertFlowFileUtf8ForEdit(rootDir: string, filePath: string): void {
+  try {
+    readContainedFlowFileForEditSync(rootDir, filePath);
+  } catch (error) {
+    if (isFileNotUtf8Error(error)) {
+      throw error;
+    }
+  }
 }
 
 export async function runFlowPatchConfig(params: {
@@ -172,7 +201,7 @@ export async function runFlowPatchConfig(params: {
   let current: Record<string, unknown>;
   let originalBindingsText: string;
   try {
-    const rawBindings = readContainedFlowFileSync(artifactRoot, bindingsPath);
+    const rawBindings = readContainedFlowFileForEditSync(artifactRoot, bindingsPath);
     if (rawBindings === null) {
       throw new Error(
         `flow_patch: "${flowName}" has no bindings.json at ${bindingsPath} — it has no externalised config to ` +
@@ -182,10 +211,18 @@ export async function runFlowPatchConfig(params: {
     originalBindingsText = rawBindings;
     current = JSON.parse(originalBindingsText) as Record<string, unknown>;
   } catch (e) {
+    refuseAcceptedFileNotUtf8("flow_patch", flowName, "bindings.json", e);
     if ((e as Error).message.startsWith("flow_patch:")) {
       throw e;
     }
     throw new Error(`flow_patch: could not parse ${bindingsPath}: ${(e as Error).message}`, { cause: e });
+  }
+
+  // The flow's own files this patch rewrites, read before anything is staged or
+  // accepted: one that is not UTF-8 refuses the whole patch, not half of it.
+  assertFlowFileUtf8ForEdit(sourceRoot, join(flowDir, "bindings.json"));
+  if (typeof params.note === "string" && params.note.trim()) {
+    assertFlowFileUtf8ForEdit(sourceRoot, join(flowDir, "REVIEW.md"));
   }
 
   // A key not in the bindings schema is config the artifact doesn't read, so a
@@ -282,7 +319,7 @@ export async function runFlowPatchConfig(params: {
     // Keep the editable source tree aligned for the next compile. Existing
     // runs read their own snapshots, so this does not alter prior builds.
     const sourceBindingsPath = join(flowDir, "bindings.json");
-    const originalSourceBindingsText = readContainedFlowFileSync(sourceRoot, sourceBindingsPath);
+    const originalSourceBindingsText = readContainedFlowFileForEditSync(sourceRoot, sourceBindingsPath);
     writeContainedFlowFileAtomicSync(sourceRoot, sourceBindingsPath, nextText);
     let committed: ReturnType<typeof commitAcceptedFlowBuild>;
     try {
@@ -307,7 +344,6 @@ export async function runFlowPatchConfig(params: {
           workspaceId,
           flowName,
           flowPath: prior.flowPath,
-          state: resolveAcceptedBuildTriggerState(undefined, prior.compileReport),
         },
       });
     } catch (error) {
@@ -539,21 +575,22 @@ export async function runFlowInstantiate(params: {
     // folder/registry name (the flow-test session surfaced exactly this mismatch
     // when I hand-copied a flow earlier — `main` had to reconcile it manually).
     try {
-      const flowSrc = readContainedFlowFileSync(containmentRoot, newFlowPath);
+      const flowSrc = readContainedFlowFileForEditSync(containmentRoot, newFlowPath);
       if (flowSrc !== null) {
         const patched = flowSrc.replace(/^#\s+Flow:\s+\S+/m, `# Flow: ${newFlowName}`);
         if (patched !== flowSrc) {
           writeContainedFlowFileAtomicSync(containmentRoot, newFlowPath, patched);
         }
       }
-    } catch {
+    } catch (e) {
+      refuseAcceptedFileNotUtf8("flow_instantiate", sourceFlowName, "FLOW.md", e);
       // Missing FLOW.md will be caught by the gate below.
     }
 
     // Patch the manifest `name` field if present, for the same reason.
     const manifestPath = join(newDir, "manifest.json");
     try {
-      const manifestRaw = readContainedFlowFileSync(containmentRoot, manifestPath);
+      const manifestRaw = readContainedFlowFileForEditSync(containmentRoot, manifestPath);
       if (manifestRaw !== null) {
         const m = JSON.parse(manifestRaw) as Record<string, unknown>;
         if (typeof m.name === "string" && m.name !== newFlowName) {
@@ -561,7 +598,8 @@ export async function runFlowInstantiate(params: {
           writeContainedFlowFileAtomicSync(containmentRoot, manifestPath, `${JSON.stringify(m, null, 2)}\n`);
         }
       }
-    } catch {
+    } catch (e) {
+      refuseAcceptedFileNotUtf8("flow_instantiate", sourceFlowName, "manifest.json", e);
       /* unparsable or unsafe manifest -> skip */
     }
 
@@ -573,7 +611,7 @@ export async function runFlowInstantiate(params: {
     let overriddenBindingsText: string | null = null;
     if (overrideKeys.length > 0) {
       try {
-        const rawBindings = readContainedFlowFileSync(containmentRoot, bindingsPath);
+        const rawBindings = readContainedFlowFileForEditSync(containmentRoot, bindingsPath);
         if (rawBindings === null) {
           throw new Error(`flow_instantiate: "${sourceFlowName}" has no bindings.json to override at ${bindingsPath}.`);
         }
@@ -582,6 +620,7 @@ export async function runFlowInstantiate(params: {
         overriddenBindingsText = `${JSON.stringify(next, null, 2)}\n`;
         writeContainedFlowFileAtomicSync(containmentRoot, bindingsPath, overriddenBindingsText);
       } catch (e) {
+        refuseAcceptedFileNotUtf8("flow_instantiate", sourceFlowName, "bindings.json", e);
         if ((e as Error).message.startsWith("flow_instantiate:")) {
           throw e;
         }
@@ -598,14 +637,15 @@ export async function runFlowInstantiate(params: {
     for (const kind of ["REVIEW.md", "TESTING.md"] as const) {
       const filePath = join(newDir, kind);
       try {
-        const existing = readContainedFlowFileSync(containmentRoot, filePath);
+        const existing = readContainedFlowFileForEditSync(containmentRoot, filePath);
         if (existing === null) {
           continue;
         }
         const preamble = buildInheritedPreamble(kind, sourceFlowName, today);
         writeContainedFlowFileAtomicSync(containmentRoot, filePath, `${preamble}\n\n---\n\n${existing}`);
         inheritedFiles.push(kind);
-      } catch {
+      } catch (e) {
+        refuseAcceptedFileNotUtf8("flow_instantiate", sourceFlowName, kind, e);
         /* best-effort */
       }
     }

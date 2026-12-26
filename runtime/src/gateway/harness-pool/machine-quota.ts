@@ -5,7 +5,8 @@
  * Rules enforced here:
  * - Never runs on the gateway host and never reads one machine's sign-in from another machine.
  * - Never called per turn: refreshes on Sidekick connect, on a 5-minute unref'd background timer for eligible
- *   online computers, and on demand (bounded by a 60-second floor per computer).
+ *   online computers, and on demand (bounded by a 60-second floor per computer, which an attempt that could run no
+ *   read there does not start).
  * - Single-flight per `(harness, nodeId)`: concurrent callers share one in-flight read.
  * - Fail-open: older CLI versions (< 1.5.30), missing binaries, offline nodes, or command errors record
  *   `"not_reported"` and change nothing else.
@@ -289,14 +290,19 @@ export async function refreshMachineQuota(params: {
     params.computerName?.trim() || (node ? resolveShownDeviceName(node)?.trim() : undefined) || nodeId;
 
   if (!node || !isNodeEligibleForStream(node)) {
-    const entry = recordFailureEntry({ harness, nodeId, home, reason: "offline", now });
+    // A connected computer Arc may not run the command on (no full access, no process streams) is not offline.
+    const reason = node ? "not_read_yet" : "offline";
+    const entry = recordFailureEntry({ harness, nodeId, home, reason, now });
     return { refreshed: false, throttled: false, entry };
   }
 
   const cached = getCachedMachineQuotaEntry(harness, target);
   const connectionChanged = Boolean(connectionId && cached?.connectionId && cached.connectionId !== connectionId);
 
-  if (cached) {
+  // An entry that only says no read could run (the computer was away, or Arc could not run commands on it) holds
+  // nothing back: the sweep at gateway start records one before the computers have reconnected.
+  const readHasRun = cached?.reason !== "offline" && cached?.reason !== "not_read_yet";
+  if (cached && readHasRun) {
     // Always enforce the 60-second floor per `(harness, nodeId, home)` — including on forced refresh and reconnect
     // storms — so no caller or flapping Sidekick link can spam `agy usage --json`.
     const floorUntil = cached.observedAt + MACHINE_QUOTA_ON_DEMAND_FLOOR_MS;

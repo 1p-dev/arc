@@ -140,6 +140,18 @@ describe("the append watcher", () => {
     expect(reads).toEqual([]);
   });
 
+  it("keeps the rows current when the runtime only takes back its own pause line", () => {
+    watch().onMutation({
+      kind: "invalidate",
+      path: PATH,
+      epoch: "e",
+      generation: 2,
+      reason: "truncate",
+      undoesOwnAppend: true,
+    });
+    expect(store.sessionIsStale("agent:main:main")).toBe(false);
+  });
+
   it("marks the transcript's rows stale on a rewrite or a remap", () => {
     const invalidate: SessionTranscriptMutation = {
       kind: "invalidate",

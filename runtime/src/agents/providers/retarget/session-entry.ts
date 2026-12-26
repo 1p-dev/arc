@@ -14,12 +14,18 @@
 // - `harnessAccounts[from]`: a harness session's sticky account on `from`,
 //   dropped.
 
+import { splitTrailingThinkingLevel } from "../../../canon/chain-entry.js";
 import type { SessionEntry } from "../../../config/sessions/types.js";
 import { splitTrailingAuthProfile } from "../../model-ref-profile.js";
 import { mapProfileId, namesProfile, retargetModelRef, sameProvider, type RetargetIds } from "./refs.js";
 import type { RetargetReference } from "./types.js";
 
 export type SessionEntryRetarget = { next: SessionEntry; references: RetargetReference[] };
+
+/** A pinned model's parts, its thinking level left off: `model@account[high]` names `account`. */
+export function pinnedModelParts(modelOverride: string | undefined): { model: string; profile?: string } {
+  return splitTrailingAuthProfile(splitTrailingThinkingLevel(modelOverride ?? "").ref);
+}
 
 export function retargetSessionEntry(
   ids: RetargetIds,
@@ -50,7 +56,7 @@ export function retargetSessionEntry(
   // A check that also counts accounts stored under another provider (a router's synced accounts): a model pinned with
   // one of them beside its upstream provider (`anthropic` + `model@anthropic:via:cliproxy:a2`) depends on it too.
   if (ids.accounts && provider && !sameProvider(provider, ids.from) && entry.modelOverride) {
-    const pinnedAccount = splitTrailingAuthProfile(entry.modelOverride).profile;
+    const pinnedAccount = pinnedModelParts(entry.modelOverride).profile;
     if (pinnedAccount && ids.accounts.has(pinnedAccount)) {
       note("chat-pin", "modelOverride", entry.modelOverride, null);
     }
@@ -87,7 +93,11 @@ export function retargetSessionEntry(
   }
 
   if (entry.harnessAccounts) {
-    const keys = Object.keys(entry.harnessAccounts).filter((key) => sameProvider(key, ids.from));
+    // A check also counts a pin on one of `ids.accounts`, whichever provider it is kept under.
+    const pins = entry.harnessAccounts;
+    const keys = Object.keys(pins).filter(
+      (key) => sameProvider(key, ids.from) || ids.accounts?.has(pins[key]?.profileId ?? "") === true,
+    );
     if (keys.length > 0) {
       const accounts = { ...entry.harnessAccounts };
       for (const key of keys) {
@@ -138,7 +148,7 @@ function accountReferences(ids: RetargetIds, entry: SessionEntry, where: string)
     references.push({ kind: "chat-account", where: `${where} authProfileOverride`, before: account, after: null });
   }
   const pinned = entry.modelOverride?.trim();
-  const pinnedAccount = pinned ? splitTrailingAuthProfile(pinned).profile : undefined;
+  const pinnedAccount = pinnedModelParts(pinned).profile;
   if (pinned && pinnedAccount && namesProfile(ids, pinnedAccount)) {
     references.push({ kind: "chat-pin", where: `${where} modelOverride`, before: pinned, after: null });
   }

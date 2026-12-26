@@ -100,6 +100,30 @@ const GEMINI_MODEL = {
   maxTokens: 16_384,
 } as unknown as Model<Api>;
 
+const CODEX_MODEL = { ...GEMINI_MODEL, id: "gpt-6.2-sol", name: "GPT-6.2 Sol", provider: "openai-codex" } as Model<Api>;
+
+/** The same two router accounts on a provider whose terms allow moving between accounts, as Google Antigravity's don't. */
+function makeCodexRouterStore(): AuthProfileStore {
+  const account = (prefix: string, ref: string) => ({
+    type: "api_key" as const,
+    provider: "openai-codex",
+    key: ROUTER_CLIENT_KEY,
+    accountKind: "subscription" as const,
+    servedModels: ["gpt-6.2-sol"],
+    servedKinds: ["chat" as const],
+    via: { adapter: "cliproxy", connectionProfileId: "cliproxy:default", prefix, ref, label: "CLIProxyAPI" },
+  });
+  return {
+    version: 1,
+    profiles: {
+      "cliproxy:default": { type: "api_key", provider: "cliproxy", key: ROUTER_CLIENT_KEY },
+      "openai-codex:via:cliproxy:a2": account("a2", "codex-1.json"),
+      "openai-codex:via:cliproxy:a8": account("a8", "codex-2.json"),
+    },
+    usageStats: {},
+  };
+}
+
 let tempDir: string;
 
 beforeEach(() => {
@@ -121,14 +145,19 @@ afterEach(() => {
 });
 
 describe("router 429 cooldown, same-turn sibling rotation, and hold self-renewal guards", () => {
-  it("cools only a2 for gemini-4-neon-high with its reset time, uses sibling a8 in the same turn, and skips a2 on later turns", async () => {
-    const store = makeGeminiRouterStore();
+  /**
+   * One turn whose first account, a2, answers 429 `model_cooldown`. Checks what holds on every provider: only a2 is
+   * cooled, for that model and until its reset time, and a later pick goes to a8. Returns how the turn itself went.
+   */
+  async function runTurnWithA2Cooling(store: AuthProfileStore, model: Model<Api>) {
+    const a2 = `${model.provider}:via:cliproxy:a2`;
+    const a8 = `${model.provider}:via:cliproxy:a8`;
     saveAuthProfileStore(store, tempDir);
     writeAccountPool({
       id: DEFAULT_ACCOUNT_POOL_ID,
       name: DEFAULT_ACCOUNT_POOL_NAME,
       isDefault: true,
-      accountOrder: ["google-antigravity:via:cliproxy:a2", "google-antigravity:via:cliproxy:a8"],
+      accountOrder: [a2, a8],
       strategy: { kind: "inherit" },
     });
 
@@ -137,7 +166,7 @@ describe("router 429 cooldown, same-turn sibling rotation, and hold self-renewal
     const a2Body = `429 ${JSON.stringify({
       error: {
         code: "model_cooldown",
-        message: "All credentials for model gemini-4-neon-high are cooling down",
+        message: `All credentials for model ${model.id} are cooling down`,
         reset_seconds: expectedResetSec,
       },
     })}`;
@@ -154,8 +183,8 @@ describe("router 429 cooldown, same-turn sibling rotation, and hold self-renewal
       prepareProviderRuntimeAuth: async () => undefined,
     });
 
-    const servedBy = await runWithAuthProfileRotation({
-      model: GEMINI_MODEL,
+    const outcome = await runWithAuthProfileRotation({
+      model,
       agentDir: tempDir,
       fallback: { apiKey: ROUTER_CLIENT_KEY },
       now: () => now,
@@ -165,7 +194,7 @@ describe("router 429 cooldown, same-turn sibling rotation, and hold self-renewal
         let capturedTrace: VirtualAccountFailureTrace | undefined;
         const wrapped = createOutboundTransportStreamWrapper(
           ((_m: unknown, _ctx: unknown, _opts: unknown) => {
-            if (pid === "google-antigravity:via:cliproxy:a2") {
+            if (pid === a2) {
               return {
                 result: async () => ({
                   role: "assistant",
@@ -194,7 +223,7 @@ describe("router 429 cooldown, same-turn sibling rotation, and hold self-renewal
           },
         );
         const stream = wrapped(
-          GEMINI_MODEL,
+          model,
           { messages: [] } as never,
           { apiKey: binding.apiKey } as never, // secret-scan-ok
         ) as {
@@ -208,38 +237,35 @@ describe("router 429 cooldown, same-turn sibling rotation, and hold self-renewal
         }
         return pid;
       },
-    });
-
-    // Sibling a8 served in the SAME turn.
-    expect(attemptedProfiles).toEqual(["google-antigravity:via:cliproxy:a2", "google-antigravity:via:cliproxy:a8"]);
-    expect(servedBy).toBe("google-antigravity:via:cliproxy:a8");
+    }).then(
+      (servedBy) => ({ servedBy, error: undefined }),
+      (error: unknown) => ({ servedBy: undefined, error }),
+    );
 
     // Router connection stayed healthy (never marked connection_unreachable).
     const adapter = createCliProxyVirtualAccountAdapter();
     expect(adapter.connectionHealth("cliproxy:default", now).healthy).toBe(true);
 
     // Only a2 got the per-model cooldown with the exact 94 h reset time; a8 is untouched.
-    const a2Cooldown = getActiveModelCooldown(store, "google-antigravity:via:cliproxy:a2", "gemini-4-neon-high", now);
+    const a2Cooldown = getActiveModelCooldown(store, a2, model.id, now);
     expect(a2Cooldown?.until).toBe(now + expectedResetSec * 1000);
     expect(a2Cooldown?.reason).toBe("model_cooldown");
-    expect(
-      getActiveModelCooldown(store, "google-antigravity:via:cliproxy:a8", "gemini-4-neon-high", now),
-    ).toBeUndefined();
+    expect(getActiveModelCooldown(store, a8, model.id, now)).toBeUndefined();
 
     // Next turn / fresh placement skips a2 and goes straight to a8.
     const nextPick = selectAuthProfile({
       store,
-      provider: "google-antigravity",
-      modelId: "gemini-4-neon-high",
+      provider: model.provider,
+      modelId: model.id,
       poolId: DEFAULT_ACCOUNT_POOL_ID,
       now: now + 60_000,
     });
-    expect(nextPick.profileId).toBe("google-antigravity:via:cliproxy:a8");
+    expect(nextPick.profileId).toBe(a8);
 
     const placed = placeSessionAccount({
       store,
-      provider: "google-antigravity",
-      modelId: "gemini-4-neon-high",
+      provider: model.provider,
+      modelId: model.id,
       now: now + 60_000,
       deps: {
         usageOf: () => undefined,
@@ -248,7 +274,23 @@ describe("router 429 cooldown, same-turn sibling rotation, and hold self-renewal
         requestRead: () => {},
       },
     });
-    expect(placed).toBe("google-antigravity:via:cliproxy:a8");
+    expect(placed).toBe(a8);
+    return { ...outcome, attemptedProfiles, a2, a8, a2Body };
+  }
+
+  it("cools only a2 for its model with its reset time, uses sibling a8 in the same turn, and skips a2 on later turns", async () => {
+    const turn = await runTurnWithA2Cooling(makeCodexRouterStore(), CODEX_MODEL);
+    // Sibling a8 served in the SAME turn.
+    expect(turn.error).toBeUndefined();
+    expect(turn.attemptedProfiles).toEqual([turn.a2, turn.a8]);
+    expect(turn.servedBy).toBe(turn.a8);
+  });
+
+  it("ends the turn with a2's limit, and never asks a8, where the provider allows no move between accounts", async () => {
+    const turn = await runTurnWithA2Cooling(makeGeminiRouterStore(), GEMINI_MODEL);
+    expect(turn.attemptedProfiles).toEqual([turn.a2]);
+    expect(turn.servedBy).toBeUndefined();
+    expect((turn.error as Error).message).toBe(turn.a2Body);
   });
 
   it("never renews a router connection hold when OutboundTransportError(connection_unhealthy) is reported back", async () => {

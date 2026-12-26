@@ -61,6 +61,31 @@ describe("an account-scoped model refusal is model_unavailable_on_account", () =
     }
   });
 
+  describe("a 403 permission_error", () => {
+    const refused = (message: string) =>
+      `403 {"type":"error","error":{"type":"permission_error","message":"${message}"},"request_id":"req_011CSHoEeqs5C35K2UUqR7Fy"}`;
+
+    it.each([
+      "Your account does not have permission to use this model.",
+      "You may not use model claude-opus-5-6.",
+      "claude-opus-5-6 is limited to selected customers.",
+      "Access to the requested model is limited.",
+    ])("that names a model refuses that model alone: %s", (message) => {
+      expect(classifyFailoverReason(refused(message))).toBe("model_unavailable_on_account");
+      expect(classifyFailoverReasonFromHttpStatus(403, refused(message))).toBe("model_unavailable_on_account");
+    });
+
+    it.each([
+      "OAuth authentication is currently not allowed for this organization.",
+      "Your API key does not have permission to use the specified resource.",
+      "Your key lacks access.",
+      "This authentication token has been revoked, so this model can't be used.",
+    ])("about the whole key or organisation is still the account's: %s", (message) => {
+      expect(classifyFailoverReason(refused(message))).toBe("auth_permanent");
+      expect(classifyFailoverReasonFromHttpStatus(403, refused(message))).toBe("auth_permanent");
+    });
+  });
+
   it("tells a chat reader what happened without ever saying Codex", () => {
     const text = formatAssistantErrorText(
       { stopReason: "error", errorMessage: CODEX_REFUSAL } as Parameters<typeof formatAssistantErrorText>[0],

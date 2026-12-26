@@ -9,8 +9,11 @@ import { SettingsManager } from "@earendil-works/pi-coding-agent/core/settings-m
 import { Type } from "@sinclair/typebox";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { TeamChatRecord } from "../../../sessions/team-chat.js";
+import { shareMemberProvenance } from "../../../sharing/labels.js";
 import { makeAbortReason } from "../../abort-reason.js";
 import type { ModelFallbackTransition } from "../../model-fallback.js";
+import { subscribeEmbeddedPiSession } from "../../pi-embedded-subscribe.js";
+import { resetShareMemberTurnsForTest, shareMemberWordsInTurn } from "../../share-member-turn.js";
 import { __testingArmedSteers } from "../../steering-armed.js";
 import {
   __testingPendingSteers,
@@ -738,6 +741,78 @@ describe("a run's queue handle with the real pi session", () => {
       expect(session.agent.state.messages.at(-1)).toMatchObject({ role: "assistant", stopReason: "aborted" });
       clearActiveEmbeddedRun(SESSION_ID, handle, SESSION_KEY);
     });
+  });
+});
+
+/**
+ * A share member's words count for the turn from the moment the run reads them (`share-member-turn.ts`), so the first
+ * tool the agent calls after them already meets the rule. The real pi session, and the run's real subscriber: nothing
+ * here reports a message read by hand.
+ */
+describe("a share member's words in an ordinary prompt run", () => {
+  const joins = {
+    "a message": () =>
+      steerIntoActiveRun(SESSION_ID, "MEMBER_WORDS", {
+        source: "remote_peer",
+        sessionKey: SESSION_KEY,
+        inputProvenance: shareMemberProvenance("11111111-1111-4111-8111-111111111111", {
+          participantId: "22222222-2222-4222-8222-222222222222",
+          profile: { displayName: "Jake", installation: "Horizon" },
+          agent: { name: "Counsel" },
+        }),
+        shareMember: true,
+      }),
+    "a note about a file": () =>
+      steerSystemEntryIntoActiveRun(
+        SESSION_ID,
+        { type: "share-announcement", text: "MEMBER_WORDS", idempotencyKey: "share-file" },
+        { sessionKey: SESSION_KEY, messageOrigin: "remote", shareMember: true },
+      ),
+  };
+
+  it.each(["a message", "a note about a file"] as const)("count once the run has read %s", async (kind) => {
+    resetShareMemberTurnsForTest();
+    const { streamFn, toolStarted, releaseTool, probeTool } = createScriptedTurn();
+    const counted: boolean[] = [];
+    let calls = 0;
+    const session = await createSession(
+      {
+        // Two tool calls, one after the other: the words join while the first one runs.
+        streamFn: (streamModel, context, options) => {
+          calls += 1;
+          if (calls !== 2) {
+            return streamFn(streamModel, context, options);
+          }
+          expect(context.messages.map(messageText).join("\n")).toContain("MEMBER_WORDS");
+          const stream = createAssistantMessageEventStream();
+          const message = assistant([{ type: "toolCall", id: "probe-2", name: "probe", arguments: {} }], "toolUse");
+          stream.push({ type: "done", reason: "toolUse", message });
+          stream.end();
+          return stream;
+        },
+        probeTool: {
+          ...probeTool,
+          execute: async () => {
+            counted.push(shareMemberWordsInTurn(SESSION_ID));
+            return await probeTool.execute();
+          },
+        },
+      },
+      SessionManager.inMemory("queue-handle-share-member"),
+    );
+    const handle = registerRun(session);
+    const subscription = subscribeEmbeddedPiSession({ session, runId: REAL_PI_RUN });
+
+    const run = session.prompt("original task");
+    await toolStarted;
+    expect(joins[kind]()).toBe(true);
+    expect(shareMemberWordsInTurn(SESSION_ID)).toBe(false);
+    releaseTool();
+    await run;
+
+    expect(counted).toEqual([false, true]);
+    subscription.unsubscribe();
+    clearActiveEmbeddedRun(SESSION_ID, handle, SESSION_KEY);
   });
 });
 

@@ -4,14 +4,17 @@ import { type PlayerOneConfig, loadConfig } from "../../config/config.js";
 import { callGateway } from "../../gateway/call.js";
 import { capArrayByJsonBytes } from "../../gateway/session-utils.fs.js";
 import { jsonUtf8Bytes } from "../../infra/json-utf8-bytes.js";
+import { filterTranscriptMessagesForNonOwner } from "../../sessions/owner-failure-redaction.js";
 import {
   PUBLIC_CHATS_PARAM,
   PUBLIC_CHATS_PARAM_DESCRIPTION,
   UNTRUSTED_CHAT_NOTICE,
 } from "../../sessions/public-chat.js";
+import { isCardOnlyFailureEntry } from "../../sessions/system-entry-reader.js";
 import { truncateUtf16Safe } from "../../utils.js";
 import type { AnyAgentTool } from "./common.js";
 import { jsonResult, readStringParam, textResult } from "./common.js";
+import { standInsInText } from "./sandboxed-profile-ids.js";
 import {
   createSessionVisibilityGuard,
   createAgentToAgentPolicy,
@@ -28,6 +31,7 @@ import {
   type HistoryMarker,
   type HistorySanitizeOptions,
   historyMessageText,
+  historyForSandboxedReader,
   historyRecord,
   isChatHistoryMessage,
   isSystemHistoryMessage,
@@ -708,6 +712,7 @@ export function createSessionsHistoryTool(opts?: {
   agentSessionKey?: string;
   sandboxed?: boolean;
   runId?: string;
+  senderIsOwner?: boolean;
   config?: PlayerOneConfig;
   callGateway?: GatewayCaller;
 }): AnyAgentTool {
@@ -923,7 +928,15 @@ export function createSessionsHistoryTool(opts?: {
           error: `Session not found: ${displayKey} (use the full sessionKey from sessions_list)`,
         });
       }
-      const rawMessages = Array.isArray(result?.messages) ? result.messages : [];
+      // Why a contact's message failed is the owner's to read: the agent answering that contact may be the reader.
+      const nonOwnerReader = opts?.sandboxed === true || outsideTurn || opts?.senderIsOwner === false;
+      const resultMessages = Array.isArray(result?.messages) ? result.messages : [];
+      const transcriptMessages = nonOwnerReader
+        ? filterTranscriptMessagesForNonOwner(resultMessages)
+        : resultMessages.filter((message) => !isCardOnlyFailureEntry(message));
+      // A sandboxed reader never reads what the operator's card alone shows, nor the names a system entry's data holds.
+      const rawMessages =
+        opts?.sandboxed === true ? historyForSandboxedReader(transcriptMessages, standInsInText) : transcriptMessages;
       const toolFilteredMessages = includeTools ? rawMessages : stripToolMessages(rawMessages);
       const selectedMessages =
         outputFormat === "json"

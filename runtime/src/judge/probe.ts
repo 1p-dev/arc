@@ -1,7 +1,7 @@
 import { runOutsideAnyTurn } from "../agents/turn-use-scope.js";
-import type { JudgementQuestions } from "../canon/judgement-contract.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { safeFailureMessage } from "../logging/safe-failure-message.js";
+import { PROBE_DEADLINE_MS, PROBE_QUESTIONS, PROBE_STATE } from "./probe-question.js";
 import { judge, productionDeps, type JudgeServiceDeps } from "./service.js";
 import { JudgementError, type JudgementFailureKind } from "./types.js";
 
@@ -22,18 +22,6 @@ import { JudgementError, type JudgementFailureKind } from "./types.js";
  * every URL in a message loses its query and fragment, which is where a
  * provider that takes its key in the address carries it.
  */
-
-const PROBE_STATE = "Paris is the capital of France.";
-
-const PROBE_QUESTIONS: JudgementQuestions = {
-  probe: {
-    type: "noul",
-    instructions: "Is the statement true?",
-    criteria: { true: "The statement is true.", false: "The statement is false." },
-  },
-};
-
-const PROBE_DEADLINE_MS = 15_000;
 
 export type JudgementProbeResult =
   | {
@@ -64,6 +52,8 @@ export async function probeJudgementModel(
   const keys = new Set<string>();
   const deps: JudgeServiceDeps = {
     ...base,
+    // The one call this makes is the test's own.
+    recheckBilling: undefined,
     resolveApiKey: async (provider, profileId, use) => {
       const key = await base.resolveApiKey(provider, profileId, use);
       if (key) {

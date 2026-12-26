@@ -15,6 +15,8 @@ import { VERSION } from "../version.js";
 import { readClientCliGatewayCredential } from "./cli-credential-file.js";
 import { GatewayClient, type GatewayClientOptions } from "./client.js";
 import {
+  hasGatewayPasswordEnvCandidate,
+  hasGatewayTokenEnvCandidate,
   GatewaySecretRefUnavailableError,
   resolveGatewayCredentialsFromConfig,
   trimToUndefined,
@@ -337,6 +339,29 @@ function resolveGatewayCallTimeout(timeoutValue: unknown): {
   return { timeoutMs, safeTimerTimeoutMs };
 }
 
+/**
+ * PLAYER_ONE_GATEWAY_LISTEN_URL as this call's override, or undefined when it
+ * overrides nothing.
+ *
+ * In local mode a non-loopback value is the gateway's own public address, which
+ * `buildGatewayConnectionDetails` never connects to: the call goes to loopback.
+ * With credentials beside it (in the environment or passed in) those are used,
+ * as for any override. With none it is not a redirect, so the call uses the
+ * local gateway's own credentials instead of asking for others. A loopback
+ * value can name another port, and a remote-mode one another host, so both stay
+ * overrides that need credentials of their own.
+ */
+function resolveEnvUrlOverride(opts: ExplicitGatewayAuth, isRemoteMode: boolean): string | undefined {
+  const envUrl = trimToUndefined(process.env.PLAYER_ONE_GATEWAY_LISTEN_URL);
+  if (!envUrl || isRemoteMode || isLoopbackWebSocketUrl(envUrl)) {
+    return envUrl;
+  }
+  const passedIn = resolveExplicitGatewayAuth(opts);
+  const hasCredentials =
+    passedIn.token || passedIn.password || hasGatewayTokenEnvCandidate() || hasGatewayPasswordEnvCandidate();
+  return hasCredentials ? envUrl : undefined;
+}
+
 function resolveGatewayCallContext(opts: CallGatewayBaseOptions): ResolvedGatewayCallContext {
   const config = opts.config ?? gatewayCallDeps.loadConfig();
   const configPath =
@@ -344,7 +369,7 @@ function resolveGatewayCallContext(opts: CallGatewayBaseOptions): ResolvedGatewa
   const isRemoteMode = config.gateway?.mode === "remote";
   const remote = isRemoteMode ? (config.gateway?.remote as GatewayRemoteSettings | undefined) : undefined;
   const cliUrlOverride = trimToUndefined(opts.url);
-  const envUrlOverride = cliUrlOverride ? undefined : trimToUndefined(process.env.PLAYER_ONE_GATEWAY_LISTEN_URL);
+  const envUrlOverride = cliUrlOverride ? undefined : resolveEnvUrlOverride(opts, isRemoteMode);
   const urlOverride = cliUrlOverride ?? envUrlOverride;
   const urlOverrideSource = cliUrlOverride ? "cli" : envUrlOverride ? "env" : undefined;
   const remoteUrl = trimToUndefined(remote?.url);

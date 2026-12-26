@@ -48,6 +48,8 @@ export type EmbeddedRunAttemptParams = EmbeddedRunAttemptBase & {
   authProfileIdSource?: "auto" | "user";
   /** Skip pre-content same-account transient retries (e.g. when probing a cooling account). */
   skipPreContentRetry?: boolean;
+  /** Another account or model can take the turn if this account reaches its limit (`canLeaveLimitedAccount`). */
+  canLeaveLimitedAccount?: boolean;
   provider: string;
   modelId: string;
   model: Model<Api>;

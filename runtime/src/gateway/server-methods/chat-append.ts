@@ -27,7 +27,8 @@ import { readComposerRowAuthorship } from "../../agents/session-input/store.js";
 import { composerRowTouchableBy } from "../../agents/session-input/types.js";
 import { checkChatAppendUserPromptAnswer } from "../../agents/tools/user-prompt-answer-check.js";
 import { runInTurnUseScope } from "../../agents/turn-use-scope.js";
-import { appHostedChatRefusal, appSenderFields } from "../../apps/permissions/index.js";
+import { appHostedChatRefusal, appIsTheOperator, appSenderFields } from "../../apps/permissions/index.js";
+import { CONTACT_FAILURE_TEXT } from "../../canon/contact-failure.js";
 import { sessionIndexOnMessage, sessionIndexOnStart } from "../../chat-catalog/session-index.js";
 import { loadConfig } from "../../config/config.js";
 import { emitSessionIndexUpdated } from "../../infra/domain-events/publishers.js";
@@ -44,6 +45,7 @@ import {
   transcribeAudioAttachmentRefs,
 } from "../../sessions/chat-attachment-manifest.js";
 import { placeJailedChatWebUploads } from "../../sessions/jailed-chat-web-uploads.js";
+import { hasModelWalkErrorText } from "../../sessions/owner-failure-redaction.js";
 import { appendTranscriptMessage, type TranscriptAppendableMessage } from "../../sessions/transcript-append.js";
 import {
   findClientMessageInTranscriptTail,
@@ -56,9 +58,11 @@ import {
 } from "../../sidebar/operator-participation.js";
 import { isChatUiClient } from "../../utils/message-channel.js";
 import { ADMIN_SCOPE } from "../method-scopes.js";
+import { isOwnerVisibilityClient } from "../owner-failure-visibility.js";
 import { isPlatformCallerClient, platformCallerSenderFields } from "../platform-caller.js";
 import { A2A_HOSTED_OWNER_PROVENANCE, deliverA2aHostedOwnerSessionInput } from "../session-input-runtime.js";
 import { loadSessionEntry } from "../session-utils.js";
+import { resolveSessionStoreKey } from "../session-utils.lookup.js";
 import { appendSystemEntryInSessionLane } from "../system-entry.js";
 import {
   formatInlineUserTurnRejection,
@@ -77,6 +81,7 @@ import {
   findDuplicateClientMessageId,
   recordAcceptedClientMessageIds,
 } from "./client-message-idempotency.js";
+import { isNonOwnerDeviceConnection, NON_OWNER_DEVICE_INPUT_PROVENANCE } from "./non-owner-device.js";
 import type { GatewayRequestHandlers } from "./types.js";
 import { resolveDictationTurnUseContext } from "./voice-dictation.js";
 
@@ -91,7 +96,7 @@ const sessionInput = createPluginRuntime({ allowGatewaySessionInputBinding: true
 type DurableChatAttachmentRef = ChatAttachmentManifestRef;
 
 export const chatAppendHandlers: GatewayRequestHandlers = {
-  "chat.deliveryStatus": async ({ params, respond }: any) => {
+  "chat.deliveryStatus": async ({ params, respond, client }: any) => {
     const p = (params ?? {}) as { sessionKey?: unknown; idempotencyKey?: unknown };
     const sessionKey = typeof p.sessionKey === "string" ? p.sessionKey.trim() : "";
     const idempotencyKey = typeof p.idempotencyKey === "string" ? p.idempotencyKey.trim() : "";
@@ -107,7 +112,14 @@ export const chatAppendHandlers: GatewayRequestHandlers = {
         sessionKey,
         idempotencyKey,
       });
-      respond(true, result);
+      const visibleResult =
+        !isOwnerVisibilityClient(client) &&
+        "lastError" in result &&
+        typeof result.lastError === "string" &&
+        hasModelWalkErrorText(result.lastError)
+          ? { ...result, lastError: CONTACT_FAILURE_TEXT }
+          : result;
+      respond(true, visibleResult);
     } catch (error) {
       respond(false, {
         error: "delivery_status_failed",
@@ -240,15 +252,46 @@ export const chatAppendHandlers: GatewayRequestHandlers = {
       });
       return;
     }
+    let canonicalRequestedSessionKey = sessionKey;
+    try {
+      canonicalRequestedSessionKey = resolveSessionStoreKey({ cfg: loadConfig(), sessionKey }) || sessionKey;
+    } catch {
+      // Synthetic unit tests may mock config/session lookup without a config store.
+    }
     // An Arc app's connection never writes into a chat another instance opened, whose owner door gives a turn the
     // owner's authority. The gate has refused it the agent's words, a system prompt and session overrides already;
     // this one needs the session store (`apps/permissions/`). Its queued message carries the app's provenance (below).
     const appRefusal = appHostedChatRefusal(
       client,
-      () => isA2aHostedSessionKeyShape(sessionKey) || isA2aHostedChat(sessionKey),
+      () => isA2aHostedSessionKeyShape(canonicalRequestedSessionKey) || isA2aHostedChat(canonicalRequestedSessionKey),
     );
     if (appRefusal) {
       respond(false, appRefusal.payload, appRefusal.error);
+      return;
+    }
+    const nonOwnerDevice = isNonOwnerDeviceConnection(client);
+    if (
+      nonOwnerDevice &&
+      (isA2aHostedSessionKeyShape(canonicalRequestedSessionKey) || isA2aHostedChat(canonicalRequestedSessionKey))
+    ) {
+      respond(false, {
+        error: "owner_only",
+        message: "Only an owner connection may write to a hosted chat.",
+      });
+      return;
+    }
+    if (nonOwnerDevice && role !== "user") {
+      respond(false, {
+        error: "owner_only",
+        message: "Only an owner connection may append assistant messages.",
+      });
+      return;
+    }
+    if (nonOwnerDevice && !startTurn) {
+      respond(false, {
+        error: "owner_only",
+        message: "Only an owner connection may append messages without starting a turn.",
+      });
       return;
     }
 
@@ -266,13 +309,26 @@ export const chatAppendHandlers: GatewayRequestHandlers = {
       const extractedUserMessage = role === "user" ? extractAttachmentManifestFromText(message) : undefined;
       const inlineUserText = role === "user" ? extractInlineUserTextForLimit(message) : undefined;
       const inlineUserTurnRejection = inlineUserText ? getInlineUserTurnRejection(inlineUserText) : undefined;
-      const { agentId, sessionId, filePath, created, playerOneSessionVersion } =
-        await ensureAppendableSession(sessionKey);
-      let canonicalSessionKey = sessionKey;
+      const newSessionMessageOrigin =
+        nonOwnerDevice || appIsTheOperator(client) === false ? ("api" as const) : undefined;
+      const { agentId, sessionId, filePath, created, playerOneSessionVersion } = newSessionMessageOrigin
+        ? await ensureAppendableSession(sessionKey, { newSessionMessageOrigin })
+        : await ensureAppendableSession(sessionKey);
+      let canonicalSessionKey = canonicalRequestedSessionKey;
       try {
-        canonicalSessionKey = loadSessionEntry(sessionKey).canonicalKey || sessionKey;
+        const loadedCanonicalKey = loadSessionEntry(sessionKey).canonicalKey;
+        if (loadedCanonicalKey && loadedCanonicalKey !== sessionKey) {
+          canonicalSessionKey = loadedCanonicalKey;
+        }
       } catch {
         // Synthetic unit tests may mock session files without a session-store entry.
+      }
+      if (nonOwnerDevice && (isA2aHostedSessionKeyShape(canonicalSessionKey) || isA2aHostedChat(canonicalSessionKey))) {
+        respond(false, {
+          error: "owner_only",
+          message: "Only an owner connection may write to a hosted chat.",
+        });
+        return;
       }
       if (inlineUserTurnRejection) {
         const warning = await appendSystemEntryInSessionLane({
@@ -357,20 +413,24 @@ export const chatAppendHandlers: GatewayRequestHandlers = {
               attachment.mimeType.startsWith("audio/"),
             );
             // The recording's turn, by the dictation door's rule: the connection's owner authority and the chat (T-1207).
-            const transcripts = await runInTurnUseScope(
-              resolveDictationTurnUseContext({ client, sessionKey, agentId }),
-              () =>
-                transcribeAudioAttachmentRefs(extracted.attachments, {
-                  config: loadConfig(),
-                  agentId,
-                  sessionKey,
-                  logger: context.logGateway,
-                }),
+            const recordingTurn = resolveDictationTurnUseContext({ client, sessionKey, agentId });
+            let poolRefusal: string | undefined;
+            const transcripts = await runInTurnUseScope(recordingTurn, () =>
+              transcribeAudioAttachmentRefs(extracted.attachments, {
+                config: loadConfig(),
+                agentId,
+                sessionKey,
+                logger: context.logGateway,
+                onPoolRefusal: (refusal) => {
+                  poolRefusal ??= refusal;
+                },
+              }),
             );
             if (hasAudioAttachment && transcripts.length === 0) {
+              // When the chat's account pool is why, the sender is told so; else the generic failure.
               respond(false, {
                 error: "transcription_failed",
-                message: RECORDING_TRANSCRIPTION_FAILED,
+                message: poolRefusal ?? RECORDING_TRANSCRIPTION_FAILED,
               });
               return;
             }
@@ -403,8 +463,9 @@ export const chatAppendHandlers: GatewayRequestHandlers = {
         // admits the turn on, so it is written through its own door and never
         // by a caller's say-so.
         const isSoftwareCaller = isPlatformCallerClient(client);
-        const hostedOwner = !isSoftwareCaller && isA2aHostedChat(sessionKey);
-        if (hostedOwner && a2aHostedCrossing(sessionKey) === "capture") {
+        const hostedChat = isA2aHostedChat(canonicalSessionKey);
+        const hostedOwner = !isSoftwareCaller && !nonOwnerDevice && hostedChat;
+        if (hostedOwner && a2aHostedCrossing(canonicalSessionKey) === "capture") {
           // THE DOOR IS SHUT WHERE THE ANSWER WOULD CROSS. A jailed agent's chat
           // still reaches the other side by the agent's reply, so its answer to
           // the owner would be read over there. Refused in words, before
@@ -413,18 +474,24 @@ export const chatAppendHandlers: GatewayRequestHandlers = {
           return;
         }
         const receipt = await (hostedOwner ? deliverA2aHostedOwnerSessionInput : sessionInput.deliver)({
-          sessionKey,
+          sessionKey: canonicalSessionKey,
           idempotencyKey: idempotencyKey!,
           input: {
             kind: "user",
             text: finalMessage,
             inlineTextBytes: Buffer.byteLength(inlineUserText ?? message, "utf8"),
-            ...(hostedOwner ? { inputProvenance: A2A_HOSTED_OWNER_PROVENANCE } : {}),
+            ...(hostedOwner
+              ? { inputProvenance: A2A_HOSTED_OWNER_PROVENANCE }
+              : nonOwnerDevice
+                ? { inputProvenance: { ...NON_OWNER_DEVICE_INPUT_PROVENANCE } }
+                : {}),
             ...appSenderFields(client).queuedInput,
             ...platformCallerSenderFields(client).queuedInput,
-            ...(parsedSessionOverrides.value ? { sessionOverrides: parsedSessionOverrides.value } : {}),
+            ...(!nonOwnerDevice && parsedSessionOverrides.value
+              ? { sessionOverrides: parsedSessionOverrides.value }
+              : {}),
             ...(forwardedAttachments ? { attachments: forwardedAttachments } : {}),
-            ...(extraSystemPrompt ? { extraSystemPrompt } : {}),
+            ...(!nonOwnerDevice && extraSystemPrompt ? { extraSystemPrompt } : {}),
           },
           // `interrupt`, not `allow`: the peer's row holds the chat's head for
           // the whole turn it started, and an ordinary row behind it is not
@@ -439,11 +506,13 @@ export const chatAppendHandlers: GatewayRequestHandlers = {
           return;
         }
         if (shouldRecordHostedChatAppendParticipation({ hostedOwner, client })) {
-          void recordOperatorParticipation({ sessionKey, agentId, client }).catch((error: unknown) => {
-            context.logGateway.warn(
-              `operator participation index failed: ${error instanceof Error ? error.message : String(error)}`,
-            );
-          });
+          void recordOperatorParticipation({ sessionKey: canonicalSessionKey, agentId, client }).catch(
+            (error: unknown) => {
+              context.logGateway.warn(
+                `operator participation index failed: ${error instanceof Error ? error.message : String(error)}`,
+              );
+            },
+          );
         }
         respond(true, {
           ok: true,

@@ -88,7 +88,7 @@ describe("the read page's words for its readers", () => {
       access: "anyone",
       now: NOW,
     });
-    expect(html).toContain("<title>Tom &amp; &lt;Jerry&gt; · Player One</title>");
+    expect(html).toContain("<title>Tom &amp; &lt;Jerry&gt; · Arc</title>");
     expect(html).toContain('<meta property="og:title" content="Tom &amp; &lt;Jerry&gt;">');
     expect(html).toContain('<meta property="og:description" content="A snapshot shared by Frank on 16 Nov">');
     expect(html).toContain('<meta name="description" content="A snapshot shared by Frank on 16 Nov">');
@@ -118,7 +118,7 @@ describe("the read page's words for its readers", () => {
       Buffer.from("hi"),
       { live: false, access: "anyone", now: NOW },
     );
-    expect(html).toContain("<title>plan.md · Player One</title>");
+    expect(html).toContain("<title>plan.md · Arc</title>");
     expect(html).toContain("Shared by Frank in “Spring shoot”");
   });
 });

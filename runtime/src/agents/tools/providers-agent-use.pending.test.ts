@@ -32,6 +32,7 @@ const ON = { action: "agent_use", profileId: "google-antigravity:node-1", allowe
 
 function rig(written: { ok: true } | { ok: false; error: string; what?: string } = { ok: true }) {
   const answers = new Map<string, (yes: boolean | null) => void>();
+  const asks: Array<{ id: string; operatorOnly?: boolean }> = [];
   const notes: Array<{ text: string; event: unknown }> = [];
   const write = vi.fn(async (params: { profileId: string; allowed: boolean; by: string }) =>
     written.ok
@@ -39,7 +40,10 @@ function rig(written: { ok: true } | { ok: false; error: string; what?: string }
       : written,
   );
   const card = {
-    askOperator: (ask: { id: string }) => new Promise<boolean | null>((resolve) => answers.set(ask.id, resolve)),
+    askOperator: (ask: { id: string; operatorOnly?: boolean }) => {
+      asks.push(ask);
+      return new Promise<boolean | null>((resolve) => answers.set(ask.id, resolve));
+    },
     deliverNote: async (params: { input: { text: string; data?: Record<string, unknown> } }) => {
       notes.push({ text: params.input.text, event: params.input.data?.event });
     },
@@ -51,7 +55,7 @@ function rig(written: { ok: true } | { ok: false; error: string; what?: string }
     answers.get(id)?.(yes);
     await vi.waitFor(() => expect(notes.length).toBeGreaterThan(0));
   };
-  return { deps, card, write, notes, answer };
+  return { deps, card, write, asks, notes, answer };
 }
 
 type Pending = { status: string; pending?: boolean; approvalId?: string };
@@ -63,6 +67,7 @@ describe("providers agent_use on, without holding the turn", () => {
     const r = rig();
     const answer = (await executeAgentUse(ON, CTX, r.deps as never, r.card as never)) as Pending;
     expect(answer).toMatchObject({ status: "ok", pending: true, approvalId: expect.any(String) });
+    expect(r.asks[0]?.operatorOnly).toBe(true);
     expect(r.write).not.toHaveBeenCalled();
     await r.answer(answer.approvalId!, true);
     expect(r.write).toHaveBeenCalledWith({
@@ -82,10 +87,10 @@ describe("providers agent_use on, without holding the turn", () => {
     expect(r.notes[0]?.text).toMatch(/nothing was changed/i);
   });
 
-  it("a yes on a switch that changed since the ask writes nothing, and says so", async () => {
+  it("a yes on a switch that changed since the ask writes nothing, records failed, and says so", async () => {
     const r = rig({ ok: false, error: "changed", what: "switch" });
     const answer = (await executeAgentUse(ON, CTX, r.deps as never, r.card as never)) as Pending;
     await r.answer(answer.approvalId!, true);
-    expect(r.notes).toEqual([{ text: expect.stringMatching(/changed since/i), event: "denied" }]);
+    expect(r.notes).toEqual([{ text: expect.stringMatching(/changed since/i), event: "failed" }]);
   });
 });

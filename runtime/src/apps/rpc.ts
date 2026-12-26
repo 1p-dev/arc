@@ -114,6 +114,12 @@ const SITE_SCOPE_NEEDS_OPERATOR: AppsRefusal = {
   message: "Only the operator's own connection can set or keep a page tab at whole-site scope.",
 };
 
+const OWNER_ONLY_APP_MUTATION: AppsRefusal = {
+  ok: false,
+  code: "owner_only",
+  message: "Only an owner connection may modify apps or sidebar pages.",
+};
+
 function canWriteSiteScope(client: GatewayClient | null | undefined): boolean {
   return isOwnerOperatorCaller(client) && !appConnectionOf(client);
 }
@@ -203,20 +209,32 @@ export function createAppsHandlers(params: { service: () => AppsService; log?: A
     [APPS_PLACEMENTS_METHOD]: handle(APPS_PLACEMENTS_METHOD, async (_p, service) => ({
       placements: await service.placements(),
     })),
-    [APPS_ADD_METHOD]: handle(APPS_ADD_METHOD, (p, service) =>
-      service.add({ projectId: projectId(p.projectId), name: p.name, files: p.files }),
-    ),
-    [APPS_COPY_METHOD]: handle(APPS_COPY_METHOD, (p, service) =>
-      service.copy({
+    [APPS_ADD_METHOD]: handle(APPS_ADD_METHOD, async (p, service, client) => {
+      if (client && !isOwnerOperatorCaller(client)) {
+        return OWNER_ONLY_APP_MUTATION;
+      }
+      return service.add({ projectId: projectId(p.projectId), name: p.name, files: p.files });
+    }),
+    [APPS_COPY_METHOD]: handle(APPS_COPY_METHOD, async (p, service, client) => {
+      if (client && !isOwnerOperatorCaller(client)) {
+        return OWNER_ONLY_APP_MUTATION;
+      }
+      return service.copy({
         from: ref(p.from, "from"),
         projectId: projectId(p.projectId),
         ...(p.name !== undefined ? { name: p.name } : {}),
-      }),
-    ),
-    [APPS_REMOVE_METHOD]: handle(APPS_REMOVE_METHOD, (p, service) =>
-      service.remove({ ref: ref(p.ref), confirm: p.confirm === true }),
-    ),
-    [APPS_PLACE_METHOD]: handle(APPS_PLACE_METHOD, (p, service) => {
+      });
+    }),
+    [APPS_REMOVE_METHOD]: handle(APPS_REMOVE_METHOD, async (p, service, client) => {
+      if (client && !isOwnerOperatorCaller(client)) {
+        return OWNER_ONLY_APP_MUTATION;
+      }
+      return service.remove({ ref: ref(p.ref), confirm: p.confirm === true });
+    }),
+    [APPS_PLACE_METHOD]: handle(APPS_PLACE_METHOD, async (p, service, client) => {
+      if (client && !isOwnerOperatorCaller(client)) {
+        return OWNER_ONLY_APP_MUTATION;
+      }
       const place = p.place;
       if (!isAppPlace(place)) {
         throw new BadParams(`place must be one of ${APP_PLACES.join(", ")}`);
@@ -232,7 +250,10 @@ export function createAppsHandlers(params: { service: () => AppsService; log?: A
         ...(p.replaces !== undefined ? { replaces: ref(p.replaces, "replaces") } : {}),
       });
     }),
-    [APPS_UNPLACE_METHOD]: handle(APPS_UNPLACE_METHOD, (p, service) => {
+    [APPS_UNPLACE_METHOD]: handle(APPS_UNPLACE_METHOD, async (p, service, client) => {
+      if (client && !isOwnerOperatorCaller(client)) {
+        return OWNER_ONLY_APP_MUTATION;
+      }
       const place = p.place;
       if (place !== undefined && !isAppPlace(place)) {
         throw new BadParams(`place must be one of ${APP_PLACES.join(", ")}`);
@@ -260,6 +281,9 @@ export function createAppsHandlers(params: { service: () => AppsService; log?: A
       }
       if (hasSiteScopeItem(p.items) && !canWriteSiteScope(client)) {
         return SITE_SCOPE_NEEDS_OPERATOR;
+      }
+      if (client && !isOwnerOperatorCaller(client)) {
+        return OWNER_ONLY_APP_MUTATION;
       }
       return service.createPage({
         ...(p.id !== undefined ? { id: p.id } : {}),
@@ -297,6 +321,9 @@ export function createAppsHandlers(params: { service: () => AppsService; log?: A
           }
         }
       }
+      if (client && !isOwnerOperatorCaller(client)) {
+        return OWNER_ONLY_APP_MUTATION;
+      }
       return service.updatePage({
         id: p.id,
         ...(p.title !== undefined ? { title: p.title } : {}),
@@ -305,9 +332,12 @@ export function createAppsHandlers(params: { service: () => AppsService; log?: A
         ...(p.items !== undefined ? { items: p.items } : {}),
       });
     }),
-    [APPS_PAGES_DELETE_METHOD]: handle(APPS_PAGES_DELETE_METHOD, (p, service) => {
+    [APPS_PAGES_DELETE_METHOD]: handle(APPS_PAGES_DELETE_METHOD, async (p, service, client) => {
       if (typeof p.id !== "string") {
         throw new BadParams("id must be a string");
+      }
+      if (client && !isOwnerOperatorCaller(client)) {
+        return OWNER_ONLY_APP_MUTATION;
       }
       return service.deletePage({ id: p.id });
     }),
@@ -317,6 +347,9 @@ export function createAppsHandlers(params: { service: () => AppsService; log?: A
       }
       if (hasSiteScopeItem(defaultDashboardPage().items) && !canWriteSiteScope(client)) {
         return SITE_SCOPE_NEEDS_OPERATOR;
+      }
+      if (client && !isOwnerOperatorCaller(client)) {
+        return OWNER_ONLY_APP_MUTATION;
       }
       return service.resetPage(p.id !== undefined ? { id: p.id } : {});
     }),

@@ -11,14 +11,18 @@ import { isAuthSingleStoreEnabled } from "../agents/auth-profiles/paths.js";
 import { ensureAuthProfileStore, setUnmarkedAgentStoreHook } from "../agents/auth-profiles/store.js";
 import { cleanAgentChainsOfAccountsNotInStore } from "../agents/routing/removed-account-agent-chains.js";
 import {
+  chainEntryProvider,
   cleanRoutingOfAccountsNotInStore,
   type RemovedAccountsCleanup,
   routingNamingAccounts,
   setRoutingCleanedListener,
 } from "../agents/routing/removed-account-entries.js";
 import { cleanHarnessModelsOfAccountsNotInStore } from "../agents/routing/removed-account-harness-models.js";
+import type { RemovedProviderRowsSweepOutcome } from "../agents/routing/removed-provider-rows-sweep.js";
+import { setRemovedFallbackNoticeListener } from "../agents/routing/router.js";
 import { readRoutingTable } from "../agents/routing/store.js";
 import { playerOneStatePath } from "../canon/paths.js";
+import { providerConsumerLabel } from "../canon/provider-account-subject.js";
 import { notifyOperator } from "../channels/operator/registry.js";
 import { formatErrorMessage } from "../infra/errors.js";
 import { readJsonFile, writeJsonAtomic } from "../infra/json-files.js";
@@ -93,27 +97,69 @@ function productionDeps(signal?: AbortSignal): AccountUseNoticeDeps {
 
 /** Adds what a cleanup did to the notice still to ring. */
 async function noteCleaned(
-  cleaned: RemovedAccountsCleanup,
+  cleaned: { rules: number; lists?: number; defaultChain?: boolean; providers: readonly string[] },
   deps: Pick<AccountUseNoticeDeps, "readRecord" | "writeRecord">,
 ): Promise<void> {
-  if (cleaned.rules.length === 0 && !cleaned.defaultChain) {
+  const lists = cleaned.lists ?? 0;
+  if (cleaned.rules === 0 && lists === 0 && !cleaned.defaultChain) {
     return;
   }
   const record = await deps.readRecord();
   const pending = record.pending ?? { turnedOff: [], rulesNamingThem: 0 };
   const before = pending.cleaned;
-  const providers = [...new Set([...(before?.providers ?? []), ...providersOfRemovedAccounts(cleaned.accounts)])];
+  const totalLists = (before?.lists ?? 0) + lists;
   await deps.writeRecord({
     version: 1,
     pending: {
       ...pending,
       cleaned: {
-        rules: (before?.rules ?? 0) + cleaned.rules.length,
+        rules: (before?.rules ?? 0) + cleaned.rules,
+        ...(totalLists > 0 ? { lists: totalLists } : {}),
         ...(before?.defaultChain || cleaned.defaultChain ? { defaultChain: true } : {}),
-        providers,
+        providers: [...new Set([...(before?.providers ?? []), ...cleaned.providers])],
       },
     },
   });
+}
+
+function cleanedFromAccounts(cleaned: RemovedAccountsCleanup) {
+  return {
+    rules: cleaned.rules.length,
+    defaultChain: cleaned.defaultChain,
+    providers: providersOfRemovedAccounts(cleaned.accounts),
+  };
+}
+
+/** Adds what the one-time removed-provider routing sweep cleaned into the same bell notice (no-op when empty). */
+export async function noteRemovedProviderRowsSweep(
+  outcome: RemovedProviderRowsSweepOutcome,
+  deps: Pick<AccountUseNoticeDeps, "readRecord" | "writeRecord"> = productionDeps(),
+): Promise<void> {
+  if (outcome.status !== "done" || outcome.removals.length === 0) {
+    return;
+  }
+  const rules = new Set<string>();
+  const lists = new Set<string>();
+  const providers = new Set<string>();
+  let defaultChain = false;
+  for (const { where, entry } of outcome.removals) {
+    if (where === "default") {
+      defaultChain = true;
+    } else if (where.startsWith("rule:")) {
+      rules.add(where.slice(5));
+    } else if (where.startsWith("list:")) {
+      lists.add(where.slice(5));
+    }
+    const provider = chainEntryProvider(entry);
+    if (provider) {
+      providers.add(providerConsumerLabel(provider));
+    }
+  }
+  try {
+    await noteCleaned({ rules: rules.size, lists: lists.size, defaultChain, providers: [...providers] }, deps);
+  } catch (err) {
+    log.warn(`evt=account_use_sweep_notice_failed error=${formatErrorMessage(err)}`);
+  }
 }
 
 /**
@@ -159,7 +205,7 @@ export async function runAccountUseUpgrade(
     const ids = d.profileIdsInStore();
     const cleaned = await d.cleanRouting(ids);
     if (cleaned) {
-      await noteCleaned(cleaned, d);
+      await noteCleaned(cleanedFromAccounts(cleaned), d);
     }
     await d.cleanAgentChains(ids);
     await d.cleanHarnessModels(ids);
@@ -200,8 +246,11 @@ export function announceRoutingCleanups(
   deps: Pick<AccountUseNoticeDeps, "readRecord" | "writeRecord" | "notify"> = productionDeps(),
 ): void {
   setRoutingCleanedListener(async (cleaned) => {
-    await noteCleaned(cleaned, deps);
+    await noteCleaned(cleanedFromAccounts(cleaned), deps);
     await announceAccountUse(deps);
+  });
+  setRemovedFallbackNoticeListener(async (notice) => {
+    await deps.notify(notice.message);
   });
 }
 

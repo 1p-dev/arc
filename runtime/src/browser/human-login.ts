@@ -12,6 +12,7 @@ import { createManagedTempDirSync } from "../infra/managed-temp.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { createPluginRuntime } from "../plugins/runtime/index.js";
 import { killProcessTree } from "../process/kill-tree.js";
+import { browserStopKey, trackBrowserStop } from "./browser-stops.js";
 import { withCdpSocket, type CdpSendFn } from "./cdp.helpers.js";
 import { readBrowserProcessStartTimeTicks } from "./chrome-mcp-orphans.js";
 import { resolveBrowserExecutableForPlatform } from "./chrome.executables.js";
@@ -359,6 +360,16 @@ function forgetSession(session: BrowserLoginSession): void {
   clearTimeout(session.timer);
 }
 
+/** Tracked like any other stop, so a call that needs the browser does not take the closing window for a running one. */
+async function stopVisibleWindow(profileName: string): Promise<void> {
+  const backend = getVisualBrowserBackend(profileName);
+  if (backend) {
+    await trackBrowserStop(browserStopKey({ name: profileName, cdpUrl: backend.cdpUrl }), () =>
+      stopVisualBrowserBackend(profileName),
+    );
+  }
+}
+
 function scheduleSessionExpiry(session: BrowserLoginSession, ttlMs: number): void {
   clearTimeout(session.timer);
   session.expiresAt = Date.now() + ttlMs;
@@ -366,7 +377,7 @@ function scheduleSessionExpiry(session: BrowserLoginSession, ttlMs: number): voi
     if (session.viewOnly) {
       forgetSession(session);
       void browserLoginDeps.browserStop(undefined, { profile: session.profile }).catch(async () => {
-        await stopVisualBrowserBackend(session.profile).catch(() => {});
+        await stopVisibleWindow(session.profile).catch(() => {});
       });
       return;
     }
@@ -386,7 +397,7 @@ function resolveManagedProfile(profileName: string): {
     throw new Error(`browser profile "${profileName}" was not found`);
   }
   if (profile.driver !== "player-one" || !profile.cdpIsLoopback) {
-    throw new Error("human login requires a local Player One-managed browser profile");
+    throw new Error("human login requires a local Arc-managed browser profile");
   }
   return { resolved, profile };
 }
@@ -566,11 +577,19 @@ async function ensureVisualBackend(params: {
       (await browserLoginDeps.browserTabs(undefined, { profile: params.profile.name }).catch(() => [])).find(
         (tab) => (tab.type === undefined || tab.type === "page") && tab.url && tab.url !== "about:blank",
       )?.url;
-    await browserLoginDeps.browserStop(undefined, { profile: params.profile.name });
+    let stopped = false;
     let backend: BrowserLoginBackend | null = null;
     try {
-      backend = await browserLoginDeps.startBackend({ ...params, startUrl });
-      registerVisualBrowserBackend(params.profile.name, backend);
+      // One stop until the window is registered: a call let go in between would
+      // launch a browser on the port the window needs. No longer than that,
+      // because everything below asks for the browser itself.
+      backend = await trackBrowserStop(browserStopKey(params.profile), async () => {
+        await browserLoginDeps.browserStop(undefined, { profile: params.profile.name });
+        stopped = true;
+        const started = await browserLoginDeps.startBackend({ ...params, startUrl });
+        registerVisualBrowserBackend(params.profile.name, started);
+        return started;
+      });
       await ensureVisualBrowserPageWatcher({ ...params, backend });
       await ensureVisualBrowserPage(params.profile.name, { closeRestoredPages: false });
       if (startUrl) {
@@ -582,9 +601,11 @@ async function ensureVisualBackend(params: {
       return backend;
     } catch (error) {
       if (backend) {
-        await stopVisualBrowserBackend(params.profile.name).catch(() => {});
+        await stopVisibleWindow(params.profile.name).catch(() => {});
       }
-      await browserLoginDeps.browserStart(undefined, { profile: params.profile.name }).catch(() => {});
+      if (stopped) {
+        await browserLoginDeps.browserStart(undefined, { profile: params.profile.name }).catch(() => {});
+      }
       throw error;
     }
   })();
@@ -785,7 +806,7 @@ export async function finishBrowserLogin(params: {
     if (params.resumeAutomation !== false) {
       return { ok: true, profile, resumed: false };
     }
-    await stopVisualBrowserBackend(profile);
+    await stopVisibleWindow(profile);
     forgetSession(session);
     return { ok: true, profile, resumed: false };
   }
@@ -798,7 +819,7 @@ export async function finishBrowserLogin(params: {
     scheduleSessionExpiry(session, DEFAULT_LOGIN_TTL_MS);
     await ensureVisualBrowserPage(profile);
   } else {
-    await stopVisualBrowserBackend(profile);
+    await stopVisibleWindow(profile);
     forgetSession(session);
   }
   return { ok: true, profile, resumed: resumeAutomation };

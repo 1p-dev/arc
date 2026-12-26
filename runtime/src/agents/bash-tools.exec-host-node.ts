@@ -12,6 +12,7 @@ import {
 } from "../infra/exec-approvals.js";
 import { describeInterpreterInlineEval, detectInterpreterInlineEvalArgv } from "../infra/exec-inline-eval.js";
 import { detectCommandObfuscation } from "../infra/exec-obfuscation-detect.js";
+import { awaitNodeRunAnswer } from "../infra/node-run-reports.js";
 import { buildNodeShellCommand } from "../infra/node-shell.js";
 import { parsePreparedSystemRunPayload } from "../infra/system-run-approval-context.js";
 import { logInfo } from "../logger.js";
@@ -27,6 +28,7 @@ import { nodeHostUnavailableRefusal } from "./bash-tools.exec-host-routing.js";
 import * as execHostShared from "./bash-tools.exec-host-shared.js";
 import type { NodeOutputConfig } from "./bash-tools.exec-node-output.js";
 import { isSidekickShellNode, resolveExecNodeSelection } from "./bash-tools.exec-node-select.js";
+import { untilStopped } from "./bash-tools.exec-node-shell-stop.js";
 import { createApprovalSlug } from "./bash-tools.exec-runtime.js";
 import type { ExecToolDetails } from "./bash-tools.exec-types.js";
 import { callGatewayTool } from "./tools/gateway.js";
@@ -89,7 +91,18 @@ export type ExecuteNodeHostCommandParams = {
   attended?: boolean;
   /** Host the policy resolves to, named in a refusal as the way to run anyway. */
   configuredHost: ExecHost;
+  /** The tool call's own signal: a Stop ends the wait for the computer. */
+  signal?: AbortSignal;
 };
+
+/**
+ * Whether a failed `node.invoke` is the computer's own answer, such as a refusal to run the command. The gateway passes
+ * that on as `nodeError`; `TIMEOUT` there is its own word for an answer that never came.
+ */
+function isComputersAnswer(error: unknown): boolean {
+  const nodeError = (error as { details?: { nodeError?: { code?: unknown } | null } } | null)?.details?.nodeError;
+  return nodeError ? nodeError.code !== "TIMEOUT" : false;
+}
 
 export async function executeNodeHostCommand(
   params: ExecuteNodeHostCommandParams,
@@ -147,6 +160,7 @@ export async function executeNodeHostCommand(
       notifyOnExit: params.notifyOnExit,
       ...(params.origin ? { origin: params.origin } : {}),
       warnings: params.warnings,
+      ...(params.signal ? { signal: params.signal } : {}),
     });
   }
   if (params.envVaultRefusal) {
@@ -292,8 +306,7 @@ export async function executeNodeHostCommand(
     waitsOutLimit: boolean,
     approvedByAsk: boolean,
     approvalDecision: "allow-once" | "allow-always" | null,
-    runId?: string,
-    suppressNotifyOnExit?: boolean,
+    runId: string,
   ) =>
     ({
       nodeId,
@@ -312,11 +325,32 @@ export async function executeNodeHostCommand(
           approvalDecision === "allow-always" && inlineEvalHit !== null
             ? "allow-once"
             : (approvalDecision ?? undefined),
-        runId: runId ?? undefined,
-        suppressNotifyOnExit: suppressNotifyOnExit === true ? true : undefined,
+        runId,
       },
       idempotencyKey: crypto.randomUUID(),
     }) satisfies Record<string, unknown>;
+  // The computer reports the run in an event as well. The gateway keeps that back while the answer is waited for, and
+  // delivers it only when the answer is lost; so the computer is not asked to keep quiet, which would lose both.
+  const invokeRun = async <T>(
+    invoke: ReturnType<typeof buildInvokeParams>,
+    waitsOutLimit: boolean,
+    signal?: AbortSignal,
+  ): Promise<T> => {
+    const answerWaitEnded = awaitNodeRunAnswer({
+      nodeId,
+      // As the computer names the chat in its event: "node" when it was given none (`node-host/invoke-system-run.ts`).
+      sessionKey: runSessionKey?.trim() || "node",
+      runId: invoke.params.runId,
+    });
+    try {
+      const answer = await untilStopped(callGatewayTool<T>("node.invoke", gatewayCall(waitsOutLimit), invoke), signal);
+      answerWaitEnded("answered");
+      return answer;
+    } catch (error) {
+      answerWaitEnded(isComputersAnswer(error) ? "answered" : "lost");
+      throw error;
+    }
+  };
 
   if (requiresAsk) {
     const requestArgs = execHostShared.buildDefaultExecApprovalRequestArgs({
@@ -423,7 +457,7 @@ export async function executeNodeHostCommand(
         decision === "allow-once" || decision === "allow-always" ? { decision } : undefined;
 
       try {
-        const raw = await callGatewayTool<{
+        const raw = await invokeRun<{
           payload?: {
             stdout?: string;
             stderr?: string;
@@ -431,11 +465,7 @@ export async function executeNodeHostCommand(
             exitCode?: number | null;
             timedOut?: boolean;
           };
-        }>(
-          "node.invoke",
-          gatewayCall(true),
-          buildInvokeParams(true, approvedByAsk, approvalDecision, approvalId, true),
-        );
+        }>(buildInvokeParams(true, approvedByAsk, approvalDecision, approvalId), true);
         const payload =
           raw?.payload && typeof raw.payload === "object"
             ? (raw.payload as {
@@ -494,10 +524,12 @@ export async function executeNodeHostCommand(
   }
 
   const startedAt = Date.now();
-  const raw = await callGatewayTool(
-    "node.invoke",
-    gatewayCall(directWaitsOutLimit),
-    buildInvokeParams(directWaitsOutLimit, false, null),
+  // A node host has no way to end a command it runs, so a Stop ends the wait only.
+  params.signal?.throwIfAborted();
+  const raw = await invokeRun<Record<string, unknown>>(
+    buildInvokeParams(directWaitsOutLimit, false, null, crypto.randomUUID()),
+    directWaitsOutLimit,
+    params.signal,
   );
   const payload = raw && typeof raw === "object" ? (raw as { payload?: unknown }).payload : undefined;
   const payloadObj = payload && typeof payload === "object" ? (payload as Record<string, unknown>) : {};

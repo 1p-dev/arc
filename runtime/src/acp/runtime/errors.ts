@@ -15,14 +15,33 @@ export class AcpRuntimeError extends Error {
   override readonly cause?: unknown;
   /** A coding harness's mid-turn end, in the harness client's own words (`AcpRuntimeEvent` error `endReason`). */
   readonly endReason?: string;
+  /** A refusal the person can lift by another pick: the session's process ends, and its conversation is kept to resume. */
+  readonly keepsSession?: true;
+  /** The account limit that caused it and its reset, in words that name no computer or home. */
+  readonly limitText?: string;
+  /** A refusal Arc understands: its message says why and what to do, so a person reads it alone, without the code. */
+  readonly knownRefusal?: true;
 
-  constructor(code: AcpRuntimeErrorCode, message: string, options?: { cause?: unknown; endReason?: string }) {
+  constructor(
+    code: AcpRuntimeErrorCode,
+    message: string,
+    options?: { cause?: unknown; endReason?: string; keepsSession?: true; limitText?: string; knownRefusal?: true },
+  ) {
     super(message);
     this.name = "AcpRuntimeError";
     this.code = code;
     this.cause = options?.cause;
     if (options?.endReason !== undefined) {
       this.endReason = options.endReason;
+    }
+    if (options?.keepsSession) {
+      this.keepsSession = true;
+    }
+    if (options?.limitText !== undefined) {
+      this.limitText = options.limitText;
+    }
+    if (options?.knownRefusal) {
+      this.knownRefusal = true;
     }
   }
 }

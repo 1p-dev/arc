@@ -33,12 +33,16 @@ import type { AvailabilityReasonCode } from "../canon/availability-verdict.js";
 import { splitTrailingThinkingLevel } from "../canon/chain-entry.js";
 import type { NotRoutableLevel } from "../canon/model-routability.js";
 import type { PlayerOneConfig } from "../config/config.js";
+import { agentNamedAccountRefusal } from "./auth-profiles/agent-named-account.js";
+import { modelOwnYesWait } from "./auth-profiles/allowed-model-account.js";
 import { evaluateAvailability } from "./availability/evaluate.js";
+import { knownCanBill } from "./availability/known-can-bill.js";
 import { modelKey } from "./model-key.js";
+import { splitTrailingAuthProfile } from "./model-ref-profile.js";
 import { buildModelAliasIndex, resolveModelRefFromString } from "./model-selection.js";
 import { readChatRowJudge } from "./routing/chat-row-routability.js";
 import { hasModelPinGrant, readAgentsMayAskOutsideRouting, redeemModelPinGrant } from "./routing/store.js";
-import { outsideRoutingSwitchOffRefusal } from "./tools/routing-row-words.js";
+import { outsideRoutingSwitchOffRefusal, ownYesWay } from "./tools/routing-row-words.js";
 
 /** How long the operator's yes to one pin stays good. */
 export const MODEL_PIN_GRANT_TTL_MS = 30 * 60 * 1000;
@@ -49,7 +53,7 @@ export type AgentNotRoutablePinRefusal = {
   candidate: string;
   /** Structured availability reason from `evaluateAvailability`. */
   reason?: AvailabilityReasonCode;
-  /** True only when the model's account(s) can actually add to a bill. */
+  /** Whether the model's accounts may add to a bill: also true for a plan when nothing says what usage past it costs. */
   canBill?: boolean;
   message: string;
 };
@@ -65,22 +69,34 @@ export function formatNotRoutablePinRefusal(
   /** The operator allowed it, but its account bills and was never allowed for chat (canon `needsOk`). */
   needsOk = false,
   canBill?: boolean,
+  /** The model waits for a yes of its own (`modelOwnYesWait`): the account's yes would not lift it. */
+  ownYes?: { accountOn: boolean },
 ): string {
+  if (needsOk && ownYes) {
+    return (
+      `Model "${candidate}" waits for the operator's OK for chat: it can add to their bill and needs a yes of its own, ` +
+      `and an agent naming or pinning it is not that yes. ` +
+      `${ownYesWay({ key: candidate, kind: "chat", onPage: "press Allow on its row on Routing & Models → Chat & Rules", agentsMayAsk })} ` +
+      `Nothing was changed.`
+    );
+  }
   if (needsOk) {
     return (
       `Model "${candidate}" waits for the operator's OK for chat: they chose to use it automatically, but its account ` +
       `bills and was never allowed for chat, and an agent naming or pinning it is not their yes. Ask them with ` +
       `providers(action=use_for, provider="${candidate.split("/")[0]}", kinds=["chat"]), which puts the account's terms ` +
-      `on a card, or have them press Allow on its row on Agent Models. Nothing was changed.`
+      `on a card, or have them press Allow on its row on Routing & Models → Chat & Rules. Nothing was changed.`
     );
   }
   if (!agentsMayAsk) {
     return outsideRoutingSwitchOffRefusal(`Model "${candidate}"`, { canBill });
   }
   const why =
-    level === "account"
-      ? "its account's Chat switch is off in its Used for panel on Accounts"
-      : "the operator switched it off for chat on Agent Models";
+    level === "account" && ownYes?.accountOn
+      ? "it can add to the operator's bill and has no yes of its own"
+      : level === "account"
+        ? "its account's Chat switch is off in its Used for panel on Accounts"
+        : "the operator switched it off for chat on Routing & Models → Chat & Rules";
   return (
     `Model "${candidate}" is used only when picked (${why}), so an agent may pin ` +
     `it, or start something on it, only with the operator's yes. Ask with models(action=ask_pin, model="${candidate}", ` +
@@ -98,13 +114,25 @@ export function formatNotRoutablePinRefusal(
  * and spends the grant (`spendAgentNotRoutablePinGrant`) only when the pin is
  * actually written, so a later refusal (the context-fit guard, a failed
  * `cron.add`) does not cost the operator's yes. Fails open on a store that
- * cannot be read, so trouble in the store never refuses every pin.
+ * cannot be read, so trouble in the store never refuses every pin. An account
+ * named with the model (`profileId`) that is used only when a person picks it
+ * is refused whatever yes the model has: that yes names no account.
  */
 export function resolveAgentNotRoutablePinRefusal(params: {
   provider: string;
   model: string;
+  profileId?: string;
 }): AgentNotRoutablePinRefusal | null {
   const candidate = modelKey(params.provider, params.model);
+  const accountRefusal = agentNamedAccountRefusal(params.profileId);
+  if (accountRefusal) {
+    return {
+      kind: "MODEL_NOT_ROUTABLE",
+      candidate,
+      reason: "only_when_picked_account",
+      message: `${accountRefusal} Nothing was changed.`,
+    };
+  }
   try {
     const availVerdict = evaluateAvailability({
       kind: "chat",
@@ -125,7 +153,7 @@ export function resolveAgentNotRoutablePinRefusal(params: {
         message: availVerdict.explanation,
       };
     }
-    const verdict = readChatRowJudge()(params);
+    const verdict = readChatRowJudge()({ provider: params.provider, model: params.model });
     if (verdict.routable) {
       return null;
     }
@@ -134,18 +162,19 @@ export function resolveAgentNotRoutablePinRefusal(params: {
     if (agentsMayAsk && hasModelPinGrant(candidate)) {
       return null;
     }
-    const knownCanBill = availVerdict.accounts.length > 0 ? availVerdict.canBill : undefined;
+    const canBill = knownCanBill("chat", { provider: params.provider, model: params.model });
     return {
       kind: "MODEL_NOT_ROUTABLE",
       candidate,
       reason: availVerdict.reason,
-      canBill: availVerdict.canBill,
+      canBill: canBill ?? availVerdict.canBill,
       message: formatNotRoutablePinRefusal(
         candidate,
         verdict.level,
         agentsMayAsk,
         verdict.level === "account" && verdict.needsOk === true,
-        knownCanBill,
+        canBill,
+        verdict.level === "account" ? modelOwnYesWait(params.provider, "chat", candidate) : undefined,
       ),
     };
   } catch {
@@ -174,7 +203,9 @@ export function isKeptOutOfAutomaticUse(params: { provider: string; model: strin
 export function spendAgentNotRoutablePinGrant(params: { provider: string; model: string }): boolean {
   const candidate = modelKey(params.provider, params.model);
   try {
-    return readChatRowJudge()(params).routable || redeemModelPinGrant(candidate);
+    return (
+      readChatRowJudge()({ provider: params.provider, model: params.model }).routable || redeemModelPinGrant(candidate)
+    );
   } catch {
     return true;
   }
@@ -202,11 +233,14 @@ export function spendAgentNotRoutableRefGrant(rawModel: unknown, cfg?: PlayerOne
   }
 }
 
-/** A model as a tool was handed it, as the router reads a chain entry: its provider and id, or null when it names none. */
+/**
+ * A model as a tool was handed it, as the router reads a chain entry: its provider and id, with the account it names,
+ * or null when it names no model.
+ */
 export function resolveRefFromTool(
   rawModel: unknown,
   cfg?: PlayerOneConfig,
-): { provider: string; model: string } | null {
+): { provider: string; model: string; profileId?: string } | null {
   if (typeof rawModel !== "string" || !rawModel.trim()) {
     return null;
   }
@@ -216,7 +250,17 @@ export function resolveRefFromTool(
       raw: ref,
       ...(cfg ? { cfg, aliasIndex: buildModelAliasIndex({ cfg }) } : {}),
     });
-    return resolved ? { provider: resolved.ref.provider, model: resolved.ref.model } : null;
+    if (!resolved) {
+      return null;
+    }
+    const rawProfile = splitTrailingAuthProfile(ref).profile;
+    const resolvedSplit = splitTrailingAuthProfile(splitTrailingThinkingLevel(resolved.ref.model).ref);
+    const profile = rawProfile ?? resolvedSplit.profile;
+    return {
+      provider: resolved.ref.provider,
+      model: resolvedSplit.model,
+      ...(profile ? { profileId: profile } : {}),
+    };
   } catch {
     return null;
   }

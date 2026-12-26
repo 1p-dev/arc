@@ -68,6 +68,8 @@
  * - `agents/agent-harness/open-chat.ts`: `harnessChatOpenRefusal`.
  * - `agents/agent-harness/session-target-decision.ts`: `isAcpEnabledByPolicy`,
  *   `isAcpAgentAllowedByPolicy`.
+ * - `agents/agent-harness/passed-over-harness.ts`: `ALLOWED_HARNESSES_SETTING`,
+ *   the setting's name only, for the line that says how to allow a harness.
  * - `agents/harnesses/setup-readiness-deps.ts`: the allowed list, for
  *   `harness_setup`'s answer on whether a harness agent works now.
  * - `agents/agent-harness/creation.ts`, `agents/agent-harness/creation-deps.ts`,
@@ -92,11 +94,15 @@
  *   `harnessAgentUseRefusal`, so a message whose own turn would be refused
  *   never joins a running harness turn; `agents/subagent-control.ts` tells a
  *   controller its steer was refused by the agent-use switch.
+ * - `gateway/inbox-reply-bridge.ts`: `harnessTurnOutsideRefusal`, so an Inbox
+ *   reply whose turn the harness would refuse is refused before it is queued.
  * - `auto-reply/reply/commands-acp/lifecycle.ts`: the dispatch switch, for
  *   `/acp steer`.
  * - `auto-reply/reply/commands-acp/gate.ts`: `harnessTargetRefusal`, for
  *   every `/acp` action that names a session, and `isHarnessSession`, for
  *   `/stop` and the abort words on a harness's turn.
+ * - `sharing/files/deps.ts`: `isHarnessSession`, for whether a share's chat runs
+ *   on a harness, where a share starts no turn.
  * - `agents/team-chat/target.ts`: `harnessTargetRefusal`, for every send.
  * - `agents/team-chat/runtime.ts`, `agents/team-chat/runtime-thread.ts`,
  *   `agents/subagent-control.ts`: `harnessDriverStamp`, on a teammate message or
@@ -104,6 +110,7 @@
  *   first, `harnessTakeOverAvailable`, for taking on a send refused for its
  *   outside label alone.
  * - `gateway/harness-heartbeat.ts`: the dispatch switch.
+ * - `infra/sentry-runner.ts`: `isHarnessSession`, for whether waiting outside events may start a heartbeat.
  * - `acp/harness-client/connection.ts`: `decideHarnessPermission`.
  * - `acp/harness-client/computer-session.ts`: the `HarnessComputerFacts` type (its place checks via
  *   `sidekickPlace`).
@@ -137,6 +144,8 @@
  *   `agents/cli-runner.ts`: `assertAgentMayRunOnArc`, shared native-runner gate.
  * - `cron/isolated-agent/run.ts`, `cron/service/timer.ts`:
  *   `readOnlyHarnessArcCheck`, `readOnlyCronJobCheck`, scheduled-run gate.
+ * - `cron/arc-refusal.ts`: `RefusedArcCheck`, a refused scheduled run's
+ *   outcome.
  *
  * Enforced by the service that owns the data, and so not here (AGENTS.md: a
  * permission is enforced in the service that owns the data): the Vault's grant
@@ -158,6 +167,8 @@ export {
 } from "./approvals.js";
 export { harnessSessionHasArcMcp } from "./arc-mcp.js";
 export {
+  arcRefusalOf,
+  ArcRunRefusedError,
   assertAgentMayRunOnArc,
   type ReadOnlyCheckRetryOptions,
   readOnlyCronJobCheck,
@@ -166,6 +177,7 @@ export {
   readOnlyHarnessArcCheck,
   readOnlyHarnessArcCheckAsync,
   type ReadOnlyHarnessInfo,
+  type RefusedArcCheck,
 } from "./arc-execution.js";
 export {
   checkHarnessComputer,
@@ -207,6 +219,7 @@ export {
 export {
   acpPolicyHarnessOf,
   type AcpDispatchPolicyState,
+  ALLOWED_HARNESSES_SETTING,
   harnessRecipientOf,
   isAcpAgentAllowedByPolicy,
   isAcpDispatchEnabledByPolicy,

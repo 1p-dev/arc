@@ -49,10 +49,11 @@ export const SYSTEM_ENTRY_TYPE_VALUES = [
   "rate-limit", // 429 / rate limited
   "usage-limit", // periodic usage / quota exhausted
   // A Player One AI plan is running low: its tightest usage window passed the plan's warning share, told once per
-  // window cycle (`agents/providers/player-one-plan-usage-notice.ts`). Passive: it never starts a turn. Runtime-written.
+  // window cycle (`agents/providers/player-one-plan-usage-notice.ts`). Also a turn waiting out an overloaded provider
+  // (`agents/pi-embedded-runner/run/router-rest-wait.ts`). Passive: it never starts a turn. Runtime-written.
   "usage-notice",
-  // A coding harness's chat carries on in a new session that took the place of one that could not be resumed, with
-  // none of the earlier turns (`acp/harness-client/fresh-session.ts`); its harness is told to say so too.
+  // Only in older chats: the chat carried on in a new harness session, with none of the earlier turns, because its own
+  // could not be resumed. Nothing writes it now: such a session is held instead (`acp/runtime/resume-held.ts`).
   "harness-session-fresh",
   "overloaded", // provider temporarily overloaded (retryable)
   "billing", // out of credit / insufficient balance

@@ -235,3 +235,56 @@ describe("sign-in homes kept on their own", () => {
     expect(sameAccountSignIns(store, "google-antigravity:node-wsl~agy4-home")).toEqual([]);
   });
 });
+
+const EXPECTED_EMAIL = "frank-coder@example.test"; // pii-ok: fake address
+
+describe("a sign-in's identity on Accounts", () => {
+  const signIn = (metadata: Record<string, string>, email = EXPECTED_EMAIL): MachineSignInCredential => ({
+    // pii-ok: fake address
+    type: "machine",
+    provider: "google-antigravity",
+    nodeId: "node-wsl",
+    status: "signed-in",
+    statusAt: 1,
+    email, // pii-ok
+    metadata,
+  });
+  const entryFor = (account: MachineSignInCredential) =>
+    buildMachineSignInUsageEntries(
+      { provider: "google-antigravity", harness: "antigravity", displayName: (name) => name },
+      {
+        agents: () => [{ agentId: "agy-a", harness: "antigravity", machine: "dev-wsl", signInHome: null }],
+        readMachine: () => ({ name: "dev-wsl", kind: "sidekick", nodeId: "node-wsl", setup: [], notes: "" }),
+        store: () => ({ version: 1, profiles: { "google-antigravity:node-wsl": account } }),
+        now: () => 2,
+      },
+    )[0]?.signIn;
+
+  it("carries the check mark, the drift with both emails and its time, and the restore recheck", () => {
+    expect(
+      entryFor(
+        signIn({
+          identityCheck: "1",
+          identityDriftAt: "1700",
+          seenEmail: "someone-else@example.test", // pii-ok
+          identityRecheckDue: "1",
+        }),
+      ),
+    ).toMatchObject({
+      identityCheck: true,
+      identityDrift: {
+        expected: "frank-coder@example.test", // pii-ok
+        seen: "someone-else@example.test", // pii-ok
+        since: 1700,
+      },
+      identityRecheckDue: true,
+    });
+  });
+
+  it("carries none of them on a settled account", () => {
+    const fields = entryFor(signIn({ identityAnchored: "1", seenEmail: "frank-coder@example.test" })); // pii-ok
+    expect(fields?.identityCheck).toBeUndefined();
+    expect(fields?.identityDrift).toBeUndefined();
+    expect(fields?.identityRecheckDue).toBeUndefined();
+  });
+});

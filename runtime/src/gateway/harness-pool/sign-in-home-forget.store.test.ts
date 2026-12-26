@@ -7,8 +7,9 @@
  * - another harness agent whose model names the home refuses the forget, and nothing changes (the independent review's
  *   probe);
  * - a reference that appears after the check (a race) is never rewritten: the forget's delete runs with
- *   `afterwards: "report"`, so the routing list and the agent's model keep their entries, dangling, and a warning names
- *   them. The ordinary removal's clean-up on the same set-up does rewrite them, which is what this guards against.
+ *   `afterwards: "report"`, so the routing list and the agent's models keep their entries, dangling, and a warning names
+ *   them. An ordinary removal on the same set-up keeps the routing list and the agent's chosen model too, but takes the
+ *   account's entry out of the agent's allowed models, which is what this guards against.
  */
 
 import * as fs from "node:fs";
@@ -42,6 +43,7 @@ const HOME = "agy3-home";
 const HOME_ID = machineSignInProfileId(NODE, GOOGLE_ANTIGRAVITY_PROVIDER, HOME);
 const OWN_ID = machineSignInProfileId(NODE, GOOGLE_ANTIGRAVITY_PROVIDER);
 const HOME_ENTRY = `google-antigravity/gemini-3-pro@${HOME_ID}`;
+const OTHER_ENTRY = "google-antigravity/gemini-3-flash";
 const NOW = Date.parse("2026-12-21T21:00:00Z");
 const SWITCH = { allowed: true, by: "operator", at: "2026-12-21T20:00:00.000Z" };
 const ENV_KEYS = ["PLAYER_ONE_HOME", "PLAYER_ONE_STATE_DIR", "PLAYER_ONE_AUTH_SINGLE_STORE", "PLAYER_ONE_AGENT_DIR"];
@@ -64,13 +66,13 @@ function perAccount<T>(value: T): Record<string, T> {
   return { [HOME_ID]: value, [OWN_ID]: value };
 }
 
-/** Another agent, in another home, whose allowed and chosen model name the home's account. */
+/** Another agent, in another home, whose chosen model and one of two allowed models name the home's account. */
 async function otherAgentNamingTheHome(): Promise<void> {
   await setAgentHarness({
     ...defaultAgentHarnessRow("agy-other", "antigravity"),
     machine: MACHINE,
     signInHome: "other-home",
-    models: [HOME_ENTRY],
+    models: [HOME_ENTRY, OTHER_ENTRY],
     model: HOME_ENTRY,
   });
 }
@@ -166,7 +168,7 @@ describe("forgetting a sign-in home on real stores, single-store mode", () => {
       "agents agy-other name it in their models: change their model first",
     );
     expect(readStoreFile().profiles?.[HOME_ID]).toBeDefined();
-    expect(getAgentHarness("agy-other")).toMatchObject({ models: [HOME_ENTRY], model: HOME_ENTRY });
+    expect(getAgentHarness("agy-other")).toMatchObject({ models: [HOME_ENTRY, OTHER_ENTRY], model: HOME_ENTRY });
   });
 
   it("refuses while a routing list no rule uses names the home", async () => {
@@ -182,7 +184,7 @@ describe("forgetting a sign-in home on real stores, single-store mode", () => {
   describe("a reference that appears after the check (a race)", () => {
     async function referencesAppear(): Promise<void> {
       await otherAgentNamingTheHome();
-      writeRoutingTable({ lists: { "agy-profile": { models: ["google-antigravity/gemini-3-flash", HOME_ENTRY] } } });
+      writeRoutingTable({ lists: { "agy-profile": { models: [OTHER_ENTRY, HOME_ENTRY] } } });
     }
     /** The check reads nothing, as if the references were written between it and the delete. */
     const checkSeesNothing = {
@@ -197,7 +199,7 @@ describe("forgetting a sign-in home on real stores, single-store mode", () => {
       const result = await forgetSignInHome({ harness: "antigravity", machine: MACHINE, home: HOME }, checkSeesNothing);
       expect(result).toEqual({ ok: true, profileId: HOME_ID });
       expect(readStoreFile().profiles?.[HOME_ID]).toBeUndefined();
-      expect(getAgentHarness("agy-other")).toMatchObject({ models: [HOME_ENTRY], model: HOME_ENTRY });
+      expect(getAgentHarness("agy-other")).toMatchObject({ models: [HOME_ENTRY, OTHER_ENTRY], model: HOME_ENTRY });
       expect(readRoutingTable().lists?.["agy-profile"]?.models).toContain(HOME_ENTRY);
       const left = warn.mock.calls
         .map((call) => String(call[0]))
@@ -207,11 +209,11 @@ describe("forgetting a sign-in home on real stores, single-store mode", () => {
       expect(left).toContain("agents=agy-other");
     });
 
-    it("is what an ordinary removal would have rewritten on the same set-up", async () => {
+    it("loses the agent's allowed entry in an ordinary removal, which keeps its chosen model and the list", async () => {
       await referencesAppear();
       expect(await deleteAuthProfile({ profileId: HOME_ID })).toMatchObject({ status: "deleted" });
-      expect(getAgentHarness("agy-other")).toMatchObject({ models: [], model: null });
-      expect(readRoutingTable().lists?.["agy-profile"]?.models).not.toContain(HOME_ENTRY);
+      expect(getAgentHarness("agy-other")).toMatchObject({ models: [OTHER_ENTRY], model: HOME_ENTRY });
+      expect(readRoutingTable().lists?.["agy-profile"]?.models).toEqual([OTHER_ENTRY, HOME_ENTRY]);
     });
   });
 

@@ -243,7 +243,7 @@ function resetsSoon(weighed: Weighed, rules: Rules): boolean {
 }
 
 /** True when a candidate has a fresh counted window reading at or past 100% (real limit reached). */
-function isAtLimit(candidate: PlacementCandidate): boolean {
+export function isAtLimit(candidate: PlacementCandidate): boolean {
   return (
     isKnown(candidate) && countedWindows(candidate.profile, candidate.windows ?? []).some((w) => w.usedPercent >= 100)
   );

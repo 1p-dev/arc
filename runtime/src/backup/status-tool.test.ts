@@ -310,6 +310,7 @@ describe("backup_status: never a passphrase, code, token or secret", () => {
       "pullState",
       "source",
       "status",
+      "stoppedRestoreLeft",
       "unrestorable",
     ]);
     expect(Object.keys(output.imports[0].chatKindCounts ?? {}).toSorted()).toEqual(["cron", "helper", "user"]);
@@ -384,6 +385,13 @@ describe("backup_status: never a passphrase, code, token or secret", () => {
     expect(output.audit[0].details).toMatchObject({ partCount: 9 });
     // An audit row about an import opens that import; any other opens the Audit log.
     expect(output.audit.map((row) => row.link)).toEqual(["/admin/backups/log", "/admin/backups/restore?import=imp1"]);
+  });
+
+  it("says what a stopped full restore left here, and null for any other import", () => {
+    const snapshot = poisonedSnapshot();
+    expect(buildBackupStatusOutput(snapshot).imports[0].stoppedRestoreLeft).toBeNull();
+    snapshot.imports[0].status = { ...snapshot.imports[0].status, status: "failed", stoppedRestoreLeft: "unknown" };
+    expect(buildBackupStatusOutput(snapshot).imports[0].stoppedRestoreLeft).toBe("unknown");
   });
 
   it("reports nothing held once Go live has released the hold", () => {

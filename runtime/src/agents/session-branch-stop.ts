@@ -7,6 +7,7 @@ import {
   MAX_SUBTREE_DEPTH,
   type SessionTreeNode,
 } from "../sessions/session-subtree.js";
+import { isSessionTurnComing } from "./pi-embedded-runner/session-turn-coming.js";
 
 /**
  * Stopping a session stops everything below it (arc), of every kind the
@@ -56,6 +57,8 @@ export type BranchStopDeps = {
   stopSession: (node: SessionTreeNode) => Promise<{ killed: boolean; label: string }>;
   /** Every session below, a page at a time, nearest level first. */
   listBelow?: (sessionKey: string) => Iterable<SessionTreeNode[]>;
+  /** Whether a turn of the session is on its way, one the listing does not show yet included. */
+  isTurnComing?: (sessionKey: string) => boolean;
   /** Proves sessions below one ancestor by the stored links. */
   belowCheck?: (ancestorKey: string) => (sessionKey: string) => boolean;
   log?: TaggedLogger;
@@ -109,6 +112,7 @@ export async function stopSessionBranch(params: {
   }
 
   const isBelow = (deps.belowCheck ?? defaultBelowCheck)(sessionKey);
+  const isTurnComing = deps.isTurnComing ?? ((key: string) => isSessionTurnComing({ sessionKey: key }));
   // Keys this call has already decided on (stopped, skipped, unproven), so
   // the second read adds only what is new.
   const decided = new Set<string>();
@@ -145,8 +149,10 @@ export async function stopSessionBranch(params: {
       }
       // Passed over is not stopped: a session the registry's walk reached with
       // its run ended may be on a later turn (adversarial review, finding 3),
-      // or have one waiting in a lane to start.
-      if (stoppedKeys.has(node.key) || (seen.has(node.key) && !isLiveTreeState(node.state))) {
+      // or have one on its way: waiting in a lane, or handed over and still
+      // being prepared, which its listed state does not say.
+      const atWork = isLiveTreeState(node.state) || isTurnComing(node.key);
+      if (stoppedKeys.has(node.key) || (seen.has(node.key) && !atWork)) {
         continue;
       }
       decided.add(node.key);

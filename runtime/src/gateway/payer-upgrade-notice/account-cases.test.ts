@@ -1,13 +1,16 @@
 /** Each routing setting that makes another account pay or ends a chat with an error, and its neighbors that don't. */
 import { describe, expect, it } from "vitest";
+import { listRefOnArc } from "../../agents/routing/entries-on-arc.js";
 import type { AccountPool } from "../../agents/routing/pools-store.js";
 import { compilePredicate, matchesPredicate, type RoutingContext } from "../../agents/routing/providers.js";
-import type { ModelRoutingConfig } from "../../config/types.model-routing.js";
+import type { ModelRoutingConfig, RoutingListRef } from "../../config/types.model-routing.js";
 import * as cases from "./account-cases.js";
+import { leftOutAhead, skippedInChat, skippedInLists } from "./written-entries.js";
 
 const KEY = "claude:key";
 const PLAN = "claude:plan";
 const OPUS = "claude/opus";
+const FOR_CLAUDE = `${OPUS}@${PLAN}[harness=claude]`;
 
 function pool(accountOrder: string[]): AccountPool {
   return { id: "main", name: "Main", isDefault: false, accountOrder, strategy: { kind: "inherit" } };
@@ -24,8 +27,11 @@ function resolveIn(table: ModelRoutingConfig, pools: readonly AccountPool[]) {
     );
     const own = active.strategy.kind === "profile" ? { list: active.strategy.profileId } : undefined;
     const use = rule?.use ?? own ?? table.default ?? { models: [] };
-    const models = "list" in use ? table.lists?.[use.list]?.models : "models" in use ? use.models : undefined;
-    const [first, ...fallbacks] = (models ?? []).map((raw) => raw.replace(/\[[^\]]*\]$/, ""));
+    const written = "list" in use ? table.lists?.[use.list]?.models : "models" in use ? use.models : undefined;
+    const onArc = listRefOnArc({ models: written ?? [] });
+    const [first, ...fallbacks] = ("models" in onArc ? (onArc.models ?? []) : []).map((raw) =>
+      raw.replace(/\[[^\]]*\]$/, ""),
+    );
     if (!first) {
       return undefined;
     }
@@ -72,6 +78,7 @@ describe("a chat with a picked account", () => {
       now: PLAN,
       before: KEY,
       model: OPUS,
+      poolId: "main",
       poolStepsIn: true,
       onRouter: false,
     });
@@ -86,54 +93,46 @@ describe("a chat with a picked account", () => {
   });
 });
 
-describe("a side question on a channel", () => {
+describe("a chat on an account Arc placed", () => {
+  const byDefault = { model: OPUS, account: KEY };
   const chat = (over: Partial<cases.AccountChat> = {}): cases.AccountChat => ({
     name: "Support",
     account: PLAN,
     picked: false,
     poolId: "main",
-    webRoute: { model: OPUS },
-    channelRoute: { model: OPUS, account: KEY },
+    webRoute: byDefault,
+    plainRoute: byDefault,
     ...over,
   });
+  const changes = (over: Partial<cases.AccountChat> = {}, facet: Partial<cases.AccountFacts> = {}) =>
+    cases.placedAccountWins(chat(over), facts({}, facet)).map(({ now, before, uses }) => [now, before, uses]);
 
-  it("follows the account the channel's rule names, not the placed one", () => {
-    expect(cases.sideQuestionFollowsRule(chat(), facts({}))).toMatchObject({ now: KEY, before: PLAN });
+  it("pays for messages from the web app and side questions, where the default's account did", () => {
+    expect(changes()).toEqual([[PLAN, KEY, ["web", "side"]]]);
   });
 
-  it("moves from the default's account where the default names one for the same model", () => {
-    const placed = { account: PLAN, channelRoute: { model: OPUS, account: PLAN } };
-    const byDefault = chat({ ...placed, plainRoute: { model: OPUS, account: KEY } });
-    expect(cases.sideQuestionFollowsRule(byDefault, facts({}))).toMatchObject({ now: PLAN, before: KEY });
-    // An account named beside another model never answered for this one: the placed one did.
-    const otherModel = chat({ plainRoute: { model: "claude/sonnet", account: KEY } });
-    expect(cases.sideQuestionFollowsRule(otherModel, facts({}))).toMatchObject({ now: KEY, before: PLAN });
+  it("never gives way to the account a channel's rule names", () => {
+    const channelRoute = { model: OPUS, account: KEY };
+    expect(changes({ webRoute: { model: OPUS }, plainRoute: { model: OPUS }, channelRoute })).toEqual([]);
   });
 
-  it("changes nothing for a picked account, the same account, or where both routes name the same one", () => {
-    expect(cases.sideQuestionFollowsRule(chat({ picked: true }), facts({}))).toBeUndefined();
-    expect(cases.sideQuestionFollowsRule(chat({ account: KEY }), facts({}))).toBeUndefined();
-    const both = chat({ plainRoute: { model: OPUS, account: KEY } });
-    expect(cases.sideQuestionFollowsRule(both, facts({}))).toBeUndefined();
+  it("pays for one of the two where only that one's route named an account", () => {
+    expect(changes({ plainRoute: { model: OPUS } })).toEqual([[PLAN, KEY, ["web"]]]);
+    // An account named beside another model never answered for this one.
+    expect(changes({ channelRoute: { model: "claude/sonnet" } })).toEqual([[PLAN, KEY, ["web"]]]);
+    expect(changes({ webRoute: { model: OPUS } })).toEqual([[PLAN, KEY, ["side"]]]);
   });
 
-  it("moves to the placed account where the channel's rule names none and the default names one", () => {
-    const routes = { channelRoute: { model: OPUS }, plainRoute: { model: OPUS, account: KEY } };
-    expect(cases.sideQuestionFollowsRule(chat(routes), facts({}))).toMatchObject({
-      now: PLAN,
-      before: KEY,
-      placedNow: true,
-      placedBefore: false,
-    });
+  it("changes nothing for a picked account, the same account or another pool's", () => {
+    expect(changes({ picked: true })).toEqual([]);
+    expect(changes({ account: KEY })).toEqual([]);
+    expect(changes({}, { pools: [pool([PLAN])] })).toEqual([]);
   });
 
-  it("stays on the placed account where the named one is on the same router, unless the provider allows no switching", () => {
+  it("changes nothing behind the same router, unless the provider allows no switching", () => {
     const routerOf = () => "router";
-    expect(cases.sideQuestionFollowsRule(chat(), facts({}, { routerOf }))).toBeUndefined();
-    expect(cases.sideQuestionFollowsRule(chat(), facts({}, { routerOf, mayRotate: () => false }))).toMatchObject({
-      now: KEY,
-      before: PLAN,
-    });
+    expect(changes({}, { routerOf })).toEqual([]);
+    expect(changes({}, { routerOf, mayRotate: () => false })).toEqual([[PLAN, KEY, ["web", "side"]]]);
   });
 });
 
@@ -192,6 +191,20 @@ describe("an account the routing names", () => {
     expect(cases.listOrdersAccounts(facts(named(`${OPUS}@${KEY}`, `${OPUS}@${PLAN}`)))).toEqual([OPUS]);
     expect(cases.listOrdersAccounts(facts(named(`${OPUS}@${KEY}`, `claude/sonnet@${PLAN}`)))).toEqual([]);
   });
+
+  it("is the first one a turn on Arc reads, past an entry written for a coding harness", () => {
+    const models = [FOR_CLAUDE, `${OPUS}@${KEY}`];
+    const listed: ModelRoutingConfig = { default: { list: "shared" }, lists: { shared: { models } } };
+    for (const table of [named(...models), listed]) {
+      expect(cases.namedAccounts(facts(table))).toEqual([KEY]);
+      expect(cases.poolStepsInForNamedAccount(facts(table))).toEqual([KEY]);
+      // The harness's entry gives Arc no second account to ask.
+      expect(cases.listOrdersAccounts(facts(table))).toEqual([]);
+    }
+    // Written for harnesses alone, a list is read whole.
+    expect(cases.poolStepsInForNamedAccount(facts(named(FOR_CLAUDE)))).toEqual([PLAN]);
+    expect(cases.namedAccounts(facts(named(OPUS), { chatUses: [{ models }] }))).toEqual([KEY]);
+  });
 });
 
 describe("a channel rule with one model", () => {
@@ -205,6 +218,24 @@ describe("a channel rule with one model", () => {
     const listed = { ...rule("channel", "telegram", []), lists: { solo: { models: [OPUS] } } };
     listed.rules = [{ id: "r1", when: [{ provider: "channel", value: "telegram" }], use: { list: "solo" } }];
     expect(found(listed)).toEqual([["r1", OPUS]]);
+  });
+
+  it("counts what the list behind it had after its first entry as written, where Arc leaves an entry out", () => {
+    const channel = rule("channel", "telegram", [OPUS]);
+    const further = (table: ModelRoutingConfig, over: Partial<cases.AccountFacts> = {}) =>
+      cases.singleModelChannelRules(facts({ ...channel, ...table }, over)).map((one) => one.further);
+    expect(further(named(OPUS, "claude/sonnet[harness=claude]"))).toEqual([true]);
+    expect(further(named(FOR_CLAUDE, "claude/sonnet"))).toEqual([true]);
+    // Its first entry never followed the rule's model, and a short name may stand for the same model.
+    expect(further(named("claude/sonnet[harness=claude]", OPUS))).toEqual([]);
+    expect(further(named(OPUS, "opus[harness=claude]"))).toEqual([]);
+    expect(further(named(OPUS, "claude/sonnet"))).toEqual([false]);
+    // A pool's own Auto pick answers before the default does.
+    const auto: AccountPool = { ...pool([PLAN, KEY]), strategy: { kind: "auto", models: [OPUS] } };
+    const ofRule = { primary: OPUS, fallbacks: [], source: "rule", matchedRuleId: "r1", poolId: "main" };
+    const ofPool = { primary: OPUS, fallbacks: [], source: "pool_strategy", poolId: "main" };
+    const resolve = (ctx: RoutingContext) => (ctx.messageChannel ? ofRule : ofPool);
+    expect(further(named(OPUS, "claude/sonnet[harness=claude]"), { pools: [auto], resolve })).toEqual([]);
   });
 
   it("isn't one when it lists two models, is off, or covers no channel message", () => {
@@ -252,12 +283,143 @@ describe("a channel rule with one model", () => {
   });
 });
 
-describe("a pool filled in order", () => {
-  const routerOf = (id: string) => (id === PLAN ? "router" : undefined);
+describe("an entry for a coding harness that Arc leaves out", () => {
+  const models = [FOR_CLAUDE, `${OPUS}@${KEY}`];
+  const SONNET = "claude/sonnet";
+  const told = (table: ModelRoutingConfig, over: Partial<cases.AccountFacts> = {}) =>
+    skippedInLists(facts(table, over)).map(({ when, entries }) => [when, ...entries.map((e) => e.account ?? e.model)]);
 
-  it("lets another account answer while one rests, with one of them behind a router", () => {
-    expect(cases.poolsPassingOverRests(facts({}, { fillsInOrder: () => true, routerOf }))).toEqual(["Main"]);
-    expect(cases.poolsPassingOverRests(facts({}, { routerOf }))).toEqual([]);
-    expect(cases.poolsPassingOverRests(facts({}, { fillsInOrder: () => true }))).toEqual([]);
+  it("is told in the default, a rule, a named list and a pool's own routing", () => {
+    const listed = { lists: { own: { models } } };
+    const own: AccountPool = { ...pool([PLAN, KEY]), strategy: { kind: "profile", profileId: "own" } };
+    expect(told(named(...models))).toEqual([["first", PLAN]]);
+    expect(told(rule("agent", "nova", models))).toEqual([["first", PLAN]]);
+    expect(told(rule("channel", "telegram", models))).toEqual([["first", PLAN]]);
+    expect(told({ ...listed, default: { list: "own" } })).toEqual([["first", PLAN]]);
+    expect(told(listed, { pools: [own] })).toEqual([["first", PLAN]]);
+  });
+
+  it("is told of an Auto pick wherever it stands in the list, and not of a pool's own, which is read whole", () => {
+    const last = { auto: true as const, models: [`${OPUS}@${KEY}`, FOR_CLAUDE] };
+    expect(told({ default: last })).toEqual([["first", PLAN]]);
+    expect(told({ rules: [{ id: "r1", when: [{ provider: "agent", value: "nova" }], use: last }] })).toEqual([
+      ["first", PLAN],
+    ]);
+    const ofPool: AccountPool = { ...pool([PLAN, KEY]), strategy: { kind: "auto", models: last.models } };
+    expect(told({}, { pools: [ofPool] })).toEqual([]);
+  });
+
+  it("counts only when a model fails where it stands behind Arc's first, and not for a channel's rule", () => {
+    const behind = [`${OPUS}@${KEY}`, FOR_CLAUDE, SONNET];
+    expect(told(named(...behind))).toEqual([["fails", PLAN]]);
+    expect(told(rule("agent", "nova", behind))).toEqual([["fails", PLAN]]);
+    expect(told(rule("channel", "webchat", behind))).toEqual([["fails", PLAN]]);
+    expect(told(rule("channel", "telegram", behind))).toEqual([]);
+    expect(told(rule("surface", "messaging", behind))).toEqual([]);
+    expect(told(named(FOR_CLAUDE, `${OPUS}@${KEY}`, `${SONNET}[harness=codex]`))).toEqual([
+      ["first", PLAN],
+      ["fails", SONNET],
+    ]);
+  });
+
+  it("is told where no entry for Arc can be paid, ahead of it or behind", () => {
+    const pools = [pool([PLAN])];
+    expect(told(named(...models), { pools })).toEqual([["first", PLAN]]);
+    const behind = [`${OPUS}@${KEY}`, FOR_CLAUDE];
+    expect(told(named(...behind), { pools })).toEqual([["first", PLAN]]);
+    expect(told(rule("channel", "telegram", behind), { pools })).toEqual([["first", PLAN]]);
+    expect(told(named(...models), { providerOf: () => undefined, pickedProviderOf: () => undefined })).toEqual([
+      ["first", PLAN],
+    ]);
+  });
+
+  it("counts a first entry on an account used only when picked as one that can answer only where a person chose it", () => {
+    const onlyPicked = { providerOf: (id: string) => (id === KEY ? undefined : id.split(":")[0]) };
+    const behind = [`${OPUS}@${KEY}`, FOR_CLAUDE];
+    expect(told(rule("agent", "nova", behind), onlyPicked)).toEqual([["first", PLAN]]);
+    expect(told(rule("channel", "telegram", behind), onlyPicked)).toEqual([["first", PLAN]]);
+    const ofChat = (use: RoutingListRef, setBy?: string) =>
+      skippedInChat(
+        "Invoices",
+        { sessionId: "s" },
+        facts({}, { ...onlyPicked, chatRouteOf: () => ({ use, setBy }) }),
+      ).map(({ when, named: on }) => [when, on?.account]);
+    expect(ofChat({ models: behind }, "operator")).toEqual([["fails", KEY]]);
+    expect(ofChat({ models: behind })).toEqual([["first", undefined]]);
+    expect(ofChat({ auto: true, models: behind }, "operator")).toEqual([["first", undefined]]);
+  });
+
+  it("marks an account no chat can be put on, and pays from the Default Pool until a pool is stored", () => {
+    const table = named(...models);
+    expect(skippedInLists(facts(table))[0]?.entries[0]?.unpickable).toBeUndefined();
+    const gone = (id: string) => (id === PLAN ? undefined : id.split(":")[0]);
+    expect(skippedInLists(facts(table, { pickedProviderOf: gone }))[0]?.entries[0]?.unpickable).toBe(true);
+    expect(skippedInLists(facts(table, { pools: [] }))).toMatchObject([{ when: "first", poolIds: ["default"] }]);
+  });
+
+  it("isn't told where Arc still asks the same entry in the same place, or the list is for harnesses alone", () => {
+    expect(told(named(FOR_CLAUDE, `${OPUS}@${PLAN}`))).toEqual([]);
+    expect(told(named(`${OPUS}@${KEY}`, FOR_CLAUDE, `${OPUS}@${PLAN}`))).toEqual([]);
+    expect(told(named(FOR_CLAUDE))).toEqual([]);
+    expect(told(named(FOR_CLAUDE, `${OPUS}@${KEY}`, `${OPUS}@${PLAN}`))).toEqual([["first", PLAN]]);
+    // Arc asks the first one as before, so the second still counts only after it.
+    expect(told(named(FOR_CLAUDE, `${OPUS}@${KEY}[harness=codex]`, `${OPUS}@${PLAN}`))).toEqual([["fails", KEY]]);
+  });
+
+  it("isn't told of a rule that is off, only for work on a harness, or for a pool that isn't there", () => {
+    expect(told(rule("agent", "nova", models, false))).toEqual([]);
+    expect(told(rule("scope", "harness:claude", models))).toEqual([]);
+    expect(told(rule("pool", "gone", models))).toEqual([]);
+    expect(told(rule("pool", "main", models))).toEqual([["first", PLAN]]);
+  });
+
+  it("is told by name for a chat's own routing, in its order also where that is an Auto pick", () => {
+    const ctx = { sessionId: "agent:nova:aa:invoices" };
+    const ofChat = (use: RoutingListRef) => skippedInChat("Invoices", ctx, facts({}, { chatRouteOf: () => ({ use }) }));
+    expect(ofChat({ models })).toMatchObject([{ chat: "Invoices", when: "first", poolIds: ["main"] }]);
+    const last = [`${OPUS}@${KEY}`, FOR_CLAUDE];
+    expect(ofChat({ models: last })).toMatchObject([{ when: "fails" }]);
+    expect(ofChat({ auto: true, models: last })).toMatchObject([{ when: "fails" }]);
+    expect(ofChat({ models: [OPUS] })).toEqual([]);
+  });
+
+  it("leaves unsaid what answered before, unless it stands behind the entry that answers", () => {
+    const unsure = (table: ModelRoutingConfig) => {
+      const at = facts(table);
+      return leftOutAhead({ poolId: "main" }, at.resolve({ poolId: "main" })!, at);
+    };
+    expect(unsure(named(...models))).toBe(true);
+    expect(unsure({ default: { auto: true, models: [`${OPUS}@${KEY}`, FOR_CLAUDE] } })).toBe(true);
+    expect(unsure(named(`${OPUS}@${KEY}`, FOR_CLAUDE))).toBe(false);
+    expect(unsure(named(`${OPUS}@${KEY}`))).toBe(false);
+    expect(cases.namedAccountStartsChannelChats(facts(named(...models)))).toEqual([]);
+    expect(cases.namedAccountStartsChannelChats(facts(named(`${OPUS}@${KEY}`, FOR_CLAUDE)))).toEqual([KEY]);
+  });
+
+  it("names no account that paid before in a chat's line", () => {
+    const chat = { name: "Invoices", account: PLAN, poolId: "main" };
+    const known = { model: OPUS, account: KEY };
+    const unsure = { model: OPUS, unsure: true as const };
+    expect(cases.pickedAccountWins({ ...chat, picked: true, webRoute: unsure }, facts({}))).toBeUndefined();
+    const placed = { ...chat, picked: false };
+    expect(cases.placedAccountWins({ ...placed, webRoute: unsure, plainRoute: unsure }, facts({}))).toEqual([]);
+    const onChannel = { ...placed, webRoute: known, channelRoute: unsure, plainRoute: known };
+    expect(cases.placedAccountWins(onChannel, facts({})).map(({ uses }) => uses)).toEqual([["web"]]);
+  });
+});
+
+describe("the pools that pay after the changes", () => {
+  const none = { picked: [], placed: [], channelStarts: [], poolStepsIn: [], skipped: [] };
+
+  it("are the changed chats' own and every one with an account the routing names", () => {
+    const other: AccountPool = { ...pool([PLAN]), id: "other" };
+    const both = facts({}, { pools: [pool([PLAN, KEY]), other] });
+    expect(cases.poolsPaying({ ...none, poolStepsIn: [KEY] }, both)).toEqual(["main"]);
+    expect(cases.poolsPaying({ ...none, channelStarts: [PLAN] }, both)).toEqual(["main", "other"]);
+    const picked = [{ chat: "Invoices", now: PLAN, before: KEY, model: OPUS, poolId: "other", poolStepsIn: true }];
+    expect(cases.poolsPaying({ ...none, picked }, both)).toEqual(["other"]);
+    const skipped = [{ entries: [], when: "first" as const, poolIds: ["other"] }];
+    expect(cases.poolsPaying({ ...none, skipped }, both)).toEqual(["other"]);
+    expect(cases.poolsPaying(none, both)).toEqual([]);
   });
 });

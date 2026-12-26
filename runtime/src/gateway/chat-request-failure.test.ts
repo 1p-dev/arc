@@ -13,6 +13,7 @@ const sessionState = vi.hoisted(() => ({
       transcriptPath: string;
       storePath: string;
       useSessionFile?: boolean;
+      acp?: { agent: string };
     }
   >(),
   afterSessionGet: undefined as ((params: { sessionKey: string; call: number }) => void) | undefined,
@@ -37,6 +38,7 @@ vi.mock("./session-utils.js", async (importOriginal) => {
               sessionId: fixture.sessionId,
               playerOneSessionVersion: fixture.playerOneSessionVersion,
               ...(fixture.useSessionFile ? { sessionFile: fixture.transcriptPath } : {}),
+              ...(fixture.acp ? { acp: fixture.acp } : {}),
             }
           : undefined,
         canonicalKey: sessionKey,
@@ -249,6 +251,45 @@ describe("persistChatRequestFailure", () => {
     });
   });
 
+  it("marks the row of a refused chat start, and no other failure's", () => {
+    const sessionKey = "agent:main:aa:start-refused";
+    const transcriptPath = createTranscript(sessionKey);
+    const rawError = "Approval is missing. Nothing was started.";
+    persistChatRequestFailure({ sessionKey, message: "hi", idempotencyKey: "refused", rawError, startRefused: true });
+    persistChatRequestFailure({ sessionKey, message: "hi again", idempotencyKey: "failed", rawError });
+
+    const dataOf = (runId: string) =>
+      readEntries(transcriptPath).find((entry) => entry.message?.idempotencyKey === `${runId}:system-error`)?.message
+        ?.playerOneSystem?.data;
+    expect(dataOf("refused")).toEqual({ rawError, runId: "refused", startRefused: true });
+    expect(dataOf("failed")).toEqual({ rawError, runId: "failed" });
+  });
+
+  it("writes the owner's card alone in a coding app's chat, and none where the chat has no coding app", async () => {
+    const sessionKey = "agent:claude:acp:44444444-4444-4444-8444-444444444444";
+    const transcriptPath = createTranscript(sessionKey);
+    const params = {
+      sessionKey,
+      message: "",
+      idempotencyKey: "contact-run-1",
+      rawError: "This chat takes messages from its owner only.",
+      cardOnly: true,
+    };
+    const before = readEntries(transcriptPath).length;
+
+    expect(await persistChatRequestFailureInSessionLane(params)).toMatchObject({ ok: false });
+    expect(readEntries(transcriptPath)).toHaveLength(before);
+
+    sessionState.entries.get(sessionKey)!.acp = { agent: "claude" };
+    expect(await persistChatRequestFailureInSessionLane(params)).toMatchObject({ ok: true, recorded: true });
+    const added = readEntries(transcriptPath).slice(before);
+    expect(added).toHaveLength(1);
+    expect(added[0]?.message?.playerOneSystem).toMatchObject({
+      type: "api-error",
+      data: { rawError: params.rawError, runId: params.idempotencyKey, cardOnly: true },
+    });
+  });
+
   // Roll 55 on mai: the boot's resume of a harness failed, and the chat drew
   // the restart notice's text as the operator's own message, then a model
   // error with Switch model buttons. A system turn's text is the runtime's,
@@ -392,6 +433,25 @@ describe("persistChatRequestFailure", () => {
     expect(fs.existsSync(transcriptPath)).toBe(false);
   });
 
+  it("writes a contact's failure as a card for the owner alone, in a chat with no transcript yet", async () => {
+    const sessionKey = "agent:main:telegram:direct:7";
+    const transcriptPath = createTranscript(sessionKey);
+    fs.rmSync(transcriptPath);
+
+    const result = await persistChatRequestFailureInSessionLane({
+      sessionKey,
+      message: "",
+      idempotencyKey: "contact-run-1",
+      rawError: "every model failed",
+      cardOnly: true,
+    });
+
+    expect(result).toMatchObject({ ok: true, recorded: true });
+    const rows = readEntries(transcriptPath).filter((entry) => entry.type === "message");
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.message?.playerOneSystem?.data).toMatchObject({ cardOnly: true, runId: "contact-run-1" });
+  });
+
   it("does not write generic failure rows into Engram sessions", async () => {
     const sessionKey = "agent:engram:sleep:test-memory";
     const transcriptPath = createTranscript(sessionKey);
@@ -444,6 +504,67 @@ describe("persistChatRequestFailure", () => {
     );
   });
 
+  /** Rows a long turn wrote after its prompt: more than the tail that is read first. */
+  function appendLongTurn(transcriptPath: string, first: Record<string, unknown>) {
+    const rows = [
+      { type: "message", id: "long-turn-user", parentId: "seed-message", message: first },
+      ...Array.from({ length: 12 }, (_, index) => ({
+        type: "message",
+        id: `long-turn-${index}`,
+        parentId: index === 0 ? "long-turn-user" : `long-turn-${index - 1}`,
+        message: { role: "assistant", content: "r".repeat(128 * 1024), timestamp: 2 },
+      })),
+    ];
+    fs.appendFileSync(transcriptPath, `${rows.map((row) => JSON.stringify(row)).join("\n")}\n`);
+  }
+
+  it("does not write the user turn again when a long turn wrote past the tail after it and then failed", async () => {
+    const sessionKey = "agent:main:aa:long-turn";
+    const transcriptPath = createTranscript(sessionKey);
+    const idempotencyKey = "long-turn-1";
+    appendLongTurn(transcriptPath, { role: "user", content: "Go on", clientMessageId: idempotencyKey, timestamp: 2 });
+
+    const result = await persistChatRequestFailureInSessionLane({
+      sessionKey,
+      message: "Go on",
+      idempotencyKey,
+      clientMessageId: idempotencyKey,
+      rawError: "the run failed late",
+    });
+
+    const entries = readEntries(transcriptPath);
+    expect(result).toMatchObject({ ok: true, recorded: true });
+    expect(entries.filter((entry) => entry.message?.clientMessageId === idempotencyKey)).toHaveLength(1);
+    expect(entries.at(-1)?.message?.idempotencyKey).toBe(`${idempotencyKey}:system-error`);
+  });
+
+  it("writes both rows on a long transcript without opening it whole", async () => {
+    const { SessionManager } = await import("@earendil-works/pi-coding-agent/core/session-manager");
+    const sessionKey = "agent:main:aa:long-transcript";
+    const transcriptPath = createTranscript(sessionKey);
+    appendLongTurn(transcriptPath, { role: "user", content: "An earlier turn", timestamp: 2 });
+    const open = vi.spyOn(SessionManager, "open");
+    try {
+      const result = await persistChatRequestFailureInSessionLane({
+        sessionKey,
+        message: "A new turn",
+        idempotencyKey: "long-transcript-1",
+        clientMessageId: "long-transcript-1",
+        rawError: "refused before it began",
+      });
+
+      expect(result).toMatchObject({ ok: true, recorded: true });
+      expect(open).not.toHaveBeenCalled();
+      expect(
+        readEntries(transcriptPath)
+          .slice(-2)
+          .map((entry) => entry.message?.idempotencyKey),
+      ).toEqual(["long-transcript-1", "long-transcript-1:system-error"]);
+    } finally {
+      open.mockRestore();
+    }
+  });
+
   // A turn the drain refused at admission stays with the session-input queue
   // when the queue holds it (drain-hold.ts). The failure decides, never the
   // drain flag: a turn that failed for another reason while the gateway drained
@@ -451,11 +572,11 @@ describe("persistChatRequestFailure", () => {
   async function recordFailureDuringDrain(params: {
     idempotencyKey: string;
     queued: boolean;
-    failure: "lane-refusal" | "walk-ended-on-refusal" | "other";
+    failure: "lane-refusal" | "walk-refused-unstarted" | "walk-refused-after-a-model" | "other";
     /** The record waits behind a turn on the lane until an in-process restart has cleared the drain. */
     recordedAfterRestart?: boolean;
   }) {
-    const { FailoverError } = await import("../agents/failover-error.js");
+    const { createModelFallbackFailureError } = await import("../agents/model-fallback-failure.js");
     const { resolveSessionLane } = await import("../agents/pi-embedded-runner/lanes.js");
     const { createSessionInputQueueStore } = await import("../agents/session-input/store.js");
     const { getPlayerOneDb } = await import("../player-one-db/database.js");
@@ -473,9 +594,21 @@ describe("persistChatRequestFailure", () => {
     const failure =
       params.failure === "lane-refusal"
         ? new GatewayDrainingError()
-        : params.failure === "walk-ended-on-refusal"
-          ? new FailoverError("All models failed (1)", { reason: "gateway_restarting" })
-          : new Error("ACP turn failed before completion.");
+        : params.failure === "other"
+          ? new Error("ACP turn failed before completion.")
+          : createModelFallbackFailureError({
+              message: "All models failed (2)",
+              attempts: [
+                { provider: "anthropic", model: "claude-opus-5", error: "resting", reason: "rate_limit" },
+                {
+                  provider: "openai",
+                  model: "gpt-test",
+                  error: "Gateway is draining for restart",
+                  reason: "gateway_restarting",
+                  nothingRan: params.failure === "walk-refused-unstarted",
+                },
+              ],
+            });
     let finishTurn: () => void = () => {};
     const turnOnTheLane = params.recordedAfterRestart
       ? enqueueCommandInLane(
@@ -520,10 +653,16 @@ describe("persistChatRequestFailure", () => {
   it.each([
     { turn: "the lane refused, which the queue holds", failure: "lane-refusal", queued: true, userRows: 0 },
     {
-      turn: "whose model walk ended on the refusal, which the queue holds",
-      failure: "walk-ended-on-refusal",
+      turn: "whose walk skipped a model and was refused the next, which the queue holds",
+      failure: "walk-refused-unstarted",
       queued: true,
       userRows: 0,
+    },
+    {
+      turn: "whose walk was refused after a model had started, which the queue holds",
+      failure: "walk-refused-after-a-model",
+      queued: true,
+      userRows: 1,
     },
     { turn: "the lane refused, which nothing holds", failure: "lane-refusal", queued: false, userRows: 1 },
     {

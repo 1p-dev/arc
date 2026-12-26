@@ -1,13 +1,25 @@
+import { randomUUID } from "node:crypto";
 import { Type } from "@sinclair/typebox";
 import { isA2aHostedSessionKeyShape } from "../../a2a/conversation/hosted-turn.js";
 import { loadConfig } from "../../config/config.js";
+import type { HarnessChosenBy } from "../../config/sessions/types.js";
 import { getSessionProjectId } from "../../projects/store.js";
+import { turnUseContext } from "../../sessions/turn-use-context.js";
 import { HEADLINE_MAX_CHARS } from "../../shared/headline.js";
-import { parseRequestedRunOn, resolveSessionStartTarget } from "../agent-harness/session-target-decision.js";
+import { askAutoAtStart, type StartAutoAnswer, withoutAutoPick } from "../agent-harness/auto-before-start.js";
+import {
+  asksForAutoRunOn,
+  parseRequestedRunOn,
+  resolveSessionStartTarget,
+} from "../agent-harness/session-target-decision.js";
 import { type HarnessAgentReading, readHarnessAgentForRefusal } from "../harness-permissions/index.js";
+import { arcStartPoolScope } from "../team-chat/arc-start-pool-scope.js";
 import { namesARemoteTeammate } from "../team-chat/remote-teammate.js";
 import { createAgentChatRuntime } from "../team-chat/runtime.js";
+import { resolveSenderTurnOrigin } from "../team-chat/sender-turn-origin.js";
 import { startHarnessTeammate } from "../team-chat/start-harness.js";
+import { startMayAskAuto } from "../team-chat/start-may-ask-auto.js";
+import { teammateStartPoolScope } from "../team-chat/start-pool-scope.js";
 import type { AgentChatRuntimeOptions } from "../team-chat/target.js";
 import { runTeammateMove, runTeammateReparent } from "../team-chat/teammate-move.js";
 import { runTeammatePlace } from "../team-chat/teammate-place.js";
@@ -16,6 +28,7 @@ import { jsonResult, textResult } from "./common.js";
 import type { AnyAgentTool } from "./common.js";
 import { compactionSettingsParameter, normalizeCompactionArgument } from "./compaction-settings-param.js";
 import { readOldParameterNames } from "./old-parameter-names.js";
+import { isOutsideTurnForGate } from "./policy/outside-turn-gate.js";
 import { startOutsideRouting } from "./teammate-outside-routing.js";
 
 /** The start's division option was `arcTeam` until an arc's parts became divisions (2026-11-13). */
@@ -313,6 +326,9 @@ export function createTeammateTool(options?: AgentChatRuntimeOptions): AnyAgentT
       const input = args as Record<string, unknown>;
       const action = input.action;
       let nativeSessionTarget: true | undefined;
+      let harnessChosenBy: HarnessChosenBy | undefined;
+      let passedOverHarnessNote: string | undefined;
+      let startAuto: StartAutoAnswer | undefined;
       if (action !== "start" && input.pairWith !== undefined) {
         return jsonResult({
           status: "error",
@@ -400,13 +416,44 @@ export function createTeammateTool(options?: AgentChatRuntimeOptions): AnyAgentT
                 })()
               : undefined);
           if (harnessAgentId) {
+            const requestedModel =
+              typeof input.model === "string" && input.model.trim() ? input.model.trim() : undefined;
+            const senderOrigin = resolveSenderTurnOrigin({
+              agentSessionKey: options?.agentSessionKey,
+              runId: options?.runId,
+              operatorDeviceTurn: options?.operatorDeviceTurn,
+            });
+            const hasTurnContext = Boolean(
+              (options?.operatorDeviceTurn?.runId ?? options?.runId)?.trim() || options?.operatorDeviceTurn?.origin,
+            );
+            const redactSignInLocations =
+              options?.sandboxed === true ||
+              options?.senderIsOwner === false ||
+              ((hasTurnContext || senderOrigin.origin !== undefined) &&
+                isOutsideTurnForGate({ turnOrigin: senderOrigin }));
             const harnessDecision = await resolveSessionStartTarget({
               agentId: harnessAgentId,
+              arcPoolScope: await arcStartPoolScope({
+                agentId: harnessAgentId,
+                starterKey,
+                cfg,
+                args: input,
+                options,
+              }),
               cfg,
               ...(typeof input.folder === "string" && input.folder.trim() ? { folder: input.folder.trim() } : {}),
               ...(requestedHarness ? { requestedHarness } : {}),
-              poolScope: { agentId: harnessAgentId, ...(projectId ? { projectId } : {}) },
+              askedAuto: asksForAutoRunOn(input.runOn),
+              ...(requestedModel ? { requestedModel } : {}),
+              poolScope: teammateStartPoolScope({
+                agentId: harnessAgentId,
+                starterKey,
+                ...(projectId ? { project: projectId } : {}),
+                harnessNamed: requestedHarness !== undefined,
+                poolId: input.poolId,
+              }),
               forAgent: true,
+              ...(redactSignInLocations ? { redactSignInLocations: true } : {}),
             });
             if (harnessDecision.kind === "native") {
               if (input.folder !== undefined || input.keys !== undefined) {
@@ -417,6 +464,8 @@ export function createTeammateTool(options?: AgentChatRuntimeOptions): AnyAgentT
                 });
               }
               nativeSessionTarget = true;
+              harnessChosenBy = harnessDecision.harnessChosenBy;
+              passedOverHarnessNote = harnessDecision.passedOverHarnessNote;
             } else if (harnessDecision.kind === "refused" && requestedHarness !== undefined) {
               return jsonResult({
                 status:
@@ -424,6 +473,7 @@ export function createTeammateTool(options?: AgentChatRuntimeOptions): AnyAgentT
                     ? "forbidden"
                     : "error",
                 error: harnessDecision.error,
+                ...(harnessDecision.diagnostics?.length ? { diagnostics: harnessDecision.diagnostics } : {}),
               });
             } else {
               // A harness agent running on a coding harness (team-chat/start-harness.ts).
@@ -452,16 +502,80 @@ export function createTeammateTool(options?: AgentChatRuntimeOptions): AnyAgentT
                   }
                 })()
               : undefined);
+          const requestedModel = typeof input.model === "string" && input.model.trim() ? input.model.trim() : undefined;
+          const senderOrigin = resolveSenderTurnOrigin({
+            agentSessionKey: options?.agentSessionKey,
+            runId: options?.runId,
+            operatorDeviceTurn: options?.operatorDeviceTurn,
+          });
+          const hasTurnContext = Boolean(
+            (options?.operatorDeviceTurn?.runId ?? options?.runId)?.trim() || options?.operatorDeviceTurn?.origin,
+          );
+          const redactSignInLocations =
+            options?.sandboxed === true ||
+            options?.senderIsOwner === false ||
+            ((hasTurnContext || senderOrigin.origin !== undefined) &&
+              isOutsideTurnForGate({ turnOrigin: senderOrigin }));
+          const ordinaryAgentId = input.agentId.trim();
+          const poolScope = teammateStartPoolScope({
+            agentId: ordinaryAgentId,
+            starterKey,
+            ...(projectId ? { project: projectId } : {}),
+            harnessNamed: requestedHarness !== undefined,
+            poolId: input.poolId,
+          });
+          const arcPoolScope = await arcStartPoolScope({
+            agentId: ordinaryAgentId,
+            starterKey,
+            cfg,
+            args: input,
+            options,
+          });
+          // A place or a model named for the chat leaves Auto nothing to decide. It chooses on the pool the chat is
+          // stored on, as its first turn would, and only for a start its caller may make.
+          startAuto =
+            requestedHarness ||
+            requestedModel ||
+            !(await startMayAskAuto({ agentId: ordinaryAgentId, cfg, args: input, ...(options ? { options } : {}) }))
+              ? undefined
+              : await askAutoAtStart({
+                  cfg,
+                  agentId: ordinaryAgentId,
+                  // The new chat has no key yet: one of its kind, for the routing rules that read it.
+                  sessionKey: `agent:${ordinaryAgentId}:subagent:a2a-${randomUUID()}`,
+                  prompt: typeof input.message === "string" ? input.message : "",
+                  ...(input.auto === true ? { startedOnAuto: true, startedByAgent: true } : {}),
+                  ...(typeof input.effort === "string" ? { effort: input.effort } : {}),
+                  poolScope: arcPoolScope,
+                  turn: turnUseContext(senderOrigin),
+                });
           const ordinaryDecision = await resolveSessionStartTarget({
-            agentId: input.agentId.trim(),
+            agentId: ordinaryAgentId,
             cfg,
             ...(typeof input.folder === "string" && input.folder.trim() ? { folder: input.folder.trim() } : {}),
             ...(requestedHarness ? { requestedHarness } : {}),
-            poolScope: { agentId: input.agentId.trim(), ...(projectId ? { projectId } : {}) },
+            ...(requestedModel || startAuto?.model ? { requestedModel: requestedModel ?? startAuto?.model } : {}),
+            ...(startAuto?.model ? { modelByAuto: true } : {}),
+            arcPoolScope,
+            poolScope,
+            spawnPoolScope: teammateStartPoolScope({
+              agentId: ordinaryAgentId,
+              starterKey,
+              ...(projectId ? { project: projectId } : {}),
+              harnessNamed: true,
+              poolId: input.poolId,
+            }),
             forAgent: true,
+            ...(redactSignInLocations ? { redactSignInLocations: true } : {}),
           });
+          if (ordinaryDecision.kind === "none") {
+            ({ passedOverHarnessNote } = ordinaryDecision);
+            if (ordinaryDecision.autoPickPassedOver) {
+              startAuto = withoutAutoPick(startAuto);
+            }
+          }
           if (ordinaryDecision.kind === "target") {
-            return jsonResult(await startHarnessTeammate(input, options ?? {}));
+            return jsonResult(await startHarnessTeammate(input, options ?? {}, undefined, startAuto));
           }
           if (ordinaryDecision.kind === "refused") {
             return jsonResult({
@@ -470,6 +584,7 @@ export function createTeammateTool(options?: AgentChatRuntimeOptions): AnyAgentT
                   ? "forbidden"
                   : "error",
               error: ordinaryDecision.error,
+              ...(ordinaryDecision.diagnostics?.length ? { diagnostics: ordinaryDecision.diagnostics } : {}),
             });
           }
         }
@@ -544,7 +659,11 @@ export function createTeammateTool(options?: AgentChatRuntimeOptions): AnyAgentT
         executeAction(
           { ...input, __deliveryIdempotencyKey: `teammate:${toolCallId}` },
           onUpdate,
-          nativeSessionTarget ? { nativeSessionTarget: true } : undefined,
+          nativeSessionTarget
+            ? { nativeSessionTarget: true, ...(harnessChosenBy ? { harnessChosenBy } : {}) }
+            : startAuto
+              ? { startAuto }
+              : undefined,
         ),
       );
       const details =
@@ -634,7 +753,11 @@ export function createTeammateTool(options?: AgentChatRuntimeOptions): AnyAgentT
         ...(details.pins !== undefined ? { pins: details.pins } : {}),
         // action=start on a model outside routing the manager's brief names: it may bill per use; and a headline
         // cut to fit (`team-chat/runtime.ts`).
-        ...warningOf(warning && details.status === "accepted" ? warning : undefined, details.warning),
+        ...warningOf(
+          details.status === "accepted" ? passedOverHarnessNote : undefined,
+          warning && details.status === "accepted" ? warning : undefined,
+          details.warning,
+        ),
       };
       const teamChatMessages = Array.isArray(details.teamChatMessages) ? details.teamChatMessages : [];
       return textResult(JSON.stringify(payload, null, 2), {

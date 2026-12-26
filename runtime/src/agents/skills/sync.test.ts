@@ -267,10 +267,16 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  if (previousHome === undefined) delete process.env.PLAYER_ONE_HOME;
-  else process.env.PLAYER_ONE_HOME = previousHome;
-  if (previousState === undefined) delete process.env.PLAYER_ONE_STATE_DIR;
-  else process.env.PLAYER_ONE_STATE_DIR = previousState;
+  if (previousHome === undefined) {
+    delete process.env.PLAYER_ONE_HOME;
+  } else {
+    process.env.PLAYER_ONE_HOME = previousHome;
+  }
+  if (previousState === undefined) {
+    delete process.env.PLAYER_ONE_STATE_DIR;
+  } else {
+    process.env.PLAYER_ONE_STATE_DIR = previousState;
+  }
   rmSync(home, { recursive: true, force: true });
 });
 
@@ -411,7 +417,7 @@ describe("the orphan and custom merges (C6)", () => {
 
     const entries = getSearchIndex().filter((s) => s.name === "same-name");
     expect(entries).toHaveLength(1);
-    expect(entries[0]!.description).toBe("the custom copy wins");
+    expect(entries[0].description).toBe("the custom copy wins");
   });
 
   it("indexes a custom skill that has no bundled counterpart", async () => {
@@ -464,8 +470,8 @@ describe("the orphan and custom merges (C6)", () => {
 
       const entries = getSearchIndex().filter((s) => s.name === "hosting-help");
       expect(entries).toHaveLength(1);
-      expect(entries[0]!.description).toBe("the host's copy");
-      expect(entries[0]!.path).toBe(join(pkgRoot, "skills", "hosting-help", "SKILL.md"));
+      expect(entries[0].description).toBe("the host's copy");
+      expect(entries[0].path).toBe(join(pkgRoot, "skills", "hosting-help", "SKILL.md"));
       // A package's skill-data children load by name but are never searchable.
       expect(getSearchIndex().map((s) => s.name)).not.toContain("hosting-child");
     } finally {
@@ -524,7 +530,7 @@ describe("the orphan and custom merges (C6)", () => {
     const first = readdirSync(universal).find((entry) => entry === "claim-one" || entry === "claim-two");
     const claimed = index.filter((s) => s.name === "claimed-name");
     expect(claimed).toHaveLength(1);
-    expect(claimed[0]!.description).toBe(`claimed by ${first}`);
+    expect(claimed[0].description).toBe(`claimed by ${first}`);
   });
 });
 

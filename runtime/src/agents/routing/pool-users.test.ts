@@ -10,7 +10,7 @@ import { closeOrchestrationDb, setOrchestrationDbPathForTests } from "../../play
 import { createProject, setSessionProjectId } from "../../projects/store.js";
 import { buildPoolInUseRefusal, formatPoolInUseMessage, listAccountPoolUsers } from "./pool-users.js";
 import { DEFAULT_ACCOUNT_POOL_ID, DEFAULT_ACCOUNT_POOL_NAME, writeAccountPool, writeAgentPool } from "./pools-store.js";
-import { closeRoutingStore, writeHarnessPoolValue } from "./store.js";
+import { closeRoutingStore, openRoutingStoreHandle, writeHarnessPoolValue } from "./store.js";
 
 vi.mock("../auth-profiles/pool-members.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../auth-profiles/pool-members.js")>()),
@@ -101,6 +101,19 @@ describe("listAccountPoolUsers and refusal formatting", () => {
       { kind: "session", id: explicitKey, name: "Pinned Chat" },
       { kind: "apiKey", id: liveKey.record.id, name: "Live Key" },
     ]);
+  });
+
+  it("names the harness, and nothing stored, when a harness's settings are not valid JSON", () => {
+    openRoutingStoreHandle()
+      ?.db.prepare("INSERT INTO routing_settings (key, value_json) VALUES (?, ?)")
+      .run("harnessPool:claude", "example-account");
+    let message = "";
+    try {
+      listAccountPoolUsers("team-a");
+    } catch (error) {
+      message = String(error);
+    }
+    expect(message).toBe("HarnessPoolSettingUnreadableError: stored account pool setting of Claude Code is unreadable");
   });
 
   it("reads an agent's name from its contact card and falls back to the agent id when the card store cannot be read", () => {

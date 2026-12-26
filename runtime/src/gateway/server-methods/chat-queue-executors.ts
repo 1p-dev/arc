@@ -2,7 +2,13 @@ import { getAcpSessionManager } from "../../acp/control-plane/manager.js";
 import { resolveSessionAgentId } from "../../agents/agent-scope.js";
 import type { ModelCatalogEntry } from "../../agents/model-catalog.js";
 import { isEmbeddedPiRunActive } from "../../agents/pi-embedded-runner/runs.js";
-import { hasTrustedSteerProvenance, type QueuedSessionInput } from "../../agents/session-input/types.js";
+import {
+  hasTrustedModelOverrideAuthorization,
+  hasTrustedPoolOverrideAuthorization,
+  hasTrustedSteerProvenance,
+  type QueuedSessionInput,
+  SessionInputRefusedError,
+} from "../../agents/session-input/types.js";
 import { isOwnerAppProvenance } from "../../apps/permissions/index.js";
 import { resolveTextCommand } from "../../auto-reply/commands-registry.js";
 import { dispatchInboundMessage } from "../../auto-reply/dispatch.js";
@@ -12,9 +18,13 @@ import type { ReplyPayload } from "../../auto-reply/types.js";
 import { loadConfig } from "../../config/config.js";
 import { updateSessionStoreKeys } from "../../config/sessions.js";
 import { ACCOUNT_PIN_SOURCE_NOT_STATED } from "../../config/sessions/account-pin-source.js";
+import { shownChatFastMode } from "../../config/sessions/chat-fast-mode.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { createChannelReplyPipeline } from "../../plugin-sdk/channel-reply-pipeline.js";
 import { INTERNAL_MESSAGE_CHANNEL } from "../../utils/message-channel.js";
+import { peekAcceptPending } from "../accept-pending.js";
+import { isChatStarting } from "../first-message-order.js";
+import { writePickEndNotice } from "../pick-end-notice.js";
 import { validateSessionsPatchParams, type SessionsPatchParams } from "../protocol/index.js";
 import { releaseSessionCooldownWaitIfModelRoutable } from "../session-cooldown-release.js";
 import {
@@ -24,7 +34,10 @@ import {
   resolveSessionThinkingState,
 } from "../session-utils.js";
 import { applySessionsPatchToStore } from "../sessions-patch.js";
+import { chatReplyIsHarnessRefusal } from "./chat-send-reply-text.js";
 import { appendAssistantTranscriptMessage, appendUserTranscriptMessage } from "./chat-transcript-append.js";
+import { announceStartPicks, modelRefusalText, storeStartPicks } from "./start-picks-store.js";
+import { picksChangeRow, readStartPicks } from "./start-picks.js";
 import type { GatewayRequestContext } from "./types.js";
 
 const log = createSubsystemLogger("gateway/chat-queue-executors");
@@ -41,10 +54,14 @@ export function isSessionBusyForComposerSettings(
   const loaded = loadSessionEntry(sessionKey);
   const canonicalKey = loaded.canonicalKey;
   const sessionId = loaded.entry?.sessionId;
-  if (sessionId && isEmbeddedPiRunActive(sessionId)) {
+  if (sessionId && isEmbeddedPiRunActive(sessionId, { orWaiting: true })) {
     return true;
   }
   if (loaded.entry?.acp && getAcpSessionManager().hasRunningTurn(canonicalKey)) {
+    return true;
+  }
+  // A message on its way in, or accepted with its run not registered yet, runs on the settings it was sent with.
+  if (isChatStarting(canonicalKey) || peekAcceptPending(canonicalKey)) {
     return true;
   }
   const ctx = getGatewayContext();
@@ -109,20 +126,37 @@ export function createComposerSessionSettingsApplier(params: {
             key: canonicalKey,
             store,
           });
-          return await applySessionsPatchToStore({
+          const before = store[primaryKey];
+          const result = await applySessionsPatchToStore({
             cfg,
             store,
             storePath: target.storePath,
             storeKey: primaryKey,
             patch: patchParams,
+            // Not `updatedAt`, which every wait rewrites. A later change merged into the row keeps the first one's time,
+            // which only leaves fast mode out more often.
+            pickedAt: item.createdAt,
             loadGatewayModelCatalog: params.loadGatewayModelCatalog,
           });
+          if (result.ok && result.modelRefused) {
+            // All of the row or none of it: a pool stored without its model would pay for the messages behind it.
+            if (before) {
+              store[primaryKey] = before;
+            } else {
+              delete store[primaryKey];
+            }
+          }
+          return result;
         },
       });
       if (!applied.ok) {
         return { failed: applied.error.message || "Could not apply queued model settings." };
       }
-      if (!applied.modelRefused && patchParams.model !== undefined) {
+      if (applied.modelRefused) {
+        return { failed: modelRefusalText(applied.modelRefused) };
+      }
+      writePickEndNotice(canonicalKey, applied.pickEnd);
+      if (patchParams.model !== undefined) {
         const nextProvider = applied.entry.providerOverride ?? applied.entry.modelProvider;
         const nextModel = applied.entry.modelOverride ?? applied.entry.model;
         if (nextProvider && nextModel) {
@@ -146,6 +180,7 @@ export function createComposerSessionSettingsApplier(params: {
             catalog: await params.loadGatewayModelCatalog(),
             sessionKey: canonicalKey,
           });
+          const shownFast = shownChatFastMode(applied.entry);
           ctx.broadcastToConnIds(
             "sessions.changed",
             {
@@ -154,7 +189,7 @@ export function createComposerSessionSettingsApplier(params: {
               ts: Date.now(),
               effectiveThinkingLevel: thinking.level,
               thinkingLevelIsOverride: thinking.isOverride,
-              ...(applied.entry.fastMode !== undefined ? { fastMode: applied.entry.fastMode } : {}),
+              ...(shownFast !== undefined ? { fastMode: shownFast } : {}),
             },
             connIds,
             { dropIfSlow: true },
@@ -170,23 +205,66 @@ export function createComposerSessionSettingsApplier(params: {
   };
 }
 
+/** Puts a queued command's picks on its chat's row, or throws the reason they can't be used, with nothing stored. */
+async function storeQueuedCommandPicks(
+  item: QueuedSessionInput,
+  loadGatewayModelCatalog: () => Promise<ModelCatalogEntry[]>,
+): Promise<void> {
+  const { payload } = item;
+  if (payload.input.kind !== "user" || !payload.input.sessionOverrides) {
+    return;
+  }
+  const read = readStartPicks(payload.input.sessionOverrides, {
+    // Settled as the message was queued (`chat-queue-start.ts`).
+    runOn: false,
+    model: hasTrustedModelOverrideAuthorization(payload),
+    pool: hasTrustedPoolOverrideAuthorization(payload),
+  });
+  if (!read.ok) {
+    throw new SessionInputRefusedError(
+      `The picks sent with this command can't be used: ${read.error.message} Remove the command, make the picks again and send it.`,
+    );
+  }
+  if (!picksChangeRow(read.picks)) {
+    return;
+  }
+  const { cfg, canonicalKey } = loadSessionEntry(item.sessionKey);
+  const stored = await storeStartPicks({
+    cfg,
+    sessionKey: canonicalKey,
+    picks: read.picks,
+    modelMustApply: true,
+    loadGatewayModelCatalog,
+  });
+  if (!stored.ok) {
+    throw new SessionInputRefusedError(stored.error.message);
+  }
+  await announceStartPicks({
+    sessionKey: canonicalKey,
+    storePath: stored.storePath,
+    agentId: resolveSessionAgentId({ sessionKey: canonicalKey, config: cfg }),
+    messageId: item.idempotencyKey,
+    applied: stored.applied,
+  });
+}
+
 /**
  * Turn-boundary executor for queued non-stop composer `/commands` (T-1214).
  * Persists the inbound user turn with `clientMessageId: item.idempotencyKey`
  * before dispatching through `dispatchInboundMessage` (`CommandAuthorized: true`)
  * so sequenced `session.message` emits ahead of any mid-command entries and
- * ahead of the retiring `"chat.queue"` push.
+ * ahead of the retiring `"chat.queue"` push. The picks sent with the command are on the chat's row before it runs; one
+ * that can't be used, or that an edit left without its gateway stamp, holds the row with the reason.
  */
-export function createComposerCommandRunner(): (
-  item: QueuedSessionInput,
-  signal: AbortSignal,
-  onDispatchStart: () => void,
-) => Promise<void> {
+export function createComposerCommandRunner(params: {
+  loadGatewayModelCatalog: () => Promise<ModelCatalogEntry[]>;
+}): (item: QueuedSessionInput, signal: AbortSignal, onDispatchStart: () => void) => Promise<void> {
   return async (item, signal, onDispatchStart) => {
     if (item.payload.input.kind !== "user") {
       return;
     }
     const rawMessage = item.payload.input.text;
+    await storeQueuedCommandPicks(item, params.loadGatewayModelCatalog);
     const loaded = loadSessionEntry(item.sessionKey);
     const canonicalKey = loaded.canonicalKey;
     const cfg = loaded.cfg;
@@ -253,6 +331,9 @@ export function createComposerCommandRunner(): (
       CommandBody: rawMessage,
       ...(trustedProvenance ? { InputProvenance: trustedProvenance } : {}),
       ...(operatorStamped ? { SessionOwnerAuthority: true } : {}),
+      ...(item.payload.operatorConnection === true && Array.isArray(item.payload.gatewayClientScopes)
+        ? { GatewayClientScopes: [...item.payload.gatewayClientScopes] }
+        : {}),
       SessionKey: canonicalKey,
       Provider: INTERNAL_MESSAGE_CHANNEL,
       Surface: INTERNAL_MESSAGE_CHANNEL,
@@ -263,6 +344,8 @@ export function createComposerCommandRunner(): (
       Timestamp: now,
     };
 
+    // A skill handed to the chat's coding harness runs as its turn, which writes its own reply into the transcript.
+    let harnessWroteTurn = false;
     await dispatchInboundMessage({
       ctx,
       cfg,
@@ -271,10 +354,14 @@ export function createComposerCommandRunner(): (
         runId: item.idempotencyKey,
         abortSignal: signal,
         queuedComposerCommand: true,
+        onAcpTurnWritten: () => {
+          harnessWroteTurn = true;
+        },
       },
     });
 
     const combinedReply = deliveredReplies
+      .filter((entry) => !harnessWroteTurn || entry.kind === "final")
       .map((entry) => entry.payload.text?.trim() ?? "")
       .filter(Boolean)
       .join("\n\n")
@@ -286,6 +373,7 @@ export function createComposerCommandRunner(): (
       if (replySessionId) {
         appendAssistantTranscriptMessage({
           message: combinedReply,
+          ...(chatReplyIsHarnessRefusal(deliveredReplies) ? { harnessRefusal: true } : {}),
           sessionId: replySessionId,
           storePath: latest.storePath,
           sessionFile: latest.entry?.sessionFile,

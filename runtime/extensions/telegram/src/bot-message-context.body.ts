@@ -17,13 +17,14 @@ import type {
   TelegramTopicConfig,
 } from "player-one/plugin-sdk/config-runtime";
 import { recordPendingHistoryEntryIfEnabled, type HistoryEntry } from "player-one/plugin-sdk/reply-history";
-import type { MsgContext } from "player-one/plugin-sdk/reply-runtime";
+import { type MsgContext, withInboundTurnUseScope } from "player-one/plugin-sdk/reply-runtime";
 import { logVerbose } from "player-one/plugin-sdk/runtime-env";
 import type { NormalizedAllowFrom } from "./bot-access.js";
 import { isSenderAllowed } from "./bot-access.js";
 import type { TelegramLogger, TelegramMediaRef, TelegramMessageContextOptions } from "./bot-message-context.types.js";
 import {
   buildSenderLabel,
+  buildTelegramGroupFrom,
   buildTelegramGroupPeerId,
   expandTextLinks,
   extractTelegramLocation,
@@ -74,6 +75,8 @@ export async function resolveTelegramInboundBody(params: {
   senderUsername: string;
   resolvedThreadId?: number;
   routeAgentId?: string;
+  /** The chat the message goes to: its account pool decides who transcribes a voice note before the mention check. */
+  sessionKey?: string;
   effectiveGroupAllow: NormalizedAllowFrom;
   effectiveDmAllow: NormalizedAllowFrom;
   groupConfig?: TelegramGroupConfig | TelegramDirectConfig;
@@ -95,6 +98,7 @@ export async function resolveTelegramInboundBody(params: {
     senderUsername,
     resolvedThreadId,
     routeAgentId,
+    sessionKey,
     effectiveGroupAllow,
     effectiveDmAllow,
     groupConfig,
@@ -167,11 +171,23 @@ export async function resolveTelegramInboundBody(params: {
         MediaPaths: allMedia.length > 0 ? allMedia.map((m) => m.path) : undefined,
         MediaTypes: allMedia.length > 0 ? (allMedia.map((m) => m.contentType).filter(Boolean) as string[]) : undefined,
       };
-      preflightTranscript = await transcribeFirstAudio({
-        ctx: tempCtx,
-        cfg,
-        agentDir: undefined,
-      });
+      // Before the message's run, so outside its turn scope: the message's own turn, as its run will read it.
+      const turnCtx: MsgContext = {
+        Provider: "telegram",
+        Surface: "telegram",
+        ChatType: "group",
+        SessionKey: sessionKey,
+        SenderId: senderId || undefined,
+        From: buildTelegramGroupFrom(chatId, resolvedThreadId),
+        CommandAuthorized: commandAuthorized,
+      };
+      preflightTranscript = await withInboundTurnUseScope({ ctx: turnCtx, cfg, sessionKey }, () =>
+        transcribeFirstAudio({
+          ctx: tempCtx,
+          cfg,
+          agentDir: undefined,
+        }),
+      );
     } catch (err) {
       logVerbose(`telegram: audio preflight transcription failed: ${String(err)}`);
     }

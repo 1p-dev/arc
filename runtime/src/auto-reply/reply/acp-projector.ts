@@ -170,6 +170,8 @@ export function createAcpReplyProjector(params: {
   deliver: (kind: ReplyDispatchKind, payload: ReplyPayload, meta?: AcpProjectedDeliveryMeta) => Promise<boolean>;
   provider?: string;
   accountId?: string;
+  /** An outside contact reads the replies: the harness's status lines are for the owner. */
+  contact?: boolean;
 }): AcpReplyProjector {
   const settings = resolveAcpProjectionSettings(params.cfg);
   const streaming = resolveAcpStreamingConfig({
@@ -290,7 +292,7 @@ export function createAcpReplyProjector(params: {
   };
 
   const emitSystemStatus = async (text: string, meta?: AcpProjectedDeliveryMeta, opts?: { dedupe?: boolean }) => {
-    if (!params.shouldSendToolSummaries) {
+    if (params.contact || !params.shouldSendToolSummaries) {
       return;
     }
     const bounded = truncateText(text.trim(), settings.maxSessionUpdateChars);
@@ -316,7 +318,7 @@ export function createAcpReplyProjector(params: {
   };
 
   const emitToolSummary = async (event: Extract<AcpRuntimeEvent, { type: "tool_call" }>) => {
-    if (!params.shouldSendToolSummaries) {
+    if (params.contact || !params.shouldSendToolSummaries) {
       return;
     }
     if (!isAcpTagVisible(settings, event.tag)) {
@@ -445,7 +447,7 @@ export function createAcpReplyProjector(params: {
     }
 
     if (event.type === "status") {
-      if (!isAcpTagVisible(settings, event.tag)) {
+      if (params.contact || !isAcpTagVisible(settings, event.tag)) {
         return;
       }
       if (event.tag === "usage_update" && settings.repeatSuppression) {

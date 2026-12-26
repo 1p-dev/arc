@@ -449,6 +449,8 @@ export const RoutingEligibleHarnessesParamsSchema = Type.Object(
     agentId: Type.Optional(NonEmptyString),
     projectId: Type.Optional(NonEmptyString),
     poolId: Type.Optional(NonEmptyString),
+    requestedFrom: Type.Optional(NonEmptyString),
+    requestedRunId: Type.Optional(NonEmptyString),
   },
   { additionalProperties: false },
 );
@@ -513,6 +515,15 @@ export const RoutingModelSetSwitchParamsSchema = Type.Object(
     kind: RoutingKindSchema,
     modelKey: NonEmptyString,
     switch: Type.Union([Type.Literal("always"), Type.Literal("never"), Type.Literal("off"), Type.Null()]),
+    /**
+     * With "always", for a model that bills and waits for its own yes: the accounts the page's question was about, as the
+     * row's `allowAccounts` gave them. The yes is recorded on these alone: one that changed since is left out, and with none left nothing is written.
+     */
+    accounts: Type.Optional(
+      Type.Array(
+        Type.Object({ id: NonEmptyString, setAt: Type.Optional(NonEmptyString) }, { additionalProperties: false }),
+      ),
+    ),
   },
   { additionalProperties: false },
 );
@@ -743,7 +754,11 @@ export const AccountUsedForRowSchema = Type.Object(
     proposed: Type.Optional(AccountPlaceSchema),
     /** The use bills and is held off until the last step confirms it. */
     held: Type.Optional(Type.Literal(true)),
+    /** The last step is open beside the free trial, which ends once this account is on for chat. */
+    endsTrial: Type.Optional(Type.Literal(true)),
     reason: Type.Optional(Type.Literal("placed_not_routable")),
+    /** The provider's models the operator turned off for the kind, on the kind's page: they serve nothing there. */
+    turnedOff: Type.Optional(Type.Array(NonEmptyString)),
     /** The level of the rule that decided the row: the account's place, or nothing above it. */
     decidedBy: Type.Optional(DecidingLevelSchema),
     /**
@@ -773,8 +788,38 @@ export const AccountUsedForRowSchema = Type.Object(
     ),
     /** The plan accounts that cover the kind, when `why` is `plan_covers` (profile ids). */
     coveredBy: Type.Optional(Type.Array(NonEmptyString)),
+    /** A plan whose models run on this key and are used automatically, while its per-use models wait for a yes. */
+    planInUse: Type.Optional(
+      Type.Object({ provider: NonEmptyString, label: NonEmptyString }, { additionalProperties: false }),
+    ),
+    /** The key is stored as this plan's and its per-use models have no yes: switching the use on asks about them apart. */
+    perUseAsk: Type.Optional(Type.Object({ plan: NonEmptyString }, { additionalProperties: false })),
     /** Where the account's provider comes in the kind's order of providers, 1 first, while the use is on. */
     position: Type.Optional(Type.Integer({ minimum: 1 })),
+    /** The use is on, but the operator's switches leave none of the provider's models used automatically for it. */
+    modelsOff: Type.Optional(Type.Literal(true)),
+    /** The use can't add to a bill, but these models of the account, set to Pay per use, are used automatically for it. */
+    billingModels: Type.Optional(Type.Array(NonEmptyString)),
+    /** On chat's row, whatever its place: a coding harness uses the account in a way that can add to a bill. */
+    harnessBills: Type.Optional(Type.Literal(true)),
+    /** On chat's row: a coding harness may pay with the account, but its or a project's pools can't be read. */
+    harnessUnread: Type.Optional(Type.Literal(true)),
+    /** The use is on and in the plan, whose provider charges for use beyond what the plan includes. */
+    chargesPastPlan: Type.Optional(Type.Literal(true)),
+  },
+  { additionalProperties: false },
+);
+
+/** A provider's own words for the plan question (its catalogue entry's `account.planWords`): all of them or none. */
+const PlanWordsSchema = Type.Object(
+  {
+    label: NonEmptyString,
+    on: NonEmptyString,
+    off: NonEmptyString,
+    fact: NonEmptyString,
+    answeredOn: NonEmptyString,
+    answeredOff: NonEmptyString,
+    asks: NonEmptyString,
   },
   { additionalProperties: false },
 );
@@ -787,12 +832,52 @@ export const ProvidersUsedForResultSchema = Type.Object(
     profileId: NonEmptyString,
     /** The last step of adding the account is still open: its uses that can bill are held off. */
     stepOpen: Type.Boolean(),
+    /**
+     * The operator has still to say whether the account is on a plan: how its uses bill, and which start on, with
+     * either answer. Not on a plan, a use another plan covers starts off: `coveredBy` names those accounts, by kind.
+     */
+    planQuestion: Type.Optional(
+      Type.Object(
+        {
+          on: NonEmptyString,
+          off: NonEmptyString,
+          onKinds: Type.Array(NonEmptyString),
+          offKinds: Type.Array(NonEmptyString),
+          coveredBy: Type.Optional(Type.Record(NonEmptyString, Type.Array(NonEmptyString))),
+          words: Type.Optional(PlanWordsSchema),
+        },
+        { additionalProperties: false },
+      ),
+    ),
+    /**
+     * The saved answer to that question, for an account that is asked about it and has one, so the operator can correct
+     * it (`providers.confirmPlaces` with `accountPlanWas`): how its uses bill with either answer, and by kind the plan
+     * accounts that cover a use when it is not on one. Never with `planQuestion`.
+     */
+    planAnswer: Type.Optional(
+      Type.Object(
+        {
+          onPlan: Type.Boolean(),
+          /** Whether anyone said so: false for an account that only counts as on a plan. */
+          answered: Type.Boolean(),
+          on: NonEmptyString,
+          off: NonEmptyString,
+          coveredBy: Type.Optional(Type.Record(NonEmptyString, Type.Array(NonEmptyString))),
+          words: Type.Optional(PlanWordsSchema),
+        },
+        { additionalProperties: false },
+      ),
+    ),
+    /** Switching the account on for chat ends the free trial, whether or not the last step is open. */
+    chatEndsTrial: Type.Optional(Type.Literal(true)),
     rows: Type.Array(AccountUsedForRowSchema),
     /**
      * A sign-in held on a computer (credential type `machine`): the one harness whose agents use it (`antigravity`).
      * Its `rows` are empty, since it serves no kind of Arc's; the page draws one row for that harness instead.
      */
     onlyHarness: Type.Optional(NonEmptyString),
+    /** The account's key was linked without a check when it was connected (canon `account-key-check.ts`). */
+    keyUnchecked: Type.Optional(Type.Literal(true)),
   },
   { additionalProperties: false },
 );
@@ -819,6 +904,19 @@ export const ProvidersSetAccountUseParamsSchema = Type.Object(
     profileId: NonEmptyString,
     kind: Type.Union([Type.Literal("arc"), Type.Literal("agents"), Type.Literal("unattended"), Type.Literal("others")]),
     allowed: Type.Boolean(),
+  },
+  { additionalProperties: false },
+);
+
+/**
+ * Uses one of the limit resets a provider granted an account, which can't be undone. The operator's own connection
+ * alone, after a confirm. The caller makes `attemptId` and sends the same one to repeat an unconfirmed attempt.
+ */
+export const ProvidersUseLimitResetParamsSchema = Type.Object(
+  {
+    profileId: NonEmptyString,
+    resetId: Type.String({ pattern: "^[A-Za-z0-9_-]{1,128}$" }),
+    attemptId: Type.String({ pattern: "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$" }),
   },
   { additionalProperties: false },
 );
@@ -896,6 +994,10 @@ export const ProvidersConfirmPlacesParamsSchema = Type.Object(
         maxItems: 16,
       },
     ),
+    /** The answer to `planQuestion` (`providers.usedFor`), needed while it is asked. */
+    accountPlan: Type.Optional(Type.Boolean()),
+    /** The saved answer the page showed (`planAnswer`), with the corrected one in `accountPlan`. */
+    accountPlanWas: Type.Optional(Type.Boolean()),
   },
   { additionalProperties: false },
 );
@@ -904,6 +1006,8 @@ export const ProvidersConfirmPlacesResultSchema = Type.Object(
     ok: Type.Literal(true),
     profileId: NonEmptyString,
     closed: Type.Boolean(),
+    /** The models allowed one by one that a corrected plan answer switched off, with a use it leaves off. */
+    clearedAllowed: Type.Optional(Type.Array(NonEmptyString)),
     rows: Type.Array(AccountUsedForRowSchema),
   },
   { additionalProperties: false },

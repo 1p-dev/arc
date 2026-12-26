@@ -110,10 +110,27 @@ describe("the wake card", () => {
     expect(again.cardAppeared).toBe(true);
   });
 
+  it("a turn start leaves the card of a sender it has not been told of, and clears the others", async () => {
+    for (const senderKey of ["key-jake", "key-sam"]) {
+      await recordShareArrival({
+        sessionKey: CHAT,
+        shareLocalId: shareA,
+        senderKey,
+        senderLabel: senderKey,
+        kind: "message",
+        bytes: 10,
+        now: T0,
+      });
+    }
+    expect(await clearShareWakeCards(CHAT, T0 + 5, T0 + 5, ["key-jake"])).toBe(1);
+    expect(getShareWakeRow(CHAT, shareA, "key-jake")).toMatchObject({ waitingMessages: 1, bellSince: T0 });
+    expect(getShareWakeRow(CHAT, shareA, "key-sam")).toMatchObject({ waitingMessages: 0, bellSince: null });
+  });
+
   it("the join wake fires exactly once", async () => {
     await armShareJoinWakeRow(CHAT, shareA, T0);
-    expect(await takeShareJoinWake(CHAT, shareA, T0 + 1)).toBe(true);
-    expect(await takeShareJoinWake(CHAT, shareA, T0 + 2)).toBe(false);
+    expect(await takeShareJoinWake(CHAT, shareA, T0 + 1)).toEqual({ operatorJoinId: null });
+    expect(await takeShareJoinWake(CHAT, shareA, T0 + 2)).toBeNull();
     expect(readShareAlways(CHAT, shareA, "key-jake")).toBe(false);
   });
 });

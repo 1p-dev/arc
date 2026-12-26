@@ -86,11 +86,17 @@ commands.plugins       -- bool (default false); /plugins chat command
 commands.debug         -- bool (default false); /debug runtime overrides
 commands.restart       -- bool (default true); /restart and runtime restart tool
 commands.useAccessGroups
-commands.ownerAllowFrom[]      -- channel-native IDs (e.g. "whatsapp:+15551234567"). '*' is IGNORED
+commands.ownerAllowFrom[]      -- "<channel>:<sender id>" (e.g. "whatsapp:+15551234567"). '*' is IGNORED
 commands.ownerDisplay -- "raw" (default) | "hash"
 commands.ownerDisplaySecret    -- HMAC secret when ownerDisplay=hash; SecretRef preferred
 commands.allowFrom             -- elevated allow rules
 ```
+
+### Who is the owner in a chat app
+
+In a chat app, owner commands work only for a sender listed in `commands.ownerAllowFrom` as `<channel>:<sender id>`. With nobody listed, every chat app refuses them. Each entry counts on its own channel only, and email and IRC never have an owner. A sender who is allowed to message the agent sees their id by sending `/whoami` in that app. On Slack they mention the bot with it, like `@Arc /whoami`: Slack rejects a slash command the app has not registered.
+
+`update_config` replaces the whole list: an entry left out is no longer an owner.
 
 ### Lock-out warning
 

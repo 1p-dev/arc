@@ -358,11 +358,17 @@ export function resolvePolicySources(
   // the same number, so an agent owning many Spaces cannot fan out without end.
   // The operator's key owns no space of its own: every space is one of many.
   const ownFoldIds = new Set(callerPolicy.kind === "agent" ? ownSourceIds : []);
+  // A source whose Fold project is gone is reported as not searched without
+  // asking anything, so it takes no place from one that can be searched. One
+  // the call named counts as it always has.
+  const placed = foldSources.filter(
+    (source) => source.availability !== "missing" || explicitRequestedIds?.includes(source.id),
+  );
   const sourceCeiling =
-    MAX_SEARCH_SOURCES + Math.min(foldSources.filter((source) => ownFoldIds.has(source.id)).length, MAX_SEARCH_SOURCES);
-  let trimmedSources: string[] = [];
-  if (foldSources.length > sourceCeiling) {
-    trimmedSources = foldSources.splice(sourceCeiling).map((s) => s.id);
+    MAX_SEARCH_SOURCES + Math.min(placed.filter((source) => ownFoldIds.has(source.id)).length, MAX_SEARCH_SOURCES);
+  const trimmedSources = placed.slice(sourceCeiling).map((source) => source.id);
+  if (trimmedSources.length > 0) {
+    foldSources.splice(0, foldSources.length, ...foldSources.filter((source) => !trimmedSources.includes(source.id)));
   }
   const foldRoots = foldRootLocations(
     foldSources.map((source) => ({ slug: foldSourceSlug(source), config: source.config })),

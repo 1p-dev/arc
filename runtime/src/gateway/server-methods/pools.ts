@@ -2,10 +2,13 @@
  * Gateway RPC handlers for Unified Account Pools (`pools.*`).
  *
  * Wire contract (shared with Admin Accounts & Pools UI):
- * - `pools.list` (READ): `{ pools: PoolListRow[], defaultPoolId: "default", agentPools: Record<agentId, poolId>, unpooledProfileIds: string[] }`;
+ * - `pools.list` (READ): `{ pools: PoolListRow[], defaultPoolId: "default", agentPools: Record<agentId, poolId>, unpooledProfileIds: string[], storeUnavailable?: true, poolsLost?: true }`;
  *   a row is `AccountPool & { revision: string | null; readyCount?: number; accountCount: number; apiKeyCount: number; payerSummary: string }`,
  *   the payer in the words the cross-payer card uses (`describePoolPayer`); `unpooledProfileIds` lists eligible
- *   pool-member accounts not currently in any pool (e.g. newly synced router accounts awaiting placement on multi-pool installs)
+ *   pool-member accounts not currently in any pool (e.g. newly synced router accounts awaiting placement on multi-pool installs);
+ *   `storeUnavailable` says the pool store can't be opened, so the list is Default Pool alone and a pool missing from it
+ *   is not known to be deleted; `poolsLost` says the store was lost and recreated empty, until the operator writes pools
+ *   again: any such write, a project's pools included, ends that state for the whole install
  * - `pools.create` (WRITE): `{ name?, accountOrder?, disabledKinds?, strategy?, placement?, harnessSignInRefs?, allowedHarnesses? }` -> `{ pool: PoolListRow }`
  * - `pools.update` (WRITE): `{ id, name?, accountOrder?, disabledKinds?, strategy?, placement?, harnessSignInRefs?, allowedHarnesses?, expectedRevision? }` -> `{ pool: PoolListRow }`
  *   (refuses with `pool_conflict` and `details: { poolId, currentRevision, pool }` when `expectedRevision` does not match or stored values are unreadable)
@@ -26,6 +29,7 @@
  * session, live API key, and exclusive account that still uses it.
  */
 
+import { listAgentHarnesses, type AgentHarnessRow } from "../../agents/agent-harness/store.js";
 import { isCredentialExtensionInstalled } from "../../agents/auth-profiles/extension-ready.js";
 import { resolveMachineSignInRef } from "../../agents/auth-profiles/machine-sign-in-credential.js";
 import type { PlacementStrategy } from "../../agents/auth-profiles/placer.js";
@@ -34,6 +38,7 @@ import { ensureAuthProfileStore } from "../../agents/auth-profiles/store.js";
 import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
 import { isProfileInCooldown } from "../../agents/auth-profiles/usage.js";
 import { isVirtualAccountCredential } from "../../agents/auth-profiles/virtual-account-fields.js";
+import { resolveProjectIdsForAgentIds } from "../../agents/harnesses/machine-sign-in-usage.js";
 import { describePoolPayer, emptyDefaultFailClosedPool } from "../../agents/routing/active-pool.js";
 import { emitRouteEvent } from "../../agents/routing/events.js";
 import { isRoutingStorePoolsLost } from "../../agents/routing/pool-fence-seen.js";
@@ -45,7 +50,12 @@ import {
   writeAccountAddTarget,
 } from "../../agents/routing/pool-membership.js";
 import { finishOperatorPoolsWrite } from "../../agents/routing/pool-operator-write.js";
-import { buildPoolInUseRefusal, listAccountPoolUsers, POOL_IN_USE } from "../../agents/routing/pool-users.js";
+import {
+  buildPoolInUseRefusal,
+  formatPoolUsersUnreadableMessage,
+  listAccountPoolUsers,
+  POOL_IN_USE,
+} from "../../agents/routing/pool-users.js";
 import {
   type AccountPool,
   AccountPoolConflictError,
@@ -80,15 +90,31 @@ import {
   writeAgentPool,
 } from "../../agents/routing/pools-store.js";
 import { assignProjectAccountPools } from "../../agents/routing/project-pool-assign.js";
-import { readRoutingTable } from "../../agents/routing/store.js";
+import { effectiveAllowedPoolsForProject, normalizePoolRuleRef } from "../../agents/routing/session-pool-rule.js";
+import { openRoutingStoreHandle, readRoutingTable } from "../../agents/routing/store.js";
 import { hasTerminalOAuthRefreshEvidence, isOperatorDisableActive } from "../../canon/availability.js";
-import { type MachineSignInStatus, parseMachineSignInRef } from "../../canon/machine-sign-in.js";
+import {
+  HARNESS_IDS,
+  type HarnessId,
+  isMachineSignedInHarness,
+  ownSignInProviderOf,
+} from "../../canon/harnesses/index.js";
+import {
+  type MachineSignInStatus,
+  machineSignInProfileId,
+  machineSignInTargetOfProfile,
+  parseMachineSignInRef,
+} from "../../canon/machine-sign-in.js";
 import { loadConfig } from "../../config/config.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
+import { listMachines } from "../../machines/store.js";
+import type { MachineRecord } from "../../machines/types.js";
 import { resolveAvailableProviders } from "../../plugins/providers.runtime.js";
+import { listProjectIdsForEntities, listProjects } from "../../projects/store.js";
 import { countLiveApiKeysByPool } from "../api-keys-store.js";
 import { isPlatformCallerClient } from "../platform-caller.js";
 import { ErrorCodes, errorShape } from "../protocol/index.js";
+import { withholdsSessionTarget } from "../session-target-access.js";
 import { isOwnerOperatorCaller } from "./agent-config-writer.js";
 import type { GatewayRequestHandler, GatewayRequestHandlers } from "./types.js";
 
@@ -535,6 +561,260 @@ function listUnpooledProfileIds(
   return out;
 }
 
+export type LegacySignInMigrationReviewItem = {
+  profileId: string;
+  harness: HarnessId;
+  provider: string;
+  nodeId: string;
+  computerName?: string;
+  home?: string;
+  email?: string;
+  agentIds: string[];
+  projectIds: string[];
+  inferredPoolIds: string[];
+  status: "inferred" | "ambiguous";
+  reason: string;
+};
+
+/**
+ * Read-only review summary of legacy fixed machine sign-in bindings and unreferenced machine sign-ins
+ * that are not yet explicitly listed in any pool's `harnessSignInRefs`.
+ * Never mutates pools or seeds Default Pool; ambiguous ownership stays out of automatic migration.
+ */
+export function buildLegacySignInMigrationReview(params?: {
+  pools?: readonly AccountPool[];
+  agentPools?: Readonly<Record<string, string>>;
+  store?: AuthProfileStore | null;
+  harnesses?: readonly AgentHarnessRow[];
+  machines?: readonly MachineRecord[];
+  projects?: ReturnType<typeof listProjects>;
+  listProjectIdsForAgents?: (agentIds: readonly string[]) => Map<string, string[]>;
+  resolveProjectIds?: typeof resolveProjectIdsForAgentIds;
+}): LegacySignInMigrationReviewItem[] {
+  try {
+    return buildLegacySignInMigrationReviewUnwrapped(params);
+  } catch (err) {
+    log.warn(`evt=legacy-sign-in-review-failed error=${String(err)}`);
+    return [];
+  }
+}
+
+function buildLegacySignInMigrationReviewUnwrapped(params?: {
+  pools?: readonly AccountPool[];
+  agentPools?: Readonly<Record<string, string>>;
+  store?: AuthProfileStore | null;
+  harnesses?: readonly AgentHarnessRow[];
+  machines?: readonly MachineRecord[];
+  projects?: ReturnType<typeof listProjects>;
+  listProjectIdsForAgents?: (agentIds: readonly string[]) => Map<string, string[]>;
+  resolveProjectIds?: typeof resolveProjectIdsForAgentIds;
+}): LegacySignInMigrationReviewItem[] {
+  let pools: readonly AccountPool[];
+  try {
+    pools = params?.pools ?? listAccountPools();
+  } catch {
+    return [];
+  }
+  const poolById = new Map(pools.map((pool) => [pool.id, pool]));
+  const explicitPoolsByRef = new Map<string, string[]>();
+  for (const pool of pools) {
+    for (const ref of pool.harnessSignInRefs ?? []) {
+      const list = explicitPoolsByRef.get(ref) ?? [];
+      list.push(pool.id);
+      explicitPoolsByRef.set(ref, list);
+    }
+  }
+
+  let agentPools: Readonly<Record<string, string>>;
+  try {
+    agentPools = params?.agentPools ?? listAgentPools();
+  } catch {
+    agentPools = {};
+  }
+
+  let harnesses: readonly AgentHarnessRow[];
+  try {
+    harnesses = params?.harnesses ?? listAgentHarnesses();
+  } catch {
+    harnesses = [];
+  }
+
+  let machines: readonly MachineRecord[];
+  try {
+    machines = params?.machines ?? listMachines();
+  } catch {
+    machines = [];
+  }
+  const machineByName = new Map(machines.map((m) => [m.name.trim().toLowerCase(), m]));
+  const machineByNodeId = new Map(machines.flatMap((m) => (m.kind === "sidekick" ? ([[m.nodeId, m]] as const) : [])));
+
+  let projects: ReturnType<typeof listProjects>;
+  try {
+    projects = params?.projects ?? listProjects();
+  } catch {
+    projects = [];
+  }
+  const projectById = new Map(projects.map((p) => [p.id, p]));
+
+  const store = params?.store !== undefined ? params.store : safeReadAuthStore();
+
+  type BindingGroup = {
+    profileId: string;
+    harness: HarnessId;
+    provider: string;
+    nodeId: string;
+    computerName?: string;
+    home?: string;
+    agentIds: string[];
+  };
+  const groups = new Map<string, BindingGroup>();
+  for (const row of harnesses) {
+    if (!isMachineSignedInHarness(row.harness) || !row.machine) {
+      continue;
+    }
+    const provider = ownSignInProviderOf(row.harness);
+    const machine = machineByName.get(row.machine.trim().toLowerCase());
+    if (!provider || !machine || machine.kind !== "sidekick") {
+      continue;
+    }
+    const home = row.signInHome || undefined;
+    const profileId = machineSignInProfileId(machine.nodeId, provider, home);
+    const existing = groups.get(profileId);
+    if (existing) {
+      if (!existing.agentIds.includes(row.agentId)) {
+        existing.agentIds.push(row.agentId);
+      }
+    } else {
+      groups.set(profileId, {
+        profileId,
+        harness: row.harness,
+        provider,
+        nodeId: machine.nodeId,
+        computerName: machine.name,
+        ...(home ? { home } : {}),
+        agentIds: [row.agentId],
+      });
+    }
+  }
+
+  // Also surface stored machine sign-in credentials referenced by neither any agent nor any pool.
+  if (store?.profiles) {
+    const harnessByProvider = new Map<string, HarnessId>();
+    for (const h of HARNESS_IDS) {
+      const p = ownSignInProviderOf(h);
+      if (p) {
+        harnessByProvider.set(p, h);
+      }
+    }
+    for (const profileId of Object.keys(store.profiles)) {
+      if (groups.has(profileId) || explicitPoolsByRef.has(profileId)) {
+        continue;
+      }
+      const cred = resolveMachineSignInRef(profileId, store);
+      if (!cred) {
+        continue;
+      }
+      const harness = harnessByProvider.get(cred.provider);
+      const target = machineSignInTargetOfProfile(profileId, cred.provider);
+      if (!harness || !target) {
+        continue;
+      }
+      const machine = machineByNodeId.get(target.nodeId);
+      groups.set(profileId, {
+        profileId,
+        harness,
+        provider: cred.provider,
+        nodeId: target.nodeId,
+        ...(machine ? { computerName: machine.name } : {}),
+        ...(target.home ? { home: target.home } : {}),
+        agentIds: [],
+      });
+    }
+  }
+
+  const allAgentIds = [...new Set([...groups.values()].flatMap((g) => g.agentIds))];
+  let linksByAgent = new Map<string, string[]>();
+  if (allAgentIds.length > 0) {
+    try {
+      linksByAgent = params?.listProjectIdsForAgents
+        ? params.listProjectIdsForAgents(allAgentIds)
+        : listProjectIdsForEntities("agent", allAgentIds);
+    } catch {
+      linksByAgent = new Map();
+    }
+  }
+
+  const inferPoolForAgentInProject = (agentId: string, projectId: string): string => {
+    const project = projectById.get(projectId);
+    const hasPolicy = Boolean(project?.defaultPoolId?.trim()) || (project?.allowedPools?.length ?? 0) > 0;
+    const allowed = hasPolicy ? effectiveAllowedPoolsForProject(project) : undefined;
+    const agentPool = normalizePoolRuleRef(agentPools[agentId.trim().toLowerCase()]);
+    if (agentPool && (!allowed || allowed.includes(agentPool))) {
+      return agentPool;
+    }
+    const defaultPoolId = project?.defaultPoolId?.trim();
+    if (defaultPoolId) {
+      return normalizePoolRuleRef(defaultPoolId) ?? defaultPoolId;
+    }
+    if (allowed && allowed.length > 0) {
+      return allowed[0];
+    }
+    return DEFAULT_ACCOUNT_POOL_ID;
+  };
+
+  const resolveProjects = params?.resolveProjectIds ?? resolveProjectIdsForAgentIds;
+  const review: LegacySignInMigrationReviewItem[] = [];
+  for (const group of groups.values()) {
+    if (explicitPoolsByRef.has(group.profileId)) {
+      continue;
+    }
+    const cred = resolveMachineSignInRef(group.profileId, store);
+    const email = cred?.email?.trim() || undefined;
+    const projectIds = group.agentIds.length > 0 ? resolveProjects(group.agentIds, linksByAgent) : [];
+    const inferredPoolSet = new Set<string>();
+    for (const agentId of group.agentIds) {
+      const agentProjects = resolveProjects([agentId], linksByAgent);
+      for (const projectId of agentProjects) {
+        inferredPoolSet.add(inferPoolForAgentInProject(agentId, projectId));
+      }
+    }
+    const inferredPoolIds = [...inferredPoolSet].toSorted();
+    let status: "inferred" | "ambiguous";
+    let reason: string;
+    if (group.agentIds.length === 0) {
+      status = "ambiguous";
+      reason = "Stored machine sign-in has no assigned agent or pool membership; review before adding to a pool.";
+    } else if (inferredPoolIds.length !== 1) {
+      status = "ambiguous";
+      reason = `Used by agents spanning multiple pools (${inferredPoolIds.join(", ")}); keep out of Auto until explicitly assigned.`;
+    } else {
+      const targetPool = poolById.get(inferredPoolIds[0]);
+      if (targetPool && (targetPool.harnessSignInRefsError || targetPool.harnessSignInRefs !== undefined)) {
+        status = "ambiguous";
+        reason = `Pool "${targetPool.name}" already defines explicit harness sign-ins that exclude this sign-in; review explicitly.`;
+      } else {
+        status = "inferred";
+        reason = `Used only within pool "${targetPool?.name ?? inferredPoolIds[0]}"; confirm to add explicitly to that pool.`;
+      }
+    }
+    review.push({
+      profileId: group.profileId,
+      harness: group.harness,
+      provider: group.provider,
+      nodeId: group.nodeId,
+      ...(group.computerName ? { computerName: group.computerName } : {}),
+      ...(group.home ? { home: group.home } : {}),
+      ...(email ? { email } : {}),
+      agentIds: [...group.agentIds].toSorted(),
+      projectIds,
+      inferredPoolIds,
+      status,
+      reason,
+    });
+  }
+  return review.toSorted((a, b) => a.profileId.localeCompare(b.profileId));
+}
+
 const listPools: GatewayRequestHandler = ({ respond, client }) => {
   try {
     const store = safeReadAuthStore();
@@ -546,15 +826,34 @@ const listPools: GatewayRequestHandler = ({ respond, client }) => {
       ? stored
       : [{ pool: defaultFallback, revision: computeAccountPoolRevision(defaultFallback) }, ...stored];
     const apiKeyCounts = safeCountLiveApiKeysByPool(now);
-    const redactSignInDetails = isPlatformCallerClient(client);
+    const redactSignInDetails = isPlatformCallerClient(client) || withholdsSessionTarget(client);
     const rows: PoolListRow[] = entries.map(({ pool, revision }) =>
       buildPoolListRow({ pool, revision, store, apiKeyCounts, now, redactSignInDetails }),
     );
     const unpooledProfileIds = listUnpooledProfileIds(rows, store);
+    // Only a store that can't be opened: one recreated empty has lost its pools, and the operator sets them again.
+    const storeUnavailable = !openRoutingStoreHandle();
+    const poolsLost = isRoutingStorePoolsLost();
+    const agentPools = listAgentPools();
+    const legacySignInReview = redactSignInDetails
+      ? []
+      : buildLegacySignInMigrationReview({
+          pools: entries.map((entry) => entry.pool),
+          agentPools,
+          store,
+        });
     // Every agent's own pool (bounded by agent count), so Agent settings read the binding without a request each.
     respond(
       true,
-      { pools: rows, defaultPoolId: DEFAULT_ACCOUNT_POOL_ID, agentPools: listAgentPools(), unpooledProfileIds },
+      {
+        pools: rows,
+        defaultPoolId: DEFAULT_ACCOUNT_POOL_ID,
+        agentPools,
+        unpooledProfileIds,
+        ...(legacySignInReview.length > 0 ? { legacySignInReview } : {}),
+        ...(storeUnavailable ? { storeUnavailable: true as const } : {}),
+        ...(poolsLost ? { poolsLost: true as const } : {}),
+      },
       undefined,
     );
   } catch (err) {
@@ -657,7 +956,7 @@ const createPool: GatewayRequestHandler = ({ params, respond, client }) => {
       ...(disabledKinds ? { disabledKinds } : {}),
       strategy,
       ...(placement ? { placement } : {}),
-      ...(harnessSignInRefs ? { harnessSignInRefs } : {}),
+      ...(harnessSignInRefs !== undefined ? { harnessSignInRefs } : {}),
       ...(allowedHarnesses ? { allowedHarnesses } : {}),
     });
     finishOperatorPoolsWrite(store);
@@ -923,10 +1222,7 @@ const deletePool: GatewayRequestHandler = ({ params, respond, client }) => {
       respond(
         false,
         undefined,
-        errorShape(
-          ErrorCodes.UNAVAILABLE,
-          `Arc couldn't check what uses ${existing.name}, so it wasn't deleted. Try again in a moment.`,
-        ),
+        errorShape(ErrorCodes.UNAVAILABLE, formatPoolUsersUnreadableMessage(existing.name, usersErr)),
       );
       return;
     }

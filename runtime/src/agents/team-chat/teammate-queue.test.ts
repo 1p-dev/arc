@@ -57,6 +57,7 @@ const loadSessionEntry = (sessionKey: string) => ({
   entry: entries.get(sessionKey) as never,
   canonicalKey: sessionKey,
   legacyKey: undefined,
+  requestedKey: sessionKey,
   storePath: "/tmp/sessions.json",
 });
 

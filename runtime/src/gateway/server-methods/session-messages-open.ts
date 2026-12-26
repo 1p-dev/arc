@@ -1,6 +1,8 @@
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { prioritizeSessionLocator } from "../chat-history-index.js";
 import { readComposerQueueSnapshotForSession } from "../composer-queue-runtime.js";
+import { damagedChatOf } from "../damaged-chat-refusal.js";
+import { filterMessagesForClient, isOwnerVisibilityClient } from "../owner-failure-visibility.js";
 import {
   ErrorCodes,
   errorShape,
@@ -59,7 +61,8 @@ export const sessionMessagesOpenHandlers: GatewayRequestHandlers = {
       return;
     }
 
-    const { canonicalKey } = loadSessionEntry(key);
+    const loaded = loadSessionEntry(key);
+    const { canonicalKey } = loaded;
     const added = context.subscribeSessionMessageEvents(connId, canonicalKey);
     prioritizeSessionLocator(canonicalKey, "watched");
     let historyResult: ChatHistoryPageReadResult;
@@ -111,12 +114,14 @@ export const sessionMessagesOpenHandlers: GatewayRequestHandlers = {
         }
       }
       if (sessionPending) {
+        const settingsDamaged = damagedChatOf(loaded);
         respond(
           true,
           {
             subscribed: true,
             key: canonicalKey,
             sessionPending: true,
+            ...(settingsDamaged ? { settingsDamaged } : {}),
             composerQueue: readComposerQueueSnapshotForSession(canonicalKey),
           },
           undefined,
@@ -132,14 +137,19 @@ export const sessionMessagesOpenHandlers: GatewayRequestHandlers = {
 
     let activity: Awaited<ReturnType<typeof resolveChatActivitySnapshot>> | null = null;
     try {
-      activity = await resolveChatActivitySnapshot(canonicalKey, context);
+      activity = await resolveChatActivitySnapshot(canonicalKey, context, {
+        ownerVisibility: isOwnerVisibilityClient(client),
+      });
     } catch (error) {
       // History and the live subscription are sufficient to open the chat, but
       // the page then has no pin, effort or run state from this open, so say so.
       log.warn(`evt=chat-open-activity-unavailable session=${canonicalKey} error=${errorKind(error)}`);
     }
 
-    const history = historyResult.payload;
+    const rawHistory = historyResult.payload;
+    const filteredMessages = filterMessagesForClient(rawHistory.messages, client);
+    const history =
+      filteredMessages === rawHistory.messages ? rawHistory : { ...rawHistory, messages: filteredMessages };
     const composerQueue = readComposerQueueSnapshotForSession(canonicalKey);
     respond(
       true,

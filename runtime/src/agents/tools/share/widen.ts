@@ -28,6 +28,7 @@ import { askForAccess } from "../permission-request-tool.js";
 import {
   findChatShare,
   findMember,
+  operatorGaveLink,
   picksFromTabs,
   promptedByOfRun,
   sharesOfChat,
@@ -73,7 +74,14 @@ function deviceTurnForAsk(ctx: ShareToolContext, sessionKey: string, agentId: st
  * Raise the card; the reason is the agent's one sentence for the operator. The change is checked once, where it enters the registry
  * (`normalizePermissionRequestChange`), so what is built here is unknown to it.
  */
-async function ask(ctx: ShareToolContext, sessionKey: string, change: unknown, args: Args) {
+async function ask(
+  ctx: ShareToolContext,
+  sessionKey: string,
+  change: unknown,
+  args: Args,
+  /** The link the request is about, when it is about one. */
+  link?: string,
+) {
   const agentId = ctx.agentId?.trim();
   if (!agentId) {
     return shareRefused("share_no_agent", "This chat has no agent to ask for.");
@@ -93,6 +101,7 @@ async function ask(ctx: ShareToolContext, sessionKey: string, change: unknown, a
     sessionKey,
     operatorDeviceTurn: deviceTurnForAsk(ctx, sessionKey, agentId, promptedBy !== null),
     ...(promptedBy ? { promptedBy } : {}),
+    ...(link && operatorGaveLink(ctx.runId, link) ? { operatorGaveLink: true } : {}),
   });
   if (!asked.ok) {
     return shareRefused("share_ask_refused", asked.message);
@@ -249,7 +258,7 @@ export async function shareAsk(ctx: ShareToolContext, sessionKey: string, args: 
   // The belt the retired `a2a_connections` join wore: a jailed agent never
   // takes its chat into another installation's room. It does not hold this
   // tool, so this is the backstop.
-  if (chat && isAgentJailed(agentId)) {
+  if (chat && isAgentJailed(agentId, { sessionKey })) {
     return shareRefused("share_refused", "A sandboxed agent cannot join another installation's chat.");
   }
   const raised = await ask(
@@ -266,6 +275,7 @@ export async function shareAsk(ctx: ShareToolContext, sessionKey: string, args: 
       ...(text(args.from) ? { from: text(args.from)?.slice(0, 120) } : {}),
     },
     args,
+    link,
   );
   if (!("asked" in raised)) {
     return raised;

@@ -5,7 +5,9 @@ import {
   normalizeProviderIdForAuth,
   resolveModelRefFromString,
 } from "../../agents/model-selection.js";
+import { curatedSuccessor } from "../../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../../config/config.js";
+import { type ModelPickRefusal, resolveModelPickRefusal } from "../../sessions/model-pick-refusal.js";
 import { resolveProfileOverride } from "./directive-handling.auth-profile.js";
 import type { InlineDirectives } from "./directive-handling.parse.js";
 import { type ModelDirectiveSelection, resolveModelDirectiveSelection } from "./model-selection.js";
@@ -43,6 +45,11 @@ function resolveStoredNumericProfileModelDirective(params: { raw: string; agentD
   return { modelRaw, profileId, profileProvider: profile.provider };
 }
 
+/**
+ * What a `/model` names on the directive path: typed in a channel, sent by a channel's model picker, or a web chat
+ * message that starts with `/`. A model that may not be picked comes back as `refusal`; its words depend on who reads
+ * them (`refusedPinAnswer`). Anything else wrong is `errorText`. The `agent` call reads its own (`commands/agent.ts`).
+ */
 export function resolveModelSelectionFromDirective(params: {
   directives: InlineDirectives;
   cfg: PlayerOneConfig;
@@ -57,6 +64,7 @@ export function resolveModelSelectionFromDirective(params: {
 }): {
   modelSelection?: ModelDirectiveSelection;
   profileOverride?: string;
+  refusal?: ModelPickRefusal;
   errorText?: string;
 } {
   if (!params.directives.hasModelDirective || !params.directives.rawModelDirective) {
@@ -107,12 +115,22 @@ export function resolveModelSelectionFromDirective(params: {
     aliasIndex: params.aliasIndex,
   });
   if (explicit) {
-    const explicitKey = modelKey(explicit.ref.provider, explicit.ref.model);
-    if (params.allowedModelKeys.size === 0 || params.allowedModelKeys.has(explicitKey)) {
+    // Asked of the model that was named, before the allowed list and its closest match: the list holds no older ids, and
+    // a match by likeness would answer for another model.
+    const refusal = resolveModelPickRefusal(explicit.ref);
+    if (refusal) {
+      return { refusal };
+    }
+    const { provider } = explicit.ref;
+    const allowed = (id: string) =>
+      params.allowedModelKeys.size === 0 || params.allowedModelKeys.has(modelKey(provider, id));
+    const successor = curatedSuccessor(provider, explicit.ref.model);
+    const model = [explicit.ref.model, successor].find((id) => id !== undefined && allowed(id));
+    if (model) {
       modelSelection = {
-        provider: explicit.ref.provider,
-        model: explicit.ref.model,
-        isDefault: explicit.ref.provider === params.defaultProvider && explicit.ref.model === params.defaultModel,
+        provider,
+        model,
+        isDefault: provider === params.defaultProvider && model === params.defaultModel,
         ...(explicit.alias ? { alias: explicit.alias } : {}),
       };
     }
@@ -133,6 +151,13 @@ export function resolveModelSelectionFromDirective(params: {
 
     if (resolved.selection) {
       modelSelection = resolved.selection;
+    }
+  }
+
+  if (modelSelection) {
+    const refusal = resolveModelPickRefusal(modelSelection);
+    if (refusal) {
+      return { refusal };
     }
   }
 

@@ -264,10 +264,11 @@ describe("cooldown wait model-switch release, activity state, and session status
       expect(store.get(teammate.deliveryId)).toBeDefined();
 
       // 1. Activity snapshot reports waiting_for_reset with active=false, ISO 8601 until,
-      //    the account's display name (not raw profile id), and queuedCount.
+      //    the account's display name for the owner (not raw profile id), and queuedCount;
+      //    non-owner and unspecified readers omit the account name.
       const broadcasts: Array<{ event: string; payload: unknown }> = [];
       const ctx = createContext(broadcasts);
-      const activitySnap = await resolveChatActivitySnapshot(SESSION, ctx);
+      const activitySnap = await resolveChatActivitySnapshot(SESSION, ctx, { ownerVisibility: true });
       expect(activitySnap.activity.active).toBe(false);
       expect(activitySnap.activity.state).toBe("waiting_for_reset");
       expect(activitySnap.activity.cooldownWait).toMatchObject({
@@ -276,6 +277,12 @@ describe("cooldown wait model-switch release, activity state, and session status
       });
       expect(activitySnap.activity.cooldownWait?.until).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);
       expect(activitySnap.activity.cooldownWait?.account).not.toBe(COOLED_PROFILE_ID);
+
+      const nonOwnerSnap = await resolveChatActivitySnapshot(SESSION, ctx, { ownerVisibility: false });
+      expect(nonOwnerSnap.activity.cooldownWait).toMatchObject({ queuedCount: 2 });
+      expect(nonOwnerSnap.activity.cooldownWait).not.toHaveProperty("account");
+      const defaultSnap = await resolveChatActivitySnapshot(SESSION, ctx);
+      expect(defaultSnap.activity.cooldownWait).not.toHaveProperty("account");
 
       // 2. sessions.list reports status "waiting", never "killed".
       const listed = await callSessionsList(ctx);

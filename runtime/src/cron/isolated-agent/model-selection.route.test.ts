@@ -240,4 +240,16 @@ describe("cronFallbacks", () => {
     expect(cronFallbacks({ decidedBy: "route", route })).toEqual([B]);
     expect(cronFallbacks({ decidedBy: "job-pin" })).toBeUndefined();
   });
+
+  it("reads the rule Auto chose the chat's pin from, ahead of the route as it is now", () => {
+    const own = {
+      primary: { provider: "openai", model: "own" },
+      fallbacks: ["openai/own-next"],
+      source: "rule",
+    } as never;
+    expect(cronFallbacks({ decidedBy: "chat-pin", route, autoPinRoute: own })).toEqual([
+      "openai/own",
+      "openai/own-next",
+    ]);
+  });
 });

@@ -10,15 +10,17 @@ import type { InputProvenance } from "../sessions/input-provenance.js";
 import { isSubagentSessionKey } from "../sessions/session-key-utils.js";
 import { isTeamExcludedSessionKey, leadKeyOf } from "../sessions/session-lineage.js";
 import type { InputSystemEntry } from "../sessions/system-entry.js";
-import type { TeamChatRecord } from "../sessions/team-chat.js";
 import {
   isHarnessSession,
   isTeammateSession,
   journalsItsRuns,
   noticeGatewaySessionEnd,
 } from "./session-end-notices.js";
+import { type HaltLiftSender, liftsHalt, resolveTurnSenderSession } from "./session-halt-rules.js";
 import { loadSessionEntry } from "./session-utils.js";
 import type { GatewaySessionRow, SessionRunStatus } from "./session-utils.types.js";
+
+export { type HaltLiftSender, liftsHalt, resolveTurnSenderSession };
 
 type LifecyclePhase = "start" | "end" | "error";
 
@@ -343,69 +345,12 @@ export async function drainResumedInputs(sessionKey: string): Promise<void> {
 }
 
 /**
- * Who lifts a halt: the sender of an input, or the job resume that revives a
- * cancelled worker (`jobs/lifecycle/resume.ts`), which sends the worker no
- * message: it writes it a notice that starts no turn.
- */
-export type HaltLiftSender = { operator: true } | { sessionKey: string } | { jobResume: true };
-
-/**
- * Does an input from `from` lift the session's halt? The operator's own
- * message does. A session's message does when that session is the halted
- * session's own manager and is not itself halted: a halted manager woken by a
- * callback is still halted, and its notice told it to do nothing more (arc
- * lane F review, re-check 2). A timer, a callback, the stopper above or anyone
- * else leaves the halt in place, as the stop notice says.
- *
- * A job resume lifts the halt of each worker it revives: a hard
- * `worker_cancel` halts the worker it stops, and the resume reverses that
- * cancellation, whoever asks for it.
- */
-export function liftsHalt(params: {
-  entry?: Partial<Pick<SessionEntry, "haltedAt" | "reportsTo" | "spawnedBy" | "parentSessionKey">> | null;
-  from?: HaltLiftSender;
-  senderHalted: boolean;
-}): boolean {
-  const { entry, from } = params;
-  if (typeof entry?.haltedAt !== "number" || !from) {
-    return false;
-  }
-  if ("operator" in from || "jobResume" in from) {
-    return true;
-  }
-  if (params.senderHalted) {
-    return false;
-  }
-  const manager = leadKeyOf(entry);
-  return manager !== null && manager === from.sessionKey;
-}
-
-/**
  * Did the halt on the row land after the message was queued? Such a halt was given knowing nothing of the message, so
  * the message does not lift it, whoever sent it. Asked where the row is written, since a halt can land at any moment
  * before that. A message whose time is not known is judged by its sender alone (`liftsHalt`).
  */
 function haltIsNewer(entry: Pick<SessionEntry, "haltedAt"> | null | undefined, queuedAt: number | undefined): boolean {
   return queuedAt !== undefined && typeof entry?.haltedAt === "number" && queuedAt < entry.haltedAt;
-}
-
-/**
- * The session whose message an input is, from what the input carries: a
- * teammate message's record, else an input provenance that names another
- * local session (a manager's `oc_subagents` steer or send, `agent_step`, a
- * spawn's first message). A turn with neither, a timer or a callback, has no
- * sender session.
- */
-export function resolveTurnSenderSession(input?: {
-  teamChat?: { record?: Partial<Pick<TeamChatRecord, "direction" | "fromSessionKey">> };
-  inputProvenance?: Pick<InputProvenance, "kind" | "sourceSessionKey">;
-}): string | undefined {
-  const record = input?.teamChat?.record;
-  if (record?.direction === "incoming" && record.fromSessionKey?.trim()) {
-    return record.fromSessionKey.trim();
-  }
-  const provenance = input?.inputProvenance;
-  return provenance?.kind === "inter_session" ? provenance.sourceSessionKey?.trim() || undefined : undefined;
 }
 
 /**
@@ -426,19 +371,26 @@ function childOfSystemEntry(entry: Pick<InputSystemEntry, "type" | "data"> | und
  * is that session's, as a turn its message starts is: told as the manager's own
  * work, a worker's end woke the manager, and the manager's reply to it woke
  * the one above, and so up the tree (the dev host, 2026-11-17).
+ *
+ * `unanswered`: an overloaded provider kept the run from answering. Kept only for a session whose own message it was.
  */
 export function resolveRunStarter(
   input?: Parameters<typeof resolveTurnSenderSession>[0] & {
     inputProvenance?: Pick<InputProvenance, "kind">;
     inputSystemEntry?: Pick<InputSystemEntry, "type" | "data">;
   },
+  opts?: { unanswered?: boolean },
 ): RunStarter | undefined {
   const kind = input?.inputProvenance?.kind;
   if (kind === "external_user" || kind === "remote_peer") {
     return { outside: true };
   }
-  const sessionKey = resolveTurnSenderSession(input) ?? childOfSystemEntry(input?.inputSystemEntry);
-  return sessionKey ? { sessionKey } : undefined;
+  const sender = resolveTurnSenderSession(input);
+  if (sender) {
+    return { sessionKey: sender, ...(opts?.unanswered ? { unanswered: true as const } : {}) };
+  }
+  const child = childOfSystemEntry(input?.inputSystemEntry);
+  return child ? { sessionKey: child } : undefined;
 }
 
 /** Is a halt standing on this session's row (`haltedAt`), whoever put it there? */

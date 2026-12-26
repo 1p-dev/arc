@@ -7,6 +7,11 @@
 
 import type { HarnessDefinition } from "../../canon/harnesses/index.js";
 import { type HarnessCliInstaller, type HarnessCliState, harnessSessionsRunCli } from "./cli-install.js";
+import {
+  checkHarnessAgentComputer,
+  type HarnessComputerCheck,
+  type HarnessComputerCheckDeps,
+} from "./setup-computer-check.js";
 import { harnessSetupOptions, type HarnessSetupOption } from "./setup-options.js";
 import {
   type OwnSignInSetup,
@@ -22,6 +27,8 @@ export type HarnessSetupReportDeps = {
   readiness: HarnessReadinessDeps;
   /** A harness's own sign-in on its agent's computer and its account there (`setup-own-sign-in.ts`); none looks at none. */
   ownSignIn?: OwnSignInSetupDeps;
+  /** The check of the paired computer the agent runs on (`setup-computer-check.ts`); none checks none. */
+  computer?: HarnessComputerCheckDeps;
 };
 
 export type HarnessSetupReport = {
@@ -31,7 +38,7 @@ export type HarnessSetupReport = {
   /** For a harness on its own sign-in: the agent's computer and its account there, after what was told. */
   ownSignIn?: OwnSignInSetup;
   ready: boolean;
-  checks: HarnessSetupCheck[];
+  checks: Array<HarnessSetupCheck | HarnessComputerCheck>;
   options: HarnessSetupOption[];
   nextStep: string;
   /** Who takes the next step: an agent with the tool it names, or the operator. */
@@ -81,6 +88,8 @@ export async function reportHarnessSetup(params: {
           deps: deps.ownSignIn,
         })
       : undefined;
+  const computer =
+    allowed && row && deps.computer ? await checkHarnessAgentComputer(harness, row, deps.computer) : undefined;
   const readiness = decideHarnessReadiness({
     harness,
     cli,
@@ -89,17 +98,20 @@ export async function reportHarnessSetup(params: {
     ...(arc ? { arc } : {}),
     ...(ownSignIn ? { ownSignIn } : {}),
   });
-  const next = readiness.nextStep;
+  const checks = [...readiness.checks, ...(computer ? [computer] : [])];
+  const ready = checks.every((check) => check.ok);
+  // The computer's step comes last: it matters once the harness, its account and its agent are right.
+  const next = readiness.ready ? computer?.fix : readiness.nextStep;
   return {
     cli,
     ...(row ? { agentId: row.agentId } : {}),
     ...(ownSignIn ? { ownSignIn } : {}),
-    ready: readiness.ready,
-    checks: readiness.checks,
+    ready,
+    checks,
     options: harnessSetupOptions(harness),
-    nextStep: readiness.ready
+    nextStep: ready
       ? `Ready. Start a one-line session of ${row?.agentId ?? "its harness agent"} with teammate to confirm it answers.`
-      : (next?.step ?? readiness.checks.find((check) => !check.ok)?.says ?? ""),
+      : (next?.step ?? checks.find((check) => !check.ok)?.says ?? ""),
     nextStepBy: next?.by ?? "agent",
   };
 }

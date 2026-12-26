@@ -60,7 +60,7 @@ Every harness runs only through Arc's endpoint: it calls this installation's mod
 
 An expired, revoked or invalid provider token is account state, not an isolation failure. Report the provider's exact error and ask for reconnection.
 
-When a session cannot be resumed (after a restart, or when its adapter no longer holds it), Arc opens it again once and, failing that, carries the chat on in a new session with none of the earlier turns: a line in the chat says so, and the harness is told to tell the person. Give it again what it needs from earlier; do not resend the whole history.
+When a session cannot be resumed (after a restart, or when its adapter no longer holds it), it is held: nothing starts fresh, the turn fails saying why, and a message sent once that is fixed resumes the same session with its work. To start over on purpose, start a new chat with the agent.
 
 When an account a harness runs on reaches its usage limit, Arc's endpoint moves the request to the next account in its list, then to its profile's next model where the harness's wire can take it, as its profile's option at a limit says (Switch account, the default; Wait waits for that account's reset). If every account it may use is resting, the turn ends with a message naming the provider and the earliest reset: wait for it or tell the operator, and do not retry before then.
 
@@ -68,7 +68,7 @@ When an account a harness runs on reaches its usage limit, Arc's endpoint moves 
 
 Setting a harness up is "Getting a harness working" above. `harness_setup` turns on the `acp` config, installs the CLI where the harness's sessions run it, checks that its list can serve its agent's models, and needs no restart.
 
-When a start fails or an account's validity is unclear, load `providers_info` and `harness_setup` by exact tool name. Call `providers_info` first: `current: true` is the account the provider proved most recently, and `accountOrder` is the fallback order. Then run `harness_setup` for the harness and the agent: its `checks` read the start's own route decision, so the failing one says why a start would not go through. A one-line `teammate` start then proves it end to end.
+When a start fails or an account's validity is unclear, load `providers_info` and `harness_setup` by exact tool name. Call `providers_info` first: `current: true` is the account the provider proved most recently. The order accounts are tried in is their pool's (`routing` `pools`). Then run `harness_setup` for the harness and the agent: its `checks` read the start's own route decision, so the failing one says why a start would not go through. A one-line `teammate` start then proves it end to end.
 
 When a start reports that the ACP backend is unavailable: run the harness's setup path, or `/acp doctor` for a precise runtime error; start it once more; if the runtime is healthy and the harness still fails, run `harness_setup` and report its failing check, or the exact adapter or permission error the start gave.
 

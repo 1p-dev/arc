@@ -1,4 +1,6 @@
 import { relativeWithin } from "../canon/paths.js";
+import { isOwnerOperatorCaller } from "../gateway/server-methods/agent-config-writer.js";
+import type { GatewayClient } from "../gateway/server-methods/types.js";
 import { workspaceGet } from "../workspaces/manager.js";
 import { deleteFlow, FlowDeleteError } from "./delete.js";
 import {
@@ -6,6 +8,12 @@ import {
   invalidateWorkspaceIndex as flowResolverInvalidate,
 } from "./lib/resolver.js";
 import { listFlows as flowListFlows } from "./list.js";
+import {
+  maskFlowEventForResponse,
+  maskFlowRunForResponse,
+  maskFlowRunTreeForResponse,
+  maskFlowTriggerForResponse,
+} from "./runtime/artifact-response-mask.js";
 import { stopArtifactRun } from "./runtime/artifact-runner.js";
 import {
   countRuns as flowCountRuns,
@@ -30,6 +38,7 @@ export interface FlowdownUiRpcHost {
     handler: (ctx: {
       params?: Record<string, unknown>;
       respond: (ok: boolean, data: unknown) => void;
+      client?: GatewayClient | null;
     }) => Promise<void> | void,
   ) => void;
 }
@@ -70,18 +79,18 @@ export function registerFlowdownUiRpcs(api: FlowdownUiRpcHost): void {
     if (!run) {
       return respond(false, { error: "not_found" });
     }
-    respond(true, { run });
+    respond(true, { run: maskFlowRunForResponse(run) });
   });
   api.registerGatewayMethod("flowdown.getRunEvents", async ({ params, respond }: any) => {
     const events = flowListEvents({
       runId: params?.runId,
       limit: typeof params?.limit === "number" ? params.limit : undefined,
     });
-    respond(true, { events });
+    respond(true, { events: events.map(maskFlowEventForResponse) });
   });
   api.registerGatewayMethod("flowdown.getRunTree", async ({ params, respond }: any) => {
     const tree = flowGetRunTree(params?.runId);
-    respond(true, tree);
+    respond(true, maskFlowRunTreeForResponse(tree));
   });
   api.registerGatewayMethod("flowdown.listRuns", async ({ params, respond }: any) => {
     const filter = {
@@ -94,7 +103,7 @@ export function registerFlowdownUiRpcs(api: FlowdownUiRpcHost): void {
       offset: typeof params?.offset === "number" ? params.offset : undefined,
     });
     const total = flowCountRuns(filter);
-    respond(true, { runs, total });
+    respond(true, { runs: runs.map(maskFlowRunForResponse), total });
   });
   api.registerGatewayMethod("flowdown.respondToWait", async ({ params: _params, respond }: any) => {
     respond(false, {
@@ -102,10 +111,16 @@ export function registerFlowdownUiRpcs(api: FlowdownUiRpcHost): void {
       message: "Flowdown v1 operator waits were removed. Compiled artifacts must use the Flowdown v2 runtime API.",
     });
   });
-  api.registerGatewayMethod("flowdown.cancelRun", async ({ params, respond }: any) => {
+  api.registerGatewayMethod("flowdown.cancelRun", async ({ params, respond, client }: any) => {
+    if (client && (!isOwnerOperatorCaller(client) || client.internal?.apiKeyCaller)) {
+      return respond(false, {
+        error: "owner_only",
+        message: "Only an owner connection may cancel flow runs.",
+      });
+    }
     try {
       const run = await stopArtifactRun(params?.runId, params?.reason ?? "cancelled_by_operator");
-      respond(true, { cancelled: true, run });
+      respond(true, { cancelled: true, run: run ? maskFlowRunForResponse(run) : run });
     } catch (e: any) {
       respond(false, { error: "cancel_failed", message: e?.message ?? String(e) });
     }
@@ -115,8 +130,17 @@ export function registerFlowdownUiRpcs(api: FlowdownUiRpcHost): void {
 
   api.registerGatewayMethod("flowdown.listFlows", async ({ params, respond }: any) => {
     try {
-      const flows = await flowListFlows({
-        workspaceId: typeof params?.workspaceId === "string" ? params.workspaceId : undefined,
+      const flows = (
+        await flowListFlows({
+          workspaceId: typeof params?.workspaceId === "string" ? params.workspaceId : undefined,
+        })
+      ).map((flow) => {
+        if (!Array.isArray(flow.triggers) || flow.triggers.length === 0) {
+          return flow;
+        }
+        const maskedTriggers = flow.triggers.map(maskFlowTriggerForResponse);
+        const changed = maskedTriggers.some((trigger, index) => trigger !== flow.triggers[index]);
+        return changed ? { ...flow, triggers: maskedTriggers } : flow;
       });
       respond(true, { flows });
     } catch (e: any) {
@@ -130,7 +154,13 @@ export function registerFlowdownUiRpcs(api: FlowdownUiRpcHost): void {
   // refused rather than ignored, and the folder is never taken from the caller.
   //
   // Params: { workspaceId: string, flowName: string }
-  api.registerGatewayMethod("flowdown.deleteFlow", async ({ params, respond }: any) => {
+  api.registerGatewayMethod("flowdown.deleteFlow", async ({ params, respond, client }: any) => {
+    if (client && (!isOwnerOperatorCaller(client) || client.internal?.apiKeyCaller)) {
+      return respond(false, {
+        error: "owner_only",
+        message: "Only an owner connection may delete flows.",
+      });
+    }
     const workspaceId = params?.workspaceId;
     const flowName = params?.flowName;
     const unknown = Object.keys(params ?? {}).filter((key) => key !== "workspaceId" && key !== "flowName");
@@ -224,7 +254,13 @@ export function registerFlowdownUiRpcs(api: FlowdownUiRpcHost): void {
   });
 
   // Proxy a keyless provider connection test from the UI (avoids CORS).
-  api.registerGatewayMethod("provider.test", async ({ params, respond }: any) => {
+  api.registerGatewayMethod("provider.test", async ({ params, respond, client }: any) => {
+    if (client && (!isOwnerOperatorCaller(client) || client.internal?.apiKeyCaller)) {
+      return respond(false, {
+        error: "owner_only",
+        message: "Only an owner connection may test provider endpoints.",
+      });
+    }
     const { url, body, method: httpMethod } = params ?? {};
     if (!url) {
       return respond(false, { error: "missing_params", message: "url required" });
@@ -265,7 +301,13 @@ export function registerFlowdownUiRpcs(api: FlowdownUiRpcHost): void {
   // Drop the flow registry cache for a workspace (e.g. after the LLM
   // writes a new flow file). The resolver already has a 60s TTL so this
   // is only needed for immediate visibility.
-  api.registerGatewayMethod("flowdown.invalidateFlowIndex", async ({ params, respond }: any) => {
+  api.registerGatewayMethod("flowdown.invalidateFlowIndex", async ({ params, respond, client }: any) => {
+    if (client && (!isOwnerOperatorCaller(client) || client.internal?.apiKeyCaller)) {
+      return respond(false, {
+        error: "owner_only",
+        message: "Only an owner connection may invalidate the flow index.",
+      });
+    }
     const workspaceId = params?.workspaceId as string | undefined;
     if (!workspaceId) {
       return respond(false, { error: "missing_workspace_id" });

@@ -4,12 +4,14 @@ import { accountUseRefusal } from "../agents/auth-profiles/account-use-refusal.j
 import { isProfileModelInCooldown } from "../agents/auth-profiles/model-cooldowns.js";
 import { isVirtualConnectionUnreachable, resolveAuthProfileOrder } from "../agents/auth-profiles/order.js";
 import { planOwnStopMatcher } from "../agents/auth-profiles/plan-own-stop.js";
+import { listProfilesForProvider } from "../agents/auth-profiles/provider-profiles.js";
 import { selectAuthProfile } from "../agents/auth-profiles/select.js";
 import type { AuthProfileStore } from "../agents/auth-profiles/types.js";
 import { isVirtualAccountCredential } from "../agents/auth-profiles/virtual-account-fields.js";
 import { evaluateAvailability } from "../agents/availability/evaluate.js";
 import { isNonSecretApiKeyMarker } from "../agents/model-auth-markers.js";
 import { resolveApiKeyForProvider } from "../agents/model-auth.js";
+import { readOperatorDisabledProviderIds } from "../agents/model-selection.js";
 import { classifyFailoverReasonFromHttpStatus } from "../agents/pi-embedded-helpers/errors.js";
 import { normalizeProviderId, normalizeProviderIdForAuth } from "../agents/provider-id.js";
 import { resolveOutboundTransport, type ResolvedVirtualTransport } from "../agents/providers/outbound-transport.js";
@@ -23,6 +25,8 @@ import { REASON_POLICY } from "../canon/reason-policy.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import type { ModelApi } from "../config/types.models.js";
 import type { TurnUseContext } from "../sessions/turn-use-context.js";
+import { accountAtLimit } from "./harness-pool/entry-account.js";
+import { refuseSwitchedOffProvider, switchedOffRouterOf } from "./protocol-proxy-provider-off.js";
 
 /**
  * Which account serves a forwarded model request, one account at a time: the walk every model endpoint that forwards
@@ -59,6 +63,8 @@ export type AccountWalk = {
   agentDir: string;
   /** Stop holding the walk to one account (`restrictTo`): what it held back may be offered after all. */
   liftRestriction: () => void;
+  /** The account the walk is held to (`holdTo`) met a limit that leaves no mark on it: the others may serve. */
+  releaseHoldAtLimit?: () => void;
   /** Skip all remaining virtual accounts sharing connection `from` for the rest of this walk. */
   skipRouterConnection?: (from: string) => void;
   /** True when the walk skipped at least one virtual account because its router connection was backed off. */
@@ -71,6 +77,13 @@ export type AccountWalkPreferences = {
   preferredProfile?: string;
   /** The only account to try: a walk that cannot serve from it ends rather than moving on. */
   restrictTo?: string;
+  /**
+   * The account a routing entry names (`harness-pool/entry-account.ts`): no other is offered until this one is at its
+   * usage limit. Unlike `restrictTo`, a refusal that is not a limit does not let the walk move on.
+   */
+  holdTo?: string;
+  /** The accounts that pay as `holdTo` does (`harness-pool/same-payer.ts`): offered after it, under the same hold. */
+  holdWith?: readonly string[];
   /**
    * False: an account resting until a reset its provider stated is never called, not even as the one probe. When no
    * other account can serve, the walk ends and the caller says when one returns. A rest the runtime only inferred (a
@@ -95,6 +108,7 @@ export type AccountWalkPreferences = {
   turnContext?: Partial<TurnUseContext>;
 };
 
+/** Throws a `ProtocolRequestError` (403) when the provider is switched off (`protocol-proxy-provider-off.ts`). */
 export function createAccountWalk(
   params: {
     provider: string;
@@ -115,15 +129,26 @@ export function createAccountWalk(
   const store = params.store ?? ensureAuthProfileStore(agentDir);
   const keysOnly = params.apiKeyOnly === true;
   const requestedModelId = params.modelId?.trim();
+  // The account the caller is on or held to, when it has one: behind a switched-off router, no other takes its place.
+  const own = params.restrictTo ?? params.holdTo ?? params.preferredProfile;
+  refuseSwitchedOffProvider({
+    provider: params.provider,
+    ...(requestedModelId ? { modelId: requestedModelId } : {}),
+    accounts: { store, ids: own ? [own] : (params.listed ?? listProfilesForProvider(store, params.provider)) },
+  });
 
   // When a Mode 1 poolId is bound and modelId is known, consult the single availability verdict engine
   // so pool `disabledKinds` and per-pool account membership govern candidate eligibility cleanly.
   const normalizedBoundPoolId = params.poolId?.trim().toLowerCase() || undefined;
   const isNonDefaultBoundPool = Boolean(normalizedBoundPoolId && normalizedBoundPoolId !== "default");
+  const switchedOff = readOperatorDisabledProviderIds();
   const initialExcluded = new Set<string>(
     Object.keys(store.profiles).filter((id) => {
       const cred = store.profiles[id];
       if (keysOnly && cred?.type !== "api_key") {
+        return true;
+      }
+      if (switchedOffRouterOf(store, id, switchedOff) !== undefined) {
         return true;
       }
       // An account switched off for this kind of turn (unattended, from outside) is never offered (T-1206).
@@ -212,6 +237,12 @@ export function createAccountWalk(
   let skippedUnreachableRouter = false;
   let held: Set<string> | undefined;
   let narrowed = false;
+  let holdTo = params.holdTo;
+  // Chosen by the selector, so it could serve but for a rest. One it never chooses can't be used, and is not let go
+  // for a limit it still carries.
+  let holdReached = false;
+  // Set to wait (`restrictTo`), the caller stays on the named account at its limit too.
+  const waits = params.restrictTo !== undefined;
   let endedByPool = effectiveListed !== undefined || isNonDefaultBoundPool || poolDisabledForChat;
 
   const narrow = (): void => {
@@ -266,7 +297,17 @@ export function createAccountWalk(
       }
     }
     while (!done) {
-      const exclude = held ? new Set([...tried, ...held]) : tried;
+      if (holdTo !== undefined && !waits && holdReached && accountAtLimit(store, holdTo, requestedModelId, walkNow)) {
+        holdTo = undefined;
+      }
+      const exclude = new Set([...tried, ...(held ?? [])]);
+      if (holdTo !== undefined) {
+        for (const id of Object.keys(store.profiles)) {
+          if (id !== holdTo && !params.holdWith?.includes(id)) {
+            exclude.add(id);
+          }
+        }
+      }
       const selection = selectAuthProfile({
         cfg: params.cfg,
         store,
@@ -276,6 +317,7 @@ export function createAccountWalk(
         now: walkNow,
         isPastPlanStop: planOwnStopMatcher({ store, provider: params.provider, cfg: params.cfg, now: walkNow }),
         ...(params.preferredProfile ? { preferredProfile: params.preferredProfile } : {}),
+        ...(requestedModelId ? { restingModelId: requestedModelId } : {}),
         ...(effectiveListed ? { listed: effectiveListed } : { routableFor: "chat" as const }),
       });
       if (!selection.profileId) {
@@ -285,6 +327,7 @@ export function createAccountWalk(
         break;
       }
       tried.add(selection.profileId);
+      holdReached ||= selection.profileId === holdTo;
 
       const storedCred = store.profiles[selection.profileId];
       const accountProvider = normalizeProviderId(storedCred?.provider ?? params.provider);
@@ -432,7 +475,7 @@ export function createAccountWalk(
         isProbe: selection.allInCooldown,
       };
     }
-    if (ladderTried || handedOut > 0 || endedByPool) {
+    if (ladderTried || handedOut > 0 || endedByPool || holdTo !== undefined) {
       return undefined;
     }
     ladderTried = true;
@@ -485,6 +528,11 @@ export function createAccountWalk(
     store,
     agentDir,
     liftRestriction: release,
+    releaseHoldAtLimit: () => {
+      if (!waits) {
+        holdTo = undefined;
+      }
+    },
     skipRouterConnection,
     routerUnreachable: () => {
       if (skippedUnreachableRouter) {

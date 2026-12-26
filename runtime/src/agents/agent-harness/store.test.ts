@@ -116,6 +116,24 @@ describe("agent_harness store", () => {
     expect(getAgentHarness("agy")).toMatchObject({ seat: agy.seat, signInHome: null });
   });
 
+  it("persists routingProfileSetBy alongside routingProfile and clears it when routingProfile is null", async () => {
+    const byAgent: AgentHarnessRow = {
+      ...defaultAgentHarnessRow("robin", "claude"),
+      routingProfile: "op-list",
+      routingProfileSetBy: "agent",
+    };
+    await setAgentHarness(byAgent);
+    expect(getAgentHarness("robin")).toMatchObject({ routingProfile: "op-list", routingProfileSetBy: "agent" });
+
+    await setAgentHarness({ ...byAgent, routingProfileSetBy: "operator" });
+    expect(getAgentHarness("robin")).toMatchObject({ routingProfile: "op-list", routingProfileSetBy: "operator" });
+
+    await setAgentHarness({ ...byAgent, routingProfile: null, routingProfileSetBy: "agent" });
+    const cleared = getAgentHarness("robin");
+    expect(cleared?.routingProfile).toBeNull();
+    expect(cleared?.routingProfileSetBy).toBeUndefined();
+  });
+
   // Lane W, 22 Nov 2026: every harness runs through Arc. A row an older build stored as its harness's own login reads as
   // every row does, and every write stores Arc's, which an older image reads the same way.
   it("reads a row stored on its harness's own login as any other, and writes Arc's account", async () => {

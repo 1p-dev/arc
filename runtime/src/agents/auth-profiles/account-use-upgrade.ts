@@ -215,6 +215,8 @@ function plural(n: number, one: string, many: string): string {
 export type CleanedRules = {
   /** Routing rules that lost an entry. */
   rules: number;
+  /** Named routing lists that lost an entry. */
+  lists?: number;
   /** Whether the default chain lost one. */
   defaultChain?: boolean;
   /** The providers' consumer labels of the removed accounts (their own names went with them). */
@@ -222,12 +224,18 @@ export type CleanedRules = {
 };
 
 /** The routing that named someone: "11 routing rules", "11 routing rules and the default order", "the default order". */
-function routingWords(rules: number, defaultChain: boolean): string | undefined {
-  const ruleWords = rules > 0 ? plural(rules, "routing rule", "routing rules") : undefined;
-  if (ruleWords && defaultChain) {
-    return `${ruleWords} and the default order`;
+function routingWords(rules: number, defaultChain: boolean, lists = 0): string | undefined {
+  const items: string[] = [];
+  if (rules > 0) {
+    items.push(plural(rules, "routing rule", "routing rules"));
   }
-  return ruleWords ?? (defaultChain ? "the default order" : undefined);
+  if (lists > 0) {
+    items.push(plural(lists, "routing list", "routing lists"));
+  }
+  if (defaultChain) {
+    items.push("the default order");
+  }
+  return items.length > 0 ? joinNames(items) : undefined;
 }
 
 /**
@@ -265,7 +273,7 @@ export function accountUseUpgradeNotice(params: {
           : "Using their own apps on your computers isn't affected.",
       );
     }
-    parts.push("Turn an account back on in Admin → Accounts, in its account window.");
+    parts.push("Turn an account back on in Admin → Accounts & Pools, in its account window.");
   }
   const othersOff = params.othersOff ?? [];
   if (othersOff.length > 0) {
@@ -283,9 +291,11 @@ export function accountUseUpgradeNotice(params: {
     );
   }
   const cleaned = params.cleaned;
-  const cleanedWords = cleaned ? routingWords(cleaned.rules, cleaned.defaultChain === true) : undefined;
+  const cleanedWords = cleaned
+    ? routingWords(cleaned.rules, cleaned.defaultChain === true, cleaned.lists ?? 0)
+    : undefined;
   if (cleaned && cleanedWords) {
-    const many = cleaned.rules > 1 || (cleaned.rules === 1 && cleaned.defaultChain === true);
+    const many = cleaned.rules + (cleaned.lists ?? 0) + (cleaned.defaultChain ? 1 : 0) > 1;
     const named =
       cleaned.providers.length === 1
         ? `a ${cleaned.providers[0]} account`

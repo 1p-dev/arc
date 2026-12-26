@@ -25,6 +25,42 @@ function expectRuntimeModelFieldsCleared(entry: SessionEntry, before: number) {
   expect((entry.updatedAt ?? 0) > before).toBe(true);
 }
 
+describe("the accounts fast mode was turned on for, when a person picks another model", () => {
+  const onAccount = (account: string): SessionEntry => ({
+    sessionId: "sess-fast",
+    updatedAt: 1,
+    providerOverride: "anthropic",
+    modelOverride: "claude-opus-5-5",
+    authProfileOverride: account,
+    fastMode: true,
+    fastModeCostShown: true,
+    fastModeFor: { accounts: ["anthropic:plan"], at: 1 },
+  });
+
+  it("are settled anew where fast mode counted, and stay where it didn't", () => {
+    const counted = onAccount("anthropic:plan");
+    applyOpenAiSelection(counted);
+    expect(counted.fastModeFor).toBeUndefined();
+    const leftOut = onAccount("anthropic:key");
+    applyOpenAiSelection(leftOut);
+    expect(leftOut.fastModeFor?.accounts).toEqual(["anthropic:plan"]);
+    const leftOutHere = onAccount("anthropic:key");
+    leftOutHere.fastModeFor = { accounts: ["anthropic:plan", "anthropic:key"], at: 1 };
+    applyOpenAiSelection(leftOutHere);
+    expect(leftOutHere.fastModeFor?.accounts).toEqual(["anthropic:plan", "anthropic:key"]);
+  });
+
+  it("stay when Arc or an agent chose the model", () => {
+    const entry = onAccount("anthropic:plan");
+    applyModelOverrideToSessionEntry({
+      entry,
+      selection: { provider: "openai", model: "gpt-5.2" },
+      initiatedBy: "agent",
+    });
+    expect(entry.fastModeFor?.accounts).toEqual(["anthropic:plan"]);
+  });
+});
+
 describe("applyModelOverrideToSessionEntry", () => {
   it("clears stale runtime model fields when switching overrides", () => {
     const before = Date.now() - 5_000;
@@ -194,6 +230,7 @@ describe("model switch attribution (#331)", () => {
       modelOverride: "gpt-fallback",
       modelPromotedFrom: "anthropic/claude-dead",
       modelOnPlan: { from: "openai/gpt-6" },
+      modelAccountByArc: true,
     } as SessionEntry;
     const { updated } = applyModelOverrideToSessionEntry({
       entry,
@@ -202,6 +239,21 @@ describe("model switch attribution (#331)", () => {
     expect(updated).toBe(true);
     expect(entry.modelPromotedFrom).toBeUndefined();
     expect(entry.modelOnPlan).toBeUndefined();
+    expect(entry.modelAccountByArc).toBeUndefined();
+  });
+
+  it("stores the rule beside a rule's pin, and drops it with any new pick", () => {
+    const modelRule = { ruleId: "coding", when: [{ provider: "scope", value: "coding" }] };
+    const selection = { provider: "anthropic", model: "claude-new" };
+    const entry = freshEntry();
+    applyModelOverrideToSessionEntry({ entry, selection, initiatedBy: "rule", modelRule });
+    expect(entry).toMatchObject({ modelInitiatedBy: "rule", modelRule });
+    // The person picks the very model the rule gave: it is their pick now.
+    expect(applyModelOverrideToSessionEntry({ entry, selection }).updated).toBe(true);
+    expect(entry.modelInitiatedBy).toBeUndefined();
+    expect(entry.modelRule).toBeUndefined();
+    applyModelOverrideToSessionEntry({ entry, selection, initiatedBy: "agent", modelRule });
+    expect(entry.modelRule).toBeUndefined();
   });
 
   it("keeps what Auto decided beside Auto's own pin, and drops it with anyone else's", () => {

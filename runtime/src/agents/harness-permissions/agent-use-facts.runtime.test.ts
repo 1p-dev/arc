@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import kimiCodingPlugin from "../../../extensions/kimi-coding/index.js";
 import { useBundledProviderPlugins } from "../../../test/helpers/bundled-provider-plugins.js";
+import { HarnessSettingsUnreadableError } from "../../gateway/harness-pool/settings-fault.js";
 import type { AuthProfileStore } from "../auth-profiles/types.js";
 
 vi.mock("../../plugins/providers.runtime.js", async (importOriginal) =>
@@ -18,7 +19,7 @@ const world = vi.hoisted(() => ({
   row: undefined as undefined | { harness: string; machine: string | null },
   store: { version: 1, profiles: {} } as AuthProfileStore,
   storeFails: false,
-  poolFails: false,
+  poolFails: false as boolean | "settings",
   startScopeFails: false,
   sessionReadThrows: false,
   sessionReadFailed: false,
@@ -101,7 +102,9 @@ vi.mock("../../gateway/harness-pool/effective-pool.js", () => ({
   readEffectiveHarnessListedAccounts: (params: Record<string, unknown>) => {
     world.askedEffective.push(params);
     if (world.poolFails) {
-      throw new Error("Harness pool binding unreadable");
+      throw world.poolFails === "settings"
+        ? new HarnessSettingsUnreadableError("kimi", "damaged")
+        : new Error("Harness pool binding unreadable");
     }
     const scope = params.scope as { projectId?: string } | undefined;
     if (scope?.projectId && scope.projectId in world.listByProject) {
@@ -228,6 +231,12 @@ describe("readHarnessAgentUseFacts", () => {
       anyAllowed: false,
       unreadable: true,
     });
+    world.poolFails = "settings";
+    expect(await readHarnessAgentUseFacts("coder", { sessionKey: "agent:coder:acp:run-2" })).toMatchObject({
+      unreadable: true,
+      settingsFault: { why: "Kimi Code's saved settings are damaged" },
+    });
+    world.poolFails = true;
 
     world.poolFails = false;
     world.storeFails = true;

@@ -11,6 +11,8 @@
  * Moved from the plugin in plugin-migration chunk 09; the bodies are the
  * plugin's, and the methods keep their WRITE scope (`method-scopes.ts`).
  */
+import { agentNameFrom } from "../../agents/agent-name.js";
+import { listAgentIds } from "../../agents/agent-scope.js";
 import {
   MICRO_COLUMNS,
   sessionIndexCount,
@@ -31,6 +33,8 @@ import {
 } from "../../chat-catalog/session-index.js";
 import { readSessionTeam, readSessionTeamTree } from "../../chat-catalog/session-team.js";
 import { loadConfig } from "../../config/config.js";
+import { getSessionEntryStrict } from "../../config/sessions/store.js";
+import { readAgentCardNames } from "../../flowdown/runtime/agent-card-names.js";
 import {
   emitSessionIndexRead,
   emitSessionIndexReadScope,
@@ -38,6 +42,10 @@ import {
 } from "../../infra/domain-events/publishers.js";
 import { TimeoutError, withTimeout } from "../../infra/timeout.js";
 import { emptySessionContextUsage, getSessionContextUsage } from "../../sessions/context-usage.js";
+import {
+  hasModelWalkErrorText,
+  redactScheduledTaskFailureTextForNonOwner,
+} from "../../sessions/owner-failure-redaction.js";
 import { isWellFormedSessionKey, normalizeSessionKey } from "../../sessions/session-key-utils.js";
 import { CHAT_KINDS, type ChatKind } from "../../sessions/session-kind.js";
 import {
@@ -55,15 +63,20 @@ import { restoreTrashedChatLabels } from "../../trash/chat-trash-label.js";
 import { CHAT_TRASH_TYPE, trashChatFinalizeAlreadyAbsentTree, trashChatSubtreeKeys } from "../../trash/chat-trash.js";
 import { getTrashItem } from "../../trash/store.js";
 import { chatDisplayFacts } from "../chat-display-facts.js";
+import { harnessOfChat, loadHarnessChatEntries, withChatHarness } from "../chat-harness.js";
+import { isOwnerVisibilityClient } from "../owner-failure-visibility.js";
 import { startSessionIndexRebuild } from "../session-index-rebuild.js";
-import { loadSessionGroup, readChatDescriptions } from "../session-utils.js";
+import { withholdsSessionTarget } from "../session-target-access.js";
+import { loadSessionEntriesForKeys, loadSessionGroup, readChatDescriptions } from "../session-utils.js";
 import { loadSessionEntry } from "../session-utils.lookup.js";
+import { isInternalGatewayRuntimeCaller, isOwnerOperatorCaller } from "./agent-config-writer.js";
 import { readSessionKeyParam } from "./session-key-param.js";
 import type { GatewayRequestHandlers } from "./types.js";
 
 // one-line preview and keeps the per-row payload small.
 const LAST_TEXT_PREVIEW_CHARS = 75;
 const MAX_EXACT_SESSION_KEYS = 500;
+const MAX_LIST_QUERY_CHARS = 200;
 /** How long `session_index.reindex` waits for the rebuild before answering with progress. */
 const REINDEX_RESPONSE_WAIT_MS = 20_000;
 function toWireSessionRow(row: SessionIndexRow) {
@@ -72,6 +85,38 @@ function toWireSessionRow(row: SessionIndexRow) {
     rest.lastText = `${rest.lastText.slice(0, LAST_TEXT_PREVIEW_CHARS).trimEnd()}…`;
   }
   return rest;
+}
+
+function redactSessionIndexRowForNonOwner<T extends { lastText?: unknown; firstText?: unknown }>(row: T): T {
+  const hasLast = typeof row.lastText === "string" && hasModelWalkErrorText(row.lastText);
+  const hasFirst = typeof row.firstText === "string" && hasModelWalkErrorText(row.firstText);
+  if (!hasLast && !hasFirst) {
+    return row;
+  }
+  return {
+    ...row,
+    ...(hasLast ? { lastText: redactScheduledTaskFailureTextForNonOwner(row.lastText as string) } : {}),
+    ...(hasFirst ? { firstText: redactScheduledTaskFailureTextForNonOwner(row.firstText as string) } : {}),
+  };
+}
+
+function redactTeamRowForNonOwner<T extends { firstText: string | null }>(row: T): T {
+  if (typeof row.firstText !== "string" || !hasModelWalkErrorText(row.firstText)) {
+    return row;
+  }
+  return { ...row, firstText: redactScheduledTaskFailureTextForNonOwner(row.firstText) };
+}
+
+function rowMatchesVisibleSearchForNonOwner(row: SessionIndexRow, query: string): boolean {
+  const hasHiddenLast = typeof row.lastText === "string" && hasModelWalkErrorText(row.lastText);
+  const hasHiddenFirst = typeof row.firstText === "string" && hasModelWalkErrorText(row.firstText);
+  if (!hasHiddenLast && !hasHiddenFirst) {
+    return true;
+  }
+  const needle = query.toLowerCase();
+  const visible = redactSessionIndexRowForNonOwner(row);
+  const fields = [visible.title, visible.firstText, visible.lastText];
+  return fields.some((field) => typeof field === "string" && field.toLowerCase().includes(needle));
 }
 
 /**
@@ -281,7 +326,11 @@ function refuseBadSessionKeys(respond: (ok: boolean, payload?: unknown) => void,
 export const sessionIndexHandlers: GatewayRequestHandlers = {
   // --- Pinned sessions (via session index) ---
 
-  "session_index.pin": async ({ params, respond }: any) => {
+  "session_index.pin": async ({ params, respond, client }: any) => {
+    if (client && !isOwnerOperatorCaller(client) && !isInternalGatewayRuntimeCaller(client)) {
+      respond(false, { error: "owner_only", message: "Only an owner connection may pin sessions." });
+      return;
+    }
     const { label } = (params ?? {}) as { label?: string };
     const sessionKey = readSessionKey(params);
     if (!sessionKey) {
@@ -297,7 +346,11 @@ export const sessionIndexHandlers: GatewayRequestHandlers = {
     }
   },
 
-  "session_index.unpin": async ({ params, respond }: any) => {
+  "session_index.unpin": async ({ params, respond, client }: any) => {
+    if (client && !isOwnerOperatorCaller(client) && !isInternalGatewayRuntimeCaller(client)) {
+      respond(false, { error: "owner_only", message: "Only an owner connection may unpin sessions." });
+      return;
+    }
     const sessionKey = readSessionKey(params);
     if (!sessionKey) {
       refuseSessionKey(respond, params);
@@ -312,7 +365,11 @@ export const sessionIndexHandlers: GatewayRequestHandlers = {
     }
   },
 
-  "session_index.archive": async ({ params, respond }: any) => {
+  "session_index.archive": async ({ params, respond, client }: any) => {
+    if (client && !isOwnerOperatorCaller(client) && !isInternalGatewayRuntimeCaller(client)) {
+      respond(false, { error: "owner_only", message: "Only an owner connection may archive sessions." });
+      return;
+    }
     const sessionKey = readSessionKey(params);
     if (!sessionKey) {
       refuseSessionKey(respond, params);
@@ -327,7 +384,11 @@ export const sessionIndexHandlers: GatewayRequestHandlers = {
     }
   },
 
-  "session_index.archiveMany": async ({ params, respond }: any) => {
+  "session_index.archiveMany": async ({ params, respond, client }: any) => {
+    if (client && !isOwnerOperatorCaller(client) && !isInternalGatewayRuntimeCaller(client)) {
+      respond(false, { error: "owner_only", message: "Only an owner connection may archive sessions." });
+      return;
+    }
     const sessionKeys = readExactSessionKeys(params);
     // Before the emptiness check: a batch of nothing BUT bad entries is not an
     // empty batch, and "sessionKeys is required" would be the wrong answer to
@@ -363,7 +424,11 @@ export const sessionIndexHandlers: GatewayRequestHandlers = {
     }
   },
 
-  "session_index.unarchive": async ({ params, respond }: any) => {
+  "session_index.unarchive": async ({ params, respond, client }: any) => {
+    if (client && !isOwnerOperatorCaller(client) && !isInternalGatewayRuntimeCaller(client)) {
+      respond(false, { error: "owner_only", message: "Only an owner connection may unarchive sessions." });
+      return;
+    }
     const sessionKey = readSessionKey(params);
     if (!sessionKey) {
       refuseSessionKey(respond, params);
@@ -378,7 +443,11 @@ export const sessionIndexHandlers: GatewayRequestHandlers = {
     }
   },
 
-  "session_index.setProject": async ({ params, respond }: any) => {
+  "session_index.setProject": async ({ params, respond, client }: any) => {
+    if (client && !isOwnerOperatorCaller(client) && !isInternalGatewayRuntimeCaller(client)) {
+      respond(false, { error: "owner_only", message: "Only an owner connection may change session projects." });
+      return;
+    }
     const sessionKey = readSessionKey(params);
     const projectId = typeof params?.projectId === "string" ? params.projectId.trim() : "";
     if (!sessionKey) {
@@ -398,7 +467,11 @@ export const sessionIndexHandlers: GatewayRequestHandlers = {
     }
   },
 
-  "session_index.setProjects": async ({ params, respond }: any) => {
+  "session_index.setProjects": async ({ params, respond, client }: any) => {
+    if (client && !isOwnerOperatorCaller(client) && !isInternalGatewayRuntimeCaller(client)) {
+      respond(false, { error: "owner_only", message: "Only an owner connection may change session projects." });
+      return;
+    }
     const sessionKeys = readExactSessionKeys(params);
     const projectId = typeof params?.projectId === "string" ? params.projectId.trim() : "";
     // See archiveMany: the bad-entry check goes first for the same reason.
@@ -436,7 +509,11 @@ export const sessionIndexHandlers: GatewayRequestHandlers = {
     }
   },
 
-  "session_index.assignInitial": async ({ params, respond }: any) => {
+  "session_index.assignInitial": async ({ params, respond, client }: any) => {
+    if (client && !isOwnerOperatorCaller(client) && !isInternalGatewayRuntimeCaller(client)) {
+      respond(false, { error: "owner_only", message: "Only an owner connection may assign session projects." });
+      return;
+    }
     const sessionKey = readSessionKey(params);
     const projectId = typeof params?.projectId === "string" ? params.projectId.trim() : "";
     if (!sessionKey) {
@@ -458,7 +535,11 @@ export const sessionIndexHandlers: GatewayRequestHandlers = {
 
   // --- Session index: delete (soft-delete) ---
 
-  "session_index.delete": async ({ params, respond }: any) => {
+  "session_index.delete": async ({ params, respond, client }: any) => {
+    if (client && !isOwnerOperatorCaller(client) && !isInternalGatewayRuntimeCaller(client)) {
+      respond(false, { error: "owner_only", message: "Only an owner connection may delete session entries." });
+      return;
+    }
     const sessionKey = readSessionKey(params);
     if (!sessionKey) {
       refuseSessionKey(respond, params);
@@ -527,7 +608,11 @@ export const sessionIndexHandlers: GatewayRequestHandlers = {
     });
   },
 
-  "session_index.restore": async ({ params, respond }: any) => {
+  "session_index.restore": async ({ params, respond, client }: any) => {
+    if (client && !isOwnerOperatorCaller(client) && !isInternalGatewayRuntimeCaller(client)) {
+      respond(false, { error: "owner_only", message: "Only an owner connection may restore sessions." });
+      return;
+    }
     const sessionKey = readSessionKey(params);
     if (!sessionKey) {
       refuseSessionKey(respond, params);
@@ -550,7 +635,11 @@ export const sessionIndexHandlers: GatewayRequestHandlers = {
     }
   },
 
-  "session_index.purge": async ({ params, respond }: any) => {
+  "session_index.purge": async ({ params, respond, client }: any) => {
+    if (client && !isOwnerOperatorCaller(client) && !isInternalGatewayRuntimeCaller(client)) {
+      respond(false, { error: "owner_only", message: "Only an owner connection may purge sessions." });
+      return;
+    }
     const sessionKey = readSessionKey(params);
     if (!sessionKey) {
       refuseSessionKey(respond, params);
@@ -582,37 +671,61 @@ export const sessionIndexHandlers: GatewayRequestHandlers = {
 
   // --- Session index: query methods ---
 
-  "session_index.list": async ({ params, respond }: any) => {
+  "session_index.list": async ({ params, respond, client }: any) => {
     const p = (params ?? {}) as Record<string, unknown>;
     const sessionKeys = Array.isArray(p.sessionKeys)
       ? p.sessionKeys.filter((value): value is string => typeof value === "string").map(normalizeSessionKey)
       : undefined;
+    const relayTargetsOnly = p.relayTargetsOnly === true;
+    const titleQuery = typeof p.query === "string" ? p.query.trim().slice(0, MAX_LIST_QUERY_CHARS) : "";
+    const checkDeletedKeys = p.checkDeletedKeys === true;
+    const projectId = typeof p.projectId === "string" ? p.projectId : undefined;
+    const agentId = typeof p.agentId === "string" ? p.agentId : undefined;
+    const excludeAgentIds = Array.isArray(p.excludeAgentIds)
+      ? p.excludeAgentIds.filter((v): v is string => typeof v === "string")
+      : undefined;
+    const excludeSessionKeyContains = Array.isArray(p.excludeSessionKeyContains)
+      ? p.excludeSessionKeyContains.filter((v): v is string => typeof v === "string")
+      : undefined;
+    const allowSessionKeyContains = Array.isArray(p.allowSessionKeyContains)
+      ? p.allowSessionKeyContains.filter((v): v is string => typeof v === "string")
+      : undefined;
+    const helpers = p.helpers === "exclude" || p.helpers === "only" || p.helpers === "include" ? p.helpers : undefined;
+    const kinds = Array.isArray(p.kinds)
+      ? p.kinds.filter((v): v is ChatKind => typeof v === "string" && (CHAT_KINDS as readonly string[]).includes(v))
+      : undefined;
     try {
+      let matchAgentIds: string[] | undefined;
+      if (titleQuery) {
+        const needle = titleQuery.toLowerCase();
+        const cfg = loadConfig();
+        const cards = readAgentCardNames();
+        const agentIds = new Set<string>([...listAgentIds(cfg), ...cards.keys()]);
+        matchAgentIds = [...agentIds].filter((id) => {
+          if (id.toLowerCase().includes(needle)) {
+            return true;
+          }
+          const resolvedName = agentNameFrom({ agentId: id, card: cards.get(id) });
+          return resolvedName.toLowerCase().includes(needle);
+        });
+      }
       const rows = sessionIndexList({
-        agentId: typeof p.agentId === "string" ? p.agentId : undefined,
-        projectId: typeof p.projectId === "string" ? p.projectId : undefined,
+        agentId,
+        projectId,
         sessionKeys,
-        excludeAgentIds: Array.isArray(p.excludeAgentIds)
-          ? p.excludeAgentIds.filter((v) => typeof v === "string")
-          : undefined,
-        excludeSessionKeyContains: Array.isArray(p.excludeSessionKeyContains)
-          ? p.excludeSessionKeyContains.filter((v) => typeof v === "string")
-          : undefined,
-        allowSessionKeyContains: Array.isArray(p.allowSessionKeyContains)
-          ? p.allowSessionKeyContains.filter((v) => typeof v === "string")
-          : undefined,
+        excludeAgentIds,
+        excludeSessionKeyContains,
+        allowSessionKeyContains,
         // The helper-chat axes the sidebar's cog sends; the store filters them
         // in SQL over depth and chatKind (an explicit kinds ask overrides the
         // standing key hiding above).
-        helpers: p.helpers === "exclude" || p.helpers === "only" || p.helpers === "include" ? p.helpers : undefined,
-        kinds: Array.isArray(p.kinds)
-          ? p.kinds.filter((v): v is ChatKind => typeof v === "string" && (CHAT_KINDS as readonly string[]).includes(v))
-          : undefined,
+        helpers,
+        kinds,
         isPinned: typeof p.isPinned === "boolean" ? p.isPinned : undefined,
         isArchived: typeof p.isArchived === "boolean" ? p.isArchived : undefined,
         unread: typeof p.unread === "boolean" ? p.unread : undefined,
-        includeDeleted: p.includeDeleted === true,
-        onlyDeleted: p.onlyDeleted === true,
+        includeDeleted: relayTargetsOnly ? false : p.includeDeleted === true,
+        onlyDeleted: relayTargetsOnly ? false : p.onlyDeleted === true,
         limit: typeof p.limit === "number" ? p.limit : undefined,
         offset: typeof p.offset === "number" ? p.offset : undefined,
         orderBy: p.orderBy === "createdAt" ? "createdAt" : p.orderBy === "lastTextAt" ? "lastTextAt" : "updatedAt",
@@ -620,11 +733,16 @@ export const sessionIndexHandlers: GatewayRequestHandlers = {
         minMessages: typeof p.minMessages === "number" ? p.minMessages : undefined,
         slim: p.slim === true,
         micro: p.micro === true,
+        relayTargetsOnly: relayTargetsOnly || undefined,
+        titleQuery: titleQuery || undefined,
+        matchAgentIds,
       });
       // Trim each row for the wire (see toWireSessionRow): drop firstText
       // entirely and cap lastText to a preview. These two free-text fields
       // were the bulk of a 200-row sidebar page.
-      let sessions: Record<string, unknown>[] = rows.map(toWireSessionRow);
+      const ownerVisibility = isOwnerVisibilityClient(client);
+      const visibleRows = ownerVisibility ? rows : rows.map(redactSessionIndexRowForNonOwner);
+      let sessions: Record<string, unknown>[] = visibleRows.map(toWireSessionRow);
       // micro: project each row down to ONLY the fields the sidebar renders.
       // (The SQL already selects fewer columns, but rowToSessionIndex re-expands
       // to the full typed shape with 0/null defaults; strip those back off the
@@ -652,41 +770,85 @@ export const sessionIndexHandlers: GatewayRequestHandlers = {
       // session entry (see readChatDescriptions). Bounded to the page, one
       // batched point query per agent store over the keys just answered with,
       // and skipped in micro mode, where the projection above has already
-      // dropped every field but the sidebar's own.
+      // dropped every field but the sidebar's own. The harness a chat runs on
+      // (chat-harness.ts) is the sidebar's too, so a micro page reads the
+      // entries of its harness chats alone; any other takes both from one read.
       // [0.3.244 shakedown, abnormality 11] A job chat carried its description
       // on session_team.tree and nothing on its catalogue row.
-      if (p.micro !== true && sessions.length > 0) {
+      const nameHarness = !withholdsSessionTarget(client);
+      if (sessions.length > 0 && (p.micro !== true || nameHarness)) {
         const keyOf = (row: Record<string, unknown>): string =>
           typeof row.sessionKey === "string" ? row.sessionKey : "";
-        const descriptions = readChatDescriptions(sessions.map(keyOf).filter(Boolean));
-        if (descriptions.size > 0) {
-          sessions = sessions.map((row) => {
-            const description = descriptions.get(keyOf(row));
-            return description ? { ...row, description } : row;
-          });
-        }
+        const keys = sessions.map(keyOf).filter(Boolean);
+        const entries = p.micro === true ? loadHarnessChatEntries(keys) : loadSessionEntriesForKeys(keys, loadConfig());
+        const descriptions = p.micro === true ? new Map<string, string>() : readChatDescriptions(entries);
+        sessions = sessions.map((row) => {
+          const description = descriptions.get(keyOf(row));
+          const described = description ? { ...row, description } : row;
+          return nameHarness ? withChatHarness(described, keyOf(row), entries) : described;
+        });
       }
       // Only run the COUNT query when the caller actually needs it
       const result: Record<string, unknown> = { sessions };
+      if (checkDeletedKeys && sessionKeys && sessionKeys.length > 0) {
+        const returnedKeys = new Set(rows.map((row) => row.sessionKey));
+        const scopedProjectId = projectId?.trim() || undefined;
+        const unscopedLookup = !scopedProjectId && !agentId && !relayTargetsOnly && !excludeAgentIds?.length;
+        const deletedKeys: string[] = [];
+        for (const key of new Set(sessionKeys.filter(Boolean))) {
+          if (returnedKeys.has(key)) {
+            continue;
+          }
+          const indexed = sessionIndexGet(key);
+          if (indexed) {
+            // Never leak whether a chat exists or is deleted in another project when scoped.
+            if (scopedProjectId && indexed.projectId !== scopedProjectId) {
+              continue;
+            }
+            if (indexed.deletedAt !== null) {
+              deletedKeys.push(key);
+            } else {
+              try {
+                if (getTrashItem(CHAT_TRASH_TYPE, key) !== null) {
+                  deletedKeys.push(key);
+                }
+              } catch {
+                // Fail closed on one unreadable Trash record instead of failing the whole lookup.
+              }
+            }
+          } else if (unscopedLookup) {
+            // Confirm absence from the runtime session store too so a live unindexed chat
+            // (or a failed store probe) is never mislabeled deleted. Require both the
+            // case-insensitive lookup (for legacy mixed-case keys) and the strict point
+            // read to prove the row is genuinely missing rather than corrupt or unavailable.
+            try {
+              const loaded = loadSessionEntry(key);
+              if (!loaded.entry && getSessionEntryStrict(loaded.storePath, loaded.canonicalKey).state === "missing") {
+                deletedKeys.push(key);
+              }
+            } catch {
+              // Fail closed: omit from deletedKeys when absence cannot be proven.
+            }
+          }
+        }
+        result.deletedKeys = deletedKeys;
+      }
       if (p.includeTotal !== false) {
         result.total = sessionIndexCount({
-          agentId: typeof p.agentId === "string" ? p.agentId : undefined,
-          projectId: typeof p.projectId === "string" ? p.projectId : undefined,
+          agentId,
+          projectId,
           sessionKeys,
-          excludeAgentIds: Array.isArray(p.excludeAgentIds)
-            ? p.excludeAgentIds.filter((v) => typeof v === "string")
-            : undefined,
-          excludeSessionKeyContains: Array.isArray(p.excludeSessionKeyContains)
-            ? p.excludeSessionKeyContains.filter((v) => typeof v === "string")
-            : undefined,
-          allowSessionKeyContains: Array.isArray(p.allowSessionKeyContains)
-            ? p.allowSessionKeyContains.filter((v) => typeof v === "string")
-            : undefined,
+          excludeAgentIds,
+          excludeSessionKeyContains,
+          allowSessionKeyContains,
           isPinned: typeof p.isPinned === "boolean" ? p.isPinned : undefined,
           isArchived: typeof p.isArchived === "boolean" ? p.isArchived : undefined,
           unread: typeof p.unread === "boolean" ? p.unread : undefined,
-          includeDeleted: p.includeDeleted === true,
-          onlyDeleted: p.onlyDeleted === true,
+          includeDeleted: relayTargetsOnly ? false : p.includeDeleted === true,
+          onlyDeleted: relayTargetsOnly ? false : p.onlyDeleted === true,
+          relayTargetsOnly: relayTargetsOnly || undefined,
+          titleQuery: titleQuery || undefined,
+          matchAgentIds,
         });
       }
       respond(true, result);
@@ -706,15 +868,19 @@ export const sessionIndexHandlers: GatewayRequestHandlers = {
       const row = sessionIndexGet(sessionKey);
       const operatorId = resolveSidebarOperatorId(client);
       const lastOperatorAt = row && operatorId ? getOperatorLastAt(operatorId, row.sessionKey) : null;
-      // How the chat draws its messages between agents, from its own record.
+      // How the chat draws its messages between agents, and the harness it runs on, from its own record.
+      const entry = row ? loadSessionEntry(row.sessionKey).entry : undefined;
+      const harness = row && !withholdsSessionTarget(client) ? harnessOfChat(row.sessionKey, entry) : undefined;
+      const visibleRow = row && !isOwnerVisibilityClient(client) ? redactSessionIndexRowForNonOwner(row) : row;
       respond(true, {
-        session: row
+        session: visibleRow
           ? {
-              ...withChatTrashState(row),
-              ...chatDisplayFacts(row.sessionKey, loadSessionEntry(row.sessionKey).entry),
+              ...withChatTrashState(visibleRow),
+              ...chatDisplayFacts(visibleRow.sessionKey, entry),
+              ...(harness ? { harness } : {}),
               lastOperatorAt,
             }
-          : row,
+          : visibleRow,
       });
     } catch (err: any) {
       respond(false, { message: err?.message ?? "Failed to get session from index" });
@@ -733,7 +899,7 @@ export const sessionIndexHandlers: GatewayRequestHandlers = {
    * disagree about who is in a team. Fetched when a chat becomes the selected
    * one, not per row on a list load.
    */
-  "session_team.get": async ({ params, respond }: any) => {
+  "session_team.get": async ({ params, respond, client }: any) => {
     const sessionKey = readSessionKey(params);
     if (!sessionKey) {
       refuseSessionKey(respond, params);
@@ -743,14 +909,25 @@ export const sessionIndexHandlers: GatewayRequestHandlers = {
     const rawLimit = Number(params?.helperLimit);
     const rawMin = Number(params?.minHelpers);
     try {
-      respond(true, {
-        team: readSessionTeam({
-          sessionKey,
-          activeWithinMs: Number.isFinite(rawWindow) && rawWindow > 0 ? rawWindow : undefined,
-          helperLimit: Number.isFinite(rawLimit) && rawLimit > 0 ? rawLimit : undefined,
-          minHelpers: Number.isFinite(rawMin) && rawMin > 0 ? rawMin : undefined,
-        }),
+      const team = readSessionTeam({
+        sessionKey,
+        activeWithinMs: Number.isFinite(rawWindow) && rawWindow > 0 ? rawWindow : undefined,
+        helperLimit: Number.isFinite(rawLimit) && rawLimit > 0 ? rawLimit : undefined,
+        minHelpers: Number.isFinite(rawMin) && rawMin > 0 ? rawMin : undefined,
       });
+      const visibleTeam =
+        team && !isOwnerVisibilityClient(client)
+          ? {
+              ...team,
+              leads: team.leads.map(redactTeamRowForNonOwner),
+              current: team.current ? redactTeamRowForNonOwner(team.current) : null,
+              helpers: {
+                ...team.helpers,
+                active: team.helpers.active.map(redactTeamRowForNonOwner),
+              },
+            }
+          : team;
+      respond(true, { team: visibleTeam });
     } catch (err: any) {
       respond(false, { message: err?.message ?? "Failed to read session team" });
     }
@@ -764,7 +941,7 @@ export const sessionIndexHandlers: GatewayRequestHandlers = {
    * rows, truncated } }` with rows in the shape `session_team.get` uses, depth
    * first then key. Fetched once when the modal opens, never on a list load.
    */
-  "session_team.tree": async ({ params, respond }: any) => {
+  "session_team.tree": async ({ params, respond, client }: any) => {
     const rawRoot = typeof params?.rootKey === "string" ? normalizeSessionKey(params.rootKey) : "";
     if (rawRoot && !isWellFormedSessionKey(rawRoot)) {
       respond(false, {
@@ -782,13 +959,19 @@ export const sessionIndexHandlers: GatewayRequestHandlers = {
     }
     const rawLimit = Number(params?.limit);
     try {
-      respond(true, {
-        tree: readSessionTeamTree({
-          rootKey: rawRoot || undefined,
-          sessionKey: sessionKey || undefined,
-          limit: Number.isFinite(rawLimit) && rawLimit > 0 ? rawLimit : undefined,
-        }),
+      const tree = readSessionTeamTree({
+        rootKey: rawRoot || undefined,
+        sessionKey: sessionKey || undefined,
+        limit: Number.isFinite(rawLimit) && rawLimit > 0 ? rawLimit : undefined,
       });
+      const visibleTree =
+        tree && !isOwnerVisibilityClient(client)
+          ? {
+              ...tree,
+              rows: tree.rows.map(redactTeamRowForNonOwner),
+            }
+          : tree;
+      respond(true, { tree: visibleTree });
     } catch (err: any) {
       respond(false, { message: err?.message ?? "Failed to read session team tree" });
     }
@@ -809,6 +992,10 @@ export const sessionIndexHandlers: GatewayRequestHandlers = {
   // before anything is written. Each cleared chat emits the same read signal
   // opening one does, so every other client updates without a refetch.
   "session_index.mark_all_read": async ({ params, respond, client }: any) => {
+    if (client && !isOwnerOperatorCaller(client) && !isInternalGatewayRuntimeCaller(client)) {
+      respond(false, { error: "owner_only", message: "Only an owner connection may mark all sessions read." });
+      return;
+    }
     const p = (params ?? {}) as Record<string, unknown>;
     try {
       // The kinds axis is the sidebar's Chats filter: Lead, Helpers, Scheduled
@@ -848,7 +1035,7 @@ export const sessionIndexHandlers: GatewayRequestHandlers = {
     }
   },
 
-  "session_index.search": async ({ params, respond }: any) => {
+  "session_index.search": async ({ params, respond, client }: any) => {
     const p = (params ?? {}) as Record<string, unknown>;
     const query = typeof p.query === "string" ? p.query.trim() : "";
     if (!query) {
@@ -856,6 +1043,7 @@ export const sessionIndexHandlers: GatewayRequestHandlers = {
       return;
     }
     try {
+      const ownerVisibility = isOwnerVisibilityClient(client);
       const rows = sessionIndexSearch(query, {
         agentId: typeof p.agentId === "string" ? p.agentId : undefined,
         projectId: typeof p.projectId === "string" ? p.projectId : undefined,
@@ -864,9 +1052,11 @@ export const sessionIndexHandlers: GatewayRequestHandlers = {
         offset: typeof p.offset === "number" ? p.offset : undefined,
         orderBy: p.orderBy === "createdAt" ? "createdAt" : p.orderBy === "lastTextAt" ? "lastTextAt" : "updatedAt",
         order: p.order === "asc" ? "asc" : "desc",
+        ...(ownerVisibility ? {} : { acceptRow: (row) => rowMatchesVisibleSearchForNonOwner(row, query) }),
       });
       // Drop firstText from the wire (never rendered by the UI); see list above.
-      const sessions = rows.map(toWireSessionRow);
+      const visibleRows = ownerVisibility ? rows : rows.map(redactSessionIndexRowForNonOwner);
+      const sessions = visibleRows.map(toWireSessionRow);
       respond(true, { sessions });
     } catch (err: any) {
       respond(false, { message: err?.message ?? "Failed to search session index" });
@@ -899,7 +1089,11 @@ export const sessionIndexHandlers: GatewayRequestHandlers = {
   // change still sends `{ sessions: [...] }` (from an unbounded sessions.list
   // that is now one page): the array is ignored rather than refused, so a tab
   // left open across the deploy still gets a full rebuild.
-  "session_index.reindex": async ({ respond }) => {
+  "session_index.reindex": async ({ respond, client }) => {
+    if (client && !isOwnerOperatorCaller(client)) {
+      respond(false, { error: "owner_only", message: "Only an owner connection may rebuild the session index." });
+      return;
+    }
     const { job, alreadyRunning } = startSessionIndexRebuild(loadConfig());
     try {
       // Answer inside the client's 30 s request timeout. A store too large to
@@ -943,7 +1137,11 @@ export const sessionIndexHandlers: GatewayRequestHandlers = {
     }
   },
 
-  "session_index.reconcile": async ({ params, respond }: any) => {
+  "session_index.reconcile": async ({ params, respond, client }: any) => {
+    if (client && !isOwnerOperatorCaller(client)) {
+      respond(false, { error: "owner_only", message: "Only an owner connection may reconcile the session index." });
+      return;
+    }
     const p = (params ?? {}) as Record<string, unknown>;
     const agentId = typeof p.agentId === "string" ? p.agentId : undefined;
     const liveKeys = Array.isArray(p.liveKeys)

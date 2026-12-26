@@ -1,7 +1,13 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { readCompactingEpisodeId, resetCompactingSessionsForTest } from "../../../gateway/session-activity.js";
 import { subscribeDomainEvents } from "../../../infra/domain-events/bus.js";
+import { markGatewayDraining, resetAllLanes } from "../../../process/command-queue.js";
+import { restoreStateDirEnv, setStateDirEnv, snapshotStateDirEnv } from "../../../test-helpers/state-dir-env.js";
 import { resetCompactionActivityForTest } from "../../compaction-activity.js";
+import { listCompactionsRefusedAtRestart } from "../../compaction-refused-at-restart.js";
 import {
   requestSessionCompaction,
   type SessionCompactionDeps,
@@ -226,5 +232,61 @@ describe("a compaction queued after the turn is one episode, under one id", () =
     expect(compactOnly.map((run) => run.episodeId)).toEqual([start?.episodeId]);
     expect(deps.compact).toHaveBeenCalledOnce();
     expect(deps.compact.mock.calls[0]?.[0].operationId).toBe(start?.episodeId);
+  });
+});
+
+describe("a compaction a stopping gateway does not make", () => {
+  let snapshot: ReturnType<typeof snapshotStateDirEnv>;
+  let stateDir = "";
+
+  beforeEach(() => {
+    snapshot = snapshotStateDirEnv();
+    stateDir = fs.mkdtempSync(path.join(os.tmpdir(), "end-of-turn-stopping-"));
+    setStateDirEnv(stateDir);
+  });
+
+  afterEach(() => {
+    resetAllLanes();
+    restoreStateDirEnv(snapshot);
+    fs.rmSync(stateDir, { recursive: true, force: true });
+  });
+
+  const notCompacted = { status: "not_compacted", episodeId: "episode-1", reason: "run_failed" } as const;
+
+  it("is noted for the next start, with who asked", async () => {
+    markGatewayDraining("restart");
+    await queueEndOfTurnCompaction(
+      { ...params, askedBy: "agent", confirmedPins: ["pin-1"] },
+      fakeDeps(notCompacted).deps,
+    );
+    expect(listCompactionsRefusedAtRestart()).toEqual([
+      {
+        sessionKey: "agent:main:main",
+        sessionId: "session-1",
+        source: "agent",
+        confirmedPins: ["pin-1"],
+        refusedAt: expect.any(Number),
+      },
+    ]);
+  });
+
+  it("is noted once for a session when asking for it throws", async () => {
+    markGatewayDraining("stop");
+    const { deps } = fakeDeps();
+    deps.request.mockRejectedValue(new Error("draining"));
+    await queueEndOfTurnCompaction(params, deps);
+    await queueEndOfTurnCompaction(params, deps);
+    expect(listCompactionsRefusedAtRestart()).toMatchObject([{ sessionKey: "agent:main:main", source: "auto" }]);
+  });
+
+  it("is not noted when it was made, when there was nothing to compact, or when the gateway is not stopping", async () => {
+    await queueEndOfTurnCompaction(params, fakeDeps(notCompacted).deps);
+    markGatewayDraining("restart");
+    await queueEndOfTurnCompaction(params, fakeDeps({ ...notCompacted, declined: true }).deps);
+    await queueEndOfTurnCompaction(
+      params,
+      fakeDeps({ status: "compacted", episodeId: "episode-1", by: "cache_call" }).deps,
+    );
+    expect(listCompactionsRefusedAtRestart()).toEqual([]);
   });
 });

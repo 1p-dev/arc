@@ -12,6 +12,7 @@ import {
   findA2aContext,
   getA2aContext,
   hasA2aContextReceivedReply,
+  hasLiveA2aContextOnGrant,
   listA2aContextsForGrant,
   listA2aContextsForSession,
   listA2aContextsWithPullOwed,
@@ -163,6 +164,9 @@ describe("conversation rows", () => {
   it("finds every conversation that belongs to one chat", async () => {
     await openBoth();
     expect(listA2aContextsForSession("agent:wanda:main").map((row) => row.grantId)).toEqual(["grant-b"]);
+    expect(listA2aContextsForSession("  AGENT:WANDA:MAIN  ").map((row) => row.grantId)).toEqual(["grant-b"]);
+    expect(hasLiveA2aContextOnGrant("grant-b", "agent:wanda:main")).toBe(false);
+    expect(hasLiveA2aContextOnGrant("grant-b", "AGENT:WANDA:MAIN")).toBe(false);
   });
 
   it("brings the whole mapping back after a restart", async () => {

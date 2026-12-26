@@ -75,6 +75,8 @@ function createScenario(opts: {
   initialConnected: boolean;
   cap?: number;
   waitForConnected?: (nodeId: string, waitOpts: { timeoutMs: number; signal?: AbortSignal }) => Promise<boolean>;
+  /** The runtime can hear a computer connect, so the queue's gate waits for it. */
+  waitForComputerConnected?: AcpRuntime["waitForComputerConnected"];
 }) {
   let connected = opts.initialConnected;
   const cap = opts.cap ?? 1;
@@ -84,6 +86,7 @@ function createScenario(opts: {
 
   const runtime: AcpRuntime = {
     isComputerConnected: (nodeId) => nodeId === NODE_PC && connected,
+    ...(opts.waitForComputerConnected ? { waitForComputerConnected: opts.waitForComputerConnected } : {}),
     streamLimitCap: () => cap,
     ensureSession: async (input) => {
       if (!connected) {
@@ -368,6 +371,63 @@ describe("paired-computer reconnect wait before stream slot queueing", () => {
     });
     expect(scenario.waitCalls).toBe(0);
     expect(scenario.deliveredTexts).toEqual([]);
+  });
+
+  it("holds a queued message without a try while the computer is away, and delivers it when the computer connects", async () => {
+    let connect: (() => void) | undefined;
+    const scenario = createScenario({
+      initialConnected: false,
+      waitForComputerConnected: (_nodeId, { signal }) =>
+        new Promise((resolve) => {
+          connect = () => {
+            scenario.setConnected(true);
+            resolve(true);
+          };
+          signal?.addEventListener("abort", () => resolve(false), { once: true });
+        }),
+    });
+    const db = new (requireNodeSqlite().DatabaseSync)(":memory:");
+    migratePlayerOneDb(db);
+    const store = createSessionInputQueueStore(db);
+    const service = createSessionInputDeliveryService({
+      store,
+      hasPersisted: () => false,
+      trySteer: () => false,
+      streamGate: scenario.manager.createSessionInputStreamGate({ getConfig: () => cfg }),
+      runTurn: async (item) => {
+        await scenario.manager.runTurn({
+          cfg,
+          sessionKey: item.sessionKey,
+          text: item.payload.input.text,
+          mode: "prompt",
+          requestId: item.deliveryId,
+        });
+      },
+      appendFailureNotice: vi.fn(async () => {}),
+      logger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn() },
+      pollMs: 5,
+      retryDelayMs: () => 5,
+    });
+    try {
+      service.start();
+      const { deliveryId } = service.deliver({
+        sessionKey: SESSION_KEY,
+        idempotencyKey: "away-1",
+        steerMode: "defer",
+        input: { kind: "user", text: "Carry on when you are back." },
+      });
+      await waitUntil(() => connect !== undefined);
+      expect(store.get(deliveryId)).toMatchObject({ attempts: 0 });
+      expect(scenario.manager.absentComputerNameOf({ cfg, sessionKey: SESSION_KEY })).toBe(COMPUTER_NAME);
+
+      connect?.();
+      await service.waitForIdle();
+      expect(scenario.deliveredTexts).toEqual(["Carry on when you are back."]);
+      expect(scenario.manager.absentComputerNameOf({ cfg, sessionKey: SESSION_KEY })).toBeUndefined();
+    } finally {
+      service.stop();
+      db.close();
+    }
   });
 
   it("still queues in the stream-slot FIFO when the computer is connected and full", async () => {

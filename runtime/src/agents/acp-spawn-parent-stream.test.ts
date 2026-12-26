@@ -61,7 +61,7 @@ describe("startAcpSpawnParentStreamRelay", () => {
     });
     emitAgentEvent({ runId: "run-failed", stream: "lifecycle", data: { phase: "error", error: "adapter exited" } });
 
-    expect(collectedTexts()).toEqual(["claude run failed: adapter exited"]);
+    expect(collectedTexts()).toEqual(["claude run failed. Check its chat (agent:claude:acp:child-1) for the error."]);
     expect(deliverSystemSessionInputMock).toHaveBeenCalledWith(
       expect.objectContaining({
         sessionKey: "agent:main:aa:parent-1",
@@ -94,7 +94,7 @@ describe("startAcpSpawnParentStreamRelay", () => {
 
     expect(collectedTexts()).toHaveLength(1);
     expect(collectedTexts()[0]).not.toContain(STORED);
-    expect(collectedTexts()[0]).toContain("login with [masked] was refused");
+    expect(collectedTexts()[0]).toBe("codex run failed. Check its chat (agent:codex:acp:child-1) for the error.");
     relay.dispose();
   });
 
@@ -319,9 +319,12 @@ describe("startAcpSpawnParentStreamRelay", () => {
 
     const input = finish("run-jobs", "agent:claude:acp:child-jobs");
     expect(input).toMatchObject({ kind: "system", scheduledJobs: ["job-w"] });
-    // Unstamped: acp-progress is self-originating, so only the jobs are carried.
-    expect(input).not.toHaveProperty("origin");
-    expect(finish("run-none", "agent:claude:acp:child-none")).not.toHaveProperty("scheduledJobs");
+    // Stamped from the harness's run and parent's own records (`harnessNoticeStamp` / `sessionEndNoticeTurn`):
+    // carries `origin: "operator"` when both sides are inside, and no origin for an unrecorded run.
+    expect(input).toMatchObject({ origin: "operator" });
+    const unrecorded = finish("run-none", "agent:claude:acp:child-none");
+    expect(unrecorded).not.toHaveProperty("scheduledJobs");
+    expect(unrecorded).not.toHaveProperty("origin");
     resetRunTurnOriginsForTest();
   });
 

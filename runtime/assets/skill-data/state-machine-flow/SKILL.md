@@ -34,8 +34,8 @@ artifact. The LLM is called only where a step explicitly delegates judgement
 - Steps and branches are known up front; ordering is load-bearing.
 - You want a durable, replayable record of exactly which transition fired.
 
-If the work needs LLM judgement at each step, prefer `llm-stepped`; if it is an
-open-ended conversation the LLM should drive, prefer `agent`. A state machine is
+If the work is an open-ended conversation the LLM should drive, prefer `agent`.
+A state machine is
 also the shared substrate the other shapes build on, so reliability-critical
 logic often lives here even inside an agent flow (it can call a state-machine
 sub-flow via `flow_runs_start`).

@@ -7,6 +7,7 @@ import {
   type EndedCapture,
 } from "../../infra/cpu-profile-capture.js";
 import { captureHeapSnapshot, readHeapSnapshotStatus } from "../../infra/heap-snapshot.js";
+import { filterTranscriptMessageForNonOwner } from "../../sessions/owner-failure-redaction.js";
 import {
   findDeletedTranscriptById,
   listSessionKeys,
@@ -22,7 +23,9 @@ import {
   readSystemPrompt,
   readTranscript,
 } from "../../sessions/transcript-read.js";
+import { isOwnerVisibilityClient } from "../owner-failure-visibility.js";
 import { formatForLog } from "../ws-log.js";
+import { isOwnerOperatorCaller } from "./agent-config-writer.js";
 import type { GatewayRequestHandlers } from "./types.js";
 
 // Tiny TTL cache for the topbar usage-chip aggregate. The SQL query behind it
@@ -106,7 +109,11 @@ export const debugHandlers: GatewayRequestHandlers = {
 
   // --- CPU profiler (on-demand via inspector protocol) ---
 
-  "debug.profile.start": async ({ params, respond, context }) => {
+  "debug.profile.start": async ({ params, respond, context, client }) => {
+    if (client && !isOwnerOperatorCaller(client)) {
+      respond(false, { code: "owner_only", message: "Only an owner connection may start CPU profiling." });
+      return;
+    }
     const requested = (params as { maxDurationMs?: unknown } | undefined)?.maxDurationMs;
     const started = startCpuProfileCapture({
       owner: "operator",
@@ -131,7 +138,11 @@ export const debugHandlers: GatewayRequestHandlers = {
     });
   },
 
-  "debug.profile.stop": async ({ params, respond }) => {
+  "debug.profile.stop": async ({ params, respond, client }) => {
+    if (client && !isOwnerOperatorCaller(client)) {
+      respond(false, { code: "owner_only", message: "Only an owner connection may stop CPU profiling." });
+      return;
+    }
     const captureId = (params as { captureId?: unknown } | undefined)?.captureId;
     if (typeof captureId !== "string" || captureId.trim() === "") {
       respond(false, {
@@ -303,7 +314,7 @@ export const debugHandlers: GatewayRequestHandlers = {
     }
   },
 
-  "debug.session.read": async ({ params, respond, context }) => {
+  "debug.session.read": async ({ params, respond, context, client }) => {
     try {
       const {
         sessionKey,
@@ -371,11 +382,13 @@ export const debugHandlers: GatewayRequestHandlers = {
         return;
       }
 
+      const ownerVisibility = isOwnerVisibilityClient(client);
       const { entries, total, fileBytes } = await readTranscript(filePath, {
         offset,
         limit: limit ?? 100,
         roles,
         messagesOnly: messagesOnly ?? true,
+        ...(ownerVisibility ? {} : { transformMessage: filterTranscriptMessageForNonOwner }),
       });
 
       const result: Record<string, unknown> = {
@@ -423,6 +436,39 @@ export const debugHandlers: GatewayRequestHandlers = {
         const storedMeta = { ...meta };
         delete storedMeta.__agentDir;
         delete storedMeta.sessionTarget;
+        delete storedMeta.harnessChosenBy;
+        delete storedMeta.modelRule;
+        if (!ownerVisibility) {
+          if (storedMeta.waiting && typeof storedMeta.waiting === "object" && !Array.isArray(storedMeta.waiting)) {
+            const { account: _account, ...waitingWithoutAccount } = storedMeta.waiting as Record<string, unknown>;
+            storedMeta.waiting = waitingWithoutAccount;
+          }
+          delete storedMeta.authProfileOverride;
+          delete storedMeta.authProfileOverrideSource;
+          delete storedMeta.authProfileOverrideCompactionCount;
+          delete storedMeta.authProfileOverrideSpawned;
+          delete storedMeta.authProfileMove;
+          delete storedMeta.fastModeFor;
+          delete storedMeta.harnessAccounts;
+          delete storedMeta.poolId;
+          if (storedMeta.lastTurn && typeof storedMeta.lastTurn === "object" && !Array.isArray(storedMeta.lastTurn)) {
+            const lastTurn = { ...(storedMeta.lastTurn as Record<string, unknown>) };
+            if (lastTurn.request && typeof lastTurn.request === "object" && !Array.isArray(lastTurn.request)) {
+              const req = { ...(lastTurn.request as Record<string, unknown>) };
+              delete req.authProfileId;
+              delete req.authProfileIdSource;
+              lastTurn.request = req;
+            }
+            if (lastTurn.turn && typeof lastTurn.turn === "object" && !Array.isArray(lastTurn.turn)) {
+              const turn = { ...(lastTurn.turn as Record<string, unknown>) };
+              delete turn.authProfileId;
+              delete turn.authProfileIdSource;
+              delete turn.routeAccount;
+              lastTurn.turn = turn;
+            }
+            storedMeta.lastTurn = lastTurn;
+          }
+        }
         result.meta = storedMeta;
       }
 

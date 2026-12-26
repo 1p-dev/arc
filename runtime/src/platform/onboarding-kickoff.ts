@@ -23,14 +23,14 @@ import { readOperatorCardFacts, type OperatorCardFacts } from "../infra/operator
 import { readOperatorLanguageHint } from "../infra/operator-language.js";
 import { readOperatorTimeZoneHint } from "../infra/operator-time-zone.js";
 import { ensureAppendableSession } from "../sessions/chat-append-session.js";
-import { ONBOARDING_KICKOFF_TYPE, ONBOARDING_OPENING_LINE, ONBOARDING_SESSION_KEY } from "./onboarding-constants.js";
+import { ONBOARDING_KICKOFF_TYPE, ONBOARDING_SESSION_KEY } from "./onboarding-constants.js";
 import {
   sanitizeWelcomeText,
   SIGN_UP_WELCOME_CALL_ME_MAX_CHARS,
   syncSignUpWelcomeBeforeKickoff,
 } from "./sign-up-welcome.js";
 
-export { ONBOARDING_KICKOFF_TYPE, ONBOARDING_OPENING_LINE, ONBOARDING_SESSION_KEY };
+export { ONBOARDING_KICKOFF_TYPE, ONBOARDING_SESSION_KEY };
 
 /**
  * Stable idempotency key for the single initial kickoff of an onboarding
@@ -42,7 +42,7 @@ export function initialOnboardingKickoffKey(sessionId: string): string {
   return `onboarding-kickoff:${sessionId}:initial`;
 }
 
-export const ONBOARDING_KICKOFF_TEXT = `The operator has arrived. Start or resume onboarding now by following BOOTSTRAP.md. If you have not said anything in this chat yet, your first message is its opening line: "${ONBOARDING_OPENING_LINE}" Send only that opening line with no tool calls or warm-up steps.`;
+export const ONBOARDING_KICKOFF_TEXT = "The operator has arrived. This chat is their first-run welcome.";
 
 export type OnboardingKickoffHints = {
   languageHint?: string;
@@ -59,9 +59,10 @@ function normalizeHint(value: string | undefined): string | undefined {
 }
 
 /**
- * Build the kickoff system-entry text, carrying browser language and time-zone
- * hints so the first greeting can translate into the operator's language
- * without running a pre-greeting tool call.
+ * Build the kickoff system-entry text: the facts the tool-free greeting cannot
+ * look up (the name, language and time zone already on the card, and the
+ * browser's hints, marked as hints). What to do with them is the first-run
+ * skills' to say, so nothing here tells the agent what to write or to confirm.
  */
 export function buildOnboardingKickoffText(hints: OnboardingKickoffHints = {}): string {
   const languageHint = normalizeHint(hints.languageHint);
@@ -79,7 +80,7 @@ export function buildOnboardingKickoffText(hints: OnboardingKickoffHints = {}): 
     browserParts.push(`timezoneHint=${timezoneHint}`);
   }
   if (browserParts.length > 0) {
-    lines.push(`Browser hints (unconfirmed — confirm with the operator during setup): ${browserParts.join(", ")}.`);
+    lines.push(`Browser hints (guesses from their browser, not something they told you): ${browserParts.join(", ")}.`);
   }
 
   const cardParts: string[] = [];
@@ -101,12 +102,6 @@ export function buildOnboardingKickoffText(hints: OnboardingKickoffHints = {}): 
     );
   }
 
-  const effectiveLanguage = cardLanguage ?? languageHint;
-  if (effectiveLanguage && effectiveLanguage.toLowerCase() !== "en") {
-    lines.push(
-      `Because the operator's language is "${effectiveLanguage}" (not English), send that opening line translated naturally into "${effectiveLanguage}" instead of English.`,
-    );
-  }
   return lines.join("\n");
 }
 
@@ -336,6 +331,11 @@ type EnsureOnboardingKickoffDependencies = {
    */
   ensureRouteReady?: () => Promise<boolean>;
   /**
+   * Give the chat its tools before its first ordinary turn
+   * (`onboarding-welcome-tools.ts`), once its row exists. Never throws.
+   */
+  declareTools?: () => Promise<void>;
+  /**
    * The session-input host. The default is the runtime's durable typed
    * system-entry delivery, the same service the plugin runtime bound as its
    * session-input deliver (coordinator ruling R3, 2026-08-30).
@@ -386,6 +386,8 @@ export async function ensureOnboardingKickoff(
       return { ensured: false, reason: "waiting_for_route" };
     }
   }
+
+  await dependencies.declareTools?.();
 
   const languageHint =
     normalizeHint(dependencies.languageHint) ??

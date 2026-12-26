@@ -1,3 +1,4 @@
+import { LEGACY_TRANSCRIPT_KEYS } from "../../canon/legacy-names.js";
 import { isPlayerOneAiModel, isPlayerOneTrialAccount } from "../../canon/player-one-plans.js";
 import { redactSensitiveText } from "../../logging/redact.js";
 import { redactRunNoticeMessage } from "../../run-notice/redact.js";
@@ -8,6 +9,7 @@ import {
   userSpeakerKind,
   userSpeakerLabel,
 } from "../../sessions/message-speaker.js";
+import { redactFailureMessageForNonOwner } from "../../sessions/owner-failure-redaction.js";
 import { PLAYED_SOUND_KEY } from "../../sessions/played-sound-key.js";
 import { isRunRefusalEntry, isTypedSystemEntry, systemEntryLabel } from "../../sessions/system-entry-reader.js";
 import { truncateUtf16Safe } from "../../utils.js";
@@ -38,7 +40,13 @@ export type HistorySanitizeOptions = {
   includeTurnInfo: boolean;
 };
 
-export type HistoryMarker = { id?: string; seq: number; ts?: number; turnNo?: number; kind?: string };
+export type HistoryMarker = {
+  id?: string;
+  seq: number;
+  ts?: number;
+  turnNo?: number;
+  kind?: string;
+};
 
 const SYSTEM_HISTORY_KINDS = new Set(["system", "compaction", "model_change", "thinking_level_change"]);
 
@@ -465,4 +473,97 @@ export function formatHistoryMessageHeader(message: unknown, speaker?: string): 
  */
 export function formatHistoryMessage(message: unknown, includeTools: boolean, speaker?: string): string {
   return `${formatHistoryMessageHeader(message, speaker)}\n${historyMessageText(message, includeTools)}`;
+}
+
+/** The fields of a system entry's data a sandboxed reader keeps: its state, never who or what it names. */
+const SANDBOXED_SYSTEM_DATA_FIELDS = ["state", "reason", "operationId"] as const;
+
+function sandboxedSystemCopy(value: unknown, standIns: (text: string) => string): { copy: unknown; cardOnly: boolean } {
+  const record = historyRecord(value);
+  if (!record) {
+    return { copy: value, cardOnly: false };
+  }
+  // The keys an entry folds and dedupes by are built from ids, an account's among them.
+  const { rollupKey: _rollupKey, idempotencyKey: _idempotencyKey, ...system } = record;
+  const data = historyRecord(system.data);
+  if (!data) {
+    return { copy: system, cardOnly: false };
+  }
+  const kept: Record<string, unknown> = {};
+  for (const field of SANDBOXED_SYSTEM_DATA_FIELDS) {
+    if (data[field] !== undefined) {
+      kept[field] = data[field];
+    }
+  }
+  if (typeof kept.reason === "string") {
+    kept.reason = standIns(kept.reason);
+  }
+  return { copy: { ...system, data: kept }, cardOnly: data.cardOnly === true };
+}
+
+function standInsInContent(content: unknown, standIns: (text: string) => string): unknown {
+  if (typeof content === "string") {
+    return standIns(content);
+  }
+  if (!Array.isArray(content)) {
+    return content;
+  }
+  return content.map((block) => {
+    const rec = historyRecord(block);
+    if (rec && typeof rec.text === "string") {
+      return { ...rec, text: standIns(rec.text) };
+    }
+    return block;
+  });
+}
+
+/**
+ * Pure. What a sandboxed reader is given of a transcript, before any format is built: no entry the operator's card
+ * alone shows (`data.cardOnly`), and in the rest no system data beyond its state (an approval's command, an account's
+ * name or id) nor the keys built from ids, in each copy a message carries (`playerOneSystem`, its legacy key and
+ * `__playerOne.system`). A routed answer's `routerTrace` goes too: `whoami` withholds the same handle. The reason it
+ * keeps was saved for the owner and may hold an account's id, so it passes through `standIns` (`standInsInText`).
+ */
+export function historyForSandboxedReader(messages: readonly unknown[], standIns: (text: string) => string): unknown[] {
+  const out: unknown[] = [];
+  for (const rawEntry of messages) {
+    const raw = redactFailureMessageForNonOwner(rawEntry);
+    const message = historyRecord(raw);
+    if (!message) {
+      out.push(raw);
+      continue;
+    }
+    let cardOnly = false;
+    let hasSystemMeta = false;
+    const next: Record<string, unknown> = { ...message };
+    delete next.routerTrace;
+    for (const key of ["playerOneSystem", LEGACY_TRANSCRIPT_KEYS.system]) {
+      if (key in message) {
+        hasSystemMeta = true;
+        const stripped = sandboxedSystemCopy(message[key], standIns);
+        cardOnly ||= stripped.cardOnly;
+        next[key] = stripped.copy;
+        delete next.idempotencyKey;
+      }
+    }
+    const marker = historyRecord(message.__playerOne);
+    if (marker && "system" in marker) {
+      hasSystemMeta = true;
+      const stripped = sandboxedSystemCopy(marker.system, standIns);
+      cardOnly ||= stripped.cardOnly;
+      next.__playerOne = { ...marker, system: stripped.copy };
+    }
+    if (!cardOnly) {
+      if (hasSystemMeta) {
+        if ("content" in next) {
+          next.content = standInsInContent(next.content, standIns);
+        }
+        if (typeof next.text === "string") {
+          next.text = standIns(next.text);
+        }
+      }
+      out.push(next);
+    }
+  }
+  return out;
 }

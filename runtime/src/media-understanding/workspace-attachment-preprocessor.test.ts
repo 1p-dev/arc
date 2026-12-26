@@ -15,6 +15,14 @@ import { loadA2aInstanceIdentity } from "../a2a/identity.js";
 import { withChatFoldersOf } from "../agents/sandbox/chat-upload-cleanup.js";
 import { chatUploadFolderName } from "../agents/sandbox/chat-uploads.js";
 import { registerOperatorCardFacts, resetOperatorCardFactsForTests } from "../infra/operator-card-facts.js";
+import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../player-one-db/database.js";
+import {
+  closeOrchestrationDb,
+  getOrchestrationDb,
+  setOrchestrationDbPathForTests,
+} from "../player-one-db/orchestration-store.js";
+import { createProject, deleteProjectLink, setProjectLink, setSessionProjectId } from "../projects/store.js";
+import { appendAttachmentManifestToText } from "../sessions/chat-attachment-manifest-codec.js";
 import { SqliteAudioTranscriptCheckpointStore } from "./audio-transcript-checkpoints.js";
 import {
   AUDIO_TRANSCRIPT_INLINE_MAX_BYTES,
@@ -43,11 +51,29 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+  closeOrchestrationDb();
+  closePlayerOneDb();
+  setOrchestrationDbPathForTests(null);
+  setPlayerOneDbPathForTests(null);
+  vi.unstubAllEnvs();
   for (const db of databases.splice(0)) {
     db.close();
   }
   await fs.rm(testRoot, { recursive: true, force: true, maxRetries: 5, retryDelay: 10 });
 });
+
+function registerDbWorkspace(id: string, localPath: string, agentId: string | null): void {
+  const now = "2026-12-24T00:00:00.000Z";
+  getOrchestrationDb()
+    .prepare(
+      `INSERT INTO workspaces (id, slug, name, description, localPath, isDefault, createdAt, updatedAt)
+       VALUES (?, ?, ?, NULL, ?, 0, ?, ?)`,
+    )
+    .run(id, id, id, localPath, now, now);
+  if (agentId) {
+    getOrchestrationDb().prepare("UPDATE workspaces SET agentId = ?, kind = 'agent' WHERE id = ?").run(agentId, id);
+  }
+}
 
 async function writeWorkspaceFile(relativePath: string, content: string | Buffer): Promise<number> {
   const filePath = path.join(workspaceRoot, relativePath);
@@ -128,19 +154,43 @@ describe("resolveWorkspaceAttachmentReference", () => {
       }),
     ).rejects.toMatchObject({ code: "workspace_escape" });
   });
+
+  it("rejects a symlink targeting a same-size file inside the same workspace", async () => {
+    const size = await writeWorkspaceFile("private/secret.wav", "secret!");
+    await fs.mkdir(path.join(workspaceRoot, "attachments"), { recursive: true });
+    await fs.symlink(
+      path.join(workspaceRoot, "private", "secret.wav"),
+      path.join(workspaceRoot, "attachments", "swapped.wav"),
+    );
+
+    await expect(
+      resolveWorkspaceAttachmentReference({
+        workspaceRoot,
+        reference: reference("attachments/swapped.wav", size, "audio/wav"),
+      }),
+    ).rejects.toMatchObject({ code: "workspace_escape" });
+  });
 });
 
 describe("prepareWorkspaceAttachmentInput", () => {
-  it("anchors default resolution to the workspace configured for the session agent", async () => {
-    const size = await writeWorkspaceFile("agent.wav", "agent audio");
+  it("resolves from the checked database workspace and re-checks access at turn start", async () => {
+    setOrchestrationDbPathForTests(path.join(testRoot, "orchestration.db"));
+    setPlayerOneDbPathForTests(path.join(testRoot, "player-one.db"));
+    const dbWorkspace = path.join(testRoot, "db-workspace");
+    const cfgWorkspace = path.join(testRoot, "cfg-workspace");
+    await fs.mkdir(dbWorkspace, { recursive: true });
+    await fs.mkdir(cfgWorkspace, { recursive: true });
+    await fs.writeFile(path.join(dbWorkspace, "agent.wav"), "from-db");
+    await fs.writeFile(path.join(cfgWorkspace, "agent.wav"), "fromcfg");
+    registerDbWorkspace("workspace-1", dbWorkspace, "test");
     const transcribeAudio = vi.fn(async () => ({ text: "agent transcript" }));
 
     const result = await prepareWorkspaceAttachmentInput({
       deliveryId: "delivery-agent-root",
       sessionKey: "agent:test:main",
       message: "",
-      attachments: [reference("agent.wav", size, "audio/wav")],
-      cfg: { agents: { list: [{ id: "test", workspace: workspaceRoot }] } },
+      attachments: [reference("agent.wav", 7, "audio/wav")],
+      cfg: { agents: { list: [{ id: "test", workspace: cfgWorkspace }] } },
       dependencies: {
         probeAudio: async () => ({ durationMs: 1_000 }),
         transcribeAudio,
@@ -149,8 +199,87 @@ describe("prepareWorkspaceAttachmentInput", () => {
     });
 
     expect(result).toMatchObject({ agentId: "test", message: "agent transcript" });
-    const canonicalFile = await fs.realpath(path.join(workspaceRoot, "agent.wav"));
+    const canonicalFile = await fs.realpath(path.join(dbWorkspace, "agent.wav"));
     expect(transcribeAudio).toHaveBeenCalledWith(expect.objectContaining({ filePath: canonicalFile }));
+  });
+
+  it("refuses a queued recording when workspace access is withdrawn before turn start", async () => {
+    setOrchestrationDbPathForTests(path.join(testRoot, "orchestration.db"));
+    setPlayerOneDbPathForTests(path.join(testRoot, "player-one.db"));
+    const sharedDir = path.join(testRoot, "shared-workspace");
+    await fs.mkdir(sharedDir, { recursive: true });
+    await fs.writeFile(path.join(sharedDir, "note.wav"), "hello");
+    registerDbWorkspace("ws-own", workspaceRoot, "test");
+    registerDbWorkspace("ws-shared", sharedDir, null);
+    const project = createProject({ name: "Shared" });
+    setProjectLink({ projectId: project.id, entityType: "workspace", entityId: "ws-shared", access: "use" });
+    setSessionProjectId("agent:test:main", project.id);
+    deleteProjectLink(project.id, "workspace", "ws-shared");
+
+    await expect(
+      prepareWorkspaceAttachmentInput({
+        deliveryId: "delivery-revoked",
+        sessionKey: "agent:test:main",
+        message: "",
+        attachments: [{ ...reference("note.wav", 5, "audio/wav"), workspaceId: "ws-shared" }],
+        cfg: { agents: { list: [{ id: "test", workspace: workspaceRoot }] } },
+        dependencies: {
+          probeAudio: async () => ({ durationMs: 1_000 }),
+          transcribeAudio: async () => ({ text: "should not run" }),
+          checkpointStore: createCheckpointStore(),
+        },
+      }),
+    ).rejects.toMatchObject({ code: "workspace_escape" });
+  });
+
+  it("refuses a file swapped for a link to a forbidden Memory Space folder or outside a jailed chat's folder", async () => {
+    vi.stubEnv("PLAYER_ONE_STATE_DIR", path.join(testRoot, "state"));
+    expect(loadA2aInstanceIdentity().ok).toBe(true);
+    setOrchestrationDbPathForTests(path.join(testRoot, "orchestration.db"));
+    setPlayerOneDbPathForTests(path.join(testRoot, "player-one.db"));
+    registerDbWorkspace("ws-jail", workspaceRoot, "jailbot");
+    const sessionKey = "agent:jailbot:main";
+    const ownDir = `media/inbound/${chatUploadFolderName(sessionKey)}/operator`;
+    const otherDir = `media/inbound/${"a".repeat(32)}/operator`;
+    const secretSize = await writeWorkspaceFile(`${otherDir}/other.wav`, "secret!");
+    await fs.mkdir(path.join(workspaceRoot, ...ownDir.split("/")), { recursive: true });
+    await fs.symlink(
+      path.join(workspaceRoot, ...otherDir.split("/"), "other.wav"),
+      path.join(workspaceRoot, ...ownDir.split("/"), "swapped.wav"),
+    );
+    const outsideSize = await writeWorkspaceFile("attachments/outside.wav", "outside");
+
+    // 1. Symlink inside jailed chat's folder pointing to another chat's same-size file -> refused.
+    await expect(
+      prepareWorkspaceAttachmentInput({
+        deliveryId: "delivery-jailed-link",
+        sessionKey,
+        message: "",
+        attachments: [{ ...reference(`${ownDir}/swapped.wav`, secretSize, "audio/wav"), workspaceId: "ws-jail" }],
+        cfg: { agents: { list: [{ id: "jailbot", workspace: workspaceRoot }] } },
+        dependencies: {
+          probeAudio: async () => ({ durationMs: 1_000 }),
+          transcribeAudio: async () => ({ text: "nope" }),
+          checkpointStore: createCheckpointStore(),
+        },
+      }),
+    ).rejects.toMatchObject({ code: "workspace_escape" });
+
+    // 2. File outside media/inbound/<chat>/operator/ for a jailed agent -> refused.
+    await expect(
+      prepareWorkspaceAttachmentInput({
+        deliveryId: "delivery-jailed-outside-dir",
+        sessionKey,
+        message: "",
+        attachments: [{ ...reference("attachments/outside.wav", outsideSize, "audio/wav"), workspaceId: "ws-jail" }],
+        cfg: { agents: { list: [{ id: "jailbot", workspace: workspaceRoot }] } },
+        dependencies: {
+          probeAudio: async () => ({ durationMs: 1_000 }),
+          transcribeAudio: async () => ({ text: "nope" }),
+          checkpointStore: createCheckpointStore(),
+        },
+      }),
+    ).rejects.toMatchObject({ code: "workspace_escape" });
   });
 
   it("uses direct transcription at 20 MiB and segments one byte above it", async () => {
@@ -228,6 +357,42 @@ describe("prepareWorkspaceAttachmentInput", () => {
     expect(transcribeAudio).toHaveBeenCalledTimes(2);
   });
 
+  it("puts a recording's words before the files named beside it, each named once", async () => {
+    const refs = [
+      reference("brief.pdf", await writeWorkspaceFile("brief.pdf", "pdf"), "application/pdf"),
+      reference("note.webm", await writeWorkspaceFile("note.webm", "audio"), "audio/webm"),
+    ];
+    const result = await prepareWorkspaceAttachmentInput({
+      deliveryId: "delivery-note-and-file",
+      sessionKey: "agent:test:main",
+      message: appendAttachmentManifestToText("", refs),
+      attachments: refs,
+      cfg: {},
+      dependencies: dependencies({ transcribeAudio: async () => ({ text: "What I said." }) }),
+    });
+    expect(result.message).toBe(appendAttachmentManifestToText("What I said.", refs));
+    expect(result.message.split('"brief.pdf"')).toHaveLength(3);
+  });
+
+  it("takes a long recording sent without words as the message, with its files still named", async () => {
+    const refs = [reference("note.webm", await writeWorkspaceFile("note.webm", "audio"), "audio/webm")];
+    const files = appendAttachmentManifestToText("", refs);
+    const result = await prepareWorkspaceAttachmentInput({
+      deliveryId: "delivery-long-note-alone",
+      sessionKey: "agent:test:main",
+      message: files,
+      attachments: refs,
+      cfg: { agents: { list: [{ id: "test", workspace: workspaceRoot }] } },
+      dependencies: dependencies({
+        transcribeAudio: async () => ({ text: "a".repeat(AUDIO_TRANSCRIPT_INLINE_MAX_BYTES + 1) }),
+      }),
+    });
+    expect(result.systemEntry?.text).toContain(
+      `Use the transcript as the operator's message and respond to it.\n\n${files}`,
+    );
+    expect(result.systemEntry?.text).not.toContain("accompanying request");
+  });
+
   it("saves transcripts over 10 KiB and returns a typed system hand-off", async () => {
     const size = await writeWorkspaceFile("interview.m4a", "audio");
     const transcript = "é".repeat(AUDIO_TRANSCRIPT_INLINE_MAX_BYTES / 2 + 1);
@@ -271,14 +436,15 @@ describe("prepareWorkspaceAttachmentInput", () => {
     vi.stubEnv("PLAYER_ONE_STATE_DIR", path.join(testRoot, "state"));
     expect(loadA2aInstanceIdentity().ok).toBe(true);
     const sessionKey = "agent:jailbot:main";
-    const size = await writeWorkspaceFile("interview.m4a", "audio");
+    const jailedAudio = `media/inbound/${chatUploadFolderName(sessionKey)}/operator/interview.m4a`;
+    const size = await writeWorkspaceFile(jailedAudio, "audio");
     const transcript = "é".repeat(AUDIO_TRANSCRIPT_INLINE_MAX_BYTES / 2 + 1);
 
     const result = await prepareWorkspaceAttachmentInput({
       deliveryId: "delivery-jailed-transcript",
       sessionKey,
       message: "Summarise the main claims.",
-      attachments: [reference("interview.m4a", size, "audio/mp4")],
+      attachments: [reference(jailedAudio, size, "audio/mp4")],
       cfg: { agents: { list: [{ id: "jailbot", workspace: workspaceRoot }] } },
       dependencies: dependencies({ transcribeAudio: async () => ({ text: transcript }) }),
     });
@@ -297,9 +463,11 @@ describe("prepareWorkspaceAttachmentInput", () => {
     vi.stubEnv("PLAYER_ONE_STATE_DIR", path.join(testRoot, "state"));
     expect(loadA2aInstanceIdentity().ok).toBe(true);
     const sessionKey = "agent:jailbot:main";
-    const size = await writeWorkspaceFile("interview.m4a", "audio");
+    const jailedAudio = `media/inbound/${chatUploadFolderName(sessionKey)}/operator/interview.m4a`;
+    const size = await writeWorkspaceFile(jailedAudio, "audio");
     const transcript = "é".repeat(AUDIO_TRANSCRIPT_INLINE_MAX_BYTES / 2 + 1);
     const folder = path.join(workspaceRoot, "media", "inbound", chatUploadFolderName(sessionKey)!);
+    const transcriptsDir = path.join(folder, "operator", "transcripts");
     let release!: () => void;
     // An eviction or a deleted chat's folders going, under way in the agent's workspace.
     const held = withChatFoldersOf(workspaceRoot, async () => {
@@ -312,41 +480,49 @@ describe("prepareWorkspaceAttachmentInput", () => {
       deliveryId: "delivery-jailed-transcript-turn",
       sessionKey,
       message: "Summarise the main claims.",
-      attachments: [reference("interview.m4a", size, "audio/mp4")],
+      attachments: [reference(jailedAudio, size, "audio/mp4")],
       cfg: { agents: { list: [{ id: "jailbot", workspace: workspaceRoot }] } },
       dependencies: dependencies({ transcribeAudio: async () => ({ text: transcript }) }),
     });
     await new Promise((resolve) => setTimeout(resolve, 50));
 
-    await expect(fs.stat(folder)).rejects.toMatchObject({ code: "ENOENT" });
+    await expect(fs.stat(transcriptsDir)).rejects.toMatchObject({ code: "ENOENT" });
     release();
     await held;
     expect((await preparing).systemEntry?.data).toMatchObject({ source: "audio-transcript" });
-    expect((await fs.readdir(path.join(folder, "operator", "transcripts"))).length).toBe(1);
+    expect((await fs.readdir(transcriptsDir)).length).toBe(1);
   });
 
   it("never writes a jailed agent's long transcript through a linked chat folder", async () => {
     vi.stubEnv("PLAYER_ONE_STATE_DIR", path.join(testRoot, "state"));
     expect(loadA2aInstanceIdentity().ok).toBe(true);
     const sessionKey = "agent:jailbot:main";
-    const size = await writeWorkspaceFile("interview.m4a", "audio");
-    const transcript = "é".repeat(AUDIO_TRANSCRIPT_INLINE_MAX_BYTES / 2 + 1);
+    const jailedAudio = `media/inbound/${chatUploadFolderName(sessionKey)}/operator/interview.m4a`;
     const elsewhere = path.join(testRoot, "elsewhere");
     await fs.mkdir(elsewhere);
     await fs.mkdir(path.join(workspaceRoot, "media"));
     await fs.symlink(elsewhere, path.join(workspaceRoot, "media", "inbound"));
+    const realFile = path.join(elsewhere, chatUploadFolderName(sessionKey)!, "operator", "interview.m4a");
+    await fs.mkdir(path.dirname(realFile), { recursive: true });
+    await fs.writeFile(realFile, "audio");
+    const size = (await fs.stat(realFile)).size;
+    const transcript = "é".repeat(AUDIO_TRANSCRIPT_INLINE_MAX_BYTES / 2 + 1);
 
     await expect(
       prepareWorkspaceAttachmentInput({
         deliveryId: "delivery-jailed-transcript-linked",
         sessionKey,
         message: "Summarise the main claims.",
-        attachments: [reference("interview.m4a", size, "audio/mp4")],
+        attachments: [reference(jailedAudio, size, "audio/mp4")],
         cfg: { agents: { list: [{ id: "jailbot", workspace: workspaceRoot }] } },
         dependencies: dependencies({ transcribeAudio: async () => ({ text: transcript }) }),
       }),
-    ).rejects.toMatchObject({ code: "transcript_persist_failed" });
-    expect(await fs.readdir(elsewhere)).toEqual([]);
+    ).rejects.toMatchObject({ code: "workspace_escape" });
+    await expect(
+      fs.stat(path.join(elsewhere, chatUploadFolderName(sessionKey)!, "operator", "transcripts")),
+    ).rejects.toMatchObject({
+      code: "ENOENT",
+    });
   });
 
   it("keeps large audio transcripts on the ordinary prompt path when the turn includes an image", async () => {
@@ -650,11 +826,27 @@ describe("prepareWorkspaceAttachmentInput: the operator's language", () => {
   });
 
   it("leaves an uploaded audio file and a sandboxed agent's voice note to detection", async () => {
+    vi.stubEnv("PLAYER_ONE_STATE_DIR", path.join(testRoot, "state"));
+    expect(loadA2aInstanceIdentity().ok).toBe(true);
     registerOperatorCardFacts(() => ({ language: "mt" }));
     // An uploaded recording can be anybody speaking anything; a hint in the
     // operator's language would make the provider translate it.
     expect(await languagesSent({ sessionKey: "agent:test:main" })).toEqual(["(none)"]);
-    expect(await languagesSent({ sessionKey: "agent:jailbot:main", origin: "voice-recorder" })).toEqual(["(none)"]);
+    const jailedKey = "agent:jailbot:main";
+    const jailedRel = `media/inbound/${chatUploadFolderName(jailedKey)}/operator/recording.webm`;
+    const jailedSize = await writeWorkspaceFile(jailedRel, "voice note");
+    const transcribeAudio = vi.fn(async (_params: Record<string, unknown>) => ({ text: "Hello." }));
+    await prepareWorkspaceAttachmentInput({
+      deliveryId: "delivery-language-jailed",
+      sessionKey: jailedKey,
+      message: "",
+      attachments: [{ ...reference(jailedRel, jailedSize, "audio/webm"), origin: "voice-recorder" }],
+      cfg: {},
+      dependencies: dependencies({ transcribeAudio: transcribeAudio as never }),
+    });
+    expect(transcribeAudio.mock.calls.map(([call]) => ("language" in call ? call.language : "(none)"))).toEqual([
+      "(none)",
+    ]);
   });
 });
 

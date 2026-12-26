@@ -440,6 +440,7 @@ export function removePlayerOneCompactionSafeSeamSyntheticTail(params: {
     invalidateSessionTranscriptMutation({
       path: sessionFile,
       reason: truncatedInPlace.ok ? "truncate" : "rewrite",
+      undoesOwnAppend: truncatedInPlace.ok,
     });
     if (truncatedInPlace.ok && watermarkBefore) {
       restoreRebasedRepairWatermarkAfterTruncate({

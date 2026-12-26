@@ -17,7 +17,8 @@
 import type { Static, TSchema } from "@sinclair/typebox";
 import { Value, ValueErrorType } from "@sinclair/typebox/value";
 import { ErrorCodes, errorShape } from "../gateway/protocol/index.js";
-import type { GatewayRequestHandlers } from "../gateway/server-methods/types.js";
+import { isOwnerOperatorCaller } from "../gateway/server-methods/agent-config-writer.js";
+import type { GatewayClient, GatewayRequestHandlers } from "../gateway/server-methods/types.js";
 import { getTeam, listTeams } from "./read.js";
 import { TEAMS_RPC_PARAMS as PARAMS, RETIRED_TEAMS_RPC_KEYS } from "./rpc-schema.js";
 import { TEAMS_RPC_METHODS, type TeamsRpcMethod } from "./types.js";
@@ -49,8 +50,25 @@ function handler<S extends TSchema>(
   method: TeamsRpcMethod,
   schema: S,
   body: (params: Static<S>) => unknown,
+  opts?: { ownerOnly?: boolean },
 ): GatewayRequestHandlers[string] {
-  return async ({ params: raw, respond }: { params: unknown; respond: Respond }) => {
+  return async ({
+    params: raw,
+    respond,
+    client,
+  }: {
+    params: unknown;
+    respond: Respond;
+    client?: GatewayClient | null;
+  }) => {
+    if (opts?.ownerOnly && client && !isOwnerOperatorCaller(client)) {
+      respond(true, {
+        ok: false,
+        code: "owner_only",
+        message: "Only an owner connection may modify teams.",
+      });
+      return;
+    }
     const params = raw ?? {};
     if (!Value.Check(schema, params)) {
       respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, invalidParamsMessage(method, schema, params)));
@@ -73,11 +91,11 @@ export function createTeamsHandlers(): GatewayRequestHandlers {
   return {
     [M.list]: handler(M.list, PARAMS.list, (p) => listTeams(p)),
     [M.get]: handler(M.get, PARAMS.get, (p) => getTeam(p)),
-    [M.create]: handler(M.create, PARAMS.create, (p) => createTeam(p)),
-    [M.duplicate]: handler(M.duplicate, PARAMS.duplicate, (p) => duplicateTeam(p)),
-    [M.update]: handler(M.update, PARAMS.update, (p) => updateTeam(p)),
-    [M.delete]: handler(M.delete, PARAMS.delete, (p) => deleteTeam(p)),
-    [M.memberSet]: handler(M.memberSet, PARAMS.memberSet, (p) => setTeamMember(p)),
-    [M.memberRemove]: handler(M.memberRemove, PARAMS.memberRemove, (p) => removeTeamMember(p)),
+    [M.create]: handler(M.create, PARAMS.create, (p) => createTeam(p), { ownerOnly: true }),
+    [M.duplicate]: handler(M.duplicate, PARAMS.duplicate, (p) => duplicateTeam(p), { ownerOnly: true }),
+    [M.update]: handler(M.update, PARAMS.update, (p) => updateTeam(p), { ownerOnly: true }),
+    [M.delete]: handler(M.delete, PARAMS.delete, (p) => deleteTeam(p), { ownerOnly: true }),
+    [M.memberSet]: handler(M.memberSet, PARAMS.memberSet, (p) => setTeamMember(p), { ownerOnly: true }),
+    [M.memberRemove]: handler(M.memberRemove, PARAMS.memberRemove, (p) => removeTeamMember(p), { ownerOnly: true }),
   };
 }

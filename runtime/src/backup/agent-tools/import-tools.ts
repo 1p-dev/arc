@@ -34,6 +34,7 @@ import {
   checkImportConfirmation,
   formatLeftOutItems,
   importConfirmCard,
+  planWarningLines,
 } from "./import-confirm-card.js";
 import type { AgentPlanOptions, AgentResolutionInput } from "./import-plan-run.js";
 import type { AgentPullDeps } from "./import-pull-run.js";
@@ -108,6 +109,18 @@ function resolutionInput(params: Record<string, unknown>): AgentResolutionInput 
 }
 
 /**
+ * A refusal's words for the agent: the runtime's own, except that a chat it
+ * names stays unnamed, since an untitled chat's name in a backup is its first
+ * message. The remedy gives the chat's key instead.
+ */
+function messageFor(cause: unknown): string {
+  if (cause instanceof Error && (cause as { code?: unknown }).code === "chat_project_unknown") {
+    return "Arc can't tell which project some chats in this backup belong to.";
+  }
+  return cause instanceof Error ? cause.message : String(cause);
+}
+
+/**
  * What the agent does next about a refused plan or apply, from the refusal's
  * code: the tool to call, never a page. The message itself stays the
  * runtime's own.
@@ -130,6 +143,10 @@ export function remedyFor(cause: unknown): string {
       if (status === "needs_attention") {
         return "The restore finished with items needing attention and still holds automations off: inspect its error and checklist with backup_status and report them to the operator.";
       }
+      if (status === "failed") {
+        // These words change back when a new Arc takes a full backup again.
+        return "The import is failed, not previewed, so it cannot be planned: read it with backup_status first. If stoppedRestoreLeft is set, this Arc refuses the whole backup, and a new Arc may refuse it too in this version. If the old Arc still exists, tell the user to stop this one and go on with the old one, without deleting this one. If only the backup file is left, tell them to keep the file and its passphrase outside this Arc, not to delete this Arc, and to contact support. If stoppedRestoreLeft is not set, stage the backup again with import_archive if it is still wanted.";
+      }
       return status && status !== "staged" && status !== "uploading" && status !== "previewing"
         ? `The import is ${status}, not previewed, so it cannot be planned: stage the backup again with import_archive if it is still wanted.`
         : "The preview has not finished: follow the import with backup_status, then call import_plan again.";
@@ -142,6 +159,15 @@ export function remedyFor(cause: unknown): string {
       return "This instance changed since the plan: call import_plan again, then import_apply with the same choices.";
     case "invalid_resolution":
       return "Fix the choice the message names (select, except, exceptKinds, collisions or an id map) and call import_plan again.";
+    case "chat_project_unknown": {
+      const keys = (cause as { chatKeys?: readonly string[] }).chatKeys ?? [];
+      const named = keys.slice(0, 5).map((key) => JSON.stringify(key));
+      const more = keys.length - named.length;
+      const which = named.length > 0 ? `${named.join(", ")}${more > 0 ? ` and ${more} more` : ""}` : "those chats";
+      return `Call import_plan again with ${which} left out (named in except, or not in select), or stage the backup again with import_archive.`;
+    }
+    case "whole_backup_only":
+      return "No tool imports this backup: tell the operator what the message says, and discard the staged import with import_cancel if they don't want it.";
     case "passphrase_required":
     case "wrong_passphrase":
       return "The backup is encrypted and not unlocked: ask the user for its unlock code, ideally saved as a Vault item, then call import_unlock.";
@@ -723,7 +749,7 @@ export function createImportPlanTool(
         return errorResult({
           tool: "import_plan",
           kind: "unsupported",
-          message: cause instanceof Error ? cause.message : String(cause),
+          message: messageFor(cause),
           remedy: remedyFor(cause),
         });
       }
@@ -763,7 +789,7 @@ export function createImportApplyTool(ctx: ImportToolContext, testDeps?: ImportT
         return errorResult({
           tool: "import_apply",
           kind: "unsupported",
-          message: cause instanceof Error ? cause.message : String(cause),
+          message: messageFor(cause),
           remedy: remedyFor(cause),
         });
       }
@@ -779,7 +805,10 @@ export function createImportApplyTool(ctx: ImportToolContext, testDeps?: ImportT
         return errorResult({
           tool: "import_apply",
           kind: "unsupported",
-          message: "The plan has a blocking warning; nothing can be applied.",
+          message: [
+            "The plan has a blocking warning; nothing can be applied.",
+            ...planWarningLines(plan.warnings.filter((warning) => warning.blocking)),
+          ].join(" "),
           remedy: "Read the warnings with import_plan and resolve them, or ask the operator.",
           details: { warnings: plan.warnings },
         });
@@ -789,6 +818,7 @@ export function createImportApplyTool(ctx: ImportToolContext, testDeps?: ImportT
         planDigest: plan.planDigest,
         kinds: planned.kinds,
         untouched: plan.counts.keep + plan.counts.skip,
+        warnings: plan.warnings,
         leftOutChatKinds: plan.excludedChatKinds,
         ...(Object.keys(planned.leftOutByKind).length > 0 ? { leftOutByKind: planned.leftOutByKind } : {}),
         ...(Object.keys(planned.orphanAgentByKind).length > 0 ? { orphanAgentByKind: planned.orphanAgentByKind } : {}),
@@ -809,6 +839,7 @@ export function createImportApplyTool(ctx: ImportToolContext, testDeps?: ImportT
           : {}),
         includesSecrets: planned.includesSecrets, // secret-scan-ok: a flag name, not a credential
         organisation: planned.organisation,
+        ...(plan.accountPools ? { accountPools: plan.accountPools } : {}),
       });
       const confirmation = text(params, "confirmation");
       if (!confirmation) {
@@ -823,6 +854,10 @@ export function createImportApplyTool(ctx: ImportToolContext, testDeps?: ImportT
         return errorResult({ tool: "import_apply", kind: "policy", message: "This run has no chat to confirm in." });
       }
       const uiCards = runtime.getUiCardsRuntime();
+      // Read before the card is, so nothing awaits between the card's checks and what they decide.
+      const transcriptPath =
+        uiCards?.store.lockInfo(confirmation)?.transcriptPath ?? runtime.locateSessionTranscript(ctx.sessionKey);
+      const transcriptEntries = transcriptPath ? await runtime.readTranscriptEntries(transcriptPath) : null;
       const storedCard = uiCards?.store.get(confirmation) ?? null;
       const sameSession = (a: string, b: string) => runtime.canonicalSessionKey(a) === runtime.canonicalSessionKey(b);
       if (!storedCard) {
@@ -851,13 +886,11 @@ export function createImportApplyTool(ctx: ImportToolContext, testDeps?: ImportT
           remedy: "Wait for the operator to confirm the card.",
         });
       }
-      const transcriptPath =
-        uiCards?.store.lockInfo(confirmation)?.transcriptPath ?? runtime.locateSessionTranscript(ctx.sessionKey);
       const approvingTurn = runtime.resolveCardApprovingTurn({
         card: storedCard,
         transcriptPath,
         callingRun: runtime.readRunTurnOrigin(ctx.runId),
-        readEntries: runtime.readTranscriptEntries,
+        readEntries: () => transcriptEntries,
       });
       const cardWasFullRestore = storedCard.data.fullRestore === true;
       if ((cardWasFullRestore || planned.fullRestore) && !runtime.importApprovingOrigin(approvingTurn)) {
@@ -945,7 +978,7 @@ export function createImportApplyTool(ctx: ImportToolContext, testDeps?: ImportT
         return errorResult({
           tool: "import_apply",
           kind: "unsupported",
-          message: cause instanceof Error ? cause.message : String(cause),
+          message: messageFor(cause),
           remedy: remedyFor(cause),
           ...(code ? { details: { code } } : {}),
         });

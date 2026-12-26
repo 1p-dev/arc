@@ -140,6 +140,31 @@ describe("writeOAuthCredentials", () => {
     ).rejects.toThrow();
   });
 
+  it("never keys a row by the sign-in email: first account :default, second an opaque id", async () => {
+    const env = await setupAuthTestEnv("player-one-oauth-email-");
+    lifecycle.setStateDir(env.stateDir);
+    const expires = Date.now() + 60_000;
+
+    const first = await writeOAuthCredentials("openai-codex", {
+      refresh: "refresh-one",
+      access: "access-one",
+      expires,
+      email: "sam@example.com",
+    });
+    const second = await writeOAuthCredentials("openai-codex", {
+      refresh: "refresh-two",
+      access: "access-two",
+      expires,
+      email: "alex@example.com",
+    });
+
+    expect(first).toBe("openai-codex:default");
+    expect(second).toMatch(/^openai-codex:acct-[0-9a-f]{8}$/);
+    const parsed = await readAuthProfilesForAgent<{ profiles?: Record<string, StoredOAuthCredentials> }>(env.agentDir);
+    expect(Object.keys(parsed.profiles ?? {}).toSorted()).toEqual([second, "openai-codex:default"].toSorted());
+    expect(JSON.stringify(Object.keys(parsed.profiles ?? {}))).not.toContain("example");
+  });
+
   it("writes OAuth credentials to all sibling agent dirs when syncSiblingAgents=true", async () => {
     tempStateDir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-oauth-sync-"));
     process.env.PLAYER_ONE_STATE_DIR = tempStateDir;

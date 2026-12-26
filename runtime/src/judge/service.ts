@@ -1,5 +1,7 @@
 import { performance } from "node:perf_hooks";
-import { withAuthProfileStoreReadScope } from "../agents/auth-profiles/store.js";
+import { ensureAuthProfileStore, withAuthProfileStoreReadScope } from "../agents/auth-profiles/store.js";
+import { clearProfileBillingDisable } from "../agents/auth-profiles/usage.js";
+import { emitCooldownEvent } from "../agents/cooldown/events.js";
 import { createDirectProviderAccountFailureReporter } from "../agents/cooldown/provider-account-failure.js";
 import { FailoverError } from "../agents/failover-error.js";
 import { modelKey } from "../agents/model-key.js";
@@ -12,6 +14,7 @@ import { describeConnectionUnavailable } from "../agents/providers/provider-acce
 import {
   accountUseRefusalOfReason,
   isProviderSwitchedOff,
+  providerAccessDepsForStore,
   providerAccessStatus,
   providerEndpoint,
   type ProviderAccess,
@@ -48,7 +51,9 @@ import {
 } from "../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { recordLoopHolder } from "../infra/loop-holders.js";
+import { createSubsystemLogger } from "../logging/subsystem.js";
 import type { TurnUseContext } from "../sessions/turn-use-context.js";
+import { billingRecheckStore, noteBillingRecheck } from "./billing-recheck.js";
 import { fitsJudgeBudget, type JudgeBudget, judgeBudgetFor } from "./budget.js";
 import {
   judgementAdapters,
@@ -57,6 +62,7 @@ import {
   judgementOptInRefs,
   judgementProviderIds,
 } from "./judgement-providers.js";
+import { PROBE_DEADLINE_MS, PROBE_QUESTIONS, PROBE_STATE } from "./probe-question.js";
 import { finalRoundRequest, type JudgeSplitMode, mergeSplit, planSplit } from "./split.js";
 import { JudgementError, type JudgementAdapter, type JudgementAdapterResponse } from "./types.js";
 
@@ -107,6 +113,8 @@ import { JudgementError, type JudgementAdapter, type JudgementAdapterResponse } 
 export function judgementAdapterProviders(): string[] {
   return judgementProviderIds();
 }
+
+const log = createSubsystemLogger("judge");
 
 const DEFAULT_DEADLINE_MS = 20_000;
 const RETRY_DELAYS_MS = [300, 900] as const;
@@ -160,7 +168,12 @@ export function judgementAccountFor(
   }
   // A turn's own refusal, or a pool that holds none of the provider's accounts: the seam's sentence names the account
   // (and the pool), and the chain moves to its next row or the caller's own fallback, never to another pool's account.
-  if (accountUseRefusalOfReason(status.reason) !== undefined || status.reason === "not-in-pool") {
+  // An `unavailable` with a sentence is the chat's pools that can't be read: it says how to fix them.
+  if (
+    accountUseRefusalOfReason(status.reason) !== undefined ||
+    status.reason === "not-in-pool" ||
+    (status.reason === "unavailable" && status.message)
+  ) {
     return {
       usable: false,
       reason: "accounts-refused-for-turn",
@@ -218,6 +231,12 @@ export interface JudgeServiceDeps {
    * account attention and subsequent calls route around the failing account.
    */
   recordFailure?: (params: { target: JudgementTarget; profileId?: string; error: JudgementError }) => Promise<void>;
+  /**
+   * Told of a model a decision call would have used but for its provider's accounts: asks one that is resting for billing
+   * whether it serves again, beside the call and never holding it (billing-recheck.ts). `use` is the call's, and `deps`
+   * the ones it runs on. Absent: a billing rest runs its time.
+   */
+  recheckBilling?: (target: JudgementTarget, use: () => ProviderAccessUse, deps: JudgeServiceDeps) => void;
 }
 
 /**
@@ -392,7 +411,72 @@ export function productionDeps(called: {
       }
       await reporter.report(judgementErrorForAccountReport(error, target));
     },
+    recheckBilling: (target, use, deps) => recheckBillingRest(target, use, params, deps),
   };
+}
+
+/**
+ * Asks the account a call on `target` would use, were it not resting for billing, one tiny question, and puts it back
+ * in use when it answers. The account is chosen by the call's own rules (its turn, pool, kind and switches), from the
+ * store with only the due billing rests lifted. Returns at once and never throws: the call goes on without it.
+ */
+function recheckBillingRest(
+  target: JudgementTarget,
+  use: () => ProviderAccessUse,
+  params: { cfg?: PlayerOneConfig; agentDir?: string; poolId?: string },
+  deps: JudgeServiceDeps,
+): void {
+  try {
+    const { provider, model } = target;
+    const { cfg, agentDir, poolId } = params;
+    const store = ensureAuthProfileStore(agentDir, { allowKeychainPrompt: false });
+    const now = deps.now();
+    const recheck = billingRecheckStore({ store, provider, agentDir, now });
+    if (!recheck) {
+      return;
+    }
+    const access = { ...(poolId ? { poolId } : {}), ...use(), provider, cfg, agentDir };
+    const accessDeps = providerAccessDepsForStore(recheck.store);
+    const status = providerAccessStatus(access, accessDeps);
+    if (!status.ok || !recheck.due.has(status.profileId)) {
+      return;
+    }
+    const { profileId } = status;
+    noteBillingRecheck({ agentDir, profileId, now });
+    const ask = async () => {
+      await judge(
+        {
+          state: PROBE_STATE,
+          questions: PROBE_QUESTIONS,
+          model: `${provider}/${model}`,
+          cfg,
+          agentDir,
+          ...(poolId ? { poolId } : {}),
+          deadlineMs: PROBE_DEADLINE_MS,
+          retries: false,
+        },
+        {
+          ...deps,
+          account: () => ({ usable: true, profileId }),
+          resolveAccess: () => resolveProviderAccess({ ...access, preferredProfile: profileId }, accessDeps),
+          // A refusal changes nothing: the account keeps the rest it has.
+          recordFailure: undefined,
+          recheckBilling: undefined,
+        },
+      );
+      const lifted = await clearProfileBillingDisable({ store, profileId, agentDir });
+      if (lifted) {
+        emitCooldownEvent({ type: "cleared", profileId, provider });
+      }
+      log.info(`evt=billing_recheck_ok provider=${provider} profile=${profileId} lifted=${lifted}`);
+    };
+    void ask().catch((error: unknown) => {
+      const kind = error instanceof JudgementError ? error.kind : "unknown";
+      log.debug(`evt=billing_recheck_refused provider=${provider} profile=${profileId} kind=${kind}`);
+    });
+  } catch {
+    // The recheck is beside the call: whatever stops it, the call goes on.
+  }
 }
 
 /** Why a provider in the chain cannot be used, or undefined when it can. */
@@ -505,6 +589,65 @@ function accountUse(
   return rowUse("judgement", { named, allowed, modelId: target.model });
 }
 
+/**
+ * Rechecks the billing rests a decision has to pass over (`recheckBilling`). Only a decision being made now comes here,
+ * in its own turn and pool: `judge()`, a prepared target, and a helper job choosing its model (`forCall`). Looking up
+ * which model would answer asks nothing.
+ */
+function recheckForCall(
+  params: { model?: string; automatic?: boolean },
+  reached: JudgementTarget | undefined,
+  deps: JudgeServiceDeps,
+): void {
+  if (!deps.recheckBilling) {
+    return;
+  }
+  const pinned = params.model?.trim();
+  if (pinned && !params.automatic) {
+    recheckPinned(pinned, reached, params, deps);
+  } else {
+    // A pin that is the list's own pick (`automatic`) passed over the same rows as an unpinned call.
+    recheckPassedOver(params, deps);
+  }
+}
+
+/** Rechecks each provider the list would have used before the one it settled on. */
+function recheckPassedOver(params: { model?: string; automatic?: boolean }, deps: JudgeServiceDeps): void {
+  const asked = new Set<string>();
+  for (const { row, kept } of judgementKindOrder(deps).routable) {
+    if (!kept) {
+      return;
+    }
+    const target = splitRef(row.key);
+    // An ignored model on a provider at rest reads as the provider's: it is never the one to ask.
+    if (kept.drop !== "provider_unavailable" || asked.has(target.provider) || servesNothing(target, deps)) {
+      continue;
+    }
+    asked.add(target.provider);
+    deps.recheckBilling?.(target, () => accountUse(target, params, deps), deps);
+  }
+}
+
+/** Rechecks the provider a caller's pin names, when the pin did not reach it. */
+function recheckPinned(
+  pinned: string,
+  reached: JudgementTarget | undefined,
+  params: { model?: string; automatic?: boolean },
+  deps: JudgeServiceDeps,
+): void {
+  const wanted = pinned.includes("/") ? splitRef(pinned) : { provider: "", model: pinned };
+  const row = [...deps.chain(), ...(deps.optIns?.() ?? [])]
+    .map(splitRef)
+    .find((each) => (wanted.provider ? each.provider === wanted.provider : each.model === wanted.model));
+  if (!row || row.provider === reached?.provider) {
+    return;
+  }
+  const target = { provider: row.provider, model: wanted.model };
+  if (!servesNothing(target, deps)) {
+    deps.recheckBilling?.(target, () => accountUse(target, params, deps), deps);
+  }
+}
+
 /** Whether a model id is one the catalogue lists as an opt-in, usable or not. */
 function isOptInModel(model: string, deps: JudgeServiceDeps): boolean {
   return (deps.optIns?.() ?? []).some((ref) => splitRef(ref).model === model);
@@ -592,7 +735,7 @@ function notUsableMessage(deps: JudgeServiceDeps): string {
     .passedOver.filter((entry) => entry.drop !== "provider_unavailable")
     .map((entry) => `${entry.row.key} (${describeKindDrop(entry)})`);
   return reasons.length > 0 || keptOut.length > 0
-    ? `no decision model provider can be used: ${[...reasons, ...(keptOut.length > 0 ? [`the Decision Models lists keep out ${keptOut.join(", ")}`] : [])].join("; ")}`
+    ? `no decision model provider can be used: ${[...reasons, ...(keptOut.length > 0 ? [`the Decisions lists keep out ${keptOut.join(", ")}`] : [])].join("; ")}`
     : "no decision model provider is connected";
 }
 
@@ -659,12 +802,20 @@ export function judgementCandidates(
   return exact && !servesNothing(exact, deps) ? [exact] : [];
 }
 
-/** Which decision model would answer first right now, or null when none can (judgementCandidates). */
+/**
+ * Which decision model would answer first right now, or null when none can (judgementCandidates). A lookup, which asks
+ * no model anything, unless `forCall`: the caller has a decision to make now, in its own turn and pool, and takes a chat
+ * model when this answers null, so the billing rests passed over are rechecked here as `judge()` does for its own calls.
+ */
 export function resolveJudgementTarget(
-  params: { cfg?: PlayerOneConfig; agentDir?: string; model?: string; poolId?: string },
+  params: { cfg?: PlayerOneConfig; agentDir?: string; model?: string; poolId?: string; forCall?: true },
   deps: JudgeServiceDeps = productionDeps(withJudgePool(params)),
 ): JudgementTarget | null {
-  return judgementCandidates(params, deps)[0] ?? null;
+  const target = judgementCandidates(params, deps)[0];
+  if (params.forCall) {
+    recheckForCall(params, target, deps);
+  }
+  return target ?? null;
 }
 
 /** Failures the next model in the chain may not have: a key, an account, an outage, an unreadable answer. */
@@ -762,6 +913,7 @@ export async function prepareJudgeTarget(
   const { resolvedDeps, candidates, emptyError } = withAuthProfileStoreReadScope(() => {
     const resolved = deps ?? productionDeps(params);
     const found = judgementCandidates(params, resolved);
+    recheckForCall(params, found[0], resolved);
     const err =
       found.length === 0
         ? (pinNotUsable(params.model, resolved) ?? new JudgementError("not_connected", notUsableMessage(resolved)))
@@ -925,6 +1077,7 @@ async function judgeWithDecisionModels(params: JudgeParams, explicitDeps?: Judge
   const { deps, candidates, emptyError } = withAuthProfileStoreReadScope(() => {
     const resolved = explicitDeps ?? productionDeps(params);
     const found = judgementCandidates(params, resolved);
+    recheckForCall(params, found[0], resolved);
     const err =
       found.length === 0
         ? (pinNotUsable(params.model, resolved) ?? new JudgementError("not_connected", notUsableMessage(resolved)))

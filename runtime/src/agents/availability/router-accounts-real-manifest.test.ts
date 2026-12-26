@@ -370,12 +370,19 @@ describe("T-1206: router accounts remain routable and unpruned when a subscripti
         ]),
       );
 
-      const auto = autoProvidersInRoutingOrder({} as PlayerOneConfig, { poolId });
+      const auto = autoProvidersInRoutingOrder({} as PlayerOneConfig, {
+        resolvedPool: { poolId, source: "session_explicit" },
+      });
+      expect(auto.pool?.id, `auto ran on pool=${poolId}`).toBe(poolId);
       expect(auto.routable({ provider: "anthropic", model: "claude-opus-5-5" }), `auto anthropic pool=${poolId}`).toBe(
         true,
       );
 
-      const route = resolveRoute({ cfg: {} as PlayerOneConfig, context: { poolId } });
+      const route = resolveRoute({
+        cfg: {} as PlayerOneConfig,
+        context: { poolId, sessionPoolAssignedBy: "operator" },
+      });
+      expect(route.poolId, `route ran on pool=${poolId}`).toBe(poolId);
       expect(route.primary, `route primary pool=${poolId}`).toEqual({
         provider: "anthropic",
         model: "claude-opus-5-5",

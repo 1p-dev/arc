@@ -17,6 +17,7 @@ import {
 } from "../../tts/tts.js";
 import { ErrorCodes, errorShape } from "../protocol/index.js";
 import { formatForLog } from "../ws-log.js";
+import { isOwnerOperatorCaller } from "./agent-config-writer.js";
 import type { GatewayRequestHandlers } from "./types.js";
 import { resolveDictationTurnUseContext } from "./voice-dictation.js";
 
@@ -53,7 +54,11 @@ export const ttsHandlers: GatewayRequestHandlers = {
       respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, formatForLog(err)));
     }
   },
-  "tts.enable": async ({ respond }) => {
+  "tts.enable": async ({ respond, client }) => {
+    if (client && !isOwnerOperatorCaller(client)) {
+      respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, "Only an owner connection may enable TTS."));
+      return;
+    }
     try {
       const cfg = loadConfig();
       const config = resolveTtsConfig(cfg);
@@ -64,7 +69,11 @@ export const ttsHandlers: GatewayRequestHandlers = {
       respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, formatForLog(err)));
     }
   },
-  "tts.disable": async ({ respond }) => {
+  "tts.disable": async ({ respond, client }) => {
+    if (client && !isOwnerOperatorCaller(client)) {
+      respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, "Only an owner connection may disable TTS."));
+      return;
+    }
     try {
       const cfg = loadConfig();
       const config = resolveTtsConfig(cfg);
@@ -105,7 +114,15 @@ export const ttsHandlers: GatewayRequestHandlers = {
       respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, formatForLog(err)));
     }
   },
-  "tts.setProvider": async ({ params, respond }) => {
+  "tts.setProvider": async ({ params, respond, client }) => {
+    if (client && !isOwnerOperatorCaller(client)) {
+      respond(
+        false,
+        undefined,
+        errorShape(ErrorCodes.INVALID_REQUEST, "Only an owner connection may change the TTS provider."),
+      );
+      return;
+    }
     const provider = normalizeSpeechProviderId(typeof params.provider === "string" ? params.provider.trim() : "");
     const cfg = loadConfig();
     if (!provider || !getSpeechProvider(provider, cfg)) {

@@ -277,6 +277,61 @@ describe("a turn while a Player One AI plan rests on its used-up window", () => 
     ).toBe(true);
   });
 
+  /** A walk whose first model the runner refused, for unreadable settings, and whose second is the resting plan. */
+  async function refusedBeforeRestingPlan(busy: boolean) {
+    const { arcRefusalOf, ArcRunRefusedError } = await import("./harness-permissions/index.js");
+    const { settingsBusyError } = await import("./settings-busy-error.js");
+    const verdict = {
+      allowed: false,
+      code: "harness_settings_unreadable",
+      agentId: "main",
+      error: "Could not read main's harness settings.",
+      readFailed: true,
+    } as const;
+    const store = restingStore("plan-limit");
+    store.profiles["openai:key"] = { provider: "openai", type: "api_key", key: "test-openai" }; // secret-scan-ok: fake key for a test store
+    store.accountPlace = { "openai:key": "routable", [PLAN]: "routable" };
+    ensureStore.mockReturnValue(store);
+    const run = vi.fn(async () => {
+      throw new ArcRunRefusedError(verdict, busy ? settingsBusyError(true) : undefined);
+    });
+    const error: unknown = await runWithModelFallback({
+      cfg: makeCfg({
+        agents: { defaults: { model: { primary: "openai/gpt-5.5" } } },
+      } as unknown as Partial<PlayerOneConfig>),
+      provider: "openai",
+      model: "gpt-5.5",
+      fallbacksOverride: ["player-one-provider/claude-haiku-5-5"],
+      run,
+    }).catch((caught: unknown) => caught);
+    expect(run).toHaveBeenCalledTimes(1);
+    const { attempts, presentation } = error as {
+      attempts: Array<{ provider: string }>;
+      presentation: Record<string, unknown>;
+    };
+    expect(attempts.map((attempt) => attempt.provider)).toEqual(["openai", "player-one-provider"]);
+    // A scheduled job reads the verdict from the walk's error, and is tried again.
+    expect(arcRefusalOf(error)).toEqual(verdict);
+    return presentation;
+  }
+
+  it("keeps the busy database's sentence when the model before the resting plan stopped on it", async () => {
+    const presentation = await refusedBeforeRestingPlan(true);
+    expect(presentation).toMatchObject({
+      title: "Arc's database was busy, so this agent's settings couldn't be read",
+      message: "Nothing was started. Send your message again.",
+      sentenceOnly: true,
+    });
+    expect(presentation).not.toHaveProperty("links");
+  });
+
+  it("keeps the used-up card, and the refusal behind it, when the settings could not be read for another reason", async () => {
+    expect(await refusedBeforeRestingPlan(false)).toMatchObject({
+      title: "Your free Player One AI is used up",
+      links: [{ label: "Buy a plan", href: "https://1p.dev/buy" }],
+    });
+  });
+
   it("keeps the usual card when the plan rests for a transient rate-limit burst", async () => {
     const { error } = await walk(restingStore("rate-limit-burst"));
     const presentation = (error as { presentation?: Record<string, unknown> }).presentation;

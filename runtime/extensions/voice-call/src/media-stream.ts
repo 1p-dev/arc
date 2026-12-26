@@ -32,8 +32,11 @@ export interface MediaStreamConfig {
   onTranscript?: (callId: string, transcript: string) => void;
   /** Callback for partial transcripts (streaming UI) */
   onPartialTranscript?: (callId: string, partial: string) => void;
-  /** Callback when stream connects */
-  onConnect?: (callId: string, streamSid: string) => void;
+  /**
+   * Callback when stream connects. A promise holds listening back until it settles, since an account that can't be read
+   * yet can't listen; false means the call is being ended and is never listened to.
+   */
+  onConnect?: (callId: string, streamSid: string) => Promise<boolean> | undefined;
   /** Callback when speech starts (barge-in) */
   onSpeechStart?: (callId: string) => void;
   /** Callback when stream disconnects */
@@ -233,7 +236,7 @@ export class MediaStreamHandler {
     }
 
     // Create STT session
-    const sttSession = this.config.sttProvider.createSession();
+    const sttSession = this.config.sttProvider.createSession(callSid);
 
     // Set up transcript callbacks
     sttSession.onPartial((partial) => {
@@ -258,14 +261,22 @@ export class MediaStreamHandler {
     this.sessions.set(streamSid, session);
 
     // Notify connection BEFORE STT connect so TTS can work even if STT fails
-    this.config.onConnect?.(callSid, streamSid);
+    const mayListen = this.config.onConnect?.(callSid, streamSid);
 
     // Connect to OpenAI STT (non-blocking, log errors but don't fail the call)
-    sttSession.connect().catch((err) => {
-      console.warn(`[MediaStream] STT connection failed (TTS still works):`, err.message);
+    this.listen(session, mayListen).catch((err) => {
+      console.warn(`[MediaStream] STT connection failed (TTS still works):`, err instanceof Error ? err.message : err);
     });
 
     return session;
+  }
+
+  private async listen(session: StreamSession, mayListen: Promise<boolean> | undefined): Promise<void> {
+    // A stream that stopped meanwhile is closed already: connecting it would open a socket nothing closes.
+    if ((await mayListen) === false || this.sessions.get(session.streamSid) !== session) {
+      return;
+    }
+    await session.sttSession.connect();
   }
 
   /**

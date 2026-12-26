@@ -228,6 +228,7 @@ describe("cron run log", () => {
             delivered: true,
             deliveryStatus: "not-delivered",
             deliveryError: "announce failed",
+            modelNotice: "Arc didn't run claude-cli/opus.",
           }),
         ].join("\n") + "\n",
         "utf-8",
@@ -239,6 +240,7 @@ describe("cron run log", () => {
       expect(entries[0]?.delivered).toBe(true);
       expect(entries[0]?.deliveryStatus).toBe("not-delivered");
       expect(entries[0]?.deliveryError).toBe("announce failed");
+      expect(entries[0]?.modelNotice).toBe("Arc didn't run claude-cli/opus.");
     });
   });
 

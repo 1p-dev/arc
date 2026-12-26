@@ -10,6 +10,7 @@ import {
   listAgentPools,
   type AccountPool,
 } from "../../agents/routing/pools-store.js";
+import { sessionRowPoolInputStored } from "../../agents/routing/session-pool-rule.js";
 import { harnessDefinitionOf, ownSignInProviderOf, type HarnessTransportMode } from "../../canon/harnesses/index.js";
 import { GOOGLE_ANTIGRAVITY_PROVIDER, MACHINE_SIGN_IN_METADATA } from "../../canon/machine-sign-in.js";
 import type { PlayerOneConfig } from "../../config/config.js";
@@ -17,13 +18,15 @@ import type { SessionAcpMeta, SessionEntry } from "../../config/sessions/types.j
 import { platformOf } from "../../machines/platform.js";
 import { listMachineViews, type MachineDeps, type MachineView } from "../../machines/service.js";
 import { LOCAL_MACHINE_NAME, machineSeatResource } from "../../machines/types.js";
-import { readSessionProjectId } from "../../projects/pool-read.js";
+import { readSessionProjectId, UNREADABLE_PROJECT_ID } from "../../projects/pool-read.js";
 import { listProjectIdsByAgentIds, listProjects } from "../../projects/store.js";
 import type { Project } from "../../projects/types.js";
 import { parseAgentSessionKey } from "../../routing/session-key.js";
 import { resolveShownDeviceName } from "../../shared/device-name.js";
 import type { NodeListNode } from "../../shared/node-list-types.js";
 import { listAgentsForGateway } from "../session-utils.js";
+import { loadSessionEntry } from "../session-utils.lookup.js";
+import { readOrdinaryAgentHarnessSession } from "./caller.js";
 import {
   resolveEffectiveHarnessPool,
   resolveHarnessScopeForSession,
@@ -60,6 +63,8 @@ export type HarnessOverviewProject = {
   name: string;
   defaultPoolId: string | null;
   defaultPoolName: string | null;
+  /** The project's saved list: with no default pool, its first one is the project's own pool. Absent: no list. */
+  allowedPools?: string[];
 };
 
 export type HarnessOverviewMachine = {
@@ -74,6 +79,10 @@ export type HarnessOverviewRunningSession = {
   sessionKey: string;
   label?: string;
   projectId?: string;
+  /** Which project the chat is in could not be read, so neither can the pool that pays for it. */
+  projectUnreadable?: true;
+  /** With `projectUnreadable`: the chat's own pool, where it pays whatever the project allows. */
+  heldPoolId?: string;
   lastActivityAt: number;
 };
 
@@ -113,6 +122,11 @@ export type HarnessOverviewResult = {
   now: number;
   coders: HarnessOverviewCoder[];
   projects: HarnessOverviewProject[];
+  /**
+   * The projects, or which coders they hold, could not be read: every coder's `projects` is empty without meaning it
+   * has none, and its `effectivePool` is the one it has outside them.
+   */
+  projectsUnreadable?: true;
   availableMachines: HarnessOverviewMachine[];
 };
 
@@ -174,6 +188,17 @@ function summarizeEffectivePool(
   };
 }
 
+/** The chat's own pool where no project can set it aside (`session-pool-rule.ts`, rule 1), by the mark its row stores. */
+function heldPoolIdOf(entry: SessionEntry): string | undefined {
+  const { sessionPoolId, sessionPoolAssignedBy, sessionPoolInheritedFromOperator } = sessionRowPoolInputStored(entry);
+  return sessionPoolAssignedBy === "operator" || sessionPoolInheritedFromOperator ? sessionPoolId : undefined;
+}
+
+/** A chat's project as an answer names it: none when it could not be read, never the id that stands in for it. */
+function shownProjectId(projectId: string | undefined): string | null {
+  return projectId && projectId !== UNREADABLE_PROJECT_ID ? projectId : null;
+}
+
 /**
  * O(1) read of one chat session's effective harness Account Pool (`T-1214-effective-harness-pool-rpc`).
  * Preserves `resolveEffectiveHarnessPool`'s fail-closed `unreadable` semantics.
@@ -187,6 +212,7 @@ export function readEffectiveHarnessPoolForSession(
   },
   deps: {
     resolveScope?: typeof resolveHarnessScopeForSession;
+    entryOf?: (sessionKey: string) => SessionEntry | undefined;
     effectivePoolDeps?: EffectiveHarnessPoolDeps;
   } = {},
 ): EffectiveHarnessPoolRpcResult {
@@ -201,8 +227,19 @@ export function readEffectiveHarnessPoolForSession(
       store = undefined;
     }
   }
+  const entry = safeRead<SessionEntry | undefined>(undefined, () =>
+    deps.entryOf ? deps.entryOf(sessionKey) : loadSessionEntry(sessionKey).entry,
+  );
+  const { ordinaryAgentHarnessSession, agentRowUnreadable } = readOrdinaryAgentHarnessSession(sessionKey, entry);
   const resolved = resolveEffectiveHarnessPool(
-    { harness, scope, store, cfg: params.cfg },
+    {
+      harness,
+      // The pool that pays for an ordinary agent's harness chat (`pool.ts`).
+      ...(ordinaryAgentHarnessSession ? { poolHarness: "arc" } : {}),
+      scope: agentRowUnreadable ? { ...scope, agentRowUnreadable } : scope,
+      store,
+      cfg: params.cfg,
+    },
     deps.effectivePoolDeps ?? {},
   );
   // A named pool behind a shut store reads as unreadable here, never as deleted.
@@ -210,7 +247,7 @@ export function readEffectiveHarnessPoolForSession(
     return {
       sessionKey,
       harness,
-      projectId: scope?.projectId ?? null,
+      projectId: shownProjectId(scope?.projectId),
       source: resolved.source,
       poolId: resolved.poolId ?? null,
       poolName: null,
@@ -221,7 +258,7 @@ export function readEffectiveHarnessPoolForSession(
     return {
       sessionKey,
       harness,
-      projectId: scope?.projectId ?? null,
+      projectId: shownProjectId(scope?.projectId),
       source: "legacy",
       poolId: null,
       poolName: null,
@@ -231,7 +268,7 @@ export function readEffectiveHarnessPoolForSession(
   return {
     sessionKey,
     harness,
-    projectId: scope?.projectId ?? null,
+    projectId: shownProjectId(scope?.projectId),
     source: resolved.source,
     poolId: resolved.poolId,
     poolName: resolved.pool.name?.trim() || resolved.poolId,
@@ -291,16 +328,26 @@ export async function readHarnessOverview(
 
   const agentPools = safeRead<Record<string, string>>({}, () => (deps.listAgentPools ?? listAgentPools)());
 
-  const rawProjects = safeRead<Project[]>([], () => (deps.listProjects ?? listProjects)());
+  let projectsUnreadable = false;
+  const readProjects = <T>(fallback: T, read: () => T): T => {
+    try {
+      return read();
+    } catch {
+      projectsUnreadable = true;
+      return fallback;
+    }
+  };
+  const rawProjects = readProjects<Project[]>([], () => (deps.listProjects ?? listProjects)());
   const projects: HarnessOverviewProject[] = rawProjects.map((project) => ({
     id: project.id,
     name: project.name,
     defaultPoolId: project.defaultPoolId ?? null,
     defaultPoolName: project.defaultPoolId ? (poolNamesById.get(project.defaultPoolId) ?? project.defaultPoolId) : null,
+    ...(project.allowedPools ? { allowedPools: project.allowedPools } : {}),
   }));
   const projectById = new Map(projects.map((project) => [project.id, project]));
 
-  const projectIdsByAgent = safeRead<Map<string, string[]>>(new Map(), () =>
+  const projectIdsByAgent = readProjects<Map<string, string[]>>(new Map(), () =>
     (deps.listProjectIdsByAgentIds ?? listProjectIdsByAgentIds)(selectedHarnesses.map((row) => row.agentId)),
   );
 
@@ -340,12 +387,14 @@ export async function readHarnessOverview(
     machineKeys.add(sessionKey.trim().toLowerCase());
     liveSessionKeysByMachine.set(machineName, machineKeys);
 
-    const projectId = safeRead<string | undefined>(undefined, () => readProjectId(sessionKey));
+    const projectId = safeRead<string | undefined>(UNREADABLE_PROJECT_ID, () => readProjectId(sessionKey));
+    const heldPoolId = projectId === UNREADABLE_PROJECT_ID ? heldPoolIdOf(entry) : undefined;
     const list = liveSessionsByAgent.get(agentId) ?? [];
     list.push({
       sessionKey,
       ...(entry.label?.trim() ? { label: entry.label.trim() } : {}),
-      ...(projectId ? { projectId } : {}),
+      ...(projectId === UNREADABLE_PROJECT_ID ? { projectUnreadable: true as const } : projectId ? { projectId } : {}),
+      ...(heldPoolId ? { heldPoolId } : {}),
       lastActivityAt: acp.lastActivityAt,
     });
     liveSessionsByAgent.set(agentId, list);
@@ -493,5 +542,5 @@ export async function readHarnessOverview(
     return [];
   });
 
-  return { now, coders, projects, availableMachines };
+  return { now, coders, projects, ...(projectsUnreadable ? { projectsUnreadable } : {}), availableMachines };
 }

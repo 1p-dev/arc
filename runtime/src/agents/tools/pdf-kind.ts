@@ -80,6 +80,13 @@ function pdfRows(cfg: PlayerOneConfig): KindRow[] {
   if (declared && declaredParts) {
     push({ key: declared, provider: declaredParts.provider, tier: 0 });
   }
+  // A declared model marked for picking by hand only is offered, so the operator can still place it.
+  const byHand = primary
+    ? resolveProviderVisionModelFromConfig({ cfg, provider: primary.provider, includeManualOnly: true })
+    : null;
+  if (primary && byHand && byHand !== declared) {
+    push({ key: byHand, provider: primary.provider, tier: 0, offeredOnly: true });
+  }
   for (const ref of curatedMediaFallbackChain("document")) {
     const parts = splitKindKey(ref);
     if (!parts) {

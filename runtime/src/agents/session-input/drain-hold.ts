@@ -1,23 +1,35 @@
+import { isEngramAgentId } from "../../engram/runtime-policy.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { getPlayerOneDb } from "../../player-one-db/database.js";
 import { isGatewayDraining, isGatewayDrainingError } from "../../process/command-queue.js";
-import { isFailoverError } from "../failover-error.js";
-import { isSessionInputPending, markHarnessPromptPending } from "./store.js";
+import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
+import { drainRefusalOf, isModelFallbackFailureError } from "../model-fallback-failure.js";
+import {
+  findRecordedSessionInputOutcome,
+  isSessionInputPending,
+  markHarnessPromptPending,
+  readComposerQueueState,
+} from "./store.js";
 
 const log = createSubsystemLogger("gateway/session-input");
 
 /**
  * Whether a failure is the gateway refusing a run at admission because it is
- * draining for a stop or a restart: the lane's own error, or the model walk's
- * terminal failure when every attempt ended on it (`gateway_restarting`).
- * Nothing of such a turn ran.
+ * draining for a stop or a restart, with nothing of the turn run: the lane's
+ * own error, or the model walk's terminal failure when the refusal ended it and
+ * the walk knows that it had started no model (`FallbackAttempt.nothingRan`).
+ * The reason `gateway_restarting` alone doesn't say that: an earlier model of
+ * the walk may have called tools.
  *
  * Read off the failure, never off the drain flag. A turn that started and then
  * failed while the gateway drained is a different thing: it may have called
  * tools, and running its input again would repeat them.
  */
 function isGatewayDrainRefusal(failure: unknown): boolean {
-  return isGatewayDrainingError(failure) || (isFailoverError(failure) && failure.reason === "gateway_restarting");
+  return (
+    isGatewayDrainingError(failure) ||
+    (isModelFallbackFailureError(failure) && drainRefusalOf(failure.attempts)?.nothingRan === true)
+  );
 }
 
 /**
@@ -59,6 +71,37 @@ export function isDrainRefusalHeldByQueue(params: {
       `evt=session-input-drain-hold-unreadable sessionKey=${sessionKey}: ${error instanceof Error ? error.message : String(error)}`,
     );
     return false;
+  }
+}
+
+/**
+ * What the card of a turn the drain refused may say of its message: `true` when the next process answers it by itself,
+ * `false` when Arc holds nothing and it has to be sent again, undefined when neither is certain. `true` is a promise to
+ * the person, so it asks more than `isDrainRefusalHeldByQueue`: a paused queue keeps its row until someone runs it, and
+ * an Engram input needs an admission the next process doesn't have. A message somebody discarded is not asked for again.
+ *
+ * Only for a turn that started no model and is not in the transcript: the next process settles one that is, unrun.
+ */
+export function isMessageHeldForNextProcess(params: {
+  sessionKey?: string;
+  clientMessageId?: string;
+}): boolean | undefined {
+  const sessionKey = params.sessionKey?.trim();
+  const clientMessageId = params.clientMessageId?.trim();
+  if (!sessionKey || !clientMessageId || isEngramAgentId(resolveAgentIdFromSessionKey(sessionKey))) {
+    return undefined;
+  }
+  try {
+    const db = getPlayerOneDb();
+    if (isSessionInputPending(db, sessionKey, clientMessageId)) {
+      return readComposerQueueState(db, sessionKey).paused ? undefined : true;
+    }
+    return findRecordedSessionInputOutcome(db, sessionKey, clientMessageId) === "dropped" ? undefined : false;
+  } catch (error) {
+    log.warn(
+      `evt=session-input-drain-words-unreadable sessionKey=${sessionKey} ${error instanceof Error ? error.message : String(error)}`,
+    );
+    return undefined;
   }
 }
 

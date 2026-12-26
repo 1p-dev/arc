@@ -31,10 +31,13 @@ vi.mock("../../agents/agent-harness/execution-kind.js", () => ({ rosterHarnessOf
 
 const { routingProfilesHandlers } = await import("./routing-profiles.js");
 
-async function call(method: string, params: Record<string, unknown>) {
+const OPERATOR_CLIENT = { connect: { client: { id: "player-one-ui" } } };
+
+async function call(method: string, params: Record<string, unknown>, client: unknown = OPERATOR_CLIENT) {
   let answer: { ok: boolean; payload: unknown } = { ok: false, payload: undefined };
   await routingProfilesHandlers[method]?.({
     params,
+    client,
     respond: (ok: boolean, payload?: unknown) => {
       answer = { ok, payload };
     },
@@ -93,6 +96,26 @@ describe("routing.profiles calls", () => {
       { agentId: "robin", patch: { routingProfile: "mine" }, editor: { kind: "operator" } },
       {},
     );
+  });
+
+  it("refuse harness profile assignment for non-operator connections", async () => {
+    world.harnessRows = [{ agentId: "robin", harness: "claude", routingProfile: null }];
+    const nonOperators: unknown[] = [
+      null,
+      { connect: { client: { id: "gateway-client" } } },
+      { connect: { client: { id: "player-one-ui" } }, internal: { platformCaller: { actor: "svc" } } },
+      {
+        connect: { client: { id: "player-one-ui" } },
+        internal: { app: { source: "workspace", name: "app-other", mintedByOwner: false } },
+      },
+    ];
+    for (const client of nonOperators) {
+      expect(await call("routing.profiles.assign", { agentId: "robin", profile: "mine" }, client)).toMatchObject({
+        ok: false,
+        payload: { error: "operator_only" },
+      });
+    }
+    expect(world.update).not.toHaveBeenCalled();
   });
 
   it("point another agent's own route at a custom profile, never at a harness's built-in one", async () => {

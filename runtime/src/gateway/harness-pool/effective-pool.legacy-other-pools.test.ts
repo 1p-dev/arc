@@ -44,6 +44,7 @@ vi.mock("../../logging/subsystem.js", () => ({
 }));
 
 const { readEffectiveHarnessListedAccounts } = await import("./effective-pool.js");
+const { UNREADABLE_ACCOUNT_POOL_ID } = await import("../../agents/routing/pools-store.js");
 
 const store = { version: 1, profiles: {} } as unknown as AuthProfileStore;
 
@@ -63,5 +64,24 @@ describe("an unbound harness's own list, read for readiness", () => {
     );
 
     expect(listed.map((account) => account.profileId)).toEqual(["a1", "a8"]);
+  });
+});
+
+describe("a session's pool that can't be read", () => {
+  const read = (sessionPoolId: string) => () =>
+    readEffectiveHarnessListedAccounts(
+      { harness: "claude", store, scope: { sessionPoolId, sessionPoolAssignedBy: "operator" } },
+      {
+        readPool: () => {
+          throw new Error("read failed");
+        },
+      },
+    );
+
+  it("is named in the error by its own id, and left out when only the stand-in id is known", () => {
+    expect(read("studio")).toThrow("Harness pool binding unreadable (harness=claude, source=session, pool=studio)");
+    expect(read(UNREADABLE_ACCOUNT_POOL_ID)).toThrow(
+      "Harness pool binding unreadable (harness=claude, source=session)",
+    );
   });
 });

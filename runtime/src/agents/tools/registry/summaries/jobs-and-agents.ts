@@ -120,6 +120,8 @@ export const JOB_AND_AGENT_SUMMARIES: Readonly<Record<string, string>> = {
     "Updates an agent's capability profile (strengths, capabilities, anti-patterns, search keywords), the routing card that context_search and coordinators read to pick agents. Identity and skills go through site_admin.",
   harness_agent_update:
     "Changes a harness agent's settings: account, what it may change (nothing, its folder, anything), models and MCP servers. Anything on a paired computer waits for the operator's card; ending read-only and a server with a secret are the operator's.",
+  harness_computer_consent:
+    "Owner only: lists or withdraws an ordinary agent's unsandboxed paired-computer harness consent (by agent, paired computer, or both) and closes any running unsandboxed sessions there. Never grants access.",
   avatar_browse:
     "Browses the spare avatar pool by gender, category or text so a new or synthesized agent can get a face, with markdown previews. Choose here, then assign with avatar_set.",
   avatar_set:

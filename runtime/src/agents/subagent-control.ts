@@ -27,7 +27,7 @@ import { isSubagentSessionKey, parseAgentSessionKey, type ParsedAgentSessionKey 
 import { cancelSessionRunNotices } from "../run-notice/cancel.js";
 import { endSeatKeysOfSession } from "../seat-keys/end.js";
 import type { InputProvenance } from "../sessions/input-provenance.js";
-import { turnProvenanceStamp } from "../sessions/message-origin.js";
+import { type TurnOrigin, turnProvenanceStamp } from "../sessions/message-origin.js";
 import { leadKeyOf } from "../sessions/session-lineage.js";
 import { isSessionAncestor } from "../sessions/session-subtree.js";
 import {
@@ -42,10 +42,14 @@ import { fenceSessionForHalt } from "./halt-fence.js";
 import { keptHaltedInputs } from "./halted-inputs.js";
 import { harnessAgentUseRefusal, harnessDriverStamp } from "./harness-permissions/index.js";
 import { AGENT_LANE_SUBAGENT } from "./lanes.js";
-import { isSessionRunQueued, type QueuedRunState } from "./pi-embedded-runner/queued-runs.js";
+import { isSessionTurnPreparing } from "./pi-embedded-runner/handed-over-turns.js";
+import type { QueuedRunState } from "./pi-embedded-runner/queued-runs.js";
+import { isSessionTurnComing } from "./pi-embedded-runner/session-turn-coming.js";
 import { abortEmbeddedPiRun, isEmbeddedPiRunActive } from "./pi-embedded.js";
+import { runFailureForChat } from "./run-failure-for-chat.js";
 import { haltSessionBranch, quoteSessionName, type BranchHaltResult } from "./session-branch-halt.js";
 import { stopSessionBranch, type BranchStopResult } from "./session-branch-stop.js";
+import { holdQueueForSteerRestart } from "./steer-restart-hold.js";
 import { resolveStoredSubagentCapabilities } from "./subagent-capabilities.js";
 import { SUBAGENT_ENDED_REASON_KILLED } from "./subagent-lifecycle-events.js";
 import type { SubagentReach } from "./subagent-reach.js";
@@ -109,6 +113,8 @@ export type ResolvedSubagentController = {
   reach?: SubagentReach;
   /** The run the caller's turn executes in: what the controller sends carries its origin. */
   callerRunId?: string;
+  /** The resolved turn origin when a typed command acts as the controller without an active run. */
+  callerTurnOrigin?: TurnOrigin;
 };
 
 export type SubagentListItem = {
@@ -301,11 +307,11 @@ export function buildSpawnedSessionRunView(params: {
 }): SubagentRunRecord {
   const { childSessionKey, entry } = params;
   // A coding harness's turn runs in the ACP manager, not as an embedded run;
-  // its row says while one runs. A turn waiting in a lane to start is live
-  // too: stopped now, it never starts (d986138fba).
+  // its row says while one runs. A turn on its way to its start is live too,
+  // wherever it waits: a stop has to reach it (`session-turn-coming.ts`).
   const active =
-    isEmbeddedPiRunActive(entry.sessionId) ||
-    isSessionRunQueued({ sessionKey: childSessionKey, sessionId: entry.sessionId }) ||
+    isEmbeddedPiRunActive(entry.sessionId, { orWaiting: true }) ||
+    isSessionTurnComing({ sessionKey: childSessionKey, sessionId: entry.sessionId }) ||
     entry.acp?.state === "running";
   const label = entry.label?.trim() || childSessionKey;
   const startedAt = entry.startedAt ?? entry.updatedAt ?? Date.now();
@@ -532,8 +538,13 @@ async function killSubagentRun(params: {
   cfg: PlayerOneConfig;
   entry: SubagentRunRecord;
   cache: Map<string, Record<string, SessionEntry>>;
+  /** Filled with the session when a turn of it is being prepared: the gateway does not hold it yet, so it is not cut. */
+  starting: Set<string>;
 }): Promise<{ killed: boolean; abortedRun: boolean; sessionId?: string }> {
   const childSessionKey = params.entry.childSessionKey;
+  if (isSessionTurnPreparing(childSessionKey)) {
+    params.starting.add(childSessionKey);
+  }
   // Fenced before its turn is cut, so what the cut turn lets go of is not claimed
   // again by the delivery drain before the halt that follows is written.
   fenceSessionForHalt(childSessionKey);
@@ -569,6 +580,10 @@ async function killSubagentRun(params: {
     stopReason: "stopped by its manager",
     abortReason: "manager_stop",
   });
+  // Accepted a moment before this stop, it was cut after all: nothing of it is left to stop again.
+  if (!isSessionTurnPreparing(childSessionKey)) {
+    params.starting.delete(childSessionKey);
+  }
   const aborted = sessionId ? abortEmbeddedPiRun(sessionId) : false;
   const cleared = clearSessionQueues([childSessionKey, sessionId]);
   if (cleared.followupCleared > 0 || cleared.laneCleared > 0) {
@@ -653,6 +668,7 @@ async function stopSessionOwnRun(params: {
   sessionKey: string;
   /** The session it hangs from, for a session the registry holds no live run for. */
   controllerKey: string;
+  starting: Set<string>;
   fallbackLabel?: string;
 }): Promise<{ killed: boolean; abortedRun: boolean; label: string }> {
   const { cfg, cache, sessionKey } = params;
@@ -660,7 +676,7 @@ async function stopSessionOwnRun(params: {
   if (!run) {
     return { killed: false, abortedRun: false, label: params.fallbackLabel ?? sessionKey };
   }
-  const stopped = await killSubagentRun({ cfg, entry: run, cache });
+  const stopped = await killSubagentRun({ cfg, entry: run, cache, starting: params.starting });
   return { killed: stopped.killed, abortedRun: stopped.abortedRun, label: resolveSubagentLabel(run) };
 }
 
@@ -668,6 +684,7 @@ async function cascadeKillChildren(params: {
   cfg: PlayerOneConfig;
   parentChildSessionKey: string;
   cache: Map<string, Record<string, SessionEntry>>;
+  starting: Set<string>;
   seenChildSessionKeys?: Set<string>;
   /** Told each session whose live run this actually stopped. */
   onStopped?: (sessionKey: string) => void;
@@ -692,6 +709,7 @@ async function cascadeKillChildren(params: {
         cfg: params.cfg,
         entry: run,
         cache: params.cache,
+        starting: params.starting,
       });
       keys.push(childKey);
       if (stopResult.killed) {
@@ -705,6 +723,7 @@ async function cascadeKillChildren(params: {
       cfg: params.cfg,
       parentChildSessionKey: childKey,
       cache: params.cache,
+      starting: params.starting,
       seenChildSessionKeys,
       onStopped: params.onStopped,
     });
@@ -727,23 +746,32 @@ function stopBranchBelow(params: {
   cache: Map<string, Record<string, SessionEntry>>;
   seen: Set<string>;
   stopped: Set<string>;
+  starting: Set<string>;
   /** Told each session whose live run this actually stopped. */
   onStopped?: (sessionKey: string) => void;
 }): Promise<BranchStopResult> {
-  const { cfg, cache, onStopped } = params;
+  const { cfg, cache, onStopped, starting } = params;
   return stopSessionBranch({
     sessionKey: params.sessionKey,
     seen: params.seen,
     stopped: params.stopped,
     deps: {
       stopRegistryBelow: (sessionKey, seen) =>
-        cascadeKillChildren({ cfg, parentChildSessionKey: sessionKey, cache, seenChildSessionKeys: seen, onStopped }),
+        cascadeKillChildren({
+          cfg,
+          parentChildSessionKey: sessionKey,
+          cache,
+          starting,
+          seenChildSessionKeys: seen,
+          onStopped,
+        }),
       stopSession: async (node) => {
         const stopped = await stopSessionOwnRun({
           cfg,
           cache,
           sessionKey: node.key,
           controllerKey: node.parentKey ?? params.sessionKey,
+          starting,
           ...(node.label ? { fallbackLabel: node.label } : {}),
         });
         if (stopped.killed) {
@@ -910,9 +938,38 @@ function describeHalted(sessions: readonly HaltedSessionReport[]): string {
   return ` Halted ${named.join("; ")}${more}.`;
 }
 
+/** The sessions whose turn was being prepared as they were stopped, by label. */
+function startingLabels(params: {
+  cfg: PlayerOneConfig;
+  cache: Map<string, Record<string, SessionEntry>>;
+  starting: ReadonlySet<string>;
+}): string[] {
+  return [...params.starting].map(
+    (key) => resolveSessionEntryForKey({ cfg: params.cfg, key, cache: params.cache }).entry?.label?.trim() || key,
+  );
+}
+
+/** What a stop says about the turns it came too early to cut; empty when none. */
+function describeStillStarting(labels: readonly string[]): string {
+  if (labels.length === 0) {
+    return "";
+  }
+  const named = labels
+    .slice(0, MAX_HALTED_NAMED)
+    .map((label) => quoteSessionName(label))
+    .join(", ");
+  const more = labels.length > MAX_HALTED_NAMED ? ` and ${labels.length - MAX_HALTED_NAMED} more` : "";
+  return ` A turn of ${named}${more} is still starting and could not be cut: stop ${labels.length === 1 ? "it" : "them"} again in a moment.`;
+}
+
 /** The halt's own report, as fields: absent when it removed and ended nothing. */
-function haltReport(halted: BranchHaltResult): {
+function haltReport(
+  halted: BranchHaltResult,
+  stillStarting: string[],
+): {
   halted?: HaltedSessionReport[];
+  /** The sessions with a turn that was still starting and could not be cut, by label; absent when none. */
+  stillStarting?: string[];
   wakesRemoved?: number;
   commandsEnded?: number;
   commandsNotEnded?: string[];
@@ -927,6 +984,7 @@ function haltReport(halted: BranchHaltResult): {
           })),
         }
       : {}),
+    ...(stillStarting.length > 0 ? { stillStarting } : {}),
     ...(halted.wakesRemoved > 0 ? { wakesRemoved: halted.wakesRemoved } : {}),
     ...(halted.commandsEnded > 0 ? { commandsEnded: halted.commandsEnded } : {}),
     ...(halted.commandsNotEnded.length > 0 ? { commandsNotEnded: halted.commandsNotEnded } : {}),
@@ -937,6 +995,7 @@ function haltReport(halted: BranchHaltResult): {
 export function describeHalt(halted: ReturnType<typeof haltReport>): string {
   return (
     describeHalted(halted.halted ?? []) +
+    describeStillStarting(halted.stillStarting ?? []) +
     describeWakesRemoved(halted.wakesRemoved ?? 0) +
     describeCommandsEnded(halted.commandsEnded ?? 0) +
     describeCommandsNotEnded(halted.commandsNotEnded ?? [])
@@ -989,6 +1048,7 @@ export async function killAllControlledSubagentRuns(params: {
   const cache = new Map<string, Record<string, SessionEntry>>();
   const handled = new Set<string>();
   const stopped = new Set<string>();
+  const starting = new Set<string>();
   // The sessions whose live run this actually stopped: only their subtrees are
   // halted, not every helper this session ever started (arc lane F review,
   // finding 1).
@@ -1007,6 +1067,7 @@ export async function killAllControlledSubagentRuns(params: {
         cfg: params.cfg,
         entry,
         cache,
+        starting,
       });
       stopped.add(childKey);
       if (stopResult.killed) {
@@ -1027,6 +1088,7 @@ export async function killAllControlledSubagentRuns(params: {
     cache,
     seen: new Set([controllerKey]),
     stopped,
+    starting,
     onStopped: (key) => stoppedRuns.add(key),
   });
   // The emergency brake halts everything below, as a targeted kill halts its
@@ -1047,7 +1109,7 @@ export async function killAllControlledSubagentRuns(params: {
     killed: killed + cascade.killed,
     labels: [...killedLabels, ...cascade.labels],
     failed: cascade.failed.length > 0 ? cascade.failed : undefined,
-    ...haltReport(halted),
+    ...haltReport(halted, startingLabels({ cfg: params.cfg, cache, starting })),
   };
 }
 
@@ -1070,6 +1132,8 @@ type ControlledKillFields = {
   wakesRemoved?: number;
   /** The sessions the halt marked, each with why; absent when none. */
   halted?: HaltedSessionReport[];
+  /** The sessions with a turn that was still starting and could not be cut, by label; absent when none. */
+  stillStarting?: string[];
   /** The background commands the halt ended; absent when none. */
   commandsEnded?: number;
   /** The process ids of those it could not end; absent when none. */
@@ -1114,6 +1178,7 @@ export async function killControlledSubagentRun(params: {
     };
   }
   const killCache = new Map<string, Record<string, SessionEntry>>();
+  const starting = new Set<string>();
   const stopResult = await killSubagentRun({
     cfg: params.cfg,
     entry: resolveKillTarget({
@@ -1123,6 +1188,7 @@ export async function killControlledSubagentRun(params: {
       controllerKey: params.controller.controllerSessionKey,
     }),
     cache: killCache,
+    starting,
   });
   const seenChildSessionKeys = new Set<string>();
   const targetChildKey = params.entry.childSessionKey?.trim();
@@ -1142,6 +1208,7 @@ export async function killControlledSubagentRun(params: {
         cache: killCache,
         seen: seenChildSessionKeys,
         stopped: new Set([params.entry.childSessionKey]),
+        starting,
         onStopped: (key) => stoppedRuns.add(key),
       });
   const halted = await haltStoppedBranch({
@@ -1155,7 +1222,7 @@ export async function killControlledSubagentRun(params: {
     stopped: stoppedRuns,
   });
   const cascadeFailed = cascade.failed.length > 0 ? cascade.failed : undefined;
-  const report = haltReport(halted);
+  const report = haltReport(halted, startingLabels({ cfg: params.cfg, cache: killCache, starting }));
   const skippedText = describeBranchStopGaps(cascade) + describeHalt(report);
   // A coding harness keeps its own session and is never taken over by label
   // (`team-chat/label-holder.ts`), so its kill says nothing of replacing it.
@@ -1169,6 +1236,7 @@ export async function killControlledSubagentRun(params: {
     // No turn was cut, but the halt ended the session all the same, so its
     // position can be taken over; unless the halt failed on it.
     const ended = halted.halted.includes(params.entry.childSessionKey);
+    const ownStarting = starting.has(params.entry.childSessionKey);
     return {
       status: "done" as const,
       runId: params.entry.runId,
@@ -1177,8 +1245,8 @@ export async function killControlledSubagentRun(params: {
       cascadeFailed,
       ...report,
       text: ended
-        ? `${label} had no turn running.${skippedText}${carriesOn}${replacement}`
-        : `${label} is already finished.${skippedText}`,
+        ? `${label} had no turn running${ownStarting ? " yet" : ""}.${skippedText}${carriesOn}${replacement}`
+        : `${label} ${ownStarting ? "had no turn running yet" : "is already finished"}.${skippedText}`,
     };
   }
   const cascadeText = cascade.killed > 0 ? ` (+ ${cascade.killed} descendant${cascade.killed === 1 ? "" : "s"})` : "";
@@ -1247,11 +1315,13 @@ export async function killSubagentRunAdmin(params: { cfg: PlayerOneConfig; sessi
       cascadeKilled: stopped.cascadeKilled,
       ...(stopped.cascadeFailed ? { cascadeFailed: stopped.cascadeFailed } : {}),
       ...(stopped.halted ? { halted: stopped.halted } : {}),
+      ...(stopped.stillStarting ? { stillStarting: stopped.stillStarting } : {}),
       ...(stopped.wakesRemoved ? { wakesRemoved: stopped.wakesRemoved } : {}),
     };
   }
 
   const killCache = new Map<string, Record<string, SessionEntry>>();
+  const starting = new Set<string>();
   const stopResult = await killSubagentRun({
     cfg: params.cfg,
     entry: resolveKillTarget({
@@ -1261,6 +1331,7 @@ export async function killSubagentRunAdmin(params: { cfg: PlayerOneConfig; sessi
       controllerKey: entry.controllerSessionKey ?? entry.requesterSessionKey,
     }),
     cache: killCache,
+    starting,
   });
   const seenChildSessionKeys = new Set<string>([targetSessionKey]);
   const stoppedRuns = new Set<string>(stopResult.killed ? [targetSessionKey] : []);
@@ -1270,6 +1341,7 @@ export async function killSubagentRunAdmin(params: { cfg: PlayerOneConfig; sessi
     cache: killCache,
     seen: seenChildSessionKeys,
     stopped: new Set([targetSessionKey]),
+    starting,
     onStopped: (key) => stoppedRuns.add(key),
   });
   const halted = await haltStoppedBranch({
@@ -1291,7 +1363,7 @@ export async function killSubagentRunAdmin(params: { cfg: PlayerOneConfig; sessi
     cascadeKilled: cascade.killed,
     cascadeLabels: cascade.killed > 0 ? cascade.labels : undefined,
     cascadeFailed: cascade.failed.length > 0 ? cascade.failed : undefined,
-    ...haltReport(halted),
+    ...haltReport(halted, startingLabels({ cfg: params.cfg, cache: killCache, starting })),
   };
 }
 
@@ -1328,11 +1400,13 @@ export async function stopSessionByKey(params: {
   const { cfg } = params;
   const sessionKey = params.sessionKey.trim();
   const cache = new Map<string, Record<string, SessionEntry>>();
+  const starting = new Set<string>();
   const own = await stopSessionOwnRun({
     cfg,
     cache,
     sessionKey,
     controllerKey: resolveManagerKey({ cfg, cache, sessionKey }) ?? params.stopperKey ?? sessionKey,
+    starting,
   });
   const stoppedRuns = new Set<string>(own.killed ? [sessionKey] : []);
   const cascade = await stopBranchBelow({
@@ -1341,6 +1415,7 @@ export async function stopSessionByKey(params: {
     cache,
     seen: new Set([sessionKey]),
     stopped: new Set([sessionKey]),
+    starting,
     onStopped: (key) => stoppedRuns.add(key),
   });
   const halted = await haltStoppedBranch({
@@ -1357,7 +1432,7 @@ export async function stopSessionByKey(params: {
     ended: halted.halted.includes(sessionKey),
     cascadeKilled: cascade.killed,
     ...(cascade.failed.length > 0 ? { cascadeFailed: cascade.failed } : {}),
-    ...haltReport(halted),
+    ...haltReport(halted, startingLabels({ cfg, cache, starting })),
   };
 }
 
@@ -1367,16 +1442,21 @@ export async function stopSessionByKey(params: {
  * it by steering (arc lane F review, re-check 2), and the gateway took the
  * message for the operator's.
  */
-function controllerInputProvenance(controller: ResolvedSubagentController, targetSessionKey: string): InputProvenance {
+function controllerInputProvenance(
+  controller: ResolvedSubagentController,
+  targetSessionKey: string,
+  cfg: PlayerOneConfig,
+): InputProvenance {
+  const origin = controller.callerTurnOrigin ?? readRunTurnOrigin(controller.callerRunId);
   return {
     kind: "inter_session",
     sourceSessionKey: controller.callerSessionKey,
     sourceChannel: INTERNAL_MESSAGE_CHANNEL,
     sourceTool: "subagents",
     // Where the controller's turn came from, carried to the turn it starts.
-    ...turnProvenanceStamp(readRunTurnOrigin(controller.callerRunId)),
+    ...turnProvenanceStamp(origin),
     // And, to a coding harness, the controller as its driver, for the door's inside rule.
-    ...harnessDriverStamp(controller.callerSessionKey, targetSessionKey),
+    ...harnessDriverStamp(controller.callerSessionKey, targetSessionKey, cfg),
   };
 }
 
@@ -1464,7 +1544,7 @@ export async function steerControlledSubagentRun(params: {
     sessionKey: params.entry.childSessionKey,
     text: params.message,
     clientMessageId: `steer:${crypto.randomUUID()}`,
-    inputProvenance: controllerInputProvenance(params.controller, params.entry.childSessionKey),
+    inputProvenance: controllerInputProvenance(params.controller, params.entry.childSessionKey, params.cfg),
   });
   // The harness agent's account takes only a person's own chat (A-1127-11): a controller's steer is refused, and the
   // running turn is left as it was, never cut for a restart that would be refused too.
@@ -1501,6 +1581,9 @@ export async function steerControlledSubagentRun(params: {
       ? targetSession.entry.sessionId.trim()
       : undefined;
 
+  const idempotencyKey = crypto.randomUUID();
+  // Before the cut, which frees the session: the steer is what it reads next, not the oldest message in its queue.
+  const letQueueGo = holdQueueForSteerRestart(params.entry.childSessionKey, idempotencyKey);
   if (sessionId) {
     abortEmbeddedPiRun(sessionId);
   }
@@ -1524,7 +1607,6 @@ export async function steerControlledSubagentRun(params: {
     // Continue even if wait fails; steer should still be attempted.
   }
 
-  const idempotencyKey = crypto.randomUUID();
   let runId: string = idempotencyKey;
   try {
     const response = await subagentControlDeps.callGateway<{ runId: string }>({
@@ -1538,7 +1620,7 @@ export async function steerControlledSubagentRun(params: {
         channel: INTERNAL_MESSAGE_CHANNEL,
         lane: AGENT_LANE_SUBAGENT,
         timeout: 0,
-        inputProvenance: controllerInputProvenance(params.controller, params.entry.childSessionKey),
+        inputProvenance: controllerInputProvenance(params.controller, params.entry.childSessionKey, params.cfg),
       },
       timeoutMs: 10_000,
     });
@@ -1546,6 +1628,7 @@ export async function steerControlledSubagentRun(params: {
       runId = response.runId;
     }
   } catch (err) {
+    letQueueGo();
     clearSubagentRunSteerRestart(params.entry.runId);
     const error = err instanceof Error ? err.message : String(err);
     return {
@@ -1658,7 +1741,7 @@ export async function sendControlledSubagentMessage(params: {
       channel: INTERNAL_MESSAGE_CHANNEL,
       lane: AGENT_LANE_SUBAGENT,
       timeout: 0,
-      inputProvenance: controllerInputProvenance(params.controller, targetSessionKey),
+      inputProvenance: controllerInputProvenance(params.controller, targetSessionKey, params.cfg),
     },
     timeoutMs: 10_000,
   });
@@ -1682,7 +1765,9 @@ export async function sendControlledSubagentMessage(params: {
     return { status: "timeout" as const, runId, ...(wait.queued ? { queued: wait.queued } : {}) };
   }
   if (wait?.status === "error") {
-    const waitError = typeof wait.error === "string" ? wait.error : "unknown error";
+    const answered = typeof wait.error === "string" ? wait.error : undefined;
+    const readerSessionKey = params.controller.callerSessionKey;
+    const waitError = runFailureForChat({ runId, answered, readerSessionKey }) ?? "unknown error";
     return { status: "error" as const, runId, error: waitError };
   }
 

@@ -177,6 +177,26 @@ describe("the operator changing a harness agent's settings", () => {
     expect(writes).toEqual([]);
   });
 
+  it("records who attached the routing profile and keeps it across unrelated changes", async () => {
+    const byAgent = await change({ routingProfile: "op-list" }, AGENT);
+    expect(byAgent.writes.at(-1)).toMatchObject({ routingProfile: "op-list", routingProfileSetBy: "agent" });
+    const kept = await change(
+      { readOnly: true },
+      OPERATOR,
+      robin({ routingProfile: "op-list", routingProfileSetBy: "agent" }),
+    );
+    expect(kept.writes.at(-1)).toMatchObject({ routingProfile: "op-list", routingProfileSetBy: "agent" });
+    const cleared = await change(
+      { routingProfile: null },
+      OPERATOR,
+      robin({ routingProfile: "op-list", routingProfileSetBy: "agent" }),
+    );
+    expect(cleared.writes.at(-1)?.routingProfile).toBeNull();
+    expect(cleared.writes.at(-1)?.routingProfileSetBy).toBeUndefined();
+    const forged = await change({ routingProfileSetBy: "operator" }, AGENT);
+    expect(forged.result).toMatchObject({ ok: false, error: "invalid_harness" });
+  });
+
   // Frank, 22 Nov 2026: the agent's default effort, beside its default model.
   it("sets and clears its default effort, one of the levels its harness takes, for the operator and an agent alike", async () => {
     const set = await change({ effort: "max" });

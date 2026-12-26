@@ -111,6 +111,14 @@ export function deviceLookNeedsCard(tool: string, args: Record<string, unknown>)
   return (action === "fs_read" || action === "fs_stat") && pathIsSecretLocation(args.path);
 }
 
+function deviceLookChecksPath(tool: string, args: Record<string, unknown>): boolean {
+  if (tool !== "nodes") {
+    return false;
+  }
+  const action = text(args.action);
+  return action === "fs_read" || action === "fs_list" || action === "fs_stat";
+}
+
 function text(value: unknown): string | undefined {
   return typeof value === "string" && value.trim() ? value.trim() : undefined;
 }
@@ -122,7 +130,7 @@ function text(value: unknown): string | undefined {
 export function deviceCallInPlainWords(
   tool: string,
   args: Record<string, unknown>,
-  computer?: { shown?: string },
+  computer?: { shown?: string; resolvedPath?: string },
 ): string {
   const q = new CallParts();
   const line = sentenceOf(tool, args, q, computer);
@@ -146,7 +154,12 @@ function actRequestOf(args: Record<string, unknown>): Record<string, unknown> {
     : args;
 }
 
-function sentenceOf(tool: string, args: Record<string, unknown>, q: CallParts, computer?: { shown?: string }): string {
+function sentenceOf(
+  tool: string,
+  args: Record<string, unknown>,
+  q: CallParts,
+  computer?: { shown?: string; resolvedPath?: string },
+): string {
   const on = computerOf(args, q, computer);
   if (tool === "exec") {
     return `Run this command on ${on}: ${q.quote(args.command, "command")}`;
@@ -209,10 +222,27 @@ function sentenceOf(tool: string, args: Record<string, unknown>, q: CallParts, c
       );
     case "fs_write":
       return `${args.append === true ? "Add to" : "Write"} the file ${q.quote(args.path, "path")} on ${on}: ${q.quote(args.content, "content")}`;
-    case "fs_read":
-      return `Read the file ${q.quote(args.path, "path")} on ${on}`;
-    case "fs_list":
-      return `List ${q.quote(args.path, "path")}${args.includeHidden === true ? ", hidden files included," : ""} on ${on}`;
+    case "fs_read": {
+      const resolved =
+        computer?.resolvedPath && computer.resolvedPath !== text(args.path)
+          ? ` (resolves to ${q.quote(computer.resolvedPath, "resolved path")})`
+          : "";
+      return `Read the file ${q.quote(args.path, "path")}${resolved} on ${on}`;
+    }
+    case "fs_stat": {
+      const resolved =
+        computer?.resolvedPath && computer.resolvedPath !== text(args.path)
+          ? ` (resolves to ${q.quote(computer.resolvedPath, "resolved path")})`
+          : "";
+      return `Inspect ${q.quote(args.path, "path")}${resolved} on ${on}`;
+    }
+    case "fs_list": {
+      const resolved =
+        computer?.resolvedPath && computer.resolvedPath !== text(args.path)
+          ? ` (resolves to ${q.quote(computer.resolvedPath, "resolved path")})`
+          : "";
+      return `List ${q.quote(args.path, "path")}${resolved}${args.includeHidden === true ? ", hidden files included," : ""} on ${on}`;
+    }
     default:
       return `Do ${q.quote(action, "action")} on ${on}`;
   }
@@ -318,6 +348,11 @@ export async function deviceTakeOverRefusal(
      * bound node, the configured host, the one Sidekick picks); undefined when it cannot be told.
      */
     computerName?: () => Promise<string | undefined>;
+    /**
+     * Resolve the canonical path on the paired computer for file reads/listings/stats before evaluating whether the
+     * target is a credential location. When provided, an unresolvable path fails closed to the approval card.
+     */
+    resolveCanonicalPath?: () => Promise<string | undefined>;
   },
   deps: DeviceTakeOverDeps = {},
 ): Promise<string | undefined> {
@@ -352,16 +387,27 @@ export async function deviceTakeOverRefusal(
 
   // Rule 2, a change: the operator's own yes on a card, for this one call.
   // A look where credentials live waits for the card too: his secrets are not a look (the Arc lead, 13:11).
-  if (
-    params.tool === "exec" ||
-    !deviceCallIsReadOnly(params.tool, own.action) ||
-    deviceLookNeedsCard(params.tool, own)
-  ) {
+  let canonicalPath: string | undefined;
+  let needsCard =
+    params.tool === "exec" || !deviceCallIsReadOnly(params.tool, own.action) || deviceLookNeedsCard(params.tool, own);
+  if (!needsCard && deviceLookChecksPath(params.tool, own) && params.resolveCanonicalPath) {
+    canonicalPath = await params.resolveCanonicalPath().catch(() => undefined);
+    if (!canonicalPath || pathIsSecretLocation(canonicalPath)) {
+      needsCard = true;
+    }
+  }
+  if (needsCard) {
     // Names, never ids (Frank's rule): the agent as the operator knows it.
     const agentId = params.turn.agentId?.trim();
     const agent = agentId ? (deps.agentName ?? ((id: string) => resolveAgentName({}, id)))(agentId) : "An agent";
     const shown = await params.computerName?.().catch(() => undefined);
-    const words = deviceCallInPlainWords(params.tool, own, shown ? { shown } : undefined);
+    const words = deviceCallInPlainWords(
+      params.tool,
+      own,
+      shown || canonicalPath
+        ? { ...(shown ? { shown } : {}), ...(canonicalPath ? { resolvedPath: canonicalPath } : {}) }
+        : undefined,
+    );
     const answer = await raiseTakeOnApprovalCard(
       {
         line: `${agent} asks, for work from ${SOURCE_IN_PLAIN_WORDS}:\n${words}`,

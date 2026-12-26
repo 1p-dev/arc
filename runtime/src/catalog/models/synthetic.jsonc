@@ -4,10 +4,15 @@
 // Every fact below comes from Synthetic's own public model list, which carries per-model pricing, served context,
 // output cap, input kinds and the reasoning_effort values each model takes, read on 2026-09-24 (no key needed):
 //   https://api.synthetic.new/openai/v1/models
-// cross-checked against the pricing page, which shows the same prices and marks DeepSeek V4.1 Flash as a beta:
+// cross-checked against the pricing page, which shows the same prices:
 //   https://synthetic.new/pricing
 // and the chat-completions reference (base URL, reasoning_effort, max_tokens and max_completion_tokens, and the roles
 // system, user, assistant and tool): https://dev.synthetic.new/docs/openai/chat-completions
+//
+// The list was read again on 2026-12-24 for the Kimi K3.1 Pro and DeepSeek V4.1 Flash 12/14 rows, against the
+// usage-based prices on https://synthetic.new/pricing/models. The other rows' facts were the same on that day, except that
+// neither page lists Kimi K3, the first DeepSeek V4.1 Flash or Nemotron 3 Super any more. Their rows stay for now, so
+// saved choices of them stay as they are; whether Synthetic still answers them is unchecked (that needs a key).
 //
 // BILLING: one surface, two ways to pay (https://synthetic.new/pricing, "Synthetic can use either subscription or
 // usage-based pricing"). Usage-based accounts pay per token at the rows' prices ("All models are pay-per-token").
@@ -22,15 +27,15 @@
 // fine-tune or benchmark a model. The same page says this covers the API only, not Synthetic's own chat UI.
 //
 // WIRE: Chat Completions, dispatched with Player One's catalogue effort wrapper, which writes each row's own level as
-// reasoning_effort. Synthetic's model list names the values each model takes, and they differ by model (Kimi K3 takes
-// low, high and max; Qwen 3.8 27B takes low, medium and xhigh), so a row offers exactly its own values. Synthetic also
-// lists "none" for some models; no row offers "off" yet, because the wrapper sends no control for off and what
+// reasoning_effort. Synthetic's model list names the values each model takes, and they differ by model (Kimi K3.1 Pro
+// takes low, high and max; Qwen 3.8 27B takes low, medium and xhigh), so a row offers exactly its own values. Synthetic
+// also lists "none" for some models; no row offers "off" yet, because the wrapper sends no control for off and what
 // Synthetic then does is unverified (a follow-up, with a key).
 //
 // DEFAULT EFFORT: Synthetic documents no default level. Every row starts at the platform floor: high where the row has
 // a level above high, otherwise the middle of its own ladder, never its top or bottom (platformEffortFloor in
 // curated-models.ts; operator, 2026-11-12: "avoid making the model default the max or min level - if not sure pick
-// the middle"). A maker's own default (Kimi K3's and GLM-5.3 Flash's max) is recorded in the row's note, not taken. `native`, what Synthetic does when
+// the middle"). A maker's own default (Kimi K3.1 Pro's and GLM-5.3 Flash's max) is recorded in the row's note, not taken. `native`, what Synthetic does when
 // no level is sent, is unverified without a key; those rows record the middle level.
 //
 // TOKENISER: Synthetic-scoped families, one per model; nothing here shares a family with another provider.
@@ -74,8 +79,10 @@
     "note": "nothing measures this provider's endpoints; each row takes its model's timing on the maker's own API, or the median across the hosts Artificial Analysis measures for an open model",
   },
   "models": [
-    // Synthetic's largest model and its own "large vision" pick (the syn:large:vision alias names it), recommended as
-    // it is on Together and Venice. Moonshot's own default effort is max (moonshot.jsonc).
+    // Kimi K3, which Synthetic's list and pricing page no longer name (2026-12-24). Kept, still `recommended`, and not
+    // superseded, so every saved choice and default of it stays as it is (see the Kimi K3.1 Pro row). Its facts are the
+    // ones read on 2026-09-24. Whether Synthetic still answers it is unchecked. Moonshot's own default effort is max
+    // (moonshot.jsonc).
     {
       "id": "hf:moonshotai/Kimi-K3",
       "name": "Kimi K3",
@@ -105,7 +112,7 @@
       // Kimi K3's public release, as moonshot.jsonc records it.
       "releasedAt": "2026-07-16",
       "tagline": "Moonshot's previous open-weight flagship, on Synthetic",
-      "description": "Kimi K3 on Synthetic: Moonshot AI's previous open-weight flagship with vision and always-on reasoning, strong on long-horizon coding and agentic work, served with a 512K-token context and 64K output. $3/$15 per 1M tokens, $0.45 cache reads.",
+      "description": "Synthetic no longer lists this model. Pick Kimi K3.1 Pro instead. Kimi K3 on Synthetic: Moonshot AI's previous open-weight flagship with vision and always-on reasoning, strong on long-horizon coding and agentic work, served with a 512K-token context and 64K output. $3/$15 per 1M tokens, $0.45 cache reads.",
     },
     // Z.ai's cheap, strong GLM, which Z.ai's own benchmarks put above GLM-5.2 (zai.jsonc). Z.ai's default effort is
     // max (zai.jsonc).
@@ -139,9 +146,10 @@
       "tagline": "Cheap, strong GLM with vision, on Synthetic",
       "description": "GLM-5.3 Flash on Synthetic: Z.ai's efficient GLM with vision and always-on reasoning, strong on coding and agentic work at a low price, served with a 512K-token context and 64K output. $0.15/$0.50 per 1M tokens, $0.04 cache reads.",
     },
-    // A beta on Synthetic: https://synthetic.new/pricing marks it `beta: true`. Kept, not recommended, because it is
-    // the served successor of the DeepSeek ids in Player One's old list; if Synthetic withdraws it, it
-    // moves to `removed`. DeepSeek's own default effort is high (deepseek.jsonc).
+    // The first release of DeepSeek V4.1 Flash, which Synthetic's list and pricing page no longer name (2026-12-24). Kept
+    // beside its 12/14 update and not superseded, so every saved choice of it stays as it is. Its facts are the ones read
+    // on 2026-09-24. Whether Synthetic still answers it is unchecked. DeepSeek's own default effort is high
+    // (deepseek.jsonc).
     {
       "id": "hf:deepseek-ai/DeepSeek-V4.1-Flash",
       "name": "DeepSeek V4.1 Flash",
@@ -171,7 +179,7 @@
       // DeepSeek V4.1 Flash's public release, as deepseek.jsonc records it.
       "releasedAt": "2026-09-10",
       "tagline": "DeepSeek's fast reasoning model, beta on Synthetic",
-      "description": "DeepSeek V4.1 Flash on Synthetic, where it is a beta: DeepSeek's efficient reasoning model with vision, good for coding and agentic work, served with a 512K-token context and 64K output. $0.60/$1.20 per 1M tokens, $0.03 cache reads.",
+      "description": "Synthetic no longer lists this model. Pick DeepSeek V4.1 Flash 12/14 instead. DeepSeek V4.1 Flash on Synthetic: DeepSeek's efficient reasoning model with vision, good for coding and agentic work, served with a 512K-token context and 64K output. $0.60/$1.20 per 1M tokens, $0.03 cache reads.",
     },
     // A small Qwen with vision. Graded as the same model is on Chutes (chutes.jsonc): a limited agentic driver.
     // It has no high level, so it starts in the middle of its ladder, medium (the platform floor).
@@ -296,7 +304,85 @@
       // Nemotron 3 Super's public release, as nvidia.jsonc records it.
       "releasedAt": "2026-03-11",
       "tagline": "NVIDIA's fast 120B model for coding agents, on Synthetic",
-      "description": "Nemotron 3 Super 120B on Synthetic: NVIDIA's 120B mixture-of-experts model with 12B active, fast and good with coding agents, text only, served with a 256K-token context and 64K output. It uses up a Subscription Pack's rate limit more slowly than the large models. $0.30/$1 per 1M tokens, $0.06 cache reads.",
+      "description": "Synthetic no longer lists this model. Nemotron 3 Super 120B on Synthetic: NVIDIA's 120B mixture-of-experts model with 12B active, fast and good with coding agents, text only, served with a 256K-token context and 64K output. It uses up a Subscription Pack's rate limit more slowly than the large models. $0.30/$1 per 1M tokens, $0.06 cache reads.",
+    },
+    // Synthetic's largest model and its own "large vision" pick (the syn:large:vision alias names it). Added on 2026-12-24
+    // beside Kimi K3. `manualOnly`, as the DeepSeek 12/14 row below is, so it runs only where somebody names it: Auto would
+    // otherwise take it in place of the same model on Moonshot or Kimi Code where Synthetic comes first, and pay from the
+    // Synthetic account. Not `recommended`: an install that ignores Kimi K3 keeps Synthetic out of its default order, and a
+    // new recommended row would bring it back, on an account that was not paying. Moonshot's own default effort is max
+    // (moonshot.jsonc).
+    {
+      "id": "hf:moonshotai/Kimi-K3.1-Pro",
+      "name": "Kimi K3.1 Pro",
+      "minRuntimeVersion": "4.0.45",
+      "manualOnly": true,
+      "family": "kimi-k3.1-pro",
+      "api": "openai-completions",
+      "reasoning": true,
+      // https://api.synthetic.new/openai/v1/models (read 2026-12-24): input_modalities text, image.
+      "input": ["text", "image"],
+      // https://api.synthetic.new/openai/v1/models: context_length 524288, max_output_length 65536.
+      "contextWindow": 524288,
+      "maxTokens": 65536,
+      // https://api.synthetic.new/openai/v1/models: $2 in, $10 out, $0.20 cache reads per 1M tokens.
+      "cost": { "input": 2, "output": 10, "cacheRead": 0.2, "cacheWrite": 0 },
+      // Grades from Artificial Analysis (https://artificialanalysis.ai/models/kimi-k3-1-pro, read 2026-12-24): power 8,
+      // Kimi K3.1 Pro max index 43 on v5.1.1; speed 0, as moonshot.jsonc records it on Kimi's own API.
+      "grades": { "power": 8, "speed": 0 },
+      "tokenizerFamily": "synthetic-moonshot",
+      "capabilities": { "agentic": "native", "coding": "native" },
+      // https://api.synthetic.new/openai/v1/models: reasoning_parameters.efforts low, high, max.
+      "effort": {
+        "levels": ["low", "high", "max"],
+        "native": "max",
+        "default": "high",
+        "note": "Always thinks; effort is reasoning_effort low, high or max, and Kimi K3.1 Pro's own default is max.",
+      },
+      // Kimi K3.1 Pro's public release, as moonshot.jsonc records it.
+      "releasedAt": "2026-10-23",
+      "tagline": "Moonshot's most capable open-weight model, on Synthetic",
+      "description": "Kimi K3.1 Pro on Synthetic: a post-trained Kimi K3, Moonshot AI's most capable open-weight model, with vision and always-on reasoning, strong on long-horizon coding and agentic work, served with a 512K-token context and 64K output. $2/$10 per 1M tokens, $0.20 cache reads.",
+    },
+    // DeepSeek's 14 December update of V4.1 Flash, which Synthetic lists in place of the first release. It is added
+    // beside that row, not as its successor. DeepSeek serves it
+    // under the same name as before, deepseek-flash (https://api-docs.deepseek.com/updates/, read 2026-12-24), so it
+    // stays in the family whose reference is that row; the family's own grades were measured on the first release.
+    // DeepSeek's own default effort is high (deepseek.jsonc).
+    {
+      "id": "hf:deepseek-ai/DeepSeek-V4.1-Flash-1214",
+      "name": "DeepSeek V4.1 Flash 12/14",
+      "minRuntimeVersion": "4.0.45",
+      "manualOnly": true,
+      "family": "deepseek-v4.1-flash",
+      "api": "openai-completions",
+      "reasoning": true,
+      // https://api.synthetic.new/openai/v1/models (read 2026-12-24): input_modalities text, image.
+      "input": ["text", "image"],
+      // https://api.synthetic.new/openai/v1/models: context_length 524288, max_output_length 65536.
+      "contextWindow": 524288,
+      "maxTokens": 65536,
+      // https://api.synthetic.new/openai/v1/models: $0.60 in, $1.20 out, $0.03 cache reads per 1M tokens.
+      "cost": { "input": 0.6, "output": 1.2, "cacheRead": 0.03, "cacheWrite": 0 },
+      // Grades from Artificial Analysis: power 7, DeepSeek V4.1 Flash 1214 high index 37.4 on v5.1.1
+      // (https://artificialanalysis.ai/providers/deepseek, read 2026-12-24). Speed 4 is the first release's (11.7 s for 500
+      // tokens on DeepSeek at max, v4.3.2, 2026-09-24), kept until every row's speed is measured again. That page now
+      // averages single requests with multi-turn agent work, so its figures for this release (about 31 s at high, 35 s at
+      // max, which would grade 2 and 1) don't compare with the timings the other rows are graded on.
+      "grades": { "power": 7, "speed": 4 },
+      "tokenizerFamily": "synthetic-deepseek-v4.1",
+      "capabilities": { "agentic": "native", "coding": "native" },
+      // https://api.synthetic.new/openai/v1/models: reasoning_parameters.efforts none, low, high, xhigh, max.
+      "effort": {
+        "levels": ["low", "high", "xhigh", "max"],
+        "native": "high",
+        "default": "high",
+        "note": "Thinks by default; effort is reasoning_effort low, high, xhigh or max, and DeepSeek's own default is high.",
+      },
+      // DeepSeek's change log: "Date: 2026-12-14, DeepSeek-V4.1-Flash-1214 Update".
+      "releasedAt": "2026-12-14",
+      "tagline": "DeepSeek's fast reasoning model, on Synthetic",
+      "description": "DeepSeek V4.1 Flash 12/14 on Synthetic: the 14 December 2026 update of DeepSeek's efficient reasoning model with vision, good for coding and agentic work, served with a 512K-token context and 64K output. $0.60/$1.20 per 1M tokens, $0.03 cache reads.",
     },
   ],
   "superseded": {

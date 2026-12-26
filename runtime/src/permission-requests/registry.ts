@@ -81,6 +81,12 @@ export type PermissionRequestRecord = {
    * operator started.
    */
   promptedBy?: PermissionRequestPromptedBy;
+  /**
+   * The operator's own typed message started the turn that asked, and it holds
+   * the very link the request is about. Decided when the card is raised and
+   * kept; absent means no, or not known.
+   */
+  operatorGaveLink?: true;
 };
 
 /** Who prompted a request from outside this instance: a share member, named as the share's roster names it. */
@@ -121,6 +127,13 @@ export type PermissionRequestPendingStore = {
   clear?: () => void;
 };
 
+/** Who approved the change being applied. `byOperator`: the operator, on the card (`resolvedAsOperator`). */
+export type PermissionRequestApproval = {
+  byOperator?: boolean;
+  /** Their answer on a card that asks whether an account is on a plan (`AccountPlaceTerms.planQuestion`). */
+  accountPlan?: boolean;
+};
+
 export type PermissionRequestHost = {
   describeAgent: (agentId: string) => Promise<PermissionRequestAgent | null>;
   /** Why a change cannot be asked for (an unknown tool or workspace, or another chat's share), or null. Asked before the card is raised. */
@@ -130,7 +143,7 @@ export type PermissionRequestHost = {
     context?: PermissionRequestCheckContext,
   ) => Promise<string | null>;
   /** Apply an approved change as one step. Throws, with words for the operator, when it cannot. */
-  apply: (record: PermissionRequestRecord) => Promise<PermissionRequestApplied>;
+  apply: (record: PermissionRequestRecord, approval?: PermissionRequestApproval) => Promise<PermissionRequestApplied>;
   /** Record the card in the asking chat without starting a turn. */
   appendPassive: (
     params: Omit<EntryInput, "kind"> & { sessionKey: string; idempotencyKey: string },
@@ -415,6 +428,7 @@ function parseStoredPendingRecord(
       ...(reason ? { reason } : {}),
       ...(sessionKey ? { sessionKey } : {}),
       ...(promptedBy ? { promptedBy } : {}),
+      ...(obj.operatorGaveLink === true ? { operatorGaveLink: true as const } : {}),
       status: "pending",
       createdAtMs,
       expiresAtMs,
@@ -624,6 +638,8 @@ export type RaisePermissionRequestInput = {
   sessionKey?: string;
   /** The share member whose words started the asking turn (finding 5). */
   promptedBy?: PermissionRequestPromptedBy;
+  /** The operator's own message holds the link asked for (`PermissionRequestRecord.operatorGaveLink`). */
+  operatorGaveLink?: true;
 };
 
 export type RaisePermissionRequestResult =
@@ -680,6 +696,7 @@ export async function raisePermissionRequest(
     ...(input.reason?.trim() ? { reason: input.reason.trim().slice(0, 500) } : {}),
     ...(sessionKey ? { sessionKey } : {}),
     ...(input.promptedBy ? { promptedBy: input.promptedBy } : {}),
+    ...(input.operatorGaveLink ? { operatorGaveLink: true as const } : {}),
     status: "pending",
     createdAtMs: now,
     expiresAtMs: now + PERMISSION_REQUEST_WINDOW_MS,
@@ -849,6 +866,8 @@ export async function resolvePermissionRequest(params: {
   resolvedBy: string;
   /** True only when resolved over the operator's own chat UI or owner-minted Arc app (`isOperatorChatConnection`). */
   resolvedAsOperator?: boolean;
+  /** The answer Allow carries on a card that asks whether an account is on a plan. */
+  accountPlan?: boolean;
 }): Promise<ResolvePermissionRequestResult> {
   const record = state.records.get(params.id);
   if (!record) {
@@ -885,7 +904,10 @@ export async function resolvePermissionRequest(params: {
     // restores as expired ("interrupted, ask again") instead of re-offering Approve.
     persistPending(host, { failClosedOnError: true });
     try {
-      const applied = await host.apply(record);
+      const applied = await host.apply(record, {
+        byOperator: params.resolvedAsOperator === true,
+        ...(params.accountPlan !== undefined ? { accountPlan: params.accountPlan } : {}),
+      });
       outcomeData = applied ? applied.outcomeData : undefined;
       // Commit settlement to disk synchronously before any async bell/turn
       // delivery so a restart mid-delivery can never replay host.apply.

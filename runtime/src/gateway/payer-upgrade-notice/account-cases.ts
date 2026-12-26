@@ -1,10 +1,17 @@
 /** Routing settings that change which account pays or can end a message with an error. Pure and read-only. */
 
-import { splitTrailingAuthProfile } from "../../agents/model-ref-profile.js";
 import type { AccountPool } from "../../agents/routing/pools-store.js";
 import { compilePredicate, matchesPredicate, type RoutingContext } from "../../agents/routing/providers.js";
-import { splitTrailingThinkingLevel } from "../../canon/chain-entry.js";
 import type { ModelRoutingConfig, RoutingListRef, RoutingRule } from "../../config/types.model-routing.js";
+import {
+  enabledRules,
+  furtherDown,
+  hasLeftOutEntry,
+  leftOutAhead,
+  parseEntry,
+  type SkippedEntries,
+  writtenEntries,
+} from "./written-entries.js";
 
 export type ResolvedSummary = {
   primary: string;
@@ -23,6 +30,8 @@ export type AccountFacts = {
   projectIds?: readonly string[];
   /** The routes chats carry of their own. */
   chatUses?: readonly RoutingListRef[];
+  /** The route one chat carries of its own. `setBy`: who chose it, where a person did. */
+  chatRouteOf?: (sessionKey: string) => { use: RoutingListRef; setBy?: string } | undefined;
   providerOf: (profileId: string) => string | undefined;
   pickedProviderOf: (profileId: string) => string | undefined;
   routerOf: (profileId: string) => string | undefined;
@@ -34,7 +43,14 @@ export type AccountFacts = {
 /** What named the route's account, where it isn't a rule or the default: the pool's own list, or the chat's own route. */
 export type NamedBy = "pool" | "chat";
 
-export type RouteEntry = { model: string; account?: string; rule?: RoutingRule; namedBy?: NamedBy };
+export type RouteEntry = {
+  model: string;
+  account?: string;
+  rule?: RoutingRule;
+  namedBy?: NamedBy;
+  /** Another entry of the list may have answered before (`leftOutAhead`): no account is given. */
+  unsure?: true;
+};
 
 const UNTOUCHED_SCOPES = new Set(["auto-title", "test", "flowdown-lint", "voice"]);
 const CTX_KEY: Record<string, "agentId" | "projectId" | "poolId" | "taskKind" | "scope" | "jobId" | "flowId"> = {
@@ -46,22 +62,6 @@ const CTX_KEY: Record<string, "agentId" | "projectId" | "poolId" | "taskKind" | 
   job: "jobId",
   flow: "flowId",
 };
-
-function parseEntry(raw: string): RouteEntry {
-  const { model, profile } = splitTrailingAuthProfile(splitTrailingThinkingLevel(raw).ref);
-  return { model, account: profile };
-}
-
-function writtenEntries(use: RoutingListRef | undefined, table: ModelRoutingConfig): RouteEntry[] {
-  if (!use || "auto" in use) {
-    return [];
-  }
-  const models = "list" in use ? table.lists?.[use.list]?.models : "models" in use ? use.models : undefined;
-  return (models ?? []).map(parseEntry);
-}
-
-const enabledRules = ({ table }: AccountFacts): RoutingRule[] =>
-  (table.rules ?? []).filter((rule) => rule.enabled !== false);
 
 const poolProfileUses = ({ pools }: AccountFacts): RoutingListRef[] =>
   pools.flatMap((pool) => (pool.strategy.kind === "profile" ? [{ list: pool.strategy.profileId }] : []));
@@ -119,7 +119,7 @@ function routedContexts(facts: AccountFacts): RoutingContext[] {
   );
 }
 
-export type ChannelRoute = { pool: AccountPool; route: ResolvedSummary };
+export type ChannelRoute = { pool: AccountPool; route: ResolvedSummary; unsure: boolean };
 
 /** The route a new chat gets on each channel in use, in each pool. */
 export function channelRoutes(facts: AccountFacts): ChannelRoute[] {
@@ -127,15 +127,16 @@ export function channelRoutes(facts: AccountFacts): ChannelRoute[] {
   return facts.channels.flatMap((messageChannel) =>
     facts.pools.flatMap((pool) =>
       contexts.flatMap((context) => {
-        const route = facts.resolve({
+        const ctx: RoutingContext = {
           ...context,
           surface: "messaging",
           messageChannel,
           poolId: pool.id,
           // The pool itself is the question here, so no project's list may set it aside.
           sessionPoolAssignedBy: "operator",
-        });
-        return route ? [{ pool, route }] : [];
+        };
+        const route = facts.resolve(ctx);
+        return route ? [{ pool, route, unsure: leftOutAhead(ctx, route, facts) }] : [];
       }),
     ),
   );
@@ -143,8 +144,9 @@ export function channelRoutes(facts: AccountFacts): ChannelRoute[] {
 
 /** New channel chats start on the named account where another account in the pool could otherwise be chosen. */
 export function namedAccountStartsChannelChats(facts: AccountFacts, routes = channelRoutes(facts)): string[] {
-  const accounts = routes.flatMap(({ pool, route }) => {
-    const account = route.primaryAccount;
+  const accounts = routes.flatMap(({ pool, route, unsure }) => {
+    // Where they started before isn't known then; the list has a line of its own.
+    const account = unsure ? undefined : route.primaryAccount;
     const peers = account ? peersIn(pool, account, facts) : [];
     const ok = account && facts.mayRotate(facts.providerOf(account)) && peers.length > 1;
     return ok && (!facts.fillsInOrder(pool) || peers[0] !== account) ? [account] : [];
@@ -226,7 +228,16 @@ function modelsOf(route: ResolvedSummary | undefined): Set<string> {
   return new Set(route ? [route.primary, ...route.fallbacks].map((raw) => parseEntry(raw).model) : []);
 }
 
-export type SingleModelRule = { rule: RoutingRule; model: string; behindRule?: RoutingRule; behindPool?: boolean };
+export type SingleModelRule = {
+  rule: RoutingRule;
+  model: string;
+  behindRule?: RoutingRule;
+  behindPool?: boolean;
+  /** The list behind has an entry Arc leaves out now, so which of its models came next isn't said. */
+  further?: boolean;
+  /** The rule also lists models for a coding harness. */
+  harnessToo?: boolean;
+};
 
 function singleModelIn(rule: RoutingRule, ctx: RoutingContext, facts: AccountFacts): SingleModelRule | undefined {
   const own = facts.resolve(ctx);
@@ -234,21 +245,27 @@ function singleModelIn(rule: RoutingRule, ctx: RoutingContext, facts: AccountFac
     return undefined;
   }
   // What stood behind the rule was read from the chat's key, agent and pool, which say no channel and no project.
-  const behind = facts.resolve({
+  const asked: RoutingContext = {
     ...ctx,
     surface: undefined,
     messageChannel: undefined,
     projectId: undefined,
     poolId: undefined,
     ...(own.poolId ? { resolvedPool: { poolId: own.poolId, source: "project" as const } } : {}),
-  });
+  };
+  const behind = facts.resolve(asked);
+  const further = furtherDown(asked, behind, own.primary, facts);
   // Its fallbacks alone followed the rule's model: its own first model never did.
-  if (!behind?.fallbacks.some((raw) => parseEntry(raw).model !== own.primary)) {
+  if (!further && !behind?.fallbacks.some((raw) => parseEntry(raw).model !== own.primary)) {
     return undefined;
   }
+  const source = further?.source ?? behind?.source;
   const behindRule =
-    behind.source === "rule" ? enabledRules(facts).find((other) => other.id === behind.matchedRuleId) : undefined;
-  return { rule, model: own.primary, behindRule, behindPool: behind.source === "pool_strategy" };
+    further?.rule ??
+    (source === "rule" ? enabledRules(facts).find((other) => other.id === behind?.matchedRuleId) : undefined);
+  const harnessToo = hasLeftOutEntry(rule.use, facts.table);
+  const behindPool = source === "pool_strategy";
+  return { rule, model: own.primary, behindRule, behindPool, further: further !== undefined, harnessToo };
 }
 
 /** Channel rules a chat resolves to with one model, where another model stood behind them before. */
@@ -270,14 +287,6 @@ export function singleModelChannelRules(facts: AccountFacts): SingleModelRule[] 
   });
 }
 
-/** A pool filled in order, with an account behind a router: chats return to their own account after a rest. */
-export function poolsPassingOverRests(facts: AccountFacts): string[] {
-  const routed = (pool: AccountPool) => pool.accountOrder.filter((id) => facts.routerOf(id) !== undefined);
-  return facts.pools
-    .filter((pool) => facts.fillsInOrder(pool) && routed(pool).some((id) => peersIn(pool, id, facts).length > 1))
-    .map((pool) => pool.name);
-}
-
 export type AccountChat = {
   name: string;
   account: string;
@@ -294,6 +303,7 @@ export type ChatAccountChange = {
   now: string;
   before: string;
   model: string;
+  poolId?: string;
   poolStepsIn: boolean;
   onRouter?: boolean;
   rule?: RoutingRule;
@@ -331,6 +341,7 @@ export function pickedAccountWins(chat: AccountChat, facts: AccountFacts): ChatA
     now: chat.account,
     before: named,
     model,
+    poolId: chat.poolId,
     poolStepsIn: facts.mayRotate(provider),
     onRouter: router !== undefined,
     rule,
@@ -338,33 +349,63 @@ export function pickedAccountWins(chat: AccountChat, facts: AccountFacts): ChatA
   };
 }
 
-export type SideQuestionChange = {
+/** What another account pays for in a chat: its messages from the web app, and its side questions. */
+export type PlacedUse = "web" | "side";
+
+export type PlacedAccountChange = {
   chat: string;
   now: string;
   before: string;
   model: string;
-  /** The account Arc placed on the chat pays now, or paid before; otherwise it is one the routing names. */
-  placedNow: boolean;
-  placedBefore: boolean;
+  poolId?: string;
+  uses: PlacedUse[];
+  /** `model` is the one the chat runs on its channel. */
+  onChannel: boolean;
 };
 
-/** Who pays for a side question on a channel: its route now knows the channel, where it was read without one before. */
-export function sideQuestionFollowsRule(chat: AccountChat, facts: AccountFacts): SideQuestionChange | undefined {
-  const { channelRoute, plainRoute, account: placed } = chat;
-  if (chat.picked || !channelRoute) {
-    return undefined;
+/**
+ * The account Arc placed on a chat goes before the one the routing names, as for a message on a channel. Before,
+ * messages from the web app and side questions asked the named one. A side question read its route without a channel.
+ */
+export function placedAccountWins(chat: AccountChat, facts: AccountFacts): PlacedAccountChange[] {
+  const { webRoute, channelRoute, plainRoute, account: placed, poolId } = chat;
+  if (chat.picked) {
+    return [];
   }
   const provider = facts.providerOf(placed);
   const router = facts.routerOf(placed);
-  // Accounts of one router stand in for each other, and the placed one goes first.
-  const payer = (named: string | undefined) =>
-    !named || (router && router === facts.routerOf(named) && facts.mayRotate(provider)) ? placed : named;
-  const now = payer(channelRoute.account);
+  const change = (use: PlacedUse, before: string | undefined, model = ""): PlacedAccountChange[] => {
+    // Accounts of one router stood in for each other, and the placed one went first.
+    const placedPaid = router && router === facts.routerOf(before ?? "") && facts.mayRotate(provider);
+    return !before || before === placed || placedPaid || !sharesPool(chat, before, provider, facts)
+      ? []
+      : [{ chat: chat.name, now: placed, before, model, poolId, uses: [use], onChannel: false }];
+  };
+  const web = change("web", webRoute?.account, webRoute?.model);
+  const asked = channelRoute ?? webRoute;
   // An account named beside another model never answered for this one.
-  const before = payer(plainRoute?.model === channelRoute.model ? plainRoute.account : undefined);
-  if (now === before || !sharesPool({ account: before, poolId: chat.poolId }, now, facts.providerOf(before), facts)) {
-    return undefined;
-  }
-  const { model } = channelRoute;
-  return { chat: chat.name, now, before, model, placedNow: now === placed, placedBefore: before === placed };
+  const answered = !asked?.unsure && plainRoute?.model === asked?.model;
+  const side = change("side", answered ? plainRoute?.account : undefined, asked?.model).map((found) => ({
+    ...found,
+    onChannel: channelRoute !== undefined,
+  }));
+  return web[0] && web[0].before === side[0]?.before ? [{ ...web[0], uses: ["web", "side"] }] : [...web, ...side];
+}
+
+/** The pools the changed chats and lists, and the accounts the routing names, pay from. */
+export function poolsPaying(
+  changes: {
+    picked: readonly ChatAccountChange[];
+    placed: readonly PlacedAccountChange[];
+    channelStarts: readonly string[];
+    poolStepsIn: readonly string[];
+    skipped: readonly SkippedEntries[];
+  },
+  { pools }: AccountFacts,
+): string[] {
+  const named = [...changes.channelStarts, ...changes.poolStepsIn];
+  const ofChats = [...changes.picked, ...changes.placed].flatMap(({ poolId }) => poolId ?? []);
+  const ofLists = changes.skipped.flatMap(({ poolIds }) => poolIds);
+  const ofNamed = pools.filter(({ accountOrder }) => named.some((id) => accountOrder.includes(id))).map(({ id }) => id);
+  return [...new Set([...ofChats, ...ofLists, ...ofNamed])];
 }

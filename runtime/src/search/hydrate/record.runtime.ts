@@ -12,7 +12,7 @@
  * same lock as the record: a record written before the current compaction
  * reads as empty and is replaced, not extended, by the next write
  * (`alreadyHaveFrom`, `mergeHydratedRecord`). The count moves only when a run
- * ends, so a compaction inside a run clears the record as it lands
+ * ends, so a compaction inside a run empties the record as it lands
  * (`forgetHydratedRecord`).
  *
  * A `*.runtime.ts` boundary: imported by `context-search-hydrated.runtime.ts`,
@@ -28,7 +28,13 @@ import type { SessionEntry, SkillWindowRow } from "../../config/sessions/types.j
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
 import { EMPTY_ALREADY_HAVE, type AlreadyHave } from "./plan.js";
-import { alreadyHaveFrom, dropChangedSkills, mergeHydratedRecord, type HydratedAdditions } from "./record.js";
+import {
+  alreadyHaveFrom,
+  clearedHydratedRecord,
+  dropChangedSkills,
+  mergeHydratedRecord,
+  type HydratedAdditions,
+} from "./record.js";
 
 const log = createSubsystemLogger("context-search");
 
@@ -160,14 +166,16 @@ export async function recordHydrated(
 }
 
 /**
- * Clear the record as a compaction lands. The compactor has just dropped the
+ * Empty the record as a compaction lands. The compactor has just dropped the
  * skill bodies and note spans from the window, and the compaction count the
  * record is read against moves only when the run ends, so without this a
  * search later in the same run read "already loaded" for what the window no
- * longer holds. Through the locked partial update, which a lifecycle write
- * cannot revert (`merge-load-state.ts`). A session with no stored entry, or no
- * record, writes nothing. A failed write is logged and costs only until the
- * run ends, when the count ends the record anyway.
+ * longer holds. The emptied record is stamped ahead of the row's count
+ * (`clearedHydratedRecord`), one without a record included, so a skill loaded
+ * later in the run still counts after it. Through the locked partial update,
+ * which a lifecycle write cannot revert (`merge-load-state.ts`). A session with
+ * no stored entry writes nothing. A failed write is logged and costs only until
+ * the run ends, when the count ends the record anyway.
  */
 export async function forgetHydratedRecord(
   sessionKey: string | undefined,
@@ -179,9 +187,10 @@ export async function forgetHydratedRecord(
   try {
     const storePath =
       options.storePath ?? resolveDefaultSessionStorePath(options.agentId ?? resolveAgentIdFromSessionKey(sessionKey));
-    await SessionStore.update(storePath, sessionKey, async (existing) =>
-      existing.hydrated === undefined ? null : { hydrated: undefined },
-    );
+    await SessionStore.update(storePath, sessionKey, async (existing) => {
+      const cleared = clearedHydratedRecord(existing.hydrated, existing.compactionCount ?? 0);
+      return cleared === existing.hydrated ? null : { hydrated: cleared };
+    });
   } catch (error) {
     log.warn("hydration record not cleared at a compaction; it ends when the run does", {
       sessionKey,

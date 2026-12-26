@@ -1,4 +1,7 @@
+import type { RunModelChoice } from "../../agents/agent-scope.js";
+import type { AuthProfileCredential } from "../../agents/auth-profiles/types.js";
 import type { BlockReplyChunking } from "../../agents/pi-embedded-block-chunker.js";
+import type { ResolvedRoute } from "../../agents/routing/router.js";
 import type { SessionOwnerAuthoritySource } from "../../agents/session-owner-authority.js";
 import type { SkillCommandSpec } from "../../agents/skills.js";
 import type { ChannelId } from "../../channels/plugins/types.js";
@@ -55,6 +58,14 @@ export type HandleCommandsParams = {
   blockReplyChunking?: BlockReplyChunking;
   resolvedBlockStreamingBreak?: "text_end" | "message_end";
   resolveDefaultThinkingLevel: () => Promise<ThinkLevel | undefined>;
+  /** The route this message was given, with its channel and surface. */
+  route?: ResolvedRoute;
+  /** Who chose this message's model, and the channel its route was read for. */
+  modelChoice?: RunModelChoice;
+  /** The picked account the message is refused for, its chat's or a parent's (`ModelSelectionState.waitingPickAlone`). */
+  waitingPickAlone?: string;
+  /** The picked account that can't run, its chat's or a parent's (`ModelSelectionState.missingExtensionPin`). */
+  missingExtensionPin?: { profileId: string; credential: AuthProfileCredential };
   provider: string;
   model: string;
   contextTokens: number;

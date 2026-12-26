@@ -22,7 +22,9 @@ export {
   collectSandboxDangerousConfigFindings,
   collectSandboxDockerNoopFindings,
   collectSecretsInConfigFindings,
+  collectSessionExecOverrideFindings,
   collectSmallModelRiskFindings,
+  collectStoredThreadBindingFindings,
   collectSyncedFolderFindings,
   type SecurityAuditFinding,
 } from "./audit-extra.sync.js";

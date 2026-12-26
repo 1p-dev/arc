@@ -90,6 +90,13 @@ describe("a harness chat's models", () => {
     expect(using.arcModels).toHaveBeenCalledWith({ harness: "claude", cfg, pinned: top().ref, sessionKey: KEY });
   });
 
+  it("is what the pool given for a chat not made yet is served", async () => {
+    const using = deps();
+    const poolScope = { agentId: "robin", sessionPoolId: "starter-pool", sessionPoolAssignedBy: "inherited" as const };
+    await harnessChatModels({ cfg, sessionKey: KEY, poolScope }, using);
+    expect(using.arcModels).toHaveBeenCalledWith(expect.objectContaining({ poolScope }));
+  });
+
   it("is what the open session's key is served, its route being fixed for its life", async () => {
     const using = deps({
       row: () => row(),
@@ -243,6 +250,22 @@ describe("a change of a harness chat's model", () => {
     expect(harnessChatModelRefusal({ ...models(), models: [], source: "unreadable" }, top().ref)).toContain(
       "cannot be read now",
     );
+  });
+
+  it("shows bare model names in model-change refusals when listed entries carry trailing account suffixes", () => {
+    const pinnedTop = `${top().ref}@anthropic:work`;
+    const pinnedSmall = `${small().ref}@anthropic:kept`;
+    const other = fixtureModel("api-flagship").ref;
+
+    const listRefusal = harnessChatModelRefusal({ ...models(), models: [pinnedTop, pinnedSmall] }, other);
+    expect(listRefusal).toBe(
+      `Model not changed: ${other} is not one of the models this chat on Claude Code can use (${top().ref}, ${small().ref}).`,
+    );
+    expect(listRefusal).not.toContain("@anthropic:");
+
+    const fixedRefusal = harnessChatModelRefusal({ ...models(), models: [pinnedSmall], modelFixed: true }, top().ref);
+    expect(fixedRefusal).toContain(`here ${small().ref}.`);
+    expect(fixedRefusal).not.toContain("@anthropic:");
   });
 });
 

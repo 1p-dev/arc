@@ -1129,6 +1129,8 @@ describe("gateway server sessions", () => {
       params: {
         key: "agent:main:main",
         model: "openai/gpt-small",
+        fastMode: true,
+        fastModeCostShown: true,
       },
       respond,
       context: {
@@ -1143,7 +1145,9 @@ describe("gateway server sessions", () => {
           },
         ],
       } as never,
-      client: null,
+      client: {
+        connect: { role: "operator", scopes: ["operator.admin", "operator.write"], client: { id: "player-one-ui" } },
+      } as never,
       isWebchatConnect: () => false,
     });
 
@@ -1169,10 +1173,14 @@ describe("gateway server sessions", () => {
       required: 180_000,
       candidateContextWindow: 128_000,
     });
-    expect(loadSessionStore(storePath, "test")["agent:main:main"]).toMatchObject({
+    const stored = loadSessionStore(storePath, "test")["agent:main:main"];
+    expect(stored).toMatchObject({
       providerOverride: "anthropic",
       modelOverride: "claude-opus-4-8",
     });
+    // Fast mode turned on for the refused model isn't kept for the one the chat stays on.
+    expect(stored?.fastMode).toBeUndefined();
+    expect(stored?.fastModeCostShown).toBeUndefined();
     const entries = (await fs.readFile(transcriptPath, "utf-8"))
       .trim()
       .split(/\r?\n/)
@@ -1833,6 +1841,30 @@ describe("gateway server sessions", () => {
     ws.close();
   });
 
+  test.each([
+    ["turns off a fast mode that was on", { fastMode: true, fastModeCostShown: true as const }, undefined],
+    ["keeps a fast mode turned off", { fastMode: false }, false],
+  ])("sessions.reset %s, in the stored chat too", async (_name, fast, kept) => {
+    const { storePath } = await createSessionStoreDir();
+    await writeSessionStore({ entries: { main: { sessionId: "sess-fast", updatedAt: Date.now(), ...fast } } });
+
+    const { ws } = await openClient();
+    const reset = await rpcReq<{ ok: true; entry: { sessionId: string; fastMode?: boolean } }>(ws, "sessions.reset", {
+      key: "main",
+    });
+
+    expect(reset.ok).toBe(true);
+    expect(reset.payload?.entry.fastMode).toBe(kept);
+    const stored = Object.values(loadSessionStore(storePath, "test")).find(
+      (entry) => entry.sessionId === reset.payload?.entry.sessionId,
+    );
+    expect(stored).toBeDefined();
+    expect(stored?.fastMode).toBe(kept);
+    expect(stored?.fastModeCostShown).toBeUndefined();
+
+    ws.close();
+  });
+
   // A harness session's MCP lists the tools its session loaded (`mcp-server/tools/session-listed-tools.ts`, lane U):
   // a reset starts the conversation again, so its list is short again, as an Arc agent's is.
   test("sessions.reset drops the tools the session loaded", async () => {
@@ -2219,7 +2251,11 @@ describe("gateway server sessions", () => {
     const { ws } = await openInternalClient();
     try {
       // What the spawn does before its start is refused: the row, then its name.
-      const patched = await rpcReq(ws, "sessions.patch", { key: neverRan, spawnedBy: "agent:main:main" });
+      const patched = await rpcReq(ws, "sessions.patch", {
+        key: neverRan,
+        failIfExists: true,
+        spawnedBy: "agent:main:main",
+      });
       expect(patched.ok).toBe(true);
       const titled = await rpcReq(ws, "sessions.title.set", {
         sessionKey: neverRan,

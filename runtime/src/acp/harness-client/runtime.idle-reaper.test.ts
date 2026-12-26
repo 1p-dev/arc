@@ -30,7 +30,7 @@ import { ensureRemoteHarnessKeyFiles, resetHarnessKeyFileSinksForTests } from ".
 import type { HarnessKeyRef } from "../../vault/harness-key-refs.js";
 import { DEFAULT_ACP_PROCESS_IDLE_MINUTES, resolveOwnProcessIdleMs } from "../control-plane/manager.utils.js";
 import type { AcpRuntimeComputer, AcpRuntimeEvent, AcpRuntimeHandle } from "../runtime/types.js";
-import { ArcHarnessRuntime, DEFAULT_OWN_PROCESS_IDLE_MS } from "./runtime.js";
+import { ArcHarnessRuntime, type ArcHarnessRuntimeDeps, DEFAULT_OWN_PROCESS_IDLE_MS } from "./runtime.js";
 import type { AcpTransport } from "./transport.js";
 
 const FAKE_AGENT = path.join(path.dirname(fileURLToPath(import.meta.url)), "test-fixtures", "fake-acp-agent.mjs");
@@ -208,7 +208,12 @@ async function turn(
   return events.at(-1);
 }
 
-function createRuntime(opts: { ownProcessIdleMs?: number; ownProcessIdleSweepMs?: number; now?: () => number } = {}) {
+function createRuntime(
+  opts: Pick<
+    ArcHarnessRuntimeDeps,
+    "ownProcessIdleMs" | "ownProcessIdleSweepMs" | "now" | "checkOwnSignIn" | "ensureKeyFiles" | "seat"
+  > = {},
+) {
   sidekick = standInSidekick(16);
   const home = path.join(dir, "pc-home", ".player-one", "agents", "robin");
   fs.mkdirSync(home, { recursive: true });
@@ -216,6 +221,9 @@ function createRuntime(opts: { ownProcessIdleMs?: number; ownProcessIdleSweepMs?
     definitionOf: (agent) => {
       if (agent === "codex") {
         return fake(CODEX_HARNESS);
+      }
+      if (agent === "own-sign-in") {
+        return fake({ ...CODEX_HARNESS, transportMode: "machine-signed-in" });
       }
       if (agent === "claude") {
         return fake(CLAUDE_HARNESS);
@@ -226,6 +234,9 @@ function createRuntime(opts: { ownProcessIdleMs?: number; ownProcessIdleSweepMs?
     ...(opts.ownProcessIdleMs !== undefined ? { ownProcessIdleMs: opts.ownProcessIdleMs } : {}),
     ...(opts.ownProcessIdleSweepMs !== undefined ? { ownProcessIdleSweepMs: opts.ownProcessIdleSweepMs } : {}),
     ...(opts.now ? { now: opts.now } : {}),
+    ...(opts.checkOwnSignIn ? { checkOwnSignIn: opts.checkOwnSignIn } : {}),
+    ...(opts.seat ? { seat: opts.seat } : {}),
+    ...(opts.ensureKeyFiles ? { ensureKeyFiles: opts.ensureKeyFiles } : {}),
     computer: {
       transport: () => streamTransport(),
       facts: () => ({ connected: true, platform: "linux", displayName: "the PC", relay: true }),
@@ -333,6 +344,60 @@ describe("own-process idle reaper", () => {
     const prompt2 = JSON.stringify(logged("session/prompt").at(-1)?.params.prompt);
     expect(prompt2).toMatch(/Arc ended your idle process on pc, and has resumed your conversation in a new one/u);
     expect(prompt2).toContain(`P1_KEY_FILE_GH is ${path2}`);
+  });
+
+  it("starts an ended process again only when its own sign-in may be used, for a turn, a control and a model read", async () => {
+    let clock = 1_000_000;
+    const checkOwnSignIn = vi.fn(async () => {});
+    const rt = createRuntime({
+      ownProcessIdleMs: 20 * 60_000,
+      ownProcessIdleSweepMs: 60_000,
+      now: () => clock,
+      checkOwnSignIn,
+      ensureKeyFiles: async () => undefined,
+    });
+    const sessionKey = "agent:robin:acp:own-sign-in-idle";
+    seedSession(sessionKey, "codex");
+    const handle = await rt.ensureSession({ sessionKey, agent: "own-sign-in", mode: "persistent", computer: PC });
+    expect(await turn(rt, handle, "turn 1")).toEqual({ type: "done", stopReason: "end_turn" });
+    expect(checkOwnSignIn).toHaveBeenCalledWith({ sessionKey, harness: "codex", computer: PC, prompted: false });
+
+    clock += 21 * 60_000;
+    expect(await rt.sweepIdleOwnProcesses()).toBe(1);
+    checkOwnSignIn.mockRejectedValue(new Error("this sign-in was taken out"));
+    const refused = /could not be resumed: this sign-in was taken out/u;
+    await expect(turn(rt, handle, "turn 2")).rejects.toThrow(refused);
+    await expect(rt.setMode({ handle, mode: "auto" })).rejects.toThrow(refused);
+    await expect(rt.setConfigOption({ handle, key: "model", value: "m" })).rejects.toThrow(refused);
+    await expect(rt.readLiveModels({ handle })).rejects.toThrow(refused);
+    expect(checkOwnSignIn).toHaveBeenLastCalledWith(expect.objectContaining({ prompted: true }));
+    expect(sidekick.live.size).toBe(0);
+
+    checkOwnSignIn.mockResolvedValue(undefined);
+    expect(await turn(rt, handle, "turn 3")).toEqual({ type: "done", stopReason: "end_turn" });
+    expect(resumes()).toHaveLength(1);
+  });
+
+  it("starts no process, and gives its seat back, when its own sign-in was taken out while it waited for the seat", async () => {
+    const checkOwnSignIn = vi.fn(async () => {});
+    const release = vi.fn(async () => {});
+    const rt = createRuntime({
+      checkOwnSignIn,
+      ensureKeyFiles: async () => undefined,
+      seat: {
+        acquire: async () => {
+          checkOwnSignIn.mockRejectedValue(new Error("this sign-in was taken out"));
+          return 1;
+        },
+        release,
+      },
+    });
+    const sessionKey = "agent:robin:acp:own-sign-in-seat";
+    seedSession(sessionKey, "codex");
+    const handle = await rt.ensureSession({ sessionKey, agent: "own-sign-in", mode: "persistent", computer: PC });
+    await expect(turn(rt, handle)).rejects.toThrow("this sign-in was taken out");
+    expect(sidekick.live.size).toBe(0);
+    expect(release).toHaveBeenCalledWith(sessionKey, "connect-failed", 1);
   });
 
   it("ends an idle local own-process session on the timer and resumes it with an idle notice on the next turn", async () => {

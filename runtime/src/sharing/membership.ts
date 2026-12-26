@@ -193,6 +193,7 @@ async function dropMember(
     shareName: share.name,
     by,
     member,
+    ...(by === "member" ? { causedBy: member.keyId } : {}),
     idempotencyKey: `share-notice:${share.shareId}:${event}:${participantId}:${updated.rosterNumber}`,
     now,
   });
@@ -236,7 +237,13 @@ export async function leaveMemberShare(
   }
   const wasAsked = share.state === "asked";
   await runShareTransaction((database) =>
-    updateShareInTransaction(database, share.localId, { state: "left", endedAt: now, leaveNextAt: now }, now),
+    updateShareInTransaction(
+      database,
+      share.localId,
+      // Each leave is told afresh, whatever an earlier one settled: its answer may have been written after a new ask.
+      { state: "left", endedAt: now, leaveNextAt: now, leaveAttempts: 0, leaveSettledAt: null },
+      now,
+    ),
   );
   const left = getShareByLocalId(share.localId) ?? share;
   await appendShareNotice({

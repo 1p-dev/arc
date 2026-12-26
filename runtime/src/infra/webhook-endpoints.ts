@@ -430,6 +430,22 @@ export function listEndpoints(opts: ListEndpointsOptions = {}): WebhookEndpoint[
 }
 
 /**
+ * The target of every endpoint that can still start an agent turn, those switched off included. Rows made from the
+ * config are left out: `hooks.mappings` says what those do. It has no limit and throws when the store can't be read,
+ * for a caller that must not miss one.
+ */
+export function listAgentTurnEndpointTargets(nowMs: number = Date.now()): Array<Record<string, unknown>> {
+  const rows = getDb()
+    .prepare(
+      `SELECT target FROM webhook_endpoints
+       WHERE kind = 'agent_turn' AND source <> 'config' AND revokedAt IS NULL
+         AND (expiresAt IS NULL OR expiresAt > ?)`,
+    )
+    .all(...sqlParams(nowMs)) as Array<{ target: string }>;
+  return rows.map((row) => safeJsonObject(row.target));
+}
+
+/**
  * Endpoints of one kind that expired at or before `before` and were never
  * revoked, oldest expiry first. A delivered one-use post revokes its endpoint,
  * so these are the ones whose expiry nothing has acted on yet

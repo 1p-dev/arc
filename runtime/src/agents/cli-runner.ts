@@ -20,6 +20,14 @@ import {
 } from "./bootstrap-budget.js";
 import { makeBootstrapWarn, resolveBootstrapContextForRun } from "./bootstrap-files.js";
 import { resolveCliBackendConfig } from "./cli-backends.js";
+import { noteCliRunRefused } from "./cli-owner-runs.js";
+import {
+  type CliRunTurn,
+  cliRunRefusalForTurn,
+  cliSessionToResume,
+  OUTSIDE_TURN_NO_ANSWER_MESSAGE,
+  tellOwnerCliTurnRefused,
+} from "./cli-owner-turn.js";
 import { prepareCliBundleMcpConfig } from "./cli-runner/bundle-mcp.js";
 import {
   appendImagePathsToPrompt,
@@ -39,6 +47,7 @@ import {
 import { buildDiskSafeguardBlockedRunResult, checkDiskSafeguardAdmission } from "./disk-safeguard.js";
 import { FailoverError, resolveFailoverStatus } from "./failover-error.js";
 import { assertAgentMayRunOnArc } from "./harness-permissions/index.js";
+import { noteTurnActed } from "./no-answer/turn-acted.js";
 import {
   classifyFailoverReason,
   isFailoverErrorMessage,
@@ -76,9 +85,16 @@ function buildCliBackendEnv(backendEnv: Record<string, string> | undefined): Rec
   };
 }
 
+export type { CliRunTurn } from "./cli-owner-turn.js";
+
 export async function runCliAgent(params: {
   sessionId: string;
   sessionKey?: string;
+  /**
+   * The turn this run answers (`agents/cli-owner-turn.ts`). Required: a command-line model runs a program on this
+   * computer, so only the owner's own turn may start one (`cliRunMayStartForTurn`); a turn that cannot be read is not.
+   */
+  turn: CliRunTurn;
   agentId?: string;
   /** Background producer, even when it uses the configured default agent. */
   background?: boolean;
@@ -98,6 +114,8 @@ export async function runCliAgent(params: {
   streamParams?: import("./command/types.js").AgentStreamParams;
   ownerNumbers?: string[];
   cliSessionId?: string;
+  /** `cliSessionId` is one this runtime started itself (`cliSessionIsMarked`, `agents/cli-session.ts`). */
+  cliSessionMarked?: boolean;
   bootstrapPromptWarningSignaturesSeen?: string[];
   /** Backward-compat fallback when only the previous signature is available. */
   bootstrapPromptWarningSignature?: string;
@@ -110,6 +128,36 @@ export async function runCliAgent(params: {
     sessionKey: params.sessionKey,
     config: params.config,
   });
+  const refusalAgentId = resolveSessionAgentIds({
+    sessionKey: params.sessionKey,
+    config: params.config,
+    agentId: params.agentId,
+  }).sessionAgentId;
+  const refusal = cliRunRefusalForTurn({
+    turn: params.turn,
+    sessionKey: params.sessionKey,
+    runId: params.runId,
+    agentId: refusalAgentId,
+    cfg: params.config,
+  });
+  if (refusal) {
+    // Nothing about models or setup reaches the sender; the walk goes on to a model that is not a program here.
+    log.warn(`cli run refused (${refusal}): run=${params.runId} provider=${params.provider}`);
+    noteCliRunRefused(params.runId);
+    tellOwnerCliTurnRefused({
+      refusal,
+      agentId: refusalAgentId,
+      sessionKey: params.sessionKey,
+      provider: params.provider,
+      model: params.model,
+    });
+    throw new FailoverError(OUTSIDE_TURN_NO_ANSWER_MESSAGE, {
+      reason: "unknown",
+      provider: params.provider,
+      ...(params.model ? { model: params.model } : {}),
+    });
+  }
+  noteTurnActed(params.runId);
   const workspaceResolution = resolveRunWorkspaceDir({
     workspaceDir: params.workspaceDir,
     sessionKey: params.sessionKey,
@@ -517,10 +565,18 @@ export async function runCliAgent(params: {
     }
   };
 
-  // Try with the provided CLI session ID first
+  // Try with the provided CLI session ID first, where this chat may resume it (`cliSessionToResume`).
+  const cliSessionId = cliSessionToResume({
+    cliSessionId: params.cliSessionId,
+    marked: params.cliSessionMarked === true,
+    sessionKey: params.sessionKey,
+    runId: params.runId,
+    agentId: refusalAgentId,
+    cfg: params.config,
+  });
   try {
     try {
-      const output = await executeCliWithSession(params.cliSessionId);
+      const output = await executeCliWithSession(cliSessionId);
       if (output.blocked) {
         return buildDiskSafeguardBlockedRunResult({
           sessionId: params.sessionId,
@@ -538,7 +594,8 @@ export async function runCliAgent(params: {
           durationMs: Date.now() - started,
           systemPromptReport,
           agentMeta: {
-            sessionId: output.sessionId ?? params.cliSessionId ?? params.sessionId ?? "",
+            sessionId: output.sessionId ?? cliSessionId ?? params.sessionId ?? "",
+            cliSessionStarted: cliSessionId === undefined,
             provider: params.provider,
             model: modelId,
             usage: output.usage,
@@ -549,9 +606,9 @@ export async function runCliAgent(params: {
       params.abortSignal?.throwIfAborted();
       if (err instanceof FailoverError) {
         // Check if this is a session expired error and we have a session to clear
-        if (err.reason === "session_expired" && params.cliSessionId && params.sessionKey) {
+        if (err.reason === "session_expired" && cliSessionId && params.sessionKey) {
           log.warn(
-            `CLI session expired, clearing session ID and retrying: provider=${params.provider} session=${redactRunIdentifier(params.cliSessionId)}`,
+            `CLI session expired, clearing session ID and retrying: provider=${params.provider} session=${redactRunIdentifier(cliSessionId)}`,
           );
 
           // Clear the expired session ID from the session entry
@@ -578,6 +635,7 @@ export async function runCliAgent(params: {
               systemPromptReport,
               agentMeta: {
                 sessionId: output.sessionId ?? params.sessionId ?? "",
+                cliSessionStarted: true,
                 provider: params.provider,
                 model: modelId,
                 usage: output.usage,
@@ -625,9 +683,12 @@ export async function runClaudeCliAgent(params: {
   ownerNumbers?: string[];
   claudeSessionId?: string;
   images?: ImageContent[];
+  /** The turn this run answers (`runCliAgent`'s `turn`). */
+  turn: CliRunTurn;
 }): Promise<EmbeddedPiRunResult> {
   return runCliAgent({
     sessionId: params.sessionId,
+    turn: params.turn,
     sessionKey: params.sessionKey,
     agentId: params.agentId,
     background: params.background,

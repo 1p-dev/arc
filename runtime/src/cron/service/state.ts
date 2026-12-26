@@ -95,6 +95,8 @@ export type CronServiceDeps = {
     sessionKey?: string;
     /** Optional heartbeat config override (e.g. target: "last" for cron-triggered heartbeats). */
     sentry?: { target?: string };
+    /** The wake's turn may have changed something (`infra/sentry-runner.ts`): mark the job (`state.actedAtMs`). */
+    onActed?: () => void;
   }) => Promise<SentryRunResult>;
   /**
    * WakeMode=now: max time to wait for runSentryOnce to stop returning
@@ -124,7 +126,13 @@ export type CronServiceDeps = {
    * review of lane G, G4). Absent, a main job wakes its chat.
    */
   mainJobRunsIsolated?: (job: CronJob) => boolean;
-  runIsolatedAgentJob: (params: { job: CronJob; message: string; abortSignal?: AbortSignal }) => Promise<
+  runIsolatedAgentJob: (params: {
+    job: CronJob;
+    message: string;
+    abortSignal?: AbortSignal;
+    /** The run may have changed something (`isolated-agent/run.ts`): mark the job (`state.actedAtMs`). */
+    onActed?: () => void;
+  }) => Promise<
     {
       summary?: string;
       /** Last non-empty agent text output (not truncated). */
@@ -146,7 +154,10 @@ export type CronServiceDeps = {
   >;
   sendCronFailureAlert?: (params: {
     job: CronJob;
+    /** Without the detail of a model failure, for any reader. */
     text: string;
+    /** With the whole reason, for the owner's own chat alone. */
+    ownerText: string;
     channel: CronMessageChannel;
     to?: string;
     mode?: "announce" | "webhook";

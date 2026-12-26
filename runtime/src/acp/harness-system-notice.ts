@@ -11,7 +11,8 @@
  * agent would run with its tools (`resolveSystemEntryToolDisable`). A harness
  * runs with all its own tools and cannot be given a tool-free turn, so a
  * passive notice, which an embedded agent reads with no tools, is refused.
- * Live voice is refused as before: a harness has no voice.
+ * Live voice is refused as before: a harness has no voice. So is a share's
+ * wake: what a share brings a harness chat waits for the operator's message.
  */
 
 import { resolveSystemEntryToolDisable } from "../engram/runtime-policy.js";
@@ -41,6 +42,9 @@ function harnessTakesSystemEntry(entry: EntryShape): boolean {
 export function harnessSystemEntryRefusal(entries: readonly EntryShape[]): string | undefined {
   if (entries.some(isVoiceSystemEntry)) {
     return "Live voice cannot start in an ACP coding session. Open a regular agent chat and try again.";
+  }
+  if (entries.some((entry) => entry.type === "share-wake")) {
+    return "A share starts no turn in a chat on a coding harness. What arrived is taken in with the operator's next message.";
   }
   const passive = entries.find((entry) => !harnessTakesSystemEntry(entry));
   return passive

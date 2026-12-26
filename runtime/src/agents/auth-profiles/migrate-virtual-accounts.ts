@@ -56,6 +56,7 @@ import {
   writeVirtualAccountMigrationMarker,
   writeVirtualAccountSavedChoicesMarker,
 } from "../routing/migration-redirects.js";
+import { plainConnectionServes } from "../routing/plain-connection-serves.js";
 import {
   listAccountPools,
   readDefaultAccountPool,
@@ -75,10 +76,18 @@ import {
   buildSavedChoicesRoutingRewrite,
   rewriteHarnessAgentsSavedChoices,
   rewriteMigratedModelChain,
+  modelRefsOfProviders,
+  planHasAccountsOf,
+  profileRefsOfRouters,
   type MigratedModelRefPlan,
 } from "./migrate-saved-choices.js";
 import { resolveStoredProfileOwnerBilling } from "./owner-billing-read.js";
 import { readAccountPlace, servedKindsOfStoredProfile, storedProfileCanBill } from "./routability.js";
+import {
+  dropUnmovedSwitchOffChanges,
+  routerSwitchOffFinished,
+  saveRouterSwitchOffChanges,
+} from "./router-switch-off.js";
 import { ensureAuthProfileStore, loadAuthProfileStoreForAgent, updateAuthProfileStoreWithLock } from "./store.js";
 import type { AccountKindPlaces, ApiKeyCredential, AuthProfileStore, VirtualAccountCredential } from "./types.js";
 import { isVirtualAccountCredential, parseAccountKind } from "./virtual-account-fields.js";
@@ -425,6 +434,8 @@ export function placeConnectionUnpinnedOffByDefault(
       ...store.accountKindPlaces,
       [connectionProfileId]: {
         ...(existingKindRecord?.stepOpenAt !== undefined ? { stepOpenAt: existingKindRecord.stepOpenAt } : {}),
+        ...(existingKindRecord?.everyUseWaits ? { everyUseWaits: true as const } : {}),
+        ...(existingKindRecord?.settledAt !== undefined ? { settledAt: existingKindRecord.settledAt } : {}),
         places: nextPlaces,
       },
     };
@@ -467,9 +478,64 @@ export function listPendingSavedChoicesRepairConnections(store: AuthProfileStore
   return out;
 }
 
+/** What a plan needs to know of the pools: who is in one, and the Default Pool's order. */
+export function pooledAccounts(): {
+  pooledProfileIds?: ReadonlySet<string>;
+  defaultPoolAccountOrder?: readonly string[];
+} {
+  const pools = listAccountPools();
+  return {
+    defaultPoolAccountOrder: readDefaultAccountPool()?.accountOrder,
+    ...(pools.length > 0 ? { pooledProfileIds: new Set(pools.flatMap((pool) => pool.accountOrder)) } : {}),
+  };
+}
+
+/**
+ * Finishes each waiting router whose plain connection the operator has turned back on where it serves: nothing more
+ * moves, its mark is cleared, and its notice keeps only what had moved before that. A failure leaves the mark for the
+ * next try.
+ */
+export async function finishRoutersTurnedBackOn(store: AuthProfileStore, agentDir?: string): Promise<void> {
+  for (const connectionProfileId of listPendingSavedChoicesRepairConnections(store)) {
+    if (!plainConnectionServes(store, connectionProfileId)) {
+      continue;
+    }
+    try {
+      const profileMap = readMigratedProfiles();
+      const plan = buildMigratedModelRefPlan({
+        store,
+        connectionProfileIds: [connectionProfileId],
+        ...pooledAccounts(),
+      });
+      await dropUnmovedSwitchOffChanges({
+        connectionProfileId,
+        store,
+        plan,
+        profileMap,
+        routing: buildSavedChoicesRoutingRewrite({ profileMap, plan, rewriteHarnessPool: () => undefined }),
+      });
+      await clearPendingSavedChoicesRepair({
+        ...(agentDir ? { agentDir } : {}),
+        connectionProfileIds: [connectionProfileId],
+      });
+    } catch (err) {
+      log.warn(`evt=router_turned_back_on_unfinished connection=${connectionProfileId} err=${String(err)}`);
+    }
+  }
+}
+
+/** Whether a router still waits, read from the store as it is now, for a caller that awaited since it read its copy. */
+export function isSavedChoicesRepairPendingNow(connectionProfileId: string, agentDir?: string): boolean {
+  const store = agentDir
+    ? loadAuthProfileStoreForAgent(agentDir, { allowKeychainPrompt: false })
+    : ensureAuthProfileStore(undefined, { allowKeychainPrompt: false });
+  return hasPendingSavedChoicesRepair(store, connectionProfileId);
+}
+
 /**
  * Clear `ROUTER_SAVED_CHOICES_REPAIR_PENDING_KEY` on the named connection profiles after every
- * saved-choice repair write has durably succeeded. Returns false if the store update failed.
+ * saved-choice repair write has durably succeeded, and ring what those routers' switch-offs changed.
+ * Returns false if the store update failed.
  */
 export async function clearPendingSavedChoicesRepair(params: {
   agentDir?: string;
@@ -502,6 +568,9 @@ export async function clearPendingSavedChoicesRepair(params: {
       return changed;
     },
   });
+  if (saved) {
+    await routerSwitchOffFinished();
+  }
   return Boolean(saved);
 }
 
@@ -752,7 +821,9 @@ function migrateOwnerBillingEntry(params: {
     const ownLower = new Set(Object.keys(preOwnOwnerBilling?.models ?? {}).map((k) => k.trim().toLowerCase()));
     for (const [modelKey, entry] of Object.entries(preParentOwnerBilling.models)) {
       if (entry.mode === "pay_per_use" && !ownLower.has(modelKey.trim().toLowerCase())) {
-        inheritedPayPerUseModels[modelKey] = structuredClone(entry);
+        // The setting carries over; a yes was for the model on the connection's own account, so this one asks.
+        const { yes: _connectionYes, ...setting } = structuredClone(entry);
+        inheritedPayPerUseModels[modelKey] = setting;
       }
     }
   }
@@ -989,6 +1060,8 @@ export function applyVirtualAccountMigrationToStore(
                 : !target.verified
                   ? { stepOpenAt: now }
                   : {}),
+              ...(pre.preKindPlaces?.everyUseWaits ? { everyUseWaits: true as const } : {}),
+              ...(pre.preKindPlaces?.settledAt !== undefined ? { settledAt: pre.preKindPlaces.settledAt } : {}),
             }
           : undefined;
       if (nextKindRecord) {
@@ -1102,9 +1175,11 @@ function rewriteHarnessPoolForMigration(value: unknown, profileMap: ReadonlyMap<
 
   if (Array.isArray(record.out)) {
     const seen = new Set<string>();
-    const out: string[] = [];
+    const out: unknown[] = [];
     for (const rawId of record.out) {
       if (typeof rawId !== "string") {
+        // Kept, so a damaged list still reads as damaged (`harnessPoolRecordOfValue`).
+        out.push(rawId);
         continue;
       }
       const mapped = profileMap.get(rawId) ?? rawId;
@@ -1387,22 +1462,64 @@ async function runMigrationOnce(opts: MigrateVirtualAccountsOptions): Promise<Vi
   const writeMarkerFn = opts.routingDeps?.writeMarker ?? writeVirtualAccountMigrationMarker;
   const writeSavedChoicesMarkerFn = opts.routingDeps?.writeSavedChoicesMarker ?? writeVirtualAccountSavedChoicesMarker;
 
+  const buildPlan = (
+    store: AuthProfileStore,
+    existingModelRefs: ReadonlyMap<string, string>,
+    tightenBareV1Refs?: boolean,
+    only?: readonly string[],
+  ): MigratedModelRefPlan => {
+    // These routers alone, their own redirects included: `only`, else all but those whose plain connection serves.
+    const synced = Object.values(store.profiles).flatMap((cred) =>
+      isVirtualAccountCredential(cred) ? [cred.via.connectionProfileId] : [],
+    );
+    const routers = only ?? [...new Set(synced)].filter((id) => !plainConnectionServes(store, id));
+    const providers = new Set(routers.map((id) => normalizeProviderIdForAuth(store.profiles[id]?.provider ?? "")));
+    const plan = buildMigratedModelRefPlan({
+      store,
+      ...pooledAccounts(),
+      connectionProfileIds: routers,
+      existingModelRefs: modelRefsOfProviders(existingModelRefs, (provider) => providers.has(provider)),
+      ...(tightenBareV1Refs ? { tightenBareV1Refs: true } : {}),
+    });
+    // A choice pinned to one account is not on the plain connection: it finds its model whichever routers move here.
+    return only
+      ? plan
+      : { ...plan, accountChainRefsLower: buildMigratedModelRefPlan({ store, existingModelRefs }).chainRefsLower };
+  };
+
   const applySavedChoicesEverywhere = async (params: {
     store: AuthProfileStore;
     profileRedirects: ReadonlyMap<string, string>;
     existingModelRedirects: ReadonlyMap<string, string>;
     tightenBareV1Refs?: boolean;
+    /** Move only these routers' choices: the ones whose rewrite is still owed. */
+    only?: readonly string[];
   }): Promise<{ ok: boolean; plan: MigratedModelRefPlan }> => {
-    const allPools = listAccountPools();
-    const pooledProfileIds = allPools.length > 0 ? new Set(allPools.flatMap((pool) => pool.accountOrder)) : undefined;
-    const defaultPoolOrder = readDefaultAccountPool()?.accountOrder;
-    const plan = buildMigratedModelRefPlan({
-      store: params.store,
-      defaultPoolAccountOrder: defaultPoolOrder,
-      ...(pooledProfileIds ? { pooledProfileIds } : {}),
-      existingModelRefs: params.existingModelRedirects,
-      ...(params.tightenBareV1Refs ? { tightenBareV1Refs: true } : {}),
-    });
+    const plan = buildPlan(params.store, params.existingModelRedirects, params.tightenBareV1Refs, params.only);
+    const profileRedirects = params.only
+      ? profileRefsOfRouters(params.profileRedirects, params.store, params.only)
+      : params.profileRedirects;
+    const hasRewrites =
+      profileRedirects.size > 0 || plan.chainRefsLower.size > 0 || plan.v1BareTightenChainRefsLower.size > 0;
+    const rewrite = buildRoutingRewriteForMigration(profileRedirects, plan);
+    const pending = listPendingSavedChoicesRepairConnections(params.store);
+    if (hasRewrites && pending.length > 0) {
+      try {
+        // Before anything moves, the chats' redirects below included: without its list, no choice is rewritten.
+        await saveRouterSwitchOffChanges({
+          connectionProfileIds: pending,
+          store: params.store,
+          plan,
+          profileMap: profileRedirects,
+          routing: rewrite,
+          stillPending: (id) => isSavedChoicesRepairPendingNow(id, opts.agentDir),
+          now,
+        });
+      } catch (err) {
+        log.warn(`evt=virtual_account_saved_choices_list_unsaved err=${String(err)}`);
+        return { ok: false, plan };
+      }
+    }
     const newSingleRefs: Record<string, string> = {};
     for (const [oldRef, newRef] of Object.entries(plan.singleRefs)) {
       if (params.existingModelRedirects.get(oldRef) !== newRef) {
@@ -1417,11 +1534,8 @@ async function runMigrationOnce(opts: MigrateVirtualAccountsOptions): Promise<Vi
         return { ok: false, plan };
       }
     }
-    const hasRewrites =
-      params.profileRedirects.size > 0 || plan.chainRefsLower.size > 0 || plan.v1BareTightenChainRefsLower.size > 0;
     let routingOk = true;
     if (hasRewrites) {
-      const rewrite = buildRoutingRewriteForMigration(params.profileRedirects, plan);
       try {
         const scan = await retargetFn(rewrite, { apply: true });
         routingOk = scan !== null && !scan.rolledBack;
@@ -1433,25 +1547,35 @@ async function runMigrationOnce(opts: MigrateVirtualAccountsOptions): Promise<Vi
     let poolStrategiesOk = true;
     if (hasRewrites) {
       try {
-        rewritePoolStrategiesFn((models) => rewriteMigratedModelChain(models, plan, params.profileRedirects), now);
+        rewritePoolStrategiesFn((models) => rewriteMigratedModelChain(models, plan, profileRedirects), now);
       } catch (err) {
         poolStrategiesOk = false;
         log.warn(`evt=virtual_account_saved_choices_pool_strategy_error err=${String(err)}`);
       }
     }
-    const configOk = await rewriteConfigFn(plan, params.profileRedirects);
-    const harnessOk = await rewriteHarnessAgentsFn(plan, params.profileRedirects);
+    const configOk = await rewriteConfigFn(plan, profileRedirects);
+    const harnessOk = await rewriteHarnessAgentsFn(plan, profileRedirects);
     return { ok: routingOk && poolStrategiesOk && configOk && harnessOk, plan };
   };
 
-  const initialStore = opts.agentDir
-    ? loadAuthProfileStoreForAgent(opts.agentDir, { allowKeychainPrompt: false })
-    : ensureAuthProfileStore(undefined, { allowKeychainPrompt: false });
+  const readStore = (): AuthProfileStore =>
+    opts.agentDir
+      ? loadAuthProfileStoreForAgent(opts.agentDir, { allowKeychainPrompt: false })
+      : ensureAuthProfileStore(undefined, { allowKeychainPrompt: false });
+  await finishRoutersTurnedBackOn(readStore(), opts.agentDir);
+  const initialStore = readStore();
 
   const marker = readVirtualAccountMigrationMarker();
   const savedChoicesMarker = readVirtualAccountSavedChoicesMarker();
   const legacyEntries = listLegacyRouterDerivedProfiles(initialStore);
-  const pendingRepairConnections = listPendingSavedChoicesRepairConnections(initialStore);
+  // A router with no account to move its choices to (none in a pool yet) keeps its mark and waits: it is neither
+  // cleared here nor a reason to replay on every boot. The first sync after an account joins a pool finishes it.
+  const pendingWithAccounts = (store: AuthProfileStore, plan: MigratedModelRefPlan): string[] =>
+    listPendingSavedChoicesRepairConnections(store).filter((id) => planHasAccountsOf(plan, id));
+  const pendingRepairConnections =
+    listPendingSavedChoicesRepairConnections(initialStore).length > 0
+      ? pendingWithAccounts(initialStore, buildPlan(initialStore, new Map()))
+      : [];
   const savedChoicesUpToDate =
     savedChoicesMarker !== undefined &&
     savedChoicesMarker.version >= VIRTUAL_ACCOUNT_SAVED_CHOICES_CURRENT_VERSION &&
@@ -1491,6 +1615,10 @@ async function runMigrationOnce(opts: MigrateVirtualAccountsOptions): Promise<Vi
       profileRedirects: existingProfileRedirects,
       existingModelRedirects,
       tightenBareV1Refs: savedChoicesMarker?.version === 1,
+      // The replay ran for every router already: only the ones still owed theirs brought this one on.
+      ...(savedChoicesMarker?.version === VIRTUAL_ACCOUNT_SAVED_CHOICES_CURRENT_VERSION
+        ? { only: pendingRepairConnections }
+        : {}),
     });
     if (!ok) {
       return {
@@ -1503,10 +1631,11 @@ async function runMigrationOnce(opts: MigrateVirtualAccountsOptions): Promise<Vi
         pendingOfflineConnections: [],
       };
     }
-    if (pendingRepairConnections.length > 0) {
+    const finishedConnections = pendingWithAccounts(initialStore, plan);
+    if (finishedConnections.length > 0) {
       const cleared = await clearPendingSavedChoicesRepair({
         ...(opts.agentDir ? { agentDir: opts.agentDir } : {}),
-        connectionProfileIds: pendingRepairConnections,
+        connectionProfileIds: finishedConnections,
       });
       if (!cleared) {
         return {
@@ -1596,10 +1725,11 @@ async function runMigrationOnce(opts: MigrateVirtualAccountsOptions): Promise<Vi
         pendingOfflineConnections: [],
       };
     }
-    if (pendingRepairConnections.length > 0) {
+    const finishedConnections = pendingWithAccounts(initialStore, savedChoices.plan);
+    if (finishedConnections.length > 0) {
       const cleared = await clearPendingSavedChoicesRepair({
         ...(opts.agentDir ? { agentDir: opts.agentDir } : {}),
-        connectionProfileIds: pendingRepairConnections,
+        connectionProfileIds: finishedConnections,
       });
       if (!cleared) {
         return {
@@ -1890,7 +2020,7 @@ async function runMigrationOnce(opts: MigrateVirtualAccountsOptions): Promise<Vi
   const migratedCount = Object.keys(applied.migratedProfiles).length;
   let clearPendingOk = true;
   if (readDurableOk && poolOk && savedChoices.ok) {
-    const postPendingConnections = listPendingSavedChoicesRepairConnections(finalStoreSnapshot ?? initialStore);
+    const postPendingConnections = pendingWithAccounts(finalStoreSnapshot ?? initialStore, savedChoices.plan);
     if (postPendingConnections.length > 0) {
       clearPendingOk = await clearPendingSavedChoicesRepair({
         ...(opts.agentDir ? { agentDir: opts.agentDir } : {}),

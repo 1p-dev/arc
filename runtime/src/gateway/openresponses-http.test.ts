@@ -664,6 +664,29 @@ describe("OpenResponses HTTP API (e2e)", () => {
     }
   });
 
+  it.each([
+    { label: "with no lifecycle event before the failure", lifecycleError: false },
+    { label: "after a lifecycle error event", lifecycleError: true },
+  ])("ends a streamed response when the run fails, $label", async ({ lifecycleError }) => {
+    agentCommand.mockClear();
+    agentCommand.mockImplementationOnce((async (opts: unknown) => {
+      if (lifecycleError) {
+        const runId = (opts as { runId: string }).runId;
+        emitAgentEvent({ runId, stream: "lifecycle", data: { phase: "error" } });
+      }
+      throw new Error("every model failed");
+    }) as never);
+
+    const res = await postResponses(enabledPort, { stream: true, model: "player-one", input: "hi" });
+    expect(res.status).toBe(200);
+    // Resolves only once the server ends the stream.
+    const events = parseSseEvents(await res.text());
+
+    expect(events.filter((e) => e.event === "response.failed")).toHaveLength(1);
+    expect(events.some((e) => e.event === "response.completed")).toBe(false);
+    expect(events.at(-1)?.data).toBe("[DONE]");
+  });
+
   it("preserves assistant text alongside non-stream function_call output", async () => {
     const port = enabledPort;
     agentCommand.mockClear();

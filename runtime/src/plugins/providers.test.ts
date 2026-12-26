@@ -7,7 +7,8 @@ vi.mock("./loader.js", () => ({
   loadPlayerOnePlugins: (...args: unknown[]) => loadPlayerOnePluginsMock(...args),
 }));
 
-vi.mock("./manifest-registry.js", () => ({
+vi.mock("./manifest-registry.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./manifest-registry.js")>()),
   loadPluginManifestRegistry: (...args: unknown[]) => loadPluginManifestRegistryMock(...args),
 }));
 

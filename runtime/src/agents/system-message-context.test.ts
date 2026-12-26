@@ -23,7 +23,8 @@ function systemMessage(params: {
     | "team-chat-guidance"
     | "exec-approval"
     | "permission-request"
-    | "gateway-restart-released";
+    | "gateway-restart-released"
+    | "rate-limit";
   data?: Record<string, unknown>;
   rollupKey?: string;
   modelContextLimit?: number;
@@ -196,6 +197,17 @@ describe("system message model context", () => {
 
     expect(result).toHaveLength(1);
     expect(messageText(result[0])).toContain("Helper can now use Everything");
+  });
+
+  it("omits why an outside contact's message failed, and keeps a failure the chat itself shows", () => {
+    const failure = (text: string, data: Record<string, unknown>) =>
+      systemMessage({ type: "rate-limit", text, data: { runId: "run-1", ...data } });
+    const result = finalizeSystemMessagesForModel(
+      prepareSystemMessagesForModel([failure("for the owner", { cardOnly: true }), failure("in the web chat", {})]),
+    );
+
+    expect(result).toHaveLength(1);
+    expect(messageText(result[0])).toContain("in the web chat");
   });
 
   it("keeps an approval card's entries without a permission mode", () => {

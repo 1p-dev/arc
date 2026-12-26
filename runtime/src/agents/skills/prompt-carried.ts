@@ -23,12 +23,14 @@
  * prompt was built from. A skill pinned during a run is not in that run's
  * prompt, so a load of it in the same run delivers, and the next run's prompt
  * leaves it out because the load recorded it. An agent whose prompt does not
- * carry loaded skills at all (`promptCarriesLoadedSkills`) has none carried.
+ * carry loaded skills at all (`promptCarriesLoadedSkills`) has none carried,
+ * and neither has a chat on a coding harness (`harness-chat.ts`).
  */
 import type { SkillWindowRow } from "../../config/sessions/types.js";
 import { promptCarriedSkills } from "../../search/hydrate/record.js";
 import { readSkillWindowRow } from "../../sessions/session-skill-state.js";
 import { promptCarriesLoadedSkills } from "../prompt-config/config.js";
+import { isHarnessChat } from "./harness-chat.js";
 import { readPromptConfigFor } from "./prefix-held.js";
 import { skillNamesNow } from "./renamed-skills.js";
 import { resolveSkillWithContext } from "./resolution.js";
@@ -74,7 +76,7 @@ export function livePromptCarried(ctx: PromptCarriedContext): (loaded: readonly 
 export function promptCarriedAtStart(ctx: PromptCarriedContext): () => Promise<ReadonlySet<string>> {
   const row = readSkillWindowRow(ctx.agentId, ctx.sessionKey);
   const none: ReadonlySet<string> = new Set();
-  if (!row?.loadedSkills?.length) {
+  if (!row?.loadedSkills?.length || isHarnessChat(ctx.sessionKey)) {
     return async () => none;
   }
   const carried = (async (): Promise<ReadonlySet<string>> => {

@@ -1,10 +1,16 @@
 import crypto from "node:crypto";
 import type { CallMode } from "../config.js";
-import { TerminalStates, type CallId, type CallRecord, type OutboundCallOptions } from "../types.js";
+import {
+  TerminalStates,
+  type AccountPoolRefusal,
+  type CallId,
+  type CallRecord,
+  type OutboundCallOptions,
+} from "../types.js";
 import { mapVoiceToPolly } from "../voice-mapping.js";
 import type { CallManagerContext } from "./context.js";
 import { getCallByProviderCallId } from "./lookup.js";
-import { addTranscriptEntry, transitionState } from "./state.js";
+import { addTranscriptEntry, isRefusedByPool, transitionState } from "./state.js";
 import { persistCallRecord } from "./store.js";
 import {
   clearMaxDurationTimer,
@@ -16,7 +22,14 @@ import { generateNotifyTwiml } from "./twiml.js";
 
 type InitiateContext = Pick<
   CallManagerContext,
-  "activeCalls" | "providerCallIdMap" | "provider" | "config" | "storePath" | "webhookUrl" | "voiceRefusal"
+  | "activeCalls"
+  | "providerCallIdMap"
+  | "provider"
+  | "config"
+  | "storePath"
+  | "webhookUrl"
+  | "voiceRefusal"
+  | "conversationRefusal"
 >;
 
 type SpeakContext = Pick<CallManagerContext, "activeCalls" | "providerCallIdMap" | "provider" | "config" | "storePath">;
@@ -90,6 +103,18 @@ function requireConnectedCall(ctx: ConnectedCallContext, callId: CallId): Connec
   };
 }
 
+/** What the agent that asked for a call is told when the line's account pool keeps it from being dialled. */
+function notPlaced(refusal: AccountPoolRefusal, reason: string): { callId: CallId; success: false; error: string } {
+  const what = refusal.pool
+    ? `can't use its account pool "${refusal.pool}"`
+    : "can't tell which account pool pays for its calls";
+  return {
+    callId: "",
+    success: false,
+    error: `The call was not placed: the phone line ${refusal.line} ${what}. ${reason} The operator has been told.`,
+  };
+}
+
 export async function initiateCall(
   ctx: InitiateContext,
   to: string,
@@ -109,9 +134,15 @@ export async function initiateCall(
 
   // The person called is a caller too: their turn is outside, whoever asked for the call (T-1207). With no voice
   // account callers may use, the call is not dialled, and core has rung the operator's notice naming the accounts.
-  const voiceRefusal = ctx.voiceRefusal?.();
+  const voiceRefusal = ctx.voiceRefusal?.(ctx.config.fromNumber);
   if (voiceRefusal) {
-    return { callId: "", success: false, error: voiceRefusal };
+    // Its reason names accounts, which are the operator's to read.
+    return notPlaced(voiceRefusal, "No voice account in it may be used for this call.");
+  }
+  // A conversation is not dialled either while the line's pool can't listen, answer or speak.
+  const poolRefusal = mode === "conversation" ? await ctx.conversationRefusal?.(ctx.config.fromNumber) : undefined;
+  if (poolRefusal) {
+    return notPlaced(poolRefusal, poolRefusal.reason);
   }
 
   if (ctx.activeCalls.size >= ctx.config.maxConcurrentCalls) {
@@ -198,6 +229,10 @@ export async function speak(
     return { success: false, error: connected.error };
   }
   const { call, providerCallId, provider } = connected;
+  if (isRefusedByPool(call)) {
+    // The closing sentence is the last thing said.
+    return { success: false, error: "The call is ending: the line's account pool can't be used" };
+  }
 
   try {
     transitionState(call, "speaking");
@@ -298,7 +333,11 @@ export async function continueCall(
   const turnToken = provider.name === "twilio" ? crypto.randomUUID() : undefined;
 
   try {
-    await speak(ctx, callId, prompt);
+    const spoken = await speak(ctx, callId, prompt);
+    if (isRefusedByPool(call)) {
+      // Listening would take the closing sentence's place.
+      return { success: false, error: spoken.error ?? "The call is ending: the line's account pool can't be used" };
+    }
 
     transitionState(call, "listening");
     persistCallRecord(ctx.storePath, call);

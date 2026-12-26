@@ -1,6 +1,7 @@
 import { afterAll, afterEach, describe, expect, it } from "vitest";
 import type { PlayerOneConfig } from "../config/config.js";
 import type { SecretRef } from "../config/types.secrets.js";
+import { storeProviderAuthProfile } from "../plugins/provider-auth-helpers.js";
 import {
   setByteplusApiKey,
   setCloudflareAiGatewayConfig,
@@ -192,6 +193,29 @@ describe("onboard auth credentials secret refs", () => {
         await setMoonshotApiKey("sk-moonshot-plaintext");
       },
       expectedMaterial: "sk-moonshot-plaintext",
+    });
+  });
+
+  it("keeps a local server's stand-in key in the profile, and puts a real key for it in the Vault", async () => {
+    const store = (key: string) => async (agentDir: string) => {
+      await storeProviderAuthProfile({
+        preferredProfileId: "ollama:default",
+        credential: { type: "api_key", provider: "ollama", key },
+        agentDir,
+      });
+    };
+    await expectStoredAuthKey({
+      prefix: "player-one-onboard-auth-credentials-stand-in-",
+      profileId: "ollama:default",
+      apply: store("ollama-local"),
+      expected: { key: "ollama-local" },
+      absent: ["keyRef"],
+    });
+    await expectStoredAuthKey({
+      prefix: "player-one-onboard-auth-credentials-ollama-key-",
+      profileId: "ollama:default",
+      apply: store("ollama-fixture-key"),
+      expectedMaterial: "ollama-fixture-key",
     });
   });
 

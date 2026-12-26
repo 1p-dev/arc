@@ -11,6 +11,7 @@ import {
   saveSessionStore,
   upsertSessionStoreEntry,
 } from "../../config/sessions/store.js";
+import { tellOperatorChatIsDamaged } from "../../sessions/damaged-chat-notice.js";
 import { createLazyRuntimeMethod, createLazyRuntimeModule } from "../../shared/lazy-runtime.js";
 import type { PluginRuntime } from "./types.js";
 
@@ -42,11 +43,14 @@ export function createRuntimeAgent(): PluginRuntime["agent"] {
     resolveThinkingDefault,
     resolveAgentTimeoutMs,
     ensureAgentWorkspace,
-  } satisfies Omit<PluginRuntime["agent"], "runEmbeddedPiAgent" | "session"> &
-    Partial<Pick<PluginRuntime["agent"], "runEmbeddedPiAgent" | "session">>;
+  } satisfies Omit<PluginRuntime["agent"], "defaultModelAfterRefusal" | "runEmbeddedPiAgent" | "session"> &
+    Partial<Pick<PluginRuntime["agent"], "defaultModelAfterRefusal" | "runEmbeddedPiAgent" | "session">>;
 
   defineCachedValue(agentRuntime, "runEmbeddedPiAgent", () =>
     createLazyRuntimeMethod(loadEmbeddedPiRuntime, (runtime) => runtime.runEmbeddedPiAgent),
+  );
+  defineCachedValue(agentRuntime, "defaultModelAfterRefusal", () =>
+    createLazyRuntimeMethod(loadEmbeddedPiRuntime, (runtime) => runtime.defaultModelAfterRefusal),
   );
   defineCachedValue(agentRuntime, "session", () => ({
     resolveStorePath,
@@ -55,6 +59,7 @@ export function createRuntimeAgent(): PluginRuntime["agent"] {
     getSessionEntry,
     upsertSessionStoreEntry,
     resolveSessionFilePath,
+    tellOperatorChatIsDamaged,
   }));
 
   return agentRuntime as PluginRuntime["agent"];

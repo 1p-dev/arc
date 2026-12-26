@@ -138,6 +138,8 @@ export function installPlayerOneHttpRoutes(): void {
         await notifyOpenChat({
           message: params.message,
           prompt: params.prompt,
+          // An add-on speaks for the installation, not a project, so its notice is in every project's Inbox.
+          source: { kind: "system", installationWide: true },
           buttonLabel: params.buttonLabel,
           dedupeKey: params.dedupeKey,
           urgency: "normal",

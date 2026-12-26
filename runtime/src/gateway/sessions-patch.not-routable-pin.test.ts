@@ -59,6 +59,28 @@ describe("a pin on a model kept out of automatic use", () => {
     expect(result.ok && result.entry.modelOverride).toBeUndefined();
   });
 
+  test("leaves out a fast mode turned on together with the refused model, and takes one turned off", async () => {
+    const withFast = (row: Partial<SessionEntry>, fast: { fastMode: boolean; fastModeCostShown?: true }) =>
+      applySessionsPatchToStore({
+        cfg: {} as PlayerOneConfig,
+        store: { [KEY]: { ...live()[KEY], ...row } },
+        storeKey: KEY,
+        patch: { key: KEY, model: "openai/gpt-6", initiatedBy: "agent", ...fast },
+        loadGatewayModelCatalog: CATALOG,
+      });
+    const on = await withFast({}, { fastMode: true, fastModeCostShown: true });
+    expect(on.ok && on.modelRefused).toMatchObject({ kind: "MODEL_NOT_ROUTABLE" });
+    expect(on.ok && on.entry.fastMode).toBeUndefined();
+    expect(on.ok && on.entry.fastModeCostShown).toBeUndefined();
+    // A chat that was on for its own model stays on, for the account it was turned on for.
+    const fastModeFor = { accounts: ["anthropic:plan"], at: 1 };
+    const wasOn = { fastMode: true, fastModeCostShown: true as const, fastModeFor };
+    const kept = await withFast(wasOn, { fastMode: true, fastModeCostShown: true });
+    expect(kept.ok && kept.entry).toMatchObject(wasOn);
+    const off = await withFast(wasOn, { fastMode: false });
+    expect(off.ok && off.entry.fastMode).toBe(false);
+  });
+
   test("lets an agent pin it once the operator has approved, and once only", async () => {
     grantModelPin("openai/gpt-6", Date.now() + 60_000);
     const first = await patch("openai/gpt-6", true);

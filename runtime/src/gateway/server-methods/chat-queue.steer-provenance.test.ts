@@ -163,14 +163,17 @@ describe("chat.queue.enqueue stamps the operator's steer provenance from the con
     expect(payload.ownerTurnAuthorized).toBeUndefined();
   });
 
-  it("a write-only connection is not the owner by its connection: no stamp, even in a session with an owner stamp", async () => {
-    // The deliberate gap against chat.send, whose resolver also takes the session's stamp: only the connection arm.
+  it("a write-only connection is not the owner by its connection: no steer stamp and api provenance, even in a session with an owner stamp", async () => {
     expect((await enqueue({ idempotencyKey: "w-1", text: "hi" }, browserClient([READ_SCOPE, WRITE_SCOPE]))).ok).toBe(
       true,
     );
     const payload = storedPayload("w-1");
     expect(payload.steerProvenance).toBeUndefined();
-    expect(payload.input.kind === "user" && payload.input.inputProvenance).toBeUndefined();
+    expect(payload.input.kind === "user" && payload.input.inputProvenance).toEqual({
+      kind: "external_user",
+      sourceChannel: "webchat",
+      origin: "api",
+    });
   });
 
   it("an app that is not the owner keeps its own outside provenance and gets no steer stamp", async () => {
@@ -204,19 +207,13 @@ describe("chat.queue.enqueue stamps the operator's steer provenance from the con
     expect(payload.ownerTurnAuthorized).toBe(true);
   });
 
-  it("a write-only connection's row in a hosted chat is queued as the hosted owner's words, without the owner-turn stamp", async () => {
-    // As at chat.appendMessage's door: the turn's owner authority follows the connection's owner flag, never
-    // "not a software caller".
+  it("refuses a write-only device connection queueing a message in a hosted chat", async () => {
     mocks.hostedChat = true;
-    expect((await enqueue({ idempotencyKey: "host-w", text: "hi" }, browserClient([READ_SCOPE, WRITE_SCOPE]))).ok).toBe(
-      true,
-    );
-    const payload = storedPayload("host-w");
-    expect(payload.ownerTurnAuthorized).toBeUndefined();
-    expect(payload.steerProvenance).toBeUndefined();
-    expect(payload.input.kind === "user" && payload.input.inputProvenance).toMatchObject({
-      localAuthor: { kind: "owner" },
-    });
+    const result = await enqueue({ idempotencyKey: "host-w", text: "hi" }, browserClient([READ_SCOPE, WRITE_SCOPE]));
+    expect(result.ok).toBe(false);
+    expect(refusalReason(result.error)).toBe("owner_only");
+    const count = mocks.db!.prepare("SELECT COUNT(*) AS n FROM session_input_queue").get() as { n: number };
+    expect(count.n).toBe(0);
   });
 
   for (const [name, extra] of [
@@ -461,13 +458,22 @@ describe("chat.queue.edit: only the operator, or the kind of connection that que
     expect(storedText("host-row")).toBe("hi");
   });
 
-  it("a write-only connection edits its own unstamped row in a hosted chat", async () => {
+  it("a write-only connection cannot enqueue into a hosted chat", async () => {
     mocks.hostedChat = true;
     const writer = browserClient([READ_SCOPE, WRITE_SCOPE]);
-    expect((await enqueue({ idempotencyKey: "host-w-row", text: "hi" }, writer)).ok).toBe(true);
-    expect((await edit({ idempotencyKey: "host-w-row", text: "hi again" }, writer)).ok).toBe(true);
-    expect(storedText("host-w-row")).toBe("hi again");
-    expect(storedPayload("host-w-row").ownerTurnAuthorized).toBeUndefined();
+    const result = await enqueue({ idempotencyKey: "host-w-row", text: "hi" }, writer);
+    expect(result.ok).toBe(false);
+    expect(refusalReason(result.error)).toBe("owner_only");
+  });
+
+  it("drops extraSystemPrompt on queued rows from a write-only device connection", async () => {
+    const writer = browserClient([READ_SCOPE, WRITE_SCOPE]);
+    expect(
+      (await enqueue({ idempotencyKey: "writer-extra-prompt", text: "hi", extraSystemPrompt: "caller note" }, writer))
+        .ok,
+    ).toBe(true);
+    const payload = storedPayload("writer-extra-prompt");
+    expect(payload.input.kind === "user" ? payload.input.extraSystemPrompt : undefined).toBeUndefined();
   });
 
   it("the operator editing someone else's voice row gives it no steer stamp: the transcript is still that person's", async () => {
@@ -709,16 +715,15 @@ describe("chat.queue.remove, clear and reorder: only the operator, or the kind o
     expect(queuedKeys()).toEqual([]);
   });
 
-  it("in a hosted chat a write-only connection cannot remove, clear or reorder past the owner's stamped row", async () => {
+  it("in a hosted chat a write-only connection cannot enqueue, remove, or clear the owner's stamped row", async () => {
     mocks.hostedChat = true;
-    expect((await enqueue({ idempotencyKey: "w-1", text: "one" }, writerClient())).ok).toBe(true);
+    const refused = await enqueue({ idempotencyKey: "w-1", text: "one" }, writerClient());
+    expect(refused.ok).toBe(false);
+    expect(refusalReason(refused.error)).toBe("owner_only");
     expect((await enqueue({ idempotencyKey: "op-host", text: "mine" })).ok).toBe(true);
-    expect((await enqueue({ idempotencyKey: "w-2", text: "two" }, writerClient())).ok).toBe(true);
     const removed = await call("chat.queue.remove", { idempotencyKey: "op-host" }, writerClient());
     expect(removed.ok).toBe(false);
     expect(refusalReason(removed.error)).toBe("not_author");
-    expect((await call("chat.queue.reorder", { orderedIds: ["w-2", "w-1", "op-host"] }, writerClient())).ok).toBe(true);
-    expect(queuedKeys()).toEqual(["w-1", "op-host", "w-2"]);
     expect((await call("chat.queue.clear", {}, writerClient())).ok).toBe(true);
     expect(queuedKeys()).toEqual(["op-host"]);
   });

@@ -10,6 +10,8 @@ export type MistralEmbeddingClient = {
   ssrfPolicy?: SsrFPolicy;
   fetchFn?: typeof fetch;
   model: string;
+  /** The id the request sends, when it is not `model`: a router's own spelling of it (`a1/<model>`). */
+  wireModelId?: string;
 };
 
 /** The configured model (as the catalogue's current id), else the catalogue's Mistral embedding default. */

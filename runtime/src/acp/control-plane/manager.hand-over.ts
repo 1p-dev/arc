@@ -11,6 +11,7 @@
  * (`handOverPending`).
  */
 
+import { olderChatPlaceRefusal } from "../../agents/agent-harness/bound-older-chat.js";
 import { boundHarnessTargetConflict } from "../../agents/agent-harness/bound-target.js";
 import { buildHarnessHandOver } from "../../agents/agent-harness/hand-over.js";
 import { resolveOrdinaryHarnessComputerReach } from "../../agents/agent-harness/ordinary-computer-consent.js";
@@ -105,6 +106,23 @@ function assertBoundHarnessTargetMatchesResolved(params: {
   }
 }
 
+/** Refuses an older chat, one with no stored place, whose saved handle names another computer or sign-in home. */
+function assertOlderChatKeepsItsPlace(params: {
+  sessionKey: string;
+  cfg?: PlayerOneConfig;
+  entry?: SessionEntry;
+  resolved: ReturnType<typeof resolveHarnessAgentTarget>;
+}): void {
+  if (params.resolved.kind === "none" || params.resolved.kind === "refused") {
+    return;
+  }
+  const entry = params.entry ?? readAcpSessionEntry({ sessionKey: params.sessionKey, cfg: params.cfg })?.entry;
+  const refusal = olderChatPlaceRefusal({ entry, resolved: params.resolved.target });
+  if (refusal) {
+    throw new AcpRuntimeError("ACP_SESSION_INIT_FAILED", refusal);
+  }
+}
+
 /**
  * The routing profile and the paired computer a harness agent's row names; none for a session whose agent is no harness
  * agent, and neither for one on its harness's own profile on this installation (`harness-endpoint.ts`).
@@ -124,6 +142,13 @@ export async function readHarnessAgentRouting(
       resolved,
       ...(opts?.cfg ? { cfg: opts.cfg } : {}),
     });
+  } else if (agentId) {
+    assertOlderChatKeepsItsPlace({
+      sessionKey,
+      cfg: opts?.cfg,
+      entry: opts?.entry,
+      resolved: resolveHarnessAgentTarget({ agentId }),
+    });
   }
   const row = agentId ? getAgentHarness(agentId) : undefined;
   const sessionHarness = boundTarget?.harness ?? opts?.harness ?? row?.harness;
@@ -132,6 +157,9 @@ export async function readHarnessAgentRouting(
   if (row) {
     return {
       ...(row.routingProfile ? { routingProfile: row.routingProfile } : {}),
+      ...(row.routingProfile && row.routingProfileSetBy === "agent"
+        ? { routingProfileNotByPerson: true as const }
+        : {}),
       ...(row.machine ? { machine: row.machine } : {}),
       ...(row.machine && effectiveSignInHome && sessionHarness && isMachineSignedInHarness(sessionHarness)
         ? { signInHome: effectiveSignInHome }
@@ -175,6 +203,8 @@ export async function readHarnessSessionStart(params: {
       resolved,
       cfg: params.cfg,
     });
+  } else {
+    assertOlderChatKeepsItsPlace({ sessionKey: params.sessionKey, cfg: params.cfg, entry: params.entry, resolved });
   }
   if (resolved.kind === "none" || !agentId) {
     const ordinaryHarness = boundTarget?.harness ?? params.harness;

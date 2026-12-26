@@ -137,12 +137,14 @@ export async function reportTranslatedProxyFailure(params: {
       if (verdict.failoverReason === "rate_limit") {
         params.servingPool?.limitMet(
           profileId,
-          verdict.cooldownUntil && verdict.cooldownUntil > now ? { until: verdict.cooldownUntil } : undefined,
+          verdict.cooldownUntil && verdict.cooldownUntil > now
+            ? { until: verdict.cooldownUntil, modelId: params.resolved.model.id }
+            : undefined,
         );
       } else if (
         verdict.shouldRotate &&
         // Rested by its router after a provider overload: a harness set to wait stays on it, as at a limit.
-        !(verdict.routerPausedUntil !== undefined && params.servingPool?.limitMet(profileId, undefined))
+        !(verdict.routerPausedUntil !== undefined && params.servingPool?.limitMet(profileId, undefined, "paused"))
       ) {
         params.servingPool?.accountRefused(profileId);
       }

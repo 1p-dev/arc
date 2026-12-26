@@ -26,7 +26,11 @@ import { resolveRowRoutability, type RowRoutability } from "../../canon/model-ro
 import { formatErrorMessage } from "../../infra/errors.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { accountUseRefusal } from "../auth-profiles/account-use-refusal.js";
-import { profileRoutabilityOfKind, providerRoutability, storedProfileCanBill } from "../auth-profiles/routability.js";
+import {
+  profileRoutabilityOfKind,
+  providerRoutability,
+  storedProfileCanBillEitherWay,
+} from "../auth-profiles/routability.js";
 import { ensureAuthProfileStore } from "../auth-profiles/store.js";
 import type { AuthProfileStore } from "../auth-profiles/types.js";
 import { virtualAccountServesModel } from "../auth-profiles/virtual-account-fields.js";
@@ -163,6 +167,7 @@ export function chatAccountFactsFromStore(store: AuthProfileStore | null, now?: 
           store,
           profileId: target.profileId,
           kind: "chat",
+          provider: row.provider,
           ...(row.model ? { modelId: row.model } : {}),
         });
         return answer && !answer.routable ? answer.reason : undefined;
@@ -180,7 +185,7 @@ export function chatAccountFactsFromStore(store: AuthProfileStore | null, now?: 
         if (accountUseRefusal(store, target.profileId)) {
           return true;
         }
-        return storedProfileCanBill(store, target.profileId, row.model);
+        return storedProfileCanBillEitherWay(store, target.profileId, row.model, row.provider);
       }
       const answer = providerAnswer(row.provider, row.model);
       return answer.routable ? true : answer.canBill;

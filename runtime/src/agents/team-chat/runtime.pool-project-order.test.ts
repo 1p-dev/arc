@@ -7,6 +7,7 @@ import type { PlayerOneConfig } from "../../config/config.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
 import { createInheritedOperatorPoolProver } from "../../gateway/inherited-operator-pool-proof.js";
 import type { SessionsPatchParams } from "../../gateway/protocol/index.js";
+import { resolveSessionStoreKey } from "../../gateway/session-utils.lookup.js";
 import { applySessionsPatchToStore } from "../../gateway/sessions-patch.js";
 import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../../player-one-db/database.js";
 import { clearProjectEntityPresenceChecks } from "../../projects/entity-presence.js";
@@ -20,6 +21,7 @@ import {
   setSystemAgentIds,
   updateProject,
 } from "../../projects/store.js";
+import { holdPhoneLineCall } from "../../voice/phone-line-calls.js";
 import { applyPoolAssignRequest } from "../routing/pool-assign-request.js";
 import { writeAccountPool, writeAgentPool } from "../routing/pools-store.js";
 import { sessionRowPoolInput, setInheritedOperatorPoolProver } from "../routing/session-pool-rule.js";
@@ -130,7 +132,10 @@ describe("teammate action=start records child project before sessions.patch pool
       if (request.method === "sessions.create") {
         const key = typeof request.params?.key === "string" ? request.params.key : "";
         const parentSessionKey =
-          typeof request.params?.parentSessionKey === "string" ? request.params.parentSessionKey : undefined;
+          typeof request.params?.parentSessionKey === "string"
+            ? // As the real handler stores it.
+              resolveSessionStoreKey({ cfg, sessionKey: request.params.parentSessionKey })
+            : undefined;
         const applied = await applySessionsPatchToStore({
           cfg,
           store,
@@ -259,6 +264,78 @@ describe("teammate action=start records child project before sessions.patch pool
     expect(permissionMocks.askForAccess).not.toHaveBeenCalled();
   });
 
+  it.each(["voice:15550001111", "voice:call:call-1"])(
+    "starts a teammate during a phone call on the call's pool, and on no other (%s)",
+    async (caller) => {
+      store[caller] = { sessionId: "s-call", updatedAt: 1 } as SessionEntry;
+      const { run } = makeRuntime({ agentSessionKey: caller });
+      const start = (poolId?: string) =>
+        run({ action: "start", agentId: "researcher", message: "Look up the order", ...(poolId ? { poolId } : {}) });
+      const release = holdPhoneLineCall(caller, "client-b");
+      try {
+        const elsewhere = await start("kimi-code-pool");
+        // Said of the call, since the line or the project may have named the pool.
+        expect(elsewhere.details).toMatchObject({
+          status: "error",
+          error: expect.stringContaining('This phone call pays from account pool "client-b"'),
+        });
+        expect(Object.keys(store)).toEqual([STARTER, caller]);
+        for (const named of [undefined, "client-b"]) {
+          const result = await start(named);
+          expect(result.details).toMatchObject({ status: "accepted" });
+          expect(store[(result.details as { sessionKey: string }).sessionKey]).toMatchObject({
+            poolId: "client-b",
+            poolAssignedBy: "inherited",
+            poolInheritedFromOperator: true,
+          });
+        }
+      } finally {
+        release();
+      }
+      expect(store[caller]).not.toHaveProperty("poolId");
+      expect(permissionMocks.askForAccess).not.toHaveBeenCalled();
+    },
+  );
+
+  it("takes over no position under another manager during a phone call, since that manager's pool would pay", async () => {
+    const caller = "voice:15550001111";
+    store[caller] = { sessionId: "s-call", updatedAt: 1 } as SessionEntry;
+    const claim = vi.fn();
+    const { run } = makeRuntime({
+      agentSessionKey: caller,
+      labelTakeover: {
+        plan: async () => ({
+          kind: "planned",
+          mode: "take-over",
+          label: "orders",
+          holderKey: "agent:researcher:subagent:old",
+          agentId: "researcher",
+          movedTo: "orders~old",
+          claimLabel: "orders~new",
+          parentKey: "agent:main:subagent:manager",
+          position: {},
+          endedAs: "ended" as never,
+        }),
+        claim,
+      },
+    });
+    const release = holdPhoneLineCall(caller, "client-b");
+    try {
+      const result = await run({
+        action: "start",
+        agentId: "researcher",
+        label: "orders",
+        message: "Look up the order",
+      });
+      expect(JSON.stringify(result.details)).toContain("under another manager");
+      expect(JSON.stringify(result.details)).toContain("the call's own account pool");
+    } finally {
+      release();
+    }
+    expect(claim).not.toHaveBeenCalled();
+    expect(Object.keys(store)).toEqual([STARTER, caller]);
+  });
+
   describe("a teammate of another agent in a project with no pool settings", () => {
     afterEach(() => {
       setInheritedOperatorPoolProver(undefined);
@@ -371,6 +448,48 @@ describe("teammate action=start records child project before sessions.patch pool
       expect(String((result.details as { error?: string }).error)).toContain("can't be confirmed");
       expect(callGateway).not.toHaveBeenCalled();
       expect(deliver).not.toHaveBeenCalled();
+    });
+
+    it("starts in another project on that project's own pools when the old starter's chain can't be read", async () => {
+      oldStarterOnPoolPickedBy("agent");
+      unreadableKeys.add(GRANDPARENT);
+      const other = createProject({
+        name: "Other Project",
+        defaultPoolId: "codex-pool",
+        allowedPools: ["codex-pool"],
+      });
+      linkEntity("agent", "researcher", other.id);
+      const { run } = makeRuntime();
+
+      const result = await run({
+        action: "start",
+        agentId: "researcher",
+        project: other.id,
+        message: "Work in the other project",
+      });
+
+      expect(result.details).toMatchObject({ status: "accepted" });
+      const childKey = (result.details as { sessionKey: string }).sessionKey;
+      expect(getSessionProjectId(childKey)).toBe(other.id);
+      expect(store[childKey]?.poolId).toBeUndefined();
+      expect(store[childKey]?.poolInheritedFromOperator).toBeUndefined();
+    });
+
+    it("refuses a start that names the starter's own project when that chain can't be read", async () => {
+      oldStarterOnPoolPickedBy("agent");
+      unreadableKeys.add(GRANDPARENT);
+      const { run, callGateway } = makeRuntime();
+
+      const result = await run({
+        action: "start",
+        agentId: "researcher",
+        project: "Harness Testing",
+        message: "Should not start",
+      });
+
+      expect(result.details).toMatchObject({ status: "error" });
+      expect(String((result.details as { error?: string }).error)).toContain("can't be confirmed");
+      expect(callGateway).not.toHaveBeenCalled();
     });
 
     it("asks the operator when the start names the pool the starter only keeps because it's old", async () => {

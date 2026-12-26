@@ -3,10 +3,14 @@ import {
   isTelegramExecApprovalClientEnabled,
 } from "../../../extensions/telegram/api.js";
 import { callGateway } from "../../gateway/call.js";
+import { grantDirectOperatorApproval } from "../../gateway/server-methods/operator-exec-approval.js";
 import { logVerbose } from "../../globals.js";
 import { isChannelOperatorIdentity } from "../../infra/exec-approval-chat-approver.js";
 import { resolveChannelExecApprovalsEnabled } from "../../infra/exec-approval-chat.js";
-import { EXEC_APPROVAL_ALWAYS_NOT_KEPT_MESSAGE } from "../../infra/exec-approval-reply.js";
+import {
+  EXEC_APPROVAL_ALWAYS_NOT_KEPT_MESSAGE,
+  EXEC_APPROVAL_APP_CANNOT_APPROVE_MESSAGE,
+} from "../../infra/exec-approval-reply.js";
 import { GATEWAY_CLIENT_MODES, GATEWAY_CLIENT_NAMES, isInternalMessageChannel } from "../../utils/message-channel.js";
 import { requireGatewayClientScopeForInternalChannel } from "./command-gates.js";
 import type { CommandHandler } from "./commands-types.js";
@@ -178,19 +182,35 @@ export const handleApproveCommand: CommandHandler = async (params, allowTextComm
   }
 
   const resolvedBy = buildResolvedByLabel(params);
+  const clientDisplayName = `Chat approval (${resolvedBy})`;
+  const isDirectOperator = isInternalMessageChannel(params.command.channel)
+    ? params.ctx.GatewayClientIsDirectOwnerOperator === true && !params.ctx.GatewayClientIsApp
+    : isApprovalOperator(params);
+  const revokeGrant =
+    isDirectOperator && parsed.decision !== "deny"
+      ? grantDirectOperatorApproval({ id: parsed.id, decision: parsed.decision, displayName: clientDisplayName })
+      : undefined;
   try {
     await callGateway({
       method: "exec.approval.resolve",
-      params: { id: parsed.id, decision: parsed.decision },
+      params: {
+        id: parsed.id,
+        decision: parsed.decision,
+        ...(params.ctx.GatewayClientIsApp ? { viaApp: true } : {}),
+      },
       clientName: GATEWAY_CLIENT_NAMES.GATEWAY_CLIENT,
-      clientDisplayName: `Chat approval (${resolvedBy})`,
+      clientDisplayName,
       mode: GATEWAY_CLIENT_MODES.BACKEND,
     });
   } catch (err) {
+    const errorMessage = err instanceof Error ? err.message : String(err);
     // Always where it would not be kept is refused and the approval stays
     // open: say that, and how to answer, rather than "failed".
-    if (err instanceof Error && err.message.includes(EXEC_APPROVAL_ALWAYS_NOT_KEPT_MESSAGE)) {
+    if (errorMessage.includes(EXEC_APPROVAL_ALWAYS_NOT_KEPT_MESSAGE)) {
       return { shouldContinue: false, reply: { text: `⚠️ ${EXEC_APPROVAL_ALWAYS_NOT_KEPT_MESSAGE}` } };
+    }
+    if (errorMessage.includes(EXEC_APPROVAL_APP_CANNOT_APPROVE_MESSAGE)) {
+      return { shouldContinue: false, reply: { text: EXEC_APPROVAL_APP_CANNOT_APPROVE_MESSAGE } };
     }
     return {
       shouldContinue: false,
@@ -198,6 +218,8 @@ export const handleApproveCommand: CommandHandler = async (params, allowTextComm
         text: `❌ Failed to submit approval: ${String(err)}`,
       },
     };
+  } finally {
+    revokeGrant?.();
   }
 
   return {

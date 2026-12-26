@@ -8,6 +8,8 @@ vi.mock("player-one/plugin-sdk/agent-runtime", () => ({
   loadModelCatalog: vi.fn(async () => []),
   modelSupportsVision: vi.fn(() => false),
   resolveDefaultModelForAgent: vi.fn(() => ({ provider: "openai", model: "gpt-5.2" })),
+  defaultModelAfterRefusal: vi.fn(),
+  recordModelRefusal: vi.fn(() => false),
 }));
 
 vi.mock("player-one/plugin-sdk/media-runtime", () => ({
@@ -40,6 +42,40 @@ describe("sticker-cache", () => {
   afterEach(() => {
     fs.rmSync("/tmp/player-one-test-sticker-cache", { recursive: true, force: true });
     delete process.env.PLAYER_ONE_STATE_DIR;
+  });
+
+  describe("describeStickerImage", () => {
+    const sticker = { imagePath: "/tmp/sticker.webp", cfg: {}, agentId: "main" };
+
+    it("asks the default's next model once when the default is refused", async () => {
+      const agents = await import("player-one/plugin-sdk/agent-runtime");
+      const { describeImageFileWithModel } = await import("player-one/plugin-sdk/media-understanding-runtime");
+      vi.mocked(agents.modelSupportsVision).mockReturnValue(true);
+      vi.mocked(agents.defaultModelAfterRefusal).mockReturnValueOnce({ provider: "openai", model: "gpt-before" });
+      const refused = new Error("model not found");
+      const describeImage = vi
+        .mocked(describeImageFileWithModel)
+        .mockRejectedValueOnce(refused)
+        .mockResolvedValueOnce({ text: "A cat" } as never);
+
+      expect(await stickerCache.describeStickerImage(sticker)).toBe("A cat");
+      expect(describeImage.mock.calls.map(([params]) => params.model)).toEqual(["gpt-5.2", "gpt-before"]);
+      expect(agents.defaultModelAfterRefusal).toHaveBeenCalledWith(
+        expect.objectContaining({
+          ref: { provider: "openai", model: "gpt-5.2" },
+          error: refused,
+          context: { agentId: "main" },
+          kind: "image-description",
+        }),
+      );
+
+      // Any other failure stays one call.
+      describeImage.mockClear();
+      describeImage.mockRejectedValueOnce(new Error("rate limit"));
+      expect(await stickerCache.describeStickerImage(sticker)).toBeNull();
+      expect(describeImage).toHaveBeenCalledTimes(1);
+      vi.mocked(agents.modelSupportsVision).mockReturnValue(false);
+    });
   });
 
   describe("getCachedSticker", () => {

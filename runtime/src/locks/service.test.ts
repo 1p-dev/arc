@@ -195,6 +195,42 @@ describe("shared seats", () => {
     expect(events()).toEqual([["agent:main:c", "granted", "interrupt"]]);
   });
 
+  it("claiming again with fewer seats lowers the count, and with none stated keeps it", async () => {
+    const seat = { resource: "machine:box", kind: "shared" };
+    await claimLock(holder("a"), claim({ ...seat, seats: 2 }), { queue: false });
+    const fewer = await claimLock(holder("a"), claim({ ...seat, seats: 1 }), { queue: false });
+    expect(fewer).toMatchObject({ status: "held", renewed: true, claim: { seats: 1 } });
+    expect((await claimLock(holder("b"), claim({ ...seat, seats: 2 }), { queue: false })).status).toBe("busy");
+
+    const unstated = await claimLock(holder("a"), claim(seat), { queue: false });
+    expect(unstated).toMatchObject({ status: "held", renewed: true, claim: { seats: 1 } });
+  });
+
+  it("claiming again with more seats serves the waiter they make room for, and wakes only it", async () => {
+    const seat = { resource: "machine:box", kind: "shared" };
+    await claimLock(holder("a"), claim({ ...seat, seats: 1 }), { queue: false });
+    expect((await claimLock(holder("b"), claim({ ...seat, seats: 2 }), { queue: true })).status).toBe("queued");
+    expect((await claimLock(holder("c"), claim({ ...seat, seats: 2 }), { queue: true })).status).toBe("queued");
+
+    await claimLock(holder("a"), claim({ ...seat, seats: 2 }), { queue: false });
+    expect((await lockStatus("machine:box")).map((e) => [e.sessionKey, e.state])).toEqual([
+      ["agent:main:a", "held"],
+      ["agent:main:b", "held"],
+      ["agent:main:c", "waiting"],
+    ]);
+    expect(events()).toEqual([["agent:main:b", "granted", "interrupt"]]);
+  });
+
+  it("a waiter whose own new seat count lets it in is told by the result, not by a wake", async () => {
+    const seat = { resource: "machine:box", kind: "shared" };
+    await claimLock(holder("a"), claim({ ...seat, seats: 2 }), { queue: false });
+    expect((await claimLock(holder("b"), claim({ ...seat, seats: 1 }), { queue: true })).status).toBe("queued");
+
+    const again = await claimLock(holder("b"), claim({ ...seat, seats: 2, ttl_minutes: 20 }), { queue: true });
+    expect(again).toMatchObject({ status: "held", claim: { seats: 2, expiresAt: now + 20 * MIN } });
+    expect(delivered).toEqual([]);
+  });
+
   it("a seat with no stated count shuts nobody out", async () => {
     for (const name of ["a", "b", "c", "d"]) {
       expect(

@@ -379,6 +379,41 @@ export async function nodesCallComputerName(args: Record<string, unknown>): Prom
   }
 }
 
+/**
+ * Resolve the canonical path on the target Sidekick computer via `fs.stat` for
+ * file read/list/stat actions. Returns `undefined` when the action is not a
+ * file look or the computer cannot resolve the path.
+ */
+export async function nodesCallCanonicalPath(args: Record<string, unknown>): Promise<string | undefined> {
+  const action = typeof args.action === "string" ? args.action.trim() : "";
+  if (action !== "fs_read" && action !== "fs_list" && action !== "fs_stat") {
+    return undefined;
+  }
+  const rawPath = typeof args.path === "string" && args.path.trim() ? args.path.trim() : undefined;
+  if (!rawPath) {
+    return undefined;
+  }
+  try {
+    const gatewayOpts = readGatewayCallOptions(args);
+    const node = typeof args.node === "string" && args.node.trim() ? args.node : undefined;
+    const resolved = node
+      ? await resolveNode(gatewayOpts, node)
+      : pickSidekickComputer(await listNodes(gatewayOpts), FS_STAT_COMMAND, sidekickUndeclaredMessage);
+    if (!resolved) {
+      return undefined;
+    }
+    const payload = await invokeNodeCommandPayload({
+      gatewayOpts,
+      nodeId: resolved.nodeId,
+      command: FS_STAT_COMMAND,
+      commandParams: { path: rawPath },
+    });
+    return parseFsStatPayload(payload).path;
+  } catch {
+    return undefined;
+  }
+}
+
 function sidekickUndeclaredMessage(node: NodeListNode, command: string): string | null {
   const label = SIDEKICK_CONTROL_CAPABILITY_LABEL[command] ?? SIDEKICK_FILES_CAPABILITY_LABEL[command];
   const generic = undeclaredCommandMessage(node, command, label);

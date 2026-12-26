@@ -4,6 +4,11 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createCliProxyVirtualAccountAdapter } from "../../../extensions/cliproxy/src/virtual-account-adapter.js";
 import { clearCliProxyConnectionHealth } from "../../../extensions/cliproxy/src/virtual-account-errors.js";
+import {
+  clearModelAccountRefusals,
+  isModelRefusedByAccount,
+  noteModelServedByAccount,
+} from "../../canon/model-account-refusal.js";
 import { classifyErrorToSystemEntry } from "../../gateway/system-entry-classify.js";
 import { getActiveModelCooldown } from "../auth-profiles/model-cooldowns.js";
 import { saveAuthProfileStore } from "../auth-profiles/store.js";
@@ -179,7 +184,14 @@ describe("a router's auth_unavailable that quotes the provider's own error", () 
     return { store, via };
   }
 
-  const report = (store: AuthProfileStore, provider: string, profileId: string, modelId: string, body: string) =>
+  const report = (
+    store: AuthProfileStore,
+    provider: string,
+    profileId: string,
+    modelId: string,
+    body: string,
+    status = 503,
+  ) =>
     createProviderAccountFailureReporter({
       provider,
       profileId,
@@ -188,7 +200,7 @@ describe("a router's auth_unavailable that quotes the provider's own error", () 
       cfg: {},
       agentDir: tempDir,
       now: () => NOW,
-    }).report(Object.assign(new Error(body), { status: 503 }));
+    }).report(Object.assign(new Error(body), { status }));
 
   it.each(OVERLOADS)("reads an overload as one, on every path: %s", async (_name, provider, model, body) => {
     expect(classifyFailoverReason(body)).toBe("overloaded");
@@ -235,6 +247,76 @@ describe("a router's auth_unavailable that quotes the provider's own error", () 
     const verdict = await report(store, "openai-codex", via, "gpt-6.3-astra", body);
     expect(verdict).toMatchObject({ failoverReason: "rate_limit", cooldownUntil: NOW + 60_000 });
     expect(getActiveModelCooldown(store, via, "gpt-6.3-astra", NOW)?.until).toBe(NOW + 60_000);
+  });
+
+  describe("a Claude model the router lists and the account doesn't have", () => {
+    const MODEL = "claude-opus-5-6";
+    const ANTHROPIC_404 = `404 ${JSON.stringify({
+      type: "error",
+      error: { type: "not_found_error", message: `model: ${MODEL}` },
+    })}`;
+    const QUOTED = `503 ${JSON.stringify({
+      type: "error",
+      error: {
+        type: "api_error",
+        message: `auth_unavailable: no auth available (providers=claude, model=a1/${MODEL}; last upstream error: not_found_error: model: ${MODEL})`,
+      },
+    })}`;
+    const FORBIDDEN = `403 ${JSON.stringify({
+      type: "error",
+      error: { type: "permission_error", message: `Your account may not use model ${MODEL}.` },
+    })}`;
+    const GOOGLE_404 = `404 ${JSON.stringify({ error: { code: 404, message: "Requested entity was not found." } })}`;
+    const ORGANISATION = `403 ${JSON.stringify({
+      type: "error",
+      error: {
+        type: "permission_error",
+        message: "OAuth authentication is currently not allowed for this organization.",
+      },
+    })}`;
+
+    beforeEach(clearModelAccountRefusals);
+    afterEach(clearModelAccountRefusals);
+
+    it.each([
+      ["Anthropic's 404", ANTHROPIC_404],
+      ["the router's 503 that quotes it", QUOTED],
+      ["a permission refusal that names the model", FORBIDDEN],
+    ])("is refused by this account for the day, and nothing rests: %s", async (_name, body) => {
+      const { store, via } = storeFor("anthropic", MODEL);
+      const verdict = await report(store, "anthropic", via, MODEL, body, Number(body.slice(0, 3)));
+      expect(verdict).toMatchObject({
+        failoverReason: "model_unavailable_on_account",
+        profileFailureReason: null,
+        shouldRotate: true,
+      });
+      expect(verdict.cooldownUntil).toBeUndefined();
+      const ref = { provider: "anthropic", modelId: MODEL, profileId: via };
+      expect(isModelRefusedByAccount({ ...ref, now: NOW })).toBe(true);
+      expect(isModelRefusedByAccount({ ...ref, modelId: "claude-opus-5-5", now: NOW })).toBe(false);
+      expect(getActiveModelCooldown(store, via, MODEL, NOW)).toBeUndefined();
+      expect(store.usageStats?.[via]?.disabledUntil).toBeUndefined();
+    });
+
+    it.each([
+      ["Anthropic's 404", ANTHROPIC_404],
+      ["the router's 503 that quotes it", QUOTED],
+    ])("only rests for a minute where the account has served it: %s", async (_name, body) => {
+      const { store, via } = storeFor("anthropic", MODEL);
+      const ref = { provider: "anthropic", modelId: MODEL, profileId: via };
+      noteModelServedByAccount(ref);
+      const verdict = await report(store, "anthropic", via, MODEL, body, Number(body.slice(0, 3)));
+      expect(verdict).toMatchObject({ failoverReason: "rate_limit", cooldownUntil: NOW + 60_000 });
+      expect(isModelRefusedByAccount({ ...ref, now: NOW })).toBe(false);
+    });
+
+    it("reads no refusal into another vendor's plain 404, nor into a refusal of the whole organisation", async () => {
+      const { store, via } = storeFor("anthropic", MODEL);
+      const ref = { provider: "anthropic", modelId: MODEL, profileId: via, now: NOW };
+      expect((await report(store, "anthropic", via, MODEL, GOOGLE_404, 404)).failoverReason).toBe("rate_limit");
+      expect((await report(store, "anthropic", via, MODEL, ORGANISATION, 403)).failoverReason).toBe("auth_permanent");
+      expect(isModelRefusedByAccount(ref)).toBe(false);
+    });
   });
 
   it("still cools a real 429 usage limit down until its own reset", async () => {

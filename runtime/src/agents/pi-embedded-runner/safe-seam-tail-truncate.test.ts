@@ -2,14 +2,19 @@ import fs from "node:fs";
 import fsp from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { migration as uiInstancesMigration } from "../../migrations/2026-10-07-ui-instances.js";
+import { migratePlayerOneDb } from "../../player-one-db/schema.js";
 import { openSessionManagerOffLoop } from "../../sessions/session-manager-open.js";
 import {
   isTailLoadedSessionManager,
   resetTranscriptPreCompactionMetadataForTests,
 } from "../../sessions/session-manager-tail.js";
 import { resetSessionTranscriptSeqSeedCacheForTest } from "../../sessions/transcript-seq.js";
+import { createUiInstancesStore } from "../../ui-cards/store.js";
+import { ensureUiCardsTranscriptWatch } from "../../ui-cards/watch.js";
 import { PLAYER_ONE_COMPACTION_SAFE_SEAM_PAUSE_MESSAGE } from "../compaction-scheduler.js";
 import { repairSessionFileIfNeeded, resetSessionFileRepairWatermarkForTests } from "../session-file-repair.js";
 import {
@@ -184,6 +189,72 @@ async function measureRepairBytesRead(file: string): Promise<number> {
   }
   return total;
 }
+
+describe("a chat's cards when the pause line is taken back", () => {
+  const SESSION = "agent:main:main";
+
+  /** Pauses and takes the line back with a card shown in the chat; says whether the card must be rebuilt. */
+  async function cardIsStaleAfterPause(beforeRemoval?: (file: string) => void): Promise<boolean> {
+    const { file } = createCompactedFixture();
+    const db = new DatabaseSync(":memory:");
+    migratePlayerOneDb(db);
+    uiInstancesMigration.run({ db, log: { info() {}, warn() {} } });
+    const store = createUiInstancesStore({ db, now: () => 0 });
+    const stopWatch = ensureUiCardsTranscriptWatch(store);
+    try {
+      const { opened, session, snapshot } = await openTailAndAppendSynthetic(file);
+      store.create(
+        {
+          version: "v0.9.1",
+          catalogue: "player-one-chat@1",
+          uiId: "ui_abcdefghijklmnopqrst",
+          sessionKey: SESSION,
+          projectId: null,
+          title: "T",
+          spec: { components: [] },
+          data: {},
+          finalActions: ["ok"],
+          wait: true,
+          round: 1,
+          revision: 1,
+          state: "open",
+          allowedSenders: null,
+          chatPending: false,
+          ownerAgentId: null,
+          notes: null,
+          createdAt: "t0",
+          updatedAt: "t0",
+          answeredEntryId: null,
+        },
+        { transcriptPath: file },
+      );
+      beforeRemoval?.(file);
+      const removed = removePlayerOneCompactionSafeSeamSyntheticTail({
+        request: { cause: "trigger", requestedAt: 20_000, source: "auto" } as never,
+        snapshot,
+        session,
+        sessionManager: opened.manager,
+        api: "anthropic-messages",
+        provider: "anthropic",
+        model: "claude-sonnet-5-5",
+      });
+      expect(removed).toBe(true);
+      return store.sessionIsStale(SESSION);
+    } finally {
+      stopWatch();
+      db.close();
+    }
+  }
+
+  it("stay current when only that line goes", async () => {
+    expect(await cardIsStaleAfterPause()).toBe(false);
+  });
+
+  it("are rebuilt when the whole transcript had to be written again", async () => {
+    const tearLastLine = (file: string) => fs.truncateSync(file, fs.statSync(file).size - 12);
+    expect(await cardIsStaleAfterPause(tearLastLine)).toBe(true);
+  });
+});
 
 describe("removePlayerOneCompactionSafeSeamSyntheticTail bounded tail-truncate", () => {
   it("truncates only the verified synthetic tail line without rehydrating a tail-loaded SessionManager", async () => {

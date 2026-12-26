@@ -19,7 +19,7 @@ import type { PlayerOneConfig } from "../../config/config.js";
 import type { SessionEntry } from "../../config/sessions.js";
 import { accountNoteFor, type AccountChat } from "../account-visibility.js";
 import type { ReplyPayload } from "../types.js";
-import { rejectUnauthorizedCommand } from "./command-gates.js";
+import { rejectBasicUnauthorizedCommand } from "./command-gates.js";
 import type { CommandHandler } from "./commands-types.js";
 
 const PAGE_SIZE_DEFAULT = 20;
@@ -368,7 +368,7 @@ export const handleModelsCommand: CommandHandler = async (params, allowTextComma
   if (!commandBodyNormalized.startsWith("/models")) {
     return null;
   }
-  const unauthorized = rejectUnauthorizedCommand(params, "/models");
+  const unauthorized = rejectBasicUnauthorizedCommand(params, "/models");
   if (unauthorized) {
     return unauthorized;
   }

@@ -363,8 +363,8 @@ export async function finalizeSetupWizard(options: FinalizeOnboardingOptions): P
         [
           `Dashboard link (with token): ${authedUrl}`,
           controlUiOpened
-            ? "Opened in your browser. Keep that tab to control Player One."
-            : "Copy/paste this URL in a browser on this machine to control Player One.",
+            ? "Opened in your browser. Keep that tab to control Arc."
+            : "Copy/paste this URL in a browser on this machine to control Arc.",
           controlUiOpenHint,
         ]
           .filter(Boolean)
@@ -412,8 +412,8 @@ export async function finalizeSetupWizard(options: FinalizeOnboardingOptions): P
       [
         `Dashboard link (with token): ${authedUrl}`,
         controlUiOpened
-          ? "Opened in your browser. Keep that tab to control Player One."
-          : "Copy/paste this URL in a browser on this machine to control Player One.",
+          ? "Opened in your browser. Keep that tab to control Arc."
+          : "Copy/paste this URL in a browser on this machine to control Arc.",
         controlUiOpenHint,
       ]
         .filter(Boolean)
@@ -480,7 +480,7 @@ export async function finalizeSetupWizard(options: FinalizeOnboardingOptions): P
           ? `Web search is available via ${auto.label} (auto-detected). ${describeSearchProviderConnection(auto, nextConfig).join(" ")}`
           : [
               `Web search will use ${auto.label}, which needs no key, until a search provider is connected.`,
-              "Connect one on the Accounts page (Admin → Accounts), or choose one:",
+              "Connect one on the Accounts page (Admin → Accounts & Pools), or choose one:",
               `  ${formatCliCommand("1p configure --section web")}`,
             ].join("\n"),
         "Web search",
@@ -498,10 +498,10 @@ export async function finalizeSetupWizard(options: FinalizeOnboardingOptions): P
 
   await prompter.outro(
     controlUiOpened
-      ? "Onboarding complete. Dashboard opened; keep that tab to control Player One."
+      ? "Onboarding complete. Dashboard opened; keep that tab to control Arc."
       : seededInBackground
         ? "Onboarding complete. Web UI seeded in the background; open it anytime with the dashboard link above."
-        : "Onboarding complete. Use the dashboard link above to control Player One.",
+        : "Onboarding complete. Use the dashboard link above to control Arc.",
   );
 
   return { launchedTui };

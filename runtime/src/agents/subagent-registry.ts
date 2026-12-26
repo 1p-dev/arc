@@ -9,9 +9,11 @@ import { registerMaintenanceJob } from "../gateway/maintenance-scheduler.js";
 import { onAgentEvent } from "../infra/agent-events.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { defaultRuntime } from "../runtime.js";
+import { leadOwnerFailure } from "../sessions/owner-failure-text.js";
 import { emitSessionLifecycleEvent } from "../sessions/session-lifecycle-events.js";
 import { type DeliveryContext, normalizeDeliveryContext } from "../utils/delivery-context.js";
 import { isOperatorStopAbortReason, readAbortReason } from "./abort-reason.js";
+import { failureTextForChat, runFailureForChat } from "./run-failure-for-chat.js";
 import { ensureRuntimePluginsLoaded } from "./runtime-plugins.js";
 import { resetAnnounceQueuesForTests } from "./subagent-announce-queue.js";
 import {
@@ -457,7 +459,10 @@ async function freezeRunResultAtCompletion(entry: SubagentRunRecord): Promise<bo
     return false;
   }
   try {
-    const captured = await captureSubagentCompletionReply(entry.childSessionKey);
+    const captured = await captureSubagentCompletionReply(entry.childSessionKey, {
+      startedAt: entry.startedAt,
+      outcome: entry.outcome,
+    });
     entry.frozenResultText = captured?.trim() ? capFrozenResultText(captured) : null;
   } catch {
     entry.frozenResultText = null;
@@ -1069,7 +1074,10 @@ function ensureListener() {
         return;
       }
       const endedAt = typeof evt.data?.endedAt === "number" ? evt.data.endedAt : Date.now();
-      const error = typeof evt.data?.error === "string" ? evt.data.error : undefined;
+      const told = typeof evt.data?.error === "string" ? evt.data.error : undefined;
+      // A model failure reads here as the wait gives it (`runFailureForChat`), whichever of the two ends the run first.
+      const error =
+        told && evt.data?.modelFailure ? failureTextForChat(leadOwnerFailure(told), entry.requesterSessionKey) : told;
       const cooldownResetAt =
         typeof evt.data?.cooldownResetAt === "number" &&
         Number.isFinite(evt.data.cooldownResetAt) &&
@@ -1633,7 +1641,10 @@ async function waitForSubagentCompletion(runId: string, waitTimeoutMs: number) {
     // on the entry is told from a completion by comparing this time with the
     // kill's (`isHaltedRunsLateEnd`), and writing it first would erase the kill's.
     const endedAt = typeof wait.endedAt === "number" ? wait.endedAt : (entry.endedAt ?? Date.now());
-    const waitError = typeof wait.error === "string" ? wait.error : undefined;
+    const waitError =
+      wait.status === "error"
+        ? runFailureForChat({ runId, answered: wait.error, readerSessionKey: entry.requesterSessionKey })
+        : undefined;
     const waitCooldownResetAt =
       wait.status === "error" &&
       typeof (wait as { cooldownResetAt?: unknown }).cooldownResetAt === "number" &&

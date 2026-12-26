@@ -1,6 +1,6 @@
 import type { HarnessId } from "../canon/harnesses/index.js";
 import type { ChatType } from "../channels/chat-type.js";
-import type { NATIVE_SESSION_HARNESS, SessionEntry } from "../config/sessions.js";
+import type { HarnessChosenBy, NATIVE_SESSION_HARNESS, SessionEntry } from "../config/sessions.js";
 import type { TurnPauseReason } from "../process/turn-budget.js";
 import type { SessionAccount } from "../sessions/session-account.js";
 import type {
@@ -134,6 +134,8 @@ export type GatewaySessionRow = {
    * omitted when no target is stored on the session row.
    */
   sessionTarget?: GatewaySessionTargetView;
+  /** What chose that target's harness; omitted when it wasn't recorded or the target can't be read. */
+  harnessChosenBy?: HarnessChosenBy;
 };
 
 export type GatewayAgentRow = SharedGatewayAgentRow;
@@ -181,5 +183,7 @@ export type SessionsPatchResult = SessionsPatchResultBase<SessionEntry> & {
     required?: number;
     candidateContextWindow?: number;
     message: string;
+    /** For the operator's client alone: the sentence with the account's own name, when `message` leaves it out. */
+    operatorMessage?: string;
   };
 };

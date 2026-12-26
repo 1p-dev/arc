@@ -308,6 +308,31 @@ describe("the refusal when the computer has just gone", () => {
     expect(!selection.ok && selection.message).toContain("Ask the user to open Sidekick on it rather than retrying");
   });
 
+  it("says a named computer is disconnected, by its own name or its machines name, not that it lacks a command", () => {
+    const gone = node({
+      nodeId: "workstation1",
+      displayName: "WORKSTATION1",
+      connected: false,
+      commands: [],
+      disconnectedAtMs: Date.UTC(2026, 8, 7, 0, 31, 12),
+    });
+    const machines = [{ name: "build-pc", kind: "sidekick" as const, nodeId: "workstation1" }];
+    for (const query of ["WORKSTATION1", "build-pc"]) {
+      const selection = selectExecNode({ nodes: [gone, firstSidekick], query, machines });
+      expect(selection.ok, query).toBe(false);
+      const message = !selection.ok ? selection.message : "";
+      expect(message).toContain("WORKSTATION1 is paired but disconnected since 2026-09-07T00:31Z, so nothing was run");
+      expect(message).toContain("try once more in a minute");
+      expect(message).not.toContain("system.run");
+    }
+  });
+
+  it("still returns a named computer that is connected, or that is away and lists a command to run", () => {
+    expect(selectExecNode({ nodes: [phone], query: "Phone" })).toEqual({ ok: true, node: phone });
+    const away = { ...headless, connected: false };
+    expect(selectExecNode({ nodes: [away], query: "Studio" })).toEqual({ ok: true, node: away });
+  });
+
   it("adds nothing when every paired computer is connected", () => {
     const selection = selectExecNode({ nodes: [phone] });
     expect(selection.ok).toBe(false);

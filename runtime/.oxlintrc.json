@@ -68,7 +68,7 @@
     "node_modules/",
     "patches/",
     "pnpm-lock.yaml",
-    "skills/",
+    "/skills/",
     "src/auto-reply/reply/export-html/template.js",
     "Swabble/",
     "vendor/"

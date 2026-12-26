@@ -19,7 +19,7 @@ import {
   type InstructionScope,
 } from "../../instructions/store.js";
 import { ErrorCodes, errorShape } from "../protocol/index.js";
-import { isOperatorCaller } from "./agent-config-writer.js";
+import { isOwnerOperatorCaller } from "./agent-config-writer.js";
 import type { GatewayRequestHandlers, RespondFn } from "./types.js";
 
 function fail(respond: RespondFn, error: unknown): void {
@@ -57,7 +57,7 @@ export const agentInstructionsHandlers: GatewayRequestHandlers = {
   "instructions.set": async ({ params, respond, client }) => {
     try {
       const target = readTarget(params);
-      if (!isOperatorCaller(client)) {
+      if (!isOwnerOperatorCaller(client)) {
         respond(
           false,
           undefined,

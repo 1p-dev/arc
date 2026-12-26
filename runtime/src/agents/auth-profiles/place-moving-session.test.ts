@@ -390,7 +390,8 @@ describe("the account for a turn, on either path", () => {
       deps: deps({ "anthropic:d2": 30, "anthropic:d4": 10, "anthropic:d1": 50 }),
     });
     expect(moved).toBe("anthropic:d4");
-    expect(row.authProfileMove).toBeUndefined();
+    // Recorded as a move at a limit, not as a free one.
+    expect(row.authProfileMove).toEqual({ from: FULL, to: "anthropic:d4", at: NOW, cause: "limit" });
   });
 });
 
@@ -519,6 +520,32 @@ describe("a quiet session's free move under fill (T-1211)", () => {
       }),
     ).toBeUndefined();
     expect(row.authProfileOverride).toBe("anthropic:d1");
+  });
+
+  it("keeps a cold session on the account its default or rule names, while that has room", () => {
+    const named = "anthropic:d1";
+    const settle = (used: number, namedByRoute?: string) => {
+      const row = entry({
+        authProfileOverride: named,
+        authProfileMove: { from: FULL, to: named, at: NOW - HOUR, cause: "back_to_plan" },
+      });
+      settleSessionAccountForTurn({
+        entry: row,
+        cfg: fillCfg,
+        store: store(),
+        provider: "anthropic",
+        coldMove: { cacheColdAt: cold },
+        ...(namedByRoute ? { namedByRoute } : {}),
+        now: NOW,
+        deps: deps({ [FULL]: 0, "anthropic:d2": 0, "anthropic:d4": 0, [named]: used }),
+      });
+      return row.authProfileOverride;
+    };
+    expect(settle(20, named)).toBe(named);
+    // At its limit it is left, and one that nothing names goes to the first in the pool's order.
+    expect(settle(100, named)).toBe(FULL);
+    expect(settle(20, "anthropic:d2")).toBe(FULL);
+    expect(settle(20)).toBe(FULL);
   });
 
   it("keeps a hand-pinned session on its account under fill even when cold", () => {

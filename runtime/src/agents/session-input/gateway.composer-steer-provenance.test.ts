@@ -15,9 +15,11 @@ import { closePlayerOneDb, getPlayerOneDb, setPlayerOneDbPathForTests } from "..
 import type { SubagentRunParams } from "../../plugins/runtime/types.js";
 import { resetAllLanes } from "../../process/command-queue.js";
 import type { InputProvenance } from "../../sessions/input-provenance.js";
+import type { MessageOrigin } from "../../sessions/message-origin.js";
 import { captureEnv } from "../../test-utils/env.js";
+import { readAbortReason } from "../abort-reason.js";
 import { resetSessionLastTurnsForTests } from "../pi-embedded-runner/run/session-last-turn.js";
-import { __testing as runsTesting, setActiveEmbeddedRun } from "../pi-embedded-runner/runs.js";
+import { __testing as runsTesting, clearActiveEmbeddedRun, setActiveEmbeddedRun } from "../pi-embedded-runner/runs.js";
 import { __testingPendingSteers } from "../steering-pending.js";
 import { holdRunTurnOrigin, resetRunTurnOriginsForTest } from "../turn-origin.js";
 import { createGatewaySessionInputDeliveryService } from "./gateway.js";
@@ -298,5 +300,75 @@ describe("the stamp is read by the steer only: the row's own turn is unchanged",
       return rest;
     };
     expect(strip(stamped)).toEqual(strip(plain));
+  });
+});
+
+describe("a reply the operator's queued message may not join", () => {
+  /** A running reply that notes why it was stopped, and is gone then. */
+  function startReply(held: { origin: MessageOrigin; closedToSteering?: string }) {
+    const steered: string[] = [];
+    const stoppedFor: string[] = [];
+    const handle = {
+      queueMessage: async () => {},
+      steerCustom: (message: { content?: unknown }) => {
+        steered.push(String(message.content));
+        return { role: "custom", ...message };
+      },
+      steerMessage: (message: unknown) => message,
+      isStreaming: () => true,
+      isCompacting: () => false,
+      abort: (reason: unknown) => {
+        stoppedFor.push(readAbortReason(reason));
+        clearActiveEmbeddedRun(OP_SESSION_ID, handle, OP_CHAT);
+      },
+      runId: OP_RUN,
+      ...(held.closedToSteering ? { closedToSteering: held.closedToSteering } : {}),
+    } as never;
+    setActiveEmbeddedRun(OP_SESSION_ID, handle, OP_CHAT, "main");
+    holdRunTurnOrigin(OP_RUN, { origin: held.origin, passedOn: false }, OP_CHAT);
+    return { steered, stoppedFor };
+  }
+
+  function operatorWrites(service: ReturnType<typeof startGateway>["service"], ownerAuthority = true) {
+    service.enqueueComposerMessage({
+      delivery: {
+        sessionKey: OP_CHAT,
+        idempotencyKey: "op-refused",
+        input: { kind: "user", text: "stop that, please" },
+        steerMode: "interrupt",
+      },
+      steerMode: "interrupt",
+      steerProvenance: OPERATOR_STEER_PROVENANCE,
+      operatorConnection: true,
+      composerAuthor: { ownerAuthority },
+    });
+  }
+
+  it.each([
+    ["one a contact started", { origin: "contact" as const }],
+    ["a scheduled task's", { origin: "operator" as const, closedToSteering: "scheduled-task" }],
+  ])("is stopped, and the message runs as a turn of its own: %s", async (_name, held) => {
+    const reply = startReply(held);
+    const { service, dispatched } = startGateway();
+    operatorWrites(service);
+    await settle(service);
+
+    expect(reply.stoppedFor).toEqual(["superseded"]);
+    expect(reply.steered).toEqual([]);
+    expect(dispatched.map((run) => run.clientMessageId)).toEqual(["op-refused"]);
+  });
+
+  it.each([
+    ["a run that only compacts", { origin: "operator" as const, closedToSteering: "compaction" }, true],
+    ["another instance's owner turn", { origin: "operator" as const, closedToSteering: "owner-turn" }, true],
+    ["any, when the writer does not act for the owner", { origin: "contact" as const }, false],
+  ])("is not stopped: %s", async (_name, held, ownerAuthority) => {
+    const reply = startReply(held);
+    const { service } = startGateway();
+    operatorWrites(service, ownerAuthority);
+    await settle(service);
+
+    expect(reply.stoppedFor).toEqual([]);
+    expect(reply.steered).toEqual([]);
   });
 });

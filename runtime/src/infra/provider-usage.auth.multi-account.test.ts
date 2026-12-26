@@ -119,6 +119,37 @@ describe("resolveProviderAuths multi-account fan-out", () => {
     });
   });
 
+  it("names the workspace the sign-in is for: the credential's own id, else the one stored when it was made", async () => {
+    const signIn = (accountId?: string) => ({
+      type: "oauth" as const,
+      provider: "openai-codex",
+      access: "fixture-access", // secret-scan-ok: inert fixture
+      refresh: "fixture-refresh", // secret-scan-ok: inert fixture
+      expires: Date.now() + 3_600_000,
+      ...(accountId ? { accountId } : {}),
+    });
+    seedStore({
+      version: 1,
+      profiles: {
+        "openai-codex:fresh": signIn(),
+        "openai-codex:refreshed": signIn("workspace-two"),
+        "openai-codex:moved": signIn("workspace-new"),
+      },
+      accounts: {
+        "openai-codex:fresh": { provider: "openai-codex", accountId: "workspace-one" },
+        "openai-codex:moved": { provider: "openai-codex", accountId: "workspace-old" },
+      },
+    } as AuthProfileStore);
+
+    const auths = await resolveProviderAuths({ providers: ["openai-codex"], config: pluginsOff });
+
+    expect(Object.fromEntries(auths.map((auth) => [auth.profileId, auth.accountId]))).toEqual({
+      "openai-codex:fresh": "workspace-one",
+      "openai-codex:refreshed": "workspace-two",
+      "openai-codex:moved": "workspace-new",
+    });
+  });
+
   it("keeps single-account back-compat: one profile -> one auth keyed by provider:default", async () => {
     seedStore({
       version: 1,

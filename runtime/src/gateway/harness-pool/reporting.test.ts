@@ -52,7 +52,7 @@ describe("a harness's reporting settings", () => {
   it("show no switch for OpenCode, which sends no reports of its own, and no connectors but Claude Code's", () => {
     const view = harnessSettingsView(HARNESSES.opencode, undefined);
     expect(view.reporting).toBeUndefined();
-    expect(view.noReporting).toMatch(/no usage reports/u);
+    expect(view.noReporting).toMatch(/no telemetry/u);
     for (const id of ["codex", "copilot", "kimi", "opencode"] as const) {
       expect(harnessSettingsView(HARNESSES[id], undefined).connectors, id).toBeUndefined();
     }

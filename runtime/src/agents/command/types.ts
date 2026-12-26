@@ -1,9 +1,11 @@
+import type { HeldAccount } from "../../agents/auth-profiles/held-account.js";
 import type { AgentInternalEvent } from "../../agents/internal-events.js";
 import type { ClientToolDefinition } from "../../agents/pi-embedded-runner/run/params.js";
 import type { SessionOwnerAuthoritySource } from "../../agents/session-owner-authority.js";
 import type { SpawnedRunMetadata } from "../../agents/spawned-context.js";
 import type { ChannelOutboundTargetMode } from "../../channels/plugins/types.js";
 import type { EnqueueCommandOptions } from "../../process/command-queue.js";
+import type { VerifiedInboundFileReadGrant } from "../../sessions/inbound-read-grants.js";
 import type { InputProvenance } from "../../sessions/input-provenance.js";
 import type { InputSystemEntry } from "../../sessions/system-entry.js";
 import type { TeamChatRunContext } from "../../sessions/team-chat.js";
@@ -130,6 +132,22 @@ export type AgentCommandOpts = {
   ownerAuthoritySource?: SessionOwnerAuthoritySource;
   /** True strictly when this exact turn was started by the primary operator's own user message. */
   primaryOperatorTurn?: boolean;
+  /** What the primary operator typed on their own dashboard connection to start this turn; the `agent` door alone sets it. */
+  operatorTypedText?: string;
+  /**
+   * In-process only. Answer the message that already waits at the end of the transcript, on one account and no other:
+   * nothing is written for it again, no other account or model is tried, and the chat's row keeps its own choice
+   * (`gateway/answer-failed/`). The caller has made sure that no earlier try did anything for it. Goes with a `provider` and a `model@account` that name the same account.
+   */
+  storedTurn?: {
+    onlyAccount: HeldAccount;
+    /** Throws when the message no longer waits. Asked in the session's lane, before the transcript is read. */
+    stillWaits: () => Promise<void>;
+    /** The same before a summary that is made ahead of the turn, which `stillWaits` then takes as this turn's own. */
+    beforeSummary: () => Promise<void>;
+    /** True while no request of the turn can have left. */
+    nothingLeft: () => boolean;
+  };
   /** Whether this caller is authorized to use provider/model per-run overrides. */
   allowModelOverride?: boolean;
   /** Whether an authorized per-run override may select any runtime-catalogue model. */
@@ -143,6 +161,8 @@ export type AgentCommandOpts = {
   spawnedBy?: SpawnedRunMetadata["spawnedBy"];
   deliveryTargetMode?: ChannelOutboundTargetMode;
   bestEffortDeliver?: boolean;
+  /** The caller reads the reply aloud in the channel its message came from: a notice for the chat waits for the chat's next written reply. */
+  replyIsSpoken?: boolean;
   abortSignal?: AbortSignal;
   /**
    * When the run is aborted before it produced any reply text, remove the
@@ -194,6 +214,10 @@ export type AgentCommandOpts = {
   workspaceDir?: SpawnedRunMetadata["workspaceDir"];
   /** In-process only. Opaque coordinator authority for the reserved Engram agent. */
   engramAdmission?: object;
+  /** In-process only. Re-verified workspace files this one turn may open on an outside turn. */
+  inboundReadGrants?: readonly VerifiedInboundFileReadGrant[];
+  /** In-process only. Runtime-authored Inbox entry context and missing/unavailable attachment lines for a coding app. */
+  harnessReplyNote?: string;
   /** In-process only. Select the gateway-pinned plugin registry for this run. */
   allowGatewaySubagentBinding?: boolean;
 };

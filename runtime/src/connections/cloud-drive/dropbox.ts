@@ -57,7 +57,7 @@ export const DROPBOX_DESCRIPTOR: CloudDriveDescriptor = {
     label: "Dropbox",
     description: "Sync workspace folders with a Dropbox account through the user's own Dropbox app.",
     optionsDescription:
-      "Player One signs in to Dropbox through an app you create in the Dropbox App Console. Enter the app's key.",
+      "Arc signs in to Dropbox through an app you create in the Dropbox App Console. Enter the app's key.",
     optionFields: [
       {
         type: "text",

@@ -82,7 +82,7 @@ Leave out the `providers` block for MCP only, and the `mcp` block for models onl
 ### 4. Restart and check
 
 - Restart OpenCode Desktop. Arc's models are in its model picker under **Arc**; a one-line message answers, and the call is in **Admin > Usage > Calls** under the key's name.
-- For MCP, OpenCode connects to Arc when a session starts. Have them paste the setup prompt from **Admin > MCP > Harnesses** (the **Other** harness) into OpenCode: it calls `setup` and saves the Player One skill where it says (OpenCode also reads `~/.config/opencode/skills`). Asking it to list Arc's agents is the test. OpenCode 2 hands MCP tools to the model through its Code Mode, so they show there as code it runs, not as separate tools.
+- For MCP, OpenCode connects to Arc when a session starts. Have them paste the setup prompt from **Admin > MCP > Harnesses** (the **Other** harness) into OpenCode: it calls `setup` and saves the Arc skill where it says (OpenCode also reads `~/.config/opencode/skills`). Asking it to list Arc's agents is the test. OpenCode 2 hands MCP tools to the model through its Code Mode, so they show there as code it runs, not as separate tools.
 - A 401 is the key: the file holds something else, or the key was revoked or expired. A 404 on a model is its id: use the qualified id from the model list.
 
 If Sidekick is paired on that computer and they say yes, you can write the config there yourself (`sidekick-use`). The key files stay theirs to fill.

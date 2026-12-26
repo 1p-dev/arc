@@ -3,9 +3,10 @@
  * agents should be able to do all of this when asked"). The agent names an account and the kinds the operator wants
  * it used for automatically.
  *
- * - A use that cannot bill (in a plan, included, free) is switched on at once, as the account's Used for switch does.
- * - A use that can bill is the operator's yes, once, on a screen that shows what it will be used for and how it
- *   bills: the agent raises the `account-place` card in the chat, which shows the account, the kinds, the billing
+ * - A use that cannot bill (in a plan, included, free) is switched on at once, as the account's Used for switch does,
+ *   unless it is Chat and ends the operator's free trial.
+ * - A use that can bill, one held for the operator, or Chat where it ends the free trial, is the operator's yes, once,
+ *   on a screen that shows what it will be used for and how it bills: the agent raises the `account-place` card in the chat, which shows the account, the kinds, the billing
  *   phrase, a typical cost from the catalogue, what the account receives and the provider's pages on its terms and
  *   data, with Allow and Not now. Nothing is written before Allow. Allow writes the places exactly as the last step of
  *   adding the account does (or its Used for panel, once that step is closed); Not now changes nothing. The agent is
@@ -15,7 +16,8 @@
  * model the operator kept out, and this card is the operator choosing, on the terms, as the last step would.
  */
 
-import { BILLING_PHRASE_LABELS, isBillingPhrase } from "../../canon/billing-phrase.js";
+import { BILLING_PHRASE_LABELS, isBillingPhrase, phraseCanBill } from "../../canon/billing-phrase.js";
+import type { PlanQuestion } from "../../canon/permission-requests.js";
 import {
   formatToolAccountName,
   parseVirtualAccountProfileId,
@@ -28,8 +30,16 @@ import { accountUseTerms } from "./account-use-terms.js";
 import { askForAccess } from "./permission-request-tool.js";
 import type { OperatorDeviceTurn } from "./policy/operator-devices.js";
 
-type Row = { kind: string; place: string; routable: boolean; phrase: string; canBill: boolean; proposed?: string };
-type UsedFor = { stepOpen?: boolean; rows?: Row[] };
+type Row = {
+  kind: string;
+  place: string;
+  routable: boolean;
+  phrase: string;
+  canBill: boolean;
+  proposed?: string;
+  held?: boolean;
+};
+type UsedFor = { stepOpen?: boolean; planQuestion?: PlanQuestion; chatEndsTrial?: true; rows?: Row[] };
 
 function ok(data: Record<string, unknown>) {
   return { status: "ok", ...data };
@@ -125,10 +135,11 @@ export function formatUseForAccountName(
   provider: string,
   display?: { accountName?: string; email?: string; viaLabel?: string },
 ): string {
+  const shown = resolveProviderDisplay(provider);
   return formatToolAccountName({
     profileId,
     provider,
-    providerDisplayName: resolveProviderDisplay(provider).name,
+    providerDisplayName: (shown.accountsByTitle && shown.productTitle) || shown.name,
     accountName: display?.accountName,
     email: display?.email,
     viaLabel: display?.viaLabel,
@@ -137,7 +148,13 @@ export function formatUseForAccountName(
 
 export async function executeUseFor(
   params: Record<string, unknown>,
-  ctx: { agentId: string; sessionKey: string; operatorDeviceTurn?: OperatorDeviceTurn },
+  ctx: {
+    agentId: string;
+    sessionKey: string;
+    operatorDeviceTurn?: OperatorDeviceTurn;
+    /** The caller's exec runs in a sandbox: it raises no card, whose words and answers name the account. */
+    sandboxed?: boolean;
+  },
 ) {
   return await withLoopbackGateway(async (client) => {
     const account = await resolveAccount(client, params);
@@ -182,10 +199,11 @@ export async function executeUseFor(
       return ok({
         profileId,
         alreadyOn,
-        note: `${profileId} is already used automatically for ${words(alreadyOn)}. Nothing to do.`,
+        note: `${profileId} is already used automatically for ${words(alreadyOn)}. Nothing to do. If one of its models still waits for the operator's OK, that model needs a yes of its own: ask with models(action=allow, model, kind, reason).`,
       });
     }
-    if (!toSwitch.some((row) => row.canBill)) {
+    const endsTrial = usedFor?.chatEndsTrial === true && toSwitch.some((row) => row.kind === "chat");
+    if (!endsTrial && !toSwitch.some((row) => row.canBill || row.held)) {
       // Nothing here can add to a bill: switched on at once, as the Used for switch does.
       for (const row of toSwitch) {
         await client.request("providers.setAccountPlace", { profileId, kind: row.kind, place: "routable" });
@@ -198,8 +216,16 @@ export async function executeUseFor(
         note: `Arc now uses ${profileId} by itself for ${words(toSwitch.map((row) => row.kind))}. None of it can add to a bill. It applies from the next call.`,
       });
     }
+    if (ctx.sandboxed === true) {
+      return err(
+        "sandboxed",
+        `${toSwitch.some((row) => row.canBill) ? "This use can bill, so it" : "This use"} needs the operator's yes on a card, which a sandboxed session cannot raise. Nothing was changed: ask the operator to switch it on in the account's Used for panel on Accounts.`,
+      );
+    }
     const switching = toSwitch.map((row) => row.kind as RoutingKind);
-    const phrase = toSwitch.find((row) => row.canBill)?.phrase;
+    const asksPlan = usedFor?.planQuestion;
+    const isSwitching = (kind: string) => switching.some((use) => use === kind);
+    const phrase = (toSwitch.find((row) => row.canBill) ?? (asksPlan || endsTrial ? toSwitch[0] : undefined))?.phrase;
     const terms = accountUseTerms(provider, switching);
     const stayOff = rows
       .filter((row) => !row.routable && !switching.includes(row.kind as RoutingKind))
@@ -224,11 +250,33 @@ export async function executeUseFor(
         ...(terms.terms ? { terms: terms.terms } : {}),
         ...(terms.dataUse ? { dataUse: terms.dataUse } : {}),
         ...(stayOff.length > 0 ? { stayOff } : {}),
+        ...(endsTrial ? { endsTrial: true as const } : {}),
+        ...(asksPlan
+          ? {
+              planQuestion: {
+                on: asksPlan.on,
+                off: asksPlan.off,
+                ...(asksPlan.words ? { words: asksPlan.words } : {}),
+                onKinds: asksPlan.onKinds.filter(isSwitching),
+                offKinds: asksPlan.offKinds.filter(isSwitching),
+                ...(asksPlan.coveredBy
+                  ? {
+                      coveredBy: Object.fromEntries(
+                        Object.entries(asksPlan.coveredBy).filter(([kind]) => isSwitching(kind)),
+                      ),
+                    }
+                  : {}),
+              },
+            }
+          : {}),
       },
       reason,
       sessionKey: ctx.sessionKey,
       operatorDeviceTurn: ctx.operatorDeviceTurn ?? { sessionKey: ctx.sessionKey, agentId: ctx.agentId },
     });
+    // As the card decides it: no cost for an account that can't bill, unless it asks about a plan.
+    const showsCost =
+      terms.costs.length > 0 && (asksPlan !== undefined || !isBillingPhrase(phrase) || phraseCanBill(phrase));
     if (!asking.ok) {
       return err(asking.denial ? "operator_only" : "ask_refused", asking.message);
     }
@@ -242,7 +290,7 @@ export async function executeUseFor(
       ...(asking.alreadyAsked ? { alreadyAsked: true } : {}),
       billing: isBillingPhrase(phrase) ? BILLING_PHRASE_LABELS[phrase] : phrase,
       terms,
-      note: `${asking.message} The card in this chat shows the operator what ${name} will be used for, how it bills, a typical cost and its terms, with Allow and Not now. Nothing changes until they answer, and you are told the answer here. Do not send them to the Accounts page for this.`,
+      note: `${asking.message} The card in this chat shows the operator what ${name} will be used for, ${showsCost ? "how it bills, a typical cost and its terms" : "how it bills and its terms"}${asksPlan ? `, and asks whether it ${asksPlan.words?.asks ?? "is on a plan"}` : ""}${endsTrial ? ", and says that switching Chat on ends their Player One free trial" : ""}, with Allow and Not now. Nothing changes until they answer, and you are told the answer here. Do not send them to the Accounts page for this.`,
     });
   });
 }

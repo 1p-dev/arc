@@ -26,12 +26,17 @@
  * with the runtime so all data is locally readable.
  */
 
+import { harnessTurnModel } from "../agents/harness-chat-model/chat-models.js";
 import {
   SESSION_USAGE_SCHEMA_VERSION,
   sessionIndexGetUsage,
   type SessionIndexUsageRow,
 } from "../chat-catalog/session-index.js";
+import { loadConfig } from "../config/config.js";
+import { shownChatFastMode } from "../config/sessions/chat-fast-mode.js";
+import type { SessionAcpMeta, SessionEntry } from "../config/sessions/types.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
+import { type HarnessContextReport, readHarnessContextReport } from "./harness-context-report.js";
 import { loadSessionMeta } from "./session-files.js";
 
 export type CompactionPolicySuppression = "openai_server";
@@ -322,7 +327,10 @@ export interface SessionContextUsage {
     | "usage-model-recorded"
     | "dispatch-model-policy"
     | "session-recorded"
+    | "harness"
     | "none";
+  /** A coding-harness session's own report, the only source of its context figures; absent for any other session. */
+  harnessContext?: HarnessContextReport;
   /** Runner-resolved window for the effective/dispatch model when a policy is recorded. */
   dispatchContextWindow?: number;
   /** True when the effective/dispatch model's window is an estimated default. */
@@ -360,7 +368,7 @@ export interface SessionContextUsage {
    */
   bucket: "ok" | "filling" | "near-compact" | "very-full" | "unknown";
   /** Which field was used to compute `effective` (for diagnostics + tooltip). */
-  source: "last-turn" | "cumulative-capped" | "cumulative" | "none";
+  source: "last-turn" | "cumulative-capped" | "cumulative" | "harness" | "none";
 }
 
 /**
@@ -409,6 +417,7 @@ export async function getSessionContextUsage(sessionKey: string): Promise<Sessio
   let usageModel: string | null = null;
   let usageModelProvider: string | null = null;
   let recordedContextTokens: number | null = null;
+  let harnessContext: HarnessContextReport | undefined;
   let hasSessionEntry = false;
   try {
     const meta = await loadSessionMeta(sessionKey);
@@ -422,7 +431,7 @@ export async function getSessionContextUsage(sessionKey: string): Promise<Sessio
       authProfileId =
         typeof meta.authProfileOverride === "string" && meta.authProfileOverride ? meta.authProfileOverride : null;
       thinkingLevel = typeof meta.thinkingLevel === "string" && meta.thinkingLevel ? meta.thinkingLevel : null;
-      fastMode = typeof meta.fastMode === "boolean" ? meta.fastMode : null;
+      fastMode = shownChatFastMode(meta) ?? null;
       usageModel = typeof meta.usageModel === "string" && meta.usageModel.trim() ? meta.usageModel.trim() : null;
       usageModelProvider =
         typeof meta.usageModelProvider === "string" && meta.usageModelProvider.trim()
@@ -431,6 +440,13 @@ export async function getSessionContextUsage(sessionKey: string): Promise<Sessio
       const hasResolvedModelIdentity = Boolean(modelOverride ?? providerOverride ?? model ?? modelProvider);
       if (hasResolvedModelIdentity && typeof meta.contextTokens === "number" && meta.contextTokens > 0) {
         recordedContextTokens = meta.contextTokens;
+      }
+      harnessContext = readHarnessContextReport(sessionKey, meta as Pick<SessionEntry, "acp" | "harnessContextFill">);
+      // A harness chat's turns write no model on its row: its ACP record and its open session say what it runs.
+      if (meta.acp && !model) {
+        const ran = await harnessTurnModel({ cfg: loadConfig(), sessionKey, meta: meta.acp as SessionAcpMeta });
+        model = ran?.model ?? null;
+        modelProvider = ran?.provider ?? modelProvider;
       }
     }
   } catch {
@@ -476,7 +492,10 @@ export async function getSessionContextUsage(sessionKey: string): Promise<Sessio
   // After compaction rewrites lastTurnPromptTokens in the compacting (effective)
   // model's basis, align the denominator with the effective model's live policy
   // rather than a stale pre-switch usageModel window.
-  if (row?.contextProjectionSource === "compaction" && compactionPolicy) {
+  if (harnessContext) {
+    contextWindow = harnessContext.size ?? null;
+    contextWindowSource = harnessContext.size !== undefined ? "harness" : "none";
+  } else if (row?.contextProjectionSource === "compaction" && compactionPolicy) {
     contextWindow = compactionPolicy.contextWindowTokens;
     contextWindowEstimated = compactionPolicy.contextWindowEstimated === true;
     contextWindowSource = "dispatch-model-policy";
@@ -520,7 +539,12 @@ export async function getSessionContextUsage(sessionKey: string): Promise<Sessio
 
   let effective = 0;
   let source: SessionContextUsage["source"] = "none";
-  if (hasAuthoritativeProjection) {
+  if (harnessContext) {
+    if (harnessContext.used !== undefined) {
+      effective = harnessContext.used;
+      source = "harness";
+    }
+  } else if (hasAuthoritativeProjection) {
     // Transcript rewrites and completed compactions explicitly measure the
     // active path. Zero is therefore known-empty rather than a reason to use
     // lifetime input, and an over-window path is a real model-fit condition.
@@ -569,6 +593,7 @@ export async function getSessionContextUsage(sessionKey: string): Promise<Sessio
     contextWindow,
     ...(contextWindowEstimated ? { contextWindowEstimated: true } : {}),
     contextWindowSource,
+    ...(harnessContext ? { harnessContext } : {}),
     ...(compactionPolicy
       ? {
           dispatchContextWindow: compactionPolicy.contextWindowTokens,

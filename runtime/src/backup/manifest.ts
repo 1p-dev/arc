@@ -210,9 +210,11 @@ export type ManifestProject = {
    * a parent this archive also carries (private-repo/1p/plans/projects/sections/07-project-parents.md C4).
    */
   parentSourceId?: string | null;
-  /** Optional account pool IDs allowed for this project; absent inherits Default Pool. */
+  /** Optional account pool IDs allowed for this project; absent allows only `defaultPoolId`, or Default Pool without one. */
   allowedPools?: string[];
-  /** Optional default account pool ID for this project; absent inherits Default Pool. */
+  /** The project's allowed pools could not be read when it was backed up: a project created from it, and a full restore, keep that. */
+  allowedPoolsUnreadable?: true;
+  /** Optional default account pool ID for this project; absent uses the first of `allowedPools`, or Default Pool with no list. */
   defaultPoolId?: string;
 };
 
@@ -405,6 +407,9 @@ export function validateManifestProjectIds(manifest: MasterManifest): void {
       if (!poolId || !poolIdPattern.test(poolId)) {
         throw new Error("invalid project pool binding");
       }
+    }
+    if (project.allowedPoolsUnreadable !== undefined && project.allowedPoolsUnreadable !== true) {
+      throw new Error("invalid project pool binding");
     }
     if (project.allowedPools !== undefined) {
       if (

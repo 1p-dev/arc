@@ -17,6 +17,7 @@ import { ErrorCodes, errorShape } from "../../gateway/protocol/index.js";
 import { invalidRequest, readRequestParams, readSessionKeyParam } from "../../gateway/server-methods/request-params.js";
 import type { GatewayRequestHandlers } from "../../gateway/server-methods/types.js";
 import { loadSessionEntry } from "../../gateway/session-utils.js";
+import { isA2aSessionKeyShape } from "../../sessions/session-key-utils.js";
 import { OPERATOR_PINNER, PIN_KINDS, type PinKind, readPinTriggers } from "../../sessions/session-pins.js";
 import { pinsOperatorView } from "./pins-operator-view.js";
 import { addPin, listPins, type PinContext, removePin, updatePinTriggers } from "./pins-service.js";
@@ -66,7 +67,7 @@ function handler(
       sessionKey: canonicalKey,
       self: false,
       pinnedBy: OPERATOR_PINNER,
-      ownerRuns: entry.ownerAuthority === true,
+      ownerRuns: !isA2aSessionKeyShape(canonicalKey) && entry.ownerAuthority === true,
       now: Date.now(),
     };
     try {

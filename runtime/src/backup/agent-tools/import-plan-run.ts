@@ -63,6 +63,7 @@ import { isPullImport, pullSourceHost } from "../move/readers.js";
 import { orphanAgentCountsByKind } from "../orphan-agent.js";
 import { getImport } from "../registry.js";
 import { readRestoreState } from "../restore-state.js";
+import { AGENT_WHOLE_BACKUP_REFUSAL, WholeBackupImportRefusal } from "../whole-backup-import.js";
 import { codePointsOf, countsByKind, quoted, type ImportOrganisation, type KindCounts } from "./import-confirm-card.js";
 
 export type AgentResolutionInput = {
@@ -652,6 +653,10 @@ export async function planWithLiveDependencies(
   // An unknown import, or one not yet previewed, says so: the choices are read
   // against its preview, which it does not have yet.
   requirePreviewed(importId);
+  const master = readMasterManifest(importStagingDir(importId));
+  if (master && !isMasterManifestV2(master)) {
+    throw new WholeBackupImportRefusal(AGENT_WHOLE_BACKUP_REFUSAL);
+  }
   if (input.select && input.select.length > 0 && input.except && input.except.length > 0) {
     refuse("Pass either select or except, not both.");
   }

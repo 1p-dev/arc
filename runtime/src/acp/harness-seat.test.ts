@@ -1656,7 +1656,7 @@ describe("done-session fast own-process reaper (T-1213 Part 2)", () => {
       holder: { owner: "agent:blocker:busy" },
     });
     const streamGate = manager.createSessionInputStreamGate({ getConfig: () => cfg });
-    const resumeDecision = streamGate.check(S_1P);
+    const resumeDecision = streamGate.check(S_1P, () => undefined);
     expect(resumeDecision.kind).toBe("wait");
 
     // 4. Abort while waiting in stream FIFO releases the held seat and empties the queue.

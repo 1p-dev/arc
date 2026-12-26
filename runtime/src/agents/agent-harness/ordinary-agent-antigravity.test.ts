@@ -181,9 +181,26 @@ describe("Commit 6: ordinary agents on Antigravity via pool harnessSignInRefs", 
       expect(singleNamed.target.signInHome).toBe("work");
     }
 
-    // eligibleHarnessesForEntry matches!
-    const eligible = eligibleHarnessesForEntry({ cfg, agentId: "planner", store });
-    expect(eligible.harnesses.find((h) => h.harness === "antigravity")?.eligible).toBe(true);
+    // The menu offers it once the operator has approved its computer for the agent, as a person's start needs.
+    const offered = (redactSignInLocations = false) =>
+      eligibleHarnessesForEntry({ cfg, agentId: "planner", store, redactSignInLocations }).harnesses.find(
+        (h) => h.harness === "antigravity",
+      );
+    expect(offered()).toMatchObject({
+      eligible: false,
+      code: "ordinary_agent_computer_not_approved",
+      reason: expect.stringMatching(
+        /^This agent isn't approved to run on dev-workstation yet\. .*approve the access card\.$/,
+      ),
+    });
+    expect(offered(true)?.reason).not.toContain("dev-workstation");
+    grantOrdinaryHarnessComputerConsent({
+      agentId: "planner",
+      nodeId: NODE_A,
+      machine: "dev-workstation",
+      approvedBy: "operator",
+    });
+    expect(offered()?.eligible).toBe(true);
 
     // Sandboxed, public, and no-shell ordinary agents are still refused even when pool lists the sign-in.
     expect(
@@ -228,7 +245,7 @@ describe("Commit 6: ordinary agents on Antigravity via pool harnessSignInRefs", 
     if (agentUseOff.kind === "refused") {
       expect(agentUseOff.code).toBe("pool_sign_in_agent_use_off");
       expect(agentUseOff.error).toContain("Default Pool");
-      expect(agentUseOff.error).toContain("Accounts");
+      expect(agentUseOff.error).toContain("on Accounts & Pools");
       expect(agentUseOff.error).not.toContain("dev-workstation");
       expect(agentUseOff.error).not.toContain(NODE_A);
       expect(agentUseOff.error).not.toContain(defaultSignIn);
@@ -248,10 +265,6 @@ describe("Commit 6: ordinary agents on Antigravity via pool harnessSignInRefs", 
           status: "signed-in" as const,
           statusAt: 1,
         },
-      },
-      usageStats: {
-        // First sign-in is at its quota limit (cooldown in future): must NOT skip to second!
-        [workSignIn]: { usageCooldownUntil: Date.now() + 3_600_000 },
       },
       agentUse: {
         ...store.agentUse,
@@ -277,10 +290,18 @@ describe("Commit 6: ordinary agents on Antigravity via pool harnessSignInRefs", 
     });
     expect(firstOfTwo.kind).toBe("target");
     if (firstOfTwo.kind === "target") {
-      // Takes the first in list order even though it has an active usage cooldown (quota limit).
       expect(firstOfTwo.target.machine?.name).toBe("dev-workstation");
       expect(firstOfTwo.target.signInHome).toBe("work");
     }
+    // The first sign-in at its limit is waited for: the start never moves to the second one.
+    const firstAtLimit = await resolveSessionStartTarget({
+      agentId: "planner",
+      cfg,
+      requestedHarness: "antigravity",
+      forAgent: true,
+      store: { ...multiStore, usageStats: { [workSignIn]: { usageCooldownUntil: Date.now() + 3_600_000 } } },
+    });
+    expect(firstAtLimit).toMatchObject({ kind: "refused", code: "pool_sign_in_resting" });
 
     // Reordering puts agy-d2 first -> new sessions take agy-d2.
     writeAccountPool({
@@ -425,7 +446,7 @@ describe("Commit 6: ordinary agents on Antigravity via pool harnessSignInRefs", 
     if (unrecordedAgentRefused.kind === "refused") {
       expect(unrecordedAgentRefused.code).toBe("pool_sign_in_agent_use_off");
       expect(unrecordedAgentRefused.error).toContain("Default Pool");
-      expect(unrecordedAgentRefused.error).toContain("Accounts");
+      expect(unrecordedAgentRefused.error).toContain("on Accounts & Pools");
       expect(unrecordedAgentRefused.error).not.toContain("dev-workstation");
       expect(unrecordedAgentRefused.error).not.toContain("work");
       expect(unrecordedAgentRefused.error).not.toContain(NODE_A);
@@ -520,7 +541,7 @@ describe("Commit 6: ordinary agents on Antigravity via pool harnessSignInRefs", 
     if (allParkedAgent.kind === "refused") {
       expect(allParkedAgent.code).toBe("pool_sign_in_parked");
       expect(allParkedAgent.error).toContain("Default Pool");
-      expect(allParkedAgent.error).toContain("Accounts");
+      expect(allParkedAgent.error).toContain("on Accounts & Pools");
       expect(allParkedAgent.error).not.toContain("dev-workstation");
       expect(allParkedAgent.error).not.toContain("work");
       expect(allParkedAgent.error).not.toContain("agy-d2");
@@ -562,7 +583,7 @@ describe("Commit 6: ordinary agents on Antigravity via pool harnessSignInRefs", 
     if (noneUsableAgent.kind === "refused") {
       expect(noneUsableAgent.code).toBe("pool_sign_in_none_usable");
       expect(noneUsableAgent.error).toContain("Default Pool");
-      expect(noneUsableAgent.error).toContain("Accounts");
+      expect(noneUsableAgent.error).toContain("on Accounts & Pools");
       expect(noneUsableAgent.error).not.toContain("dev-workstation");
       expect(noneUsableAgent.error).not.toContain("work");
       expect(noneUsableAgent.error).not.toContain("default home");

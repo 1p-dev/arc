@@ -3,7 +3,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { reportSystemUsage, setSystemUsageSink } from "../../agents/usage-sink.js";
-import { closeUsageDb, setUsageDbPathForTests } from "./database.js";
+import { redactIdentifier } from "../../logging/redact-identifier.js";
+import { closeUsageDb, getUsageDb, setUsageDbPathForTests } from "./database.js";
 import { listUsageEvents, listUsageRollups, meteringChangedAt } from "./store.js";
 import { installSystemUsageRecording } from "./system-usage.js";
 
@@ -49,6 +50,20 @@ describe("system model call recording", () => {
         inputTokens: 120_000,
         costUsd: 0.09,
       },
+    ]);
+  });
+
+  it("records the account that served a call hashed, and none when it isn't known", () => {
+    installSystemUsageRecording();
+
+    const call = { purpose: "reading PDFs", model: "fixture-flagship", inputTokens: 1, outputTokens: 1 };
+    reportSystemUsage({ ...call, accountProfileId: "anthropic:work" });
+    reportSystemUsage(call);
+
+    const rows = getUsageDb().prepare("SELECT subject_id, account_ref FROM usage_events ORDER BY id").all();
+    expect(rows).toEqual([
+      { subject_id: "reading PDFs", account_ref: redactIdentifier("anthropic:work") },
+      { subject_id: "reading PDFs", account_ref: null },
     ]);
   });
 

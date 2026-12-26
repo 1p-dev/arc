@@ -13,6 +13,7 @@
 import type { ReportedSessionModels } from "../../acp/control-plane/manager.types.js";
 import {
   type HarnessDefinition,
+  harnessDefinitionOf,
   harnessOwnDefaultModel,
   harnessOwnModelCatalogue,
   harnessOwnModelDefaultEffort,
@@ -21,6 +22,7 @@ import {
   harnessOwnModelRef,
   harnessOwnModelValue,
 } from "../../canon/harnesses/index.js";
+import { harnessModelIdFor } from "../../catalog/curated-models.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
 import type { AgentHarnessRow } from "../agent-harness/store.js";
 import { sessionEffortOf } from "./chat-efforts.js";
@@ -43,6 +45,31 @@ export function ownModelRefOf(definition: HarnessDefinition, name: string | unde
   }
   const ref = own ? raw : harnessOwnModelRef(definition, raw);
   return isHarnessModelRef(ref) ? ref : undefined;
+}
+
+/**
+ * The ref a chat on `harness` checks, runs and saves for `model`, at its start and at a later change. On a harness with
+ * its own list, a model named another way (`anthropic/claude-opus-5-5`) is the harness's own ref
+ * (`antigravity/claude-opus-5-5`) when the list has the id the session would send for it. Every other name, and every
+ * other harness, keeps the name as it is.
+ */
+export function harnessStartModelRef(harness: string, model: string): string {
+  const definition = harnessDefinitionOf(harness);
+  if (!definition?.models.own || harnessOwnModelValue(definition, model) !== undefined) {
+    return model;
+  }
+  const value = harnessModelIdFor(harness, model);
+  return harnessOwnModelOf(definition, value) ? harnessOwnModelRef(definition, value) : model;
+}
+
+/**
+ * The ref a session on `harness` saves for a model it was set to by name, with no list to check the name against
+ * (`/acp model`). On a harness with its own list it is always the harness's own ref, for the id the session sends, so
+ * no provider of Arc's serves it. Every other harness keeps the name as it is.
+ */
+export function harnessSavedModelRef(harness: string, model: string): string {
+  const definition = harnessDefinitionOf(harness);
+  return definition?.models.own ? harnessOwnModelRef(definition, harnessModelIdFor(harness, model)) : model;
 }
 
 export function ownHarnessChatModels(params: {
@@ -101,13 +128,14 @@ export function ownHarnessChatModels(params: {
     }
   }
   const narrowed = row !== undefined && row.models.length > 0;
-  const models = narrowed ? offered.filter((ref) => row.models.includes(ref)) : offered;
+  const allowed = new Set(row?.models.map((model) => harnessStartModelRef(definition.id, model)));
+  const models = narrowed ? offered.filter((ref) => allowed.has(ref)) : offered;
   const pinned = ownModelRefOf(definition, entry?.acp?.runtimeOptions?.model);
   const running =
     ownModelRefOf(definition, runningValue) ?? ownModelRefOf(definition, entry?.acp?.currentModel) ?? pinned;
   // The agent's own default, else the one a new session is set to: the first of the definition's defaults on the list.
   const agentDefault =
-    ownModelRefOf(definition, row?.model ?? undefined) ??
+    ownModelRefOf(definition, row?.model ? harnessStartModelRef(definition.id, row.model) : undefined) ??
     ownModelRefOf(definition, harnessOwnDefaultModel(definition, values));
   const efforts = Object.fromEntries(models.map((ref) => [ref, levelsByRef[ref] ?? []]));
   const current = pinned ?? running ?? agentDefault;

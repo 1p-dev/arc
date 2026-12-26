@@ -180,14 +180,14 @@ describe("machine sign-ins belong to their machine, not an account pool (T-1214)
     expect(localFacts).toMatchObject({
       profileId: AGY_LOCAL_ID,
       computerName: MACHINE_WIN,
-      account: { status: "signed-in", parked: false, removed: false },
+      account: { status: "signed-in", parked: false },
     });
 
     const pcFacts = await readOwnSignInAccountFacts({ harness: "antigravity", machine: MACHINE_WSL, now });
     expect(pcFacts).toMatchObject({
       profileId: AGY_PC_ID,
       computerName: MACHINE_WSL,
-      account: { status: "signed-in", parked: false, removed: false },
+      account: { status: "signed-in", parked: false },
     });
   });
 
@@ -281,7 +281,7 @@ describe("machine sign-ins belong to their machine, not an account pool (T-1214)
     expect(readAccountPool(DEFAULT_ACCOUNT_POOL_ID)?.accountOrder).toEqual(["anthropic:a"]);
     expect(readAccountPool("g1")?.accountOrder).toEqual(["anthropic:g1", "openai:new"]);
     const pcFacts = await readOwnSignInAccountFacts({ harness: "antigravity", machine: MACHINE_WSL, now });
-    expect(pcFacts?.account).toMatchObject({ status: "signed-in", parked: false, removed: false });
+    expect(pcFacts?.account).toMatchObject({ status: "signed-in", parked: false });
   });
 
   it("exempts machine rows from pools.delete/update orphan refusals and refuses storing machine rows on create/update", async () => {
@@ -364,13 +364,13 @@ describe("machine sign-ins belong to their machine, not an account pool (T-1214)
     expect(afterCleanup?.accountOrder).toEqual(["anthropic:a"]);
     expect(afterCleanup?.harnessSignInRefs).toEqual([AGY_PC_ID]);
 
-    // Removing the explicit harnessSignInRef never disconnects the machine sign-in in auth-profiles.json.
+    // Removing the explicit harnessSignInRef stores [] (never reverts to NULL) and never disconnects the machine sign-in.
     const cleared = await invoke("pools.update", {
       id: DEFAULT_ACCOUNT_POOL_ID,
       harnessSignInRefs: null,
     });
     expect(cleared.ok).toBe(true);
-    expect(readAccountPool(DEFAULT_ACCOUNT_POOL_ID)?.harnessSignInRefs).toBeUndefined();
+    expect(readAccountPool(DEFAULT_ACCOUNT_POOL_ID)?.harnessSignInRefs).toEqual([]);
     expect(loadAuthProfileStore().profiles[AGY_PC_ID]).toMatchObject({ type: "machine", status: "signed-in" });
     expect(loadAuthProfileStore().profiles[AGY_LOCAL_ID]).toMatchObject({ type: "machine", status: "signed-in" });
   });

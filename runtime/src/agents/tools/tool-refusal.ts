@@ -256,6 +256,11 @@ export const PLATFORM_REFUSAL_CODES: ReadonlySet<string> = new Set([
   // `panels` action `side`: a word that is neither right nor left. (Setting it from a turn that is not the person's own is
   // `owner_only`.)
   "invalid_side",
+  // `operator_answer`, once a share member's words have joined the turn (`agents/share-member-turn.ts`).
+  "share_member_in_turn",
+  // `questions` answered_here and `job_provide_input`, in a turn a share's wake started, until the operator types in
+  // it (`agents/share-member-turn.ts`).
+  "share_wake_turn",
   // The `share` tool (private-repo/1p/plans/shared-documents/ D28): the share, member or
   // document it was given is not one this chat holds, the link is not a share
   // link, the card was not raised (the asker's chat, the pending limit), the
@@ -297,6 +302,8 @@ export const PLATFORM_REFUSAL_CODES: ReadonlySet<string> = new Set([
   "not_unique",
   "file_not_found",
   "file_too_large_to_edit",
+  // An edit of a file that is not UTF-8 (`infra/utf8-text-edit.ts`): the sentence says to convert it or use a command.
+  "file_not_utf8",
   "not_a_file",
   "mount_not_found",
   "unsupported_provider",
@@ -653,9 +660,16 @@ export const PLATFORM_REFUSAL_CODES: ReadonlySet<string> = new Set([
   "unknown_provider",
   "unknown_template",
   "unknown_todo_ids",
+  // `todo` with `list`: no list of that name in this conversation (a view, or an edit whose expectedRevision says it was
+  // read), and a new name past the most lists a conversation may keep. Each sentence says what to do instead, and the
+  // lists there are come back with it.
+  "todo_list_not_found",
+  "too_many_todo_lists",
   "unsupported_thinking_level",
   "unusable_sandbox",
   "use_update_agent",
+  // `providers` set_order: it writes nothing and answers with the `routing` update_pool call to make.
+  "use_update_pool",
   "would_drop_keys",
   // `site_admin` update_config (acf56a2ad5): signed-request destinations, and
   // the MCP servers bound to them, are the operator's to change; the sentence
@@ -785,6 +799,12 @@ export const PLATFORM_REFUSAL_CODES: ReadonlySet<string> = new Set([
   "invalid_mode_actor",
   // `providers` action=use_plan: a sandboxed session cannot restore a Player One AI plan.
   "sandboxed",
+  // `routing` pool lifecycle actions: deliberate refusals protecting accounts from silent disconnect,
+  // and preventing silent fallback to Default Pool (`pool_in_use` is listed above).
+  "pool_remove_last_pool",
+  "pool_unassign_fallback_default",
+  // `assign_pool` with no pool: the pool the agent's work would pay from next no longer exists.
+  "pool_unassign_next_missing",
 ]);
 
 /**
@@ -809,6 +829,9 @@ export const PLATFORM_FAULT_CODES: ReadonlySet<string> = new Set([
   "memory_accounts_failed",
   // `harness_pools`: a harness list method failed with no code of its own.
   "harness_pools_failed",
+  // `harness_pools` action=list: the harness's stored settings are damaged or can't be read now. Nothing the agent
+  // passed was wrong; the sentence says what ends it.
+  "harness_settings_unreadable",
   // `trash`: a Trash read or restore failed with no code of its own.
   "trash_failed",
   // `instructions`: a read or an ask failed with no code of its own.
@@ -823,6 +846,9 @@ export const PLATFORM_FAULT_CODES: ReadonlySet<string> = new Set([
   // `oc_vault_manage`: the check itself failed, which is a fault, unlike
   // `item_in_use` beside it -- a deliberate no with the remedy in the sentence.
   "reference_check_failed",
+  // `routing` pool changes: what the change depends on (a pool's users, its accounts, an agent's projects) couldn't
+  // be read, so nothing was changed.
+  "pool_check_failed",
   // `workspace_cloud_connect`: the connection service or the sync engine is not
   // there to ask, or the provider could not be reached. Nothing the agent
   // passed was wrong.
@@ -929,6 +955,8 @@ export const PLATFORM_FAULT_CODES: ReadonlySet<string> = new Set([
   "providers_failed",
   "providers_info_failed",
   "rename_failed",
+  // `routing` action=eligible_harnesses: the gateway check itself failed with no refusal code.
+  "eligible_harnesses_failed",
   "routing_failed",
   "session_id_repair_failed",
   "session_store_unreadable",

@@ -20,6 +20,7 @@ export function installSystemUsageRecording(): void {
         subjectId: report.purpose,
         model: report.model,
         ...(report.sessionKey ? { sessionKey: report.sessionKey } : {}),
+        ...(report.accountProfileId ? { accountProfileId: report.accountProfileId } : {}),
         tokens: {
           input: report.inputTokens,
           output: report.outputTokens,

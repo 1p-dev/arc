@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   bindCallProviderId,
+  chatsWithCalls,
   closePhoneLinesStore,
   deletePhoneLine,
   endCallRecord,
@@ -21,6 +22,7 @@ import {
   REREGISTER_MESSAGE,
   setPhoneLinesDbPathForTests,
   stampCallTurn,
+  updateCallSessionKey,
   updatePhoneLineSettings,
   writeLegacyPlaintextSecretForTests,
 } from "./line-store.js";
@@ -141,6 +143,29 @@ function call(overrides: Partial<PhoneCallRecord> = {}): PhoneCallRecord {
     ...overrides,
   };
 }
+
+describe("the chats calls were held in", () => {
+  const MAIN = "agent:main:main";
+
+  it("names the chat a call is in and the voice chat it started in, whatever their case, and no other", () => {
+    insertCall(call({ id: "call_moved", providerCallId: "Vapi-Moved", sessionKey: "agent:main:voice:Vapi-Moved" }));
+    expect(updateCallSessionKey("Vapi-Moved", MAIN)).toBe(true);
+    insertCall(call({ id: "call_out", providerCallId: undefined, callToken: "ct_AbC", sessionKey: "agent:ada:Desk" }));
+    endCallRecord({ providerCallId: "Vapi-Moved" }, "idle", 9_000);
+    const named = [MAIN, "agent:main:voice:vapi-moved", "agent:ada:desk", "agent:ada:voice:ct_abc"];
+    const others = ["agent:ada:main", "agent:main:voice:other", "agent:main:voice:", "agent:main:vapi-moved"];
+    expect(chatsWithCalls([...named, ...others])).toEqual(new Set(named));
+    expect(chatsWithCalls([])).toEqual(new Set());
+  });
+
+  it("answers nothing, not none, when the store cannot be read", () => {
+    closePhoneLinesStore();
+    const broken = join(directory, "broken.db");
+    writeFileSync(broken, "not a database");
+    setPhoneLinesDbPathForTests(broken);
+    expect(chatsWithCalls([MAIN])).toBeUndefined();
+  });
+});
 
 describe("calls", () => {
   it("records a call, finds it open by provider id, stamps its turns and closes it once", () => {

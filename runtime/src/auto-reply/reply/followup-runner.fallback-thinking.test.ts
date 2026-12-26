@@ -19,6 +19,7 @@ const SERVED_MODEL = "echo-64k";
 
 const runEmbeddedPiAgentMock = vi.fn();
 const runWithModelFallbackMock = vi.fn();
+let servedModel = SERVED_MODEL;
 
 vi.mock("../../agents/pi-embedded.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../agents/pi-embedded.js")>()),
@@ -37,9 +38,9 @@ vi.mock("../../agents/model-fallback.js", async () => {
     }) => {
       runWithModelFallbackMock(params);
       return {
-        result: await params.run(PROVIDER, SERVED_MODEL, undefined),
+        result: await params.run(PROVIDER, servedModel, undefined),
         provider: PROVIDER,
-        model: SERVED_MODEL,
+        model: servedModel,
         attempts: [],
       };
     },
@@ -86,6 +87,32 @@ describe("createFollowupRunner thinking level across a fallback", () => {
     expect(runEmbeddedPiAgentMock).toHaveBeenCalledWith(
       expect.objectContaining({ provider: PROVIDER, model: SERVED_MODEL, thinkLevel: "high" }),
     );
+  });
+
+  it("hands a queued message's run the chat's fast mode switch on the chat's own model alone", async () => {
+    const send = async (served: string) => {
+      servedModel = served;
+      runEmbeddedPiAgentMock.mockReset();
+      runEmbeddedPiAgentMock.mockResolvedValueOnce({ payloads: [{ text: "ok" }], meta: { agentMeta: {} } });
+      const runner = createFollowupRunner({
+        opts: { onBlockReply: vi.fn(async () => {}) },
+        typing: createMockTypingController(),
+        typingMode: "instant",
+        defaultModel: `${PROVIDER}/${REQUESTED_MODEL}`,
+      });
+      await runner(
+        createMockFollowupRun({
+          run: { config: {} as PlayerOneConfig, provider: PROVIDER, model: REQUESTED_MODEL, fastMode: true },
+        }),
+      );
+      return runEmbeddedPiAgentMock.mock.calls[0]?.[0] as { model: string; chatFastMode?: true };
+    };
+    try {
+      expect(await send(REQUESTED_MODEL)).toMatchObject({ model: REQUESTED_MODEL, chatFastMode: true });
+      expect((await send(SERVED_MODEL)).chatFastMode).toBeUndefined();
+    } finally {
+      servedModel = SERVED_MODEL;
+    }
   });
 
   it("leaves a run that carries no attempt inputs on its single level", async () => {

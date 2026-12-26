@@ -15,10 +15,10 @@
 //   contacts.avatar.{set,remove}      (the operator's own picture of a contact)
 //   contacts.operator.get             (the operator's own card, in every project)
 //   contacts.operator.timezoneHint.set (the browser's zone, a hint, never the card's)
+//   contacts.trust.{get,set}          (the Trusted switch, the owner's alone: `contactsTrustGateway.ts`)
 //
-// Permissions: today these are open to any authenticated UI client
-// (same trust level as other UI-call methods like operator.setConfig).
-// Restrict per workspace/role when multi-tenant lands.
+// Permissions: contact, channel, merge, and list-delete writes require the
+// owner's own connection (`isOwnerOperatorCaller`).
 
 import { checkAgentCardEmoji } from "../../../flowdown/runtime/agent-card-emoji.js";
 import { removeContactAvatarByOperator, setContactAvatarByOperator } from "../../../flowdown/runtime/contact-avatar.js";
@@ -82,6 +82,7 @@ import { resolveCreationProjectIds } from "../../../projects/store.js";
 import { isOwnerOperatorCaller } from "../../server-methods/agent-config-writer.js";
 import type { GatewayClient } from "../../server-methods/types.js";
 import { runContactChannelTest } from "./contactsChannelTest.js";
+import { registerContactsTrustGateway } from "./contactsTrustGateway.js";
 
 // Player One's gateway-method `respond` is (success: boolean, data: object).
 // All other registered methods (operator.getConfig, backup.*, etc.) follow
@@ -98,21 +99,12 @@ const ok = (respond: Respond, data: Record<string, unknown> = {}) => respond(tru
 const fail = (respond: Respond, error: string, message: string, extra: Record<string, unknown> = {}) =>
   respond(false, { error, message, ...extra });
 
-/** Whether this patch names another address, account or target for the row (`updateChannel` unverifies on any). */
-function changesChannelDestination(
-  current: { address: string; account: string | null; targetMetadata?: Record<string, string> | null },
-  patch: { address?: string; account?: string | null; targetMetadata?: Record<string, string> | null },
-): boolean {
-  if (patch.address !== undefined && patch.address !== current.address) {
+function requireOwnerOperator(client: GatewayClient | null | undefined, respond: Respond, what: string): boolean {
+  if (isOwnerOperatorCaller(client)) {
     return true;
   }
-  if (patch.account !== undefined && patch.account !== current.account) {
-    return true;
-  }
-  return (
-    patch.targetMetadata !== undefined &&
-    JSON.stringify(patch.targetMetadata ?? null) !== JSON.stringify(current.targetMetadata ?? null)
-  );
+  fail(respond, "operator_only", `Only the owner's own connection can ${what}`);
+  return false;
 }
 
 export function registerContactsGateway(api: PlayerOnePluginApi): void {
@@ -165,7 +157,10 @@ export function registerContactsGateway(api: PlayerOnePluginApi): void {
     ok(respond, { list });
   });
 
-  register("contacts.lists.create", async ({ params, respond }) => {
+  register("contacts.lists.create", async ({ params, respond, client }) => {
+    if (!requireOwnerOperator(client, respond, "create contact lists")) {
+      return;
+    }
     const name = stringField(params, "name");
     if (!name) {
       return fail(respond, "missing_field", "name is required");
@@ -186,7 +181,10 @@ export function registerContactsGateway(api: PlayerOnePluginApi): void {
     }
   });
 
-  register("contacts.lists.update", async ({ params, respond }) => {
+  register("contacts.lists.update", async ({ params, respond, client }) => {
+    if (!requireOwnerOperator(client, respond, "update contact lists")) {
+      return;
+    }
     const id = stringField(params, "id");
     if (!id) {
       return fail(respond, "missing_field", "id is required");
@@ -209,7 +207,10 @@ export function registerContactsGateway(api: PlayerOnePluginApi): void {
     }
   });
 
-  register("contacts.lists.delete", async ({ params, respond }) => {
+  register("contacts.lists.delete", async ({ params, respond, client }) => {
+    if (!requireOwnerOperator(client, respond, "delete contact lists")) {
+      return;
+    }
     const id = stringField(params, "id");
     if (!id) {
       return fail(respond, "missing_field", "id is required");
@@ -280,7 +281,10 @@ export function registerContactsGateway(api: PlayerOnePluginApi): void {
     ok(respond, { contact: withOperatorCardNotes(contact) });
   });
 
-  register("contacts.create", async ({ params, respond }) => {
+  register("contacts.create", async ({ params, respond, client }) => {
+    if (!requireOwnerOperator(client, respond, "create contacts")) {
+      return;
+    }
     const displayName = stringField(params, "displayName");
     const kind = stringField(params, "kind") as ContactKind;
     const listId = stringField(params, "listId") || MAIN_LIST_ID;
@@ -313,7 +317,10 @@ export function registerContactsGateway(api: PlayerOnePluginApi): void {
     }
   });
 
-  register("contacts.update", async ({ params, respond }) => {
+  register("contacts.update", async ({ params, respond, client }) => {
+    if (!requireOwnerOperator(client, respond, "update contacts")) {
+      return;
+    }
     const id = stringField(params, "id");
     if (!id) {
       return fail(respond, "missing_field", "id is required");
@@ -421,7 +428,10 @@ export function registerContactsGateway(api: PlayerOnePluginApi): void {
     }
   });
 
-  register("contacts.delete", async ({ params, respond }) => {
+  register("contacts.delete", async ({ params, respond, client }) => {
+    if (!requireOwnerOperator(client, respond, "delete contacts")) {
+      return;
+    }
     const id = stringField(params, "id");
     if (!id) {
       return fail(respond, "missing_field", "id is required");
@@ -443,7 +453,10 @@ export function registerContactsGateway(api: PlayerOnePluginApi): void {
 
   // Merge one contact into another (`mergeContacts`): the same person seen
   // through two channels. Recorded as the operator's, never from a parameter.
-  register("contacts.merge", async ({ params, respond }) => {
+  register("contacts.merge", async ({ params, respond, client }) => {
+    if (!requireOwnerOperator(client, respond, "merge contacts")) {
+      return;
+    }
     const from = stringField(params, "from");
     const into = stringField(params, "into");
     if (!from || !into) {
@@ -521,6 +534,9 @@ export function registerContactsGateway(api: PlayerOnePluginApi): void {
   // --------------------------- CHANNELS ------------------------------
 
   register("contacts.channels.add", async ({ params, respond, client }) => {
+    if (!requireOwnerOperator(client, respond, "add contact channels")) {
+      return;
+    }
     const contactId = stringField(params, "contactId");
     const channel = stringField(params, "channel");
     const address = stringField(params, "address");
@@ -529,15 +545,6 @@ export function registerContactsGateway(api: PlayerOnePluginApi): void {
     }
     if (!getContact(contactId)) {
       return fail(respond, "not_found", `Contact '${contactId}' not found`);
-    }
-    // The owner flag, as for unverifying or removing one: a verified row on the operator's card is where the
-    // operator's alerts go.
-    if (params?.verified === true && isPrimaryOperatorContactId(contactId) && !isOwnerOperatorCaller(client)) {
-      return fail(
-        respond,
-        "operator_only",
-        "Only the operator's own session can add a verified channel to the primary operator card",
-      );
     }
     try {
       const ch = addChannel({
@@ -565,6 +572,9 @@ export function registerContactsGateway(api: PlayerOnePluginApi): void {
   });
 
   register("contacts.channels.update", async ({ params, respond, client }) => {
+    if (!requireOwnerOperator(client, respond, "update contact channels")) {
+      return;
+    }
     const id = stringField(params, "id");
     if (!id) {
       return fail(respond, "missing_field", "id is required");
@@ -590,38 +600,11 @@ export function registerContactsGateway(api: PlayerOnePluginApi): void {
     } else if (isPlainObject(params?.targetMetadata)) {
       patch.targetMetadata = stringRecord(params.targetMetadata);
     }
-    // Moving an operator-verified row on the operator's card to another destination unverifies it, as `verified:
-    // false` does, so it answers to the same owner flag. A label-only edit does not.
     const existing = getChannel(id);
-    if (
-      existing &&
-      isPrimaryOperatorContactId(existing.contactId) &&
-      existing.verified === true &&
-      existing.verifiedBy === OPERATOR_VERIFIER &&
-      changesChannelDestination(existing, patch) &&
-      !isOwnerOperatorCaller(client)
-    ) {
-      return fail(
-        respond,
-        "operator_only",
-        "Only the owner's own connection can move a verified channel on the operator's card",
-      );
-    }
     if (typeof params?.verified === "boolean") {
-      const current = existing;
-      if (current && isPrimaryOperatorContactId(current.contactId)) {
-        // The owner flag (`isOwnerOperatorCaller`), not just a person's connection: a write-only device or an app no
-        // owner minted never unverifies the operator's own alert rows.
-        if (!isOwnerOperatorCaller(client)) {
-          return fail(
-            respond,
-            "operator_only",
-            "Only the operator's own session can change verification on the primary operator card",
-          );
-        }
-        if (params.verified === true && current.verified === true && current.verifiedBy === null) {
-          patch.promoteLegacyOperatorVerification = true;
-        }
+      const primaryOperator = Boolean(existing && isPrimaryOperatorContactId(existing.contactId));
+      if (primaryOperator && params.verified === true && existing?.verified === true && existing.verifiedBy === null) {
+        patch.promoteLegacyOperatorVerification = true;
       }
       patch.verified = params.verified;
       // Recorded when the bit changes (`updateChannel`), or when the operator's
@@ -653,25 +636,12 @@ export function registerContactsGateway(api: PlayerOnePluginApi): void {
   });
 
   register("contacts.channels.delete", async ({ params, respond, client }) => {
+    if (!requireOwnerOperator(client, respond, "delete contact channels")) {
+      return;
+    }
     const id = stringField(params, "id");
     if (!id) {
       return fail(respond, "missing_field", "id is required");
-    }
-    // An operator-verified row on the operator's own card is where the operator's alerts go: only the owner's own
-    // connection removes it.
-    const current = getChannel(id);
-    if (
-      current &&
-      isPrimaryOperatorContactId(current.contactId) &&
-      current.verified === true &&
-      current.verifiedBy === OPERATOR_VERIFIER &&
-      !isOwnerOperatorCaller(client)
-    ) {
-      return fail(
-        respond,
-        "operator_only",
-        "Only the owner's own connection can remove a verified channel from the operator's card",
-      );
     }
     let removed: boolean;
     try {
@@ -689,18 +659,15 @@ export function registerContactsGateway(api: PlayerOnePluginApi): void {
   });
 
   register("contacts.channels.reorder", async ({ params, respond, client }) => {
+    if (!isOwnerOperatorCaller(client)) {
+      return fail(respond, "owner_only", "Only the owner's own connection can reorder contact channels");
+    }
     const contactId = stringField(params, "contactId");
     if (!contactId) {
       return fail(respond, "missing_field", "contactId is required");
     }
     if (!Array.isArray(params?.orderedRowIds)) {
       return fail(respond, "missing_field", "orderedRowIds array is required");
-    }
-    // The operator card's order is which alert channel is tried first: only the owner's own connection changes it.
-    // Judged on the live contact, as `reorderChannels` resolves it.
-    const target = getContact(contactId);
-    if (target && isPrimaryOperatorContactId(target.id) && !isOwnerOperatorCaller(client)) {
-      return fail(respond, "owner_only", "Only the owner's own connection can reorder the operator's channels");
     }
     try {
       const channels = reorderChannels(contactId, params.orderedRowIds);
@@ -735,7 +702,10 @@ export function registerContactsGateway(api: PlayerOnePluginApi): void {
   // Operator-only by construction: an agent reaches contacts through
   // `contacts_manage`, which has no picture action.
 
-  register("contacts.avatar.set", async ({ params, respond }) => {
+  register("contacts.avatar.set", async ({ params, respond, client }) => {
+    if (!requireOwnerOperator(client, respond, "set contact avatars")) {
+      return;
+    }
     const id = stringField(params, "id");
     const image = typeof params?.image === "string" ? params.image : "";
     if (!id || !image) {
@@ -748,7 +718,10 @@ export function registerContactsGateway(api: PlayerOnePluginApi): void {
     ok(respond, { contact: result.contact });
   });
 
-  register("contacts.avatar.remove", async ({ params, respond }) => {
+  register("contacts.avatar.remove", async ({ params, respond, client }) => {
+    if (!requireOwnerOperator(client, respond, "remove contact avatars")) {
+      return;
+    }
     const id = stringField(params, "id");
     if (!id) {
       return fail(respond, "missing_field", "id is required");
@@ -793,7 +766,10 @@ export function registerContactsGateway(api: PlayerOnePluginApi): void {
   // (`infra/operator-time-zone.ts`) and used for agents only while the card
   // has no zone of its own; never written to the card. Strict like every
   // other write, so a refusal stores nothing.
-  register("contacts.operator.timezoneHint.set", async ({ params, respond }) => {
+  register("contacts.operator.timezoneHint.set", async ({ params, respond, client }) => {
+    if (!requireOwnerOperator(client, respond, "update operator timezone hint")) {
+      return;
+    }
     const check = setOperatorTimeZoneHint(params?.timezone);
     if (!check.ok) {
       return fail(respond, check.code, check.message, {
@@ -809,7 +785,10 @@ export function registerContactsGateway(api: PlayerOnePluginApi): void {
   // (`infra/operator-language.ts`) and used to transcribe the operator's voice
   // notes only while the card has no language of its own; never written to the
   // card. Strict, so a refusal stores nothing.
-  register("contacts.operator.languageHint.set", async ({ params, respond }) => {
+  register("contacts.operator.languageHint.set", async ({ params, respond, client }) => {
+    if (!requireOwnerOperator(client, respond, "update operator language hint")) {
+      return;
+    }
     const check = setOperatorLanguageHint(params?.language);
     if (!check.ok) {
       return fail(respond, check.code, check.message, {
@@ -819,6 +798,8 @@ export function registerContactsGateway(api: PlayerOnePluginApi): void {
     }
     ok(respond, { languageHint: check.language });
   });
+
+  registerContactsTrustGateway(register);
 }
 
 /**

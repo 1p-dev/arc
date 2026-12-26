@@ -8,6 +8,8 @@ import type { AssembledPromptInput } from "./run/prompt-dry-run.js";
 
 export type EmbeddedPiAgentMeta = {
   sessionId: string;
+  /** A command-line run started this program session itself rather than resuming one (`agents/cli-runner.ts`). */
+  cliSessionStarted?: boolean;
   provider: string;
   model: string;
   compactionCount?: number;
@@ -46,6 +48,12 @@ export type EmbeddedPiRunMeta = {
   durationMs: number;
   agentMeta?: EmbeddedPiAgentMeta;
   aborted?: boolean;
+  /**
+   * Stopped during the check that follows a compaction, before the turn's message was handed to the model: no attempt
+   * wrote the message, so the caller writes it. Not set for a turn that leaves nothing when it is stopped
+   * (`discardAbortedTurnWithoutReply`).
+   */
+  stoppedBeforePrompt?: true;
   systemPromptReport?: SessionSystemPromptReport;
   error?: {
     kind:

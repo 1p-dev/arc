@@ -51,7 +51,7 @@ afterEach(() => {
 });
 
 /** An accepted source flow whose artifact copies the config the runner hands it to `seen.out`, and exits. */
-function acceptedSourceFlow(): void {
+function acceptedSourceFlow(files: Record<string, Buffer> = {}): void {
   const sourceDir = join(root, "flows", "source");
   mkdirSync(sourceDir, { recursive: true });
   const flowPath = join(sourceDir, "FLOW.md");
@@ -70,6 +70,9 @@ function acceptedSourceFlow(): void {
   writeFileSync(join(sourceDir, "bindings.json"), `${JSON.stringify({ threshold: 1, list: "ops" })}\n`, "utf8");
   // The source's own smoke bindings: an instantiate's acceptance must read its overrides instead.
   writeFileSync(join(sourceDir, "bindings.smoke.json"), `${JSON.stringify({ threshold: 0, list: "smoke" })}\n`, "utf8");
+  for (const [name, bytes] of Object.entries(files)) {
+    writeFileSync(join(sourceDir, name), bytes);
+  }
   createFlowBuild({
     workspaceId: "workspace",
     flowName: "source",
@@ -114,4 +117,31 @@ describe("flow instantiate acceptance", () => {
     const config = JSON.parse(readFileSync(seen.out, "utf8")) as { threshold: number; list: string };
     expect(config).toEqual({ threshold: 0, list: "smoke" });
   });
+
+  it.each(["FLOW.md", "bindings.json", "REVIEW.md"])(
+    "refuses an accepted %s that is not UTF-8, and leaves no new flow behind",
+    async (file) => {
+      const texts: Record<string, string> = {
+        "FLOW.md": "# Flow: source\n\n## Steps\n\n### Start\n\nCaf\u00e9.\n",
+        "bindings.json": '{"threshold":1,"list":"caf\u00e9"}\n',
+        "REVIEW.md": "# Review\n\ncaf\u00e9\n",
+      };
+      const bytes = Buffer.from(texts[file] ?? "", "latin1");
+      const sourceFile = join(root, "flows", "source", file);
+      acceptedSourceFlow({ [file]: bytes });
+
+      await expect(
+        runFlowInstantiate({
+          workspaceId: "workspace",
+          sourceFlowName: "source",
+          newFlowName: "variant",
+          bindings: { threshold: 9 },
+          smokeTimeoutMs: 1_000,
+        }),
+      ).rejects.toMatchObject({ code: "file_not_utf8", message: expect.stringContaining(file) });
+
+      expect(existsSync(join(root, "flows", "variant"))).toBe(false);
+      expect(readFileSync(sourceFile).equals(bytes)).toBe(true);
+    },
+  );
 });

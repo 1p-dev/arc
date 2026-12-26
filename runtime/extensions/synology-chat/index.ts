@@ -8,7 +8,7 @@ export { setSynologyRuntime } from "./src/runtime.js";
 export default defineChannelPluginEntry({
   id: "synology-chat",
   name: "Synology Chat",
-  description: "Native Synology Chat channel plugin for Player One",
+  description: "Native Synology Chat channel plugin for Arc",
   plugin: synologyChatPlugin,
   setRuntime: setSynologyRuntime,
 });

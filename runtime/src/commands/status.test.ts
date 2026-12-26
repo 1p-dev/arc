@@ -572,7 +572,7 @@ describe("statusCommand", () => {
     ]);
     const logs = await runStatusAndGetLogs();
     for (const token of [
-      "Player One status",
+      "Arc status",
       "Overview",
       "Security audit",
       "Summary:",

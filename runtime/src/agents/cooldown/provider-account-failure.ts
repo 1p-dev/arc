@@ -1,4 +1,8 @@
-import { noteModelRefusedByAccount } from "../../canon/model-account-refusal.js";
+import {
+  isModelServedByAccount,
+  noteModelRefusedByAccount,
+  recordModelRefusedByAccount,
+} from "../../canon/model-account-refusal.js";
 import { ROTATE_WORTHY_REASONS, rotatesWithoutBenching } from "../../canon/reason-policy.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 // Canon fact 2: the rotation whitelist is a derived view of the canon reason
@@ -13,15 +17,19 @@ import {
   markProfileProbeFloor,
   recordProfileModelCooldown,
 } from "../auth-profiles.js";
+import { noteAccountResting } from "../auth-profiles/account-rest.js";
 import { markProfileUsageCooldown } from "../auth-profiles/usage.js";
 import { isVirtualAccountCredential } from "../auth-profiles/virtual-account-fields.js";
 import { describeFailoverError, providerRefusalCode } from "../failover-error.js";
 import { classifyFailoverReason, type FailoverReason } from "../pi-embedded-helpers.js";
 import {
   isConcurrencyLimitMessage,
+  isModelUnavailableOnAccountErrorMessage,
   isTransientNetworkOrStreamDropMessage,
+  isVendorSuspensionErrorMessage,
 } from "../pi-embedded-helpers/failover-matches.js";
-import { OutboundTransportError } from "../providers/outbound-transport.js";
+import { OutboundTransportError, type OutboundTransportFailureReason } from "../providers/outbound-transport.js";
+import { isRouterModelNotFound } from "../providers/router-upstream-overload.js";
 import {
   getVirtualAccountAdapter,
   type ProviderWireError,
@@ -30,7 +38,11 @@ import {
 } from "../providers/virtual-account-adapter.js";
 import { isCooldownWorthyRateLimitClassification, resolveAuthProfileFailureReason } from "./failure-signal.js";
 import { noteGenuineProviderRateLimitAsync } from "./on-failure.js";
-import { classifyClientKeyRouterFailure, isClientKeyRouterProvider } from "./router-model-cooldown.js";
+import {
+  classifyClientKeyRouterFailure,
+  isClientKeyRouterProvider,
+  parseRouterRetryAfterSeconds,
+} from "./router-model-cooldown.js";
 
 export type ProviderAccountFailureVerdict = {
   /** Canonical failover classification used by presentation and model fallback. */
@@ -42,6 +54,11 @@ export type ProviderAccountFailureVerdict = {
   /** True only for a genuine account limit, never a transient throttle. */
   genuineRateLimit: boolean;
   message: string;
+  /**
+   * Arc refused the request before sending it, and why. No provider answered, so a log names this and not the
+   * failover reason, which only says how the walk goes on.
+   */
+  localRefusal?: OutboundTransportFailureReason;
   /** Set when a `via` router connection became unreachable (20 s hold); caller skips sibling accounts on that router without cooling them. */
   connectionUnreachable?: { connectionProfileId: string; holdUntil: number };
   /** True when the failure is a transient 5xx glitch eligible for 1 bounded in-place retry to preserve prompt cache. */
@@ -272,6 +289,22 @@ function isTransientRetryableWithoutLimit(error: unknown, verdict: ProviderAccou
   return isTransientNetworkOrStreamDropMessage(msg);
 }
 
+/**
+ * Whether a router's answer refuses this one model on this one account. The router lists its project's models for every
+ * account, whatever the account's plan, so a listed model is no proof: only one the account has served is. Then a 404 is
+ * an odd moment of the provider's, and the adapter rests the model as before.
+ */
+function routerRefusesModel(
+  err: ProviderWireError,
+  ref: { provider: string; modelId: string; profileId: string },
+): boolean {
+  const message = err.message ?? "";
+  if (err.status === 403) {
+    return isModelUnavailableOnAccountErrorMessage(message) && !isVendorSuspensionErrorMessage(message);
+  }
+  return isRouterModelNotFound(err.status, message) && !isModelServedByAccount(ref);
+}
+
 async function recordProviderAccountFailure(
   params: ProviderAccountFailureReporterParams,
   error: unknown,
@@ -313,6 +346,7 @@ async function recordProviderAccountFailure(
       shouldRotate: true,
       genuineRateLimit: false,
       message: error.message,
+      localRefusal: error.reason,
     };
   }
 
@@ -335,6 +369,20 @@ async function recordProviderAccountFailure(
               ),
             )
           : false;
+        // Another account of the pool is asked for the model first, as after a cooldown; with none, the walk goes on.
+        if (
+          params.modelId &&
+          routerRefusesModel(wireErr, { provider: params.provider, modelId: params.modelId, profileId })
+        ) {
+          noteModelRefusedByAccount({ provider: params.provider, modelId: params.modelId, profileId, now });
+          return {
+            failoverReason: "model_unavailable_on_account",
+            profileFailureReason: null,
+            shouldRotate: true,
+            genuineRateLimit: false,
+            message: wireErr.message ?? "",
+          };
+        }
         const classified = adapter.classifyError(
           {
             connectionProfileId: cred.via.connectionProfileId,
@@ -346,6 +394,9 @@ async function recordProviderAccountFailure(
           { ...wireErr, modelServedByAccount: modelServed },
         );
         const message = wireErr.message ?? classified.reason;
+        if (classified.kind === "upstream_error" && classified.pausedUntil !== undefined) {
+          noteAccountResting({ profileId, modelId: params.modelId, until: classified.pausedUntil, now });
+        }
         if (classified.kind === "account_model_cooldown") {
           if (params.modelId) {
             await reporterDeps
@@ -354,6 +405,7 @@ async function recordProviderAccountFailure(
                 profileId,
                 modelId: params.modelId,
                 until: classified.retryAt,
+                ...(classified.trace.retryAfterSec !== undefined ? { untilGiven: true } : {}),
                 reason: classified.reason,
                 traceId: classified.trace.traceId,
                 upstreamError: classified.trace.upstreamError,
@@ -481,6 +533,9 @@ async function recordProviderAccountFailure(
               profileId,
               modelId: routerClass.modelId,
               until: routerClass.retryAt,
+              ...(parseRouterRetryAfterSeconds(wireErr.headers, wireErr.message ?? "", now) !== undefined
+                ? { untilGiven: true }
+                : {}),
               reason: routerClass.reason,
               traceId: options?.failureTrace?.traceId,
               upstreamError: routerClass.upstreamError,
@@ -501,6 +556,7 @@ async function recordProviderAccountFailure(
         };
       }
       if (routerClass?.kind === "upstream_overloaded") {
+        noteAccountResting({ profileId, modelId: params.modelId, until: routerClass.pausedUntil, now });
         return {
           failoverReason: "overloaded",
           profileFailureReason: null,
@@ -596,11 +652,20 @@ async function recordProviderAccountFailure(
   // The plan boundary, remembered per account and per model so the walk stops
   // knocking on the same door every turn (#732). Not a bench: nothing else
   // about this account changes.
-  if (verdict.failoverReason === "model_unavailable_on_account" && params.modelId) {
-    noteModelRefusedByAccount({
+  // A model-not-found ends what the account is known to serve (a harness's start, `gateway/harness-pool/served-models.ts`)
+  // and leaves chat's routing as it was; the plan boundary is also remembered so the walk stops knocking (#732).
+  const refusedKind =
+    verdict.failoverReason === "model_not_found"
+      ? "not_found"
+      : verdict.failoverReason === "model_unavailable_on_account"
+        ? "not_on_plan"
+        : undefined;
+  if (refusedKind && params.modelId) {
+    recordModelRefusedByAccount({
       provider: params.provider,
       modelId: params.modelId,
       profileId,
+      kind: refusedKind,
       ...(params.now ? { now: params.now() } : {}),
     });
   }

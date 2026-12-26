@@ -3,6 +3,8 @@ import * as nodePath from "path";
 import { agentPictureDigest } from "../../flowdown/runtime/agent-card-names.js";
 import { setAgentCardPicture } from "../../flowdown/runtime/agent-card-picture.js";
 import { textFromUnknown } from "../../shared/unknown-text.js";
+import { copyPinnedTree } from "../../workspaces/pinned-copy.js";
+import { withPinnedFolder } from "../../workspaces/pinned-tree.js";
 import { profileRoleText } from "../agent-profiles/creation.js";
 import { normaliseAvatarImage } from "../avatar-upload.js";
 import type { AgentSpec } from "./agent-spec.js";
@@ -304,7 +306,19 @@ export async function applyPackToAgent(params: ApplyPackToAgentParams): Promise<
           /* not installed yet */
         }
         try {
-          await fs.cp(src, dest, { recursive: true });
+          const realSource = await fs.realpath(src);
+          await withPinnedFolder(nodePath.dirname(realSource), (from) =>
+            withPinnedFolder(
+              agentSkillsDir,
+              (into) =>
+                copyPinnedTree(
+                  { pin: from, name: nodePath.basename(realSource) },
+                  { pin: into, segments: [slug] },
+                  { folderOnly: true },
+                ),
+              workspaceDir,
+            ),
+          );
           // Normalise the frontmatter `name:` to match the directory
           // slug. Some packs ship SKILL.md with a human-friendly name
           // (e.g. "Short-Video Editing Coach") which breaks every
@@ -315,6 +329,11 @@ export async function applyPackToAgent(params: ApplyPackToAgentParams): Promise<
           // categorise() never tags it as force-loaded or hinted.
           try {
             const destSkillMd = nodePath.join(dest, "SKILL.md");
+            const skillStat = await fs.lstat(destSkillMd);
+            if (!skillStat.isFile()) {
+              installedSkills.push(slug);
+              continue;
+            }
             const raw = await fs.readFile(destSkillMd, "utf-8");
             // Match the first `name:` line inside the leading
             // frontmatter block (between the first two --- markers).

@@ -36,6 +36,11 @@ export const COMPACTION_IDLE_PERCENT_RANGE: IntegerRange = { min: 1, max: 100 };
 
 /** Built-in defaults, for a field neither the session nor the configuration sets. */
 export const DEFAULT_COMPACTION_TRIGGER: CompactionTriggerSetting = { percent: 95 };
+/**
+ * An arc's operator chat compacts earlier (Frank, 2026-12-23: "op chats should compact at 65%, or 30% if idle"). Its
+ * idle percent is every chat's; from 2026-11-28 it had one of its own, 60%.
+ */
+export const DEFAULT_ARC_OPERATOR_COMPACTION_TRIGGER: CompactionTriggerSetting = { percent: 65 };
 export const DEFAULT_COMPACTION_SUMMARY_TOKENS = 10_000; // secret-scan-ok -- token count
 export const DEFAULT_COMPACTION_SUMMARY: CompactionSummarySetting = { tokens: DEFAULT_COMPACTION_SUMMARY_TOKENS }; // secret-scan-ok -- token count
 /**
@@ -45,13 +50,6 @@ export const DEFAULT_COMPACTION_SUMMARY: CompactionSummarySetting = { tokens: DE
  * which left most chats under it, so they went cold instead.
  */
 export const DEFAULT_COMPACTION_IDLE_PERCENT = 30;
-/**
- * An arc's operator chat holds intent across every division and stays light by
- * design, so idle compaction waits until 60% of the room above the base prompt
- * rather than 30% (Frank, 2026-11-28: "no, arc main operator chats should
- * default to 60%").
- */
-export const DEFAULT_ARC_OPERATOR_COMPACTION_IDLE_PERCENT = 60;
 /**
  * Every lead, worker and helper an arc starts gets idle compaction on at 35%
  * of the room above the base prompt by default (Frank, 26 Nov 2026), stamped

@@ -1,7 +1,8 @@
 import type { TurnLimitMode } from "../config/turn-limit-mode.js";
-import { queueEnqueued, queueFinished, queueStarted } from "../infra/queue-metrics.js";
+import { queueDropped, queueEnqueued, queueFinished, queueStarted } from "../infra/queue-metrics.js";
 import { diagnosticLogger as diag } from "../logging/diagnostic.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
+import { CommandLaneWithdrawnError } from "./command-queue.js";
 
 /** Queue-metrics series (infra/queue-metrics.ts). */
 export const TURN_SLOT_INTERACTIVE_SERIES = "turn-slot:interactive";
@@ -49,6 +50,8 @@ export interface TurnSlotRequest {
   /** Global lane the turn executes in (main/subagent/engram/cron). */
   lane?: string;
   runId?: string;
+  /** The turn's own stop: once it aborts, the turn does no work, though it waits for its place until it can end. */
+  stopSignal?: AbortSignal;
   /**
    * Priority path for background turns: dispatches ahead of all queued
    * background work and ignores background holds (disk pause, operator
@@ -413,12 +416,40 @@ export function setTurnBackgroundHold(key: string, reason: string | null): void 
   }
 }
 
+/** Take a waiter off whichever queue holds it, and off its session's counts. */
+function removeWaiter(waiter: Waiter): void {
+  // By the live queues: `configureTurnBudget` may have moved it, and a runtime reset has dropped it with its counts.
+  const queue = [
+    state.operatorWaiters,
+    state.interactiveWaiters,
+    state.priorityBackgroundWaiters,
+    state.backgroundWaiters,
+  ].find((waiters) => waiters.includes(waiter));
+  if (!queue) {
+    return;
+  }
+  queue.splice(queue.indexOf(waiter), 1);
+  adjustSessionWaitCount(state.allWaitersBySession, waiter.request.sessionKey, -1);
+  if (queue === state.backgroundWaiters) {
+    adjustSessionWaitCount(state.backgroundWaitersBySession, waiter.request.sessionKey, -1);
+  }
+  notifyChanged();
+}
+
 /**
  * Acquire one executing-turn slot; resolves when the turn may run. The
  * returned release function is idempotent. Callers MUST release in a
  * finally block around the whole turn body.
+ *
+ * With a `withdrawSignal`, a turn still waiting when it aborts leaves the
+ * queue and the promise rejects with CommandLaneWithdrawnError, as a lane's
+ * own signal does. A slot already granted is the caller's: it must check the
+ * signal itself, and release.
  */
-export function acquireTurnSlot(requested: TurnSlotRequest): Promise<() => void> {
+export function acquireTurnSlot(requested: TurnSlotRequest, withdrawSignal?: AbortSignal): Promise<() => void> {
+  if (withdrawSignal?.aborted) {
+    return Promise.reject(new CommandLaneWithdrawnError(requested.lane));
+  }
   // The operator's own message is interactive work that goes first.
   const operator = state.operatorFirst && requested.operator === true;
   const request: TurnSlotRequest =
@@ -461,12 +492,20 @@ export function acquireTurnSlot(requested: TurnSlotRequest): Promise<() => void>
     return Promise.resolve(makeRelease(request.class, operator));
   }
 
-  return new Promise<() => void>((resolve) => {
+  return new Promise<() => void>((resolve, reject) => {
+    const onWithdraw = (): void => {
+      removeWaiter(waiter);
+      reject(new CommandLaneWithdrawnError(request.lane));
+    };
     const waiter: Waiter = {
       request,
       enqueuedAtMs: Date.now(),
-      grant: () => resolve(makeRelease(request.class, operator)),
+      grant: () => {
+        withdrawSignal?.removeEventListener("abort", onWithdraw);
+        resolve(makeRelease(request.class, operator));
+      },
     };
+    withdrawSignal?.addEventListener("abort", onWithdraw, { once: true });
     let heldBy: TurnHold | undefined;
     if (operator) {
       state.operatorWaiters.push(waiter);
@@ -500,8 +539,15 @@ export function acquireTurnSlot(requested: TurnSlotRequest): Promise<() => void>
  * slot while queued — that is deliberate: lanes bound shape, the budget
  * bounds actual execution, and no cross-lane pump condition exists to
  * deadlock (#223 design note).
+ *
+ * `withdrawSignal` is read as each wait begins (see `acquireTurnSlot`), so a
+ * task that runs twice can be withdrawable the second time only.
  */
-export function withTurnSlot<T>(request: TurnSlotRequest | null, task: () => Promise<T>): () => Promise<T> {
+export function withTurnSlot<T>(
+  request: TurnSlotRequest | null,
+  task: () => Promise<T>,
+  withdrawSignal?: () => AbortSignal | undefined,
+): () => Promise<T> {
   if (!request) {
     return task;
   }
@@ -515,7 +561,13 @@ export function withTurnSlot<T>(request: TurnSlotRequest | null, task: () => Pro
           : TURN_SLOT_BACKGROUND_SERIES;
     const enqueuedAt = Date.now();
     queueEnqueued(series);
-    const release = await acquireTurnSlot(request);
+    let release: () => void;
+    try {
+      release = await acquireTurnSlot(request, withdrawSignal?.());
+    } catch (error) {
+      queueDropped(series);
+      throw error;
+    }
     const startedAt = Date.now();
     queueStarted(series, startedAt - enqueuedAt);
     try {
@@ -664,6 +716,32 @@ export function getTurnHoldForSession(sessionKey: string | undefined): SessionTu
 export function isSessionWaitingInTurnBudget(sessionKey: string | undefined): boolean {
   const key = sessionKey?.trim();
   return Boolean(key && (state.allWaitersBySession.get(key) ?? 0) > 0);
+}
+
+/** Whether this session has a turn waiting in the turn budget that was not stopped: one that works once it has its place. */
+export function isSessionWaitingForTurnPlace(sessionKey: string | undefined): boolean {
+  const key = sessionKey?.trim();
+  if (!key || !isSessionWaitingInTurnBudget(key)) {
+    return false;
+  }
+  return [
+    state.operatorWaiters,
+    state.interactiveWaiters,
+    state.priorityBackgroundWaiters,
+    state.backgroundWaiters,
+  ].some((waiters) =>
+    waiters.some(({ request }) => request.sessionKey?.trim() === key && request.stopSignal?.aborted !== true),
+  );
+}
+
+/** Whether this run waits in the turn budget now. */
+export function isRunWaitingForTurnPlace(runId: string): boolean {
+  return [
+    state.operatorWaiters,
+    state.interactiveWaiters,
+    state.priorityBackgroundWaiters,
+    state.backgroundWaiters,
+  ].some((waiters) => waiters.some(({ request }) => request.runId === runId));
 }
 
 /** Subscribe to queue changes (dispatch, release, hold, resize). */

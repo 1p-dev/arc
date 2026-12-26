@@ -39,6 +39,7 @@ import { removeProfileReferencesFromConfig } from "./config-profile-references.j
 import { shouldSkipGlobalStoresInVitest } from "./migrate-saved-choices.js";
 import { hasLegacyRouterDerivedProfiles } from "./migrate-virtual-accounts.js";
 import { isAuthSingleStoreEnabled } from "./paths.js";
+import { routerPluginOutsideAllow } from "./router-plugin-allow.js";
 import { getAuthStoreLoadError, loadAuthProfileStore } from "./store.js";
 import type { AuthProfileStore } from "./types.js";
 import { isVirtualAccountCredential } from "./virtual-account-fields.js";
@@ -100,13 +101,8 @@ export function findConfigRouterLeftovers(config: PlainConfig, facts: RouterLeft
   }
 
   const pluginKeys: string[] = [];
-  const allow: unknown = config.plugins?.allow;
   const pluginConfig: unknown = config.plugins?.entries?.[ROUTER_PROVIDER]?.config;
-  const outsideAllow =
-    Array.isArray(allow) &&
-    allow.some((id: unknown) => typeof id === "string" && id.trim()) &&
-    !allow.some((id: unknown) => typeof id === "string" && id.trim() === ROUTER_PROVIDER);
-  if (outsideAllow && isRecord(pluginConfig)) {
+  if (routerPluginOutsideAllow(config.plugins?.allow) && isRecord(pluginConfig)) {
     for (const key of DEAD_PLUGIN_ADDRESS_KEYS) {
       if (Object.hasOwn(pluginConfig, key)) {
         pluginKeys.push(key);

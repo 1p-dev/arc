@@ -19,9 +19,10 @@ import { getOrchestrationDb as getDb, sqlParams } from "../player-one-db/orchest
 import { normalizeAgentId } from "../routing/session-key.js";
 import { textFromUnknown } from "../shared/unknown-text.js";
 import { upsertRow } from "./apply-entities.js";
-import { assertUnder, mappedId, mergeDirWithUndo, readJsonFromStaging } from "./apply-fs.js";
-import type { EntityApplier } from "./apply-types.js";
+import { assertUnder, mappedId, mergeDirWithUndo, outsideFolders, readJsonFromStaging } from "./apply-fs.js";
+import type { ApplyContext, EntityApplier } from "./apply-types.js";
 import { withMappedAgentLinks } from "./contact-list-agent-links.js";
+import { agentCardsKeptByImport, type KeptAgentCards, yieldPrimaryToBackup } from "./contact-list-kept-agent-cards.js";
 import { restoreContactListPictures } from "./contact-list-pictures.js";
 import { isSafeRelativePath } from "./full-contracts.js";
 import {
@@ -101,9 +102,11 @@ export const memorySystemApplier: EntityApplier = {
     if (!workspace) {
       throw new Error(`memory space target workspace not found: ${targetWorkspaceId}`);
     }
-    const targetRoot = memorySpaceTargetRoot(workspace.localPath, bundle.rootRelativeToWorkspace);
+    const targetRoot = ctx.folder ?? memorySpaceTargetRoot(workspace.localPath, bundle.rootRelativeToWorkspace);
+    // Overwritten where it is here, it stays in the Workspace it is in.
+    const workspacePath = (ctx.folder && getMemorySystem(targetId)?.workspace_path) || workspace.localPath;
     const stagedFiles = join(ctx.stagingDir, "memorySystems", segment, "files");
-    mergeDirWithUndo(ctx, targetRoot, stagedFiles);
+    mergeDirWithUndo(ctx, targetRoot, stagedFiles, outsideFolders(ctx.leaves));
     const settings = readSettings(targetRoot);
     if (
       bundle.spaceKind !== undefined &&
@@ -136,7 +139,7 @@ export const memorySystemApplier: EntityApplier = {
     registerMemorySystem(
       {
         slug: bundle.slug,
-        workspace_path: workspace.localPath,
+        workspace_path: workspacePath,
         system_root: targetRoot,
         fold_project: null,
         fold_project_id: null,
@@ -266,6 +269,36 @@ function upsertContactRowPreservingChildren(
   ).run(...sqlParams(...values));
 }
 
+/**
+ * The name the list is written with. Names are unique, and writing one another
+ * list here has would remove that list. The plan matches lists of one name
+ * (`import-items-here.ts`); a name still taken is one of a built-in list, or of
+ * a list renamed since the backup, so this one gets a suffix, as the
+ * Connections list does. A list this import writes too gives its old name up.
+ */
+function freeContactListName(
+  db: ReturnType<typeof getDb>,
+  name: string,
+  targetId: string,
+  ctx: Pick<ApplyContext, "applying" | "entityIdMap">,
+): string {
+  const other = db
+    .prepare("SELECT id FROM contact_lists WHERE name = ? AND id <> ?")
+    .get(...sqlParams(name, targetId)) as { id: string } | undefined;
+  if (!other) {
+    return name;
+  }
+  const suffixed = `${name} (${randomUUID().slice(0, 6)})`;
+  const writtenToo = [...(ctx.applying ?? [])].some(
+    (key) => key.startsWith("contactList:") && mappedId(ctx, "contactList", key.slice(12)) === other.id,
+  );
+  if (!writtenToo) {
+    return suffixed;
+  }
+  db.prepare("UPDATE contact_lists SET name = ? WHERE id = ?").run(...sqlParams(suffixed, other.id));
+  return name;
+}
+
 export const contactListApplier: EntityApplier = {
   type: "contactList",
   exists(id) {
@@ -273,9 +306,6 @@ export const contactListApplier: EntityApplier = {
   },
   async apply(entity, ctx) {
     const targetId = ctx.targetId ?? entity.id;
-    if (targetId !== entity.id) {
-      throw new Error(`renamed contact-list restore is not supported: ${entity.id} -> ${targetId}`);
-    }
     if (ctx.resolution === "skip" && this.exists(targetId)) {
       return false;
     }
@@ -291,7 +321,16 @@ export const contactListApplier: EntityApplier = {
         ? { ...archived, channels: withMappedAgentLinks(archived.channels, ctx) }
         : archived;
     const db = getDb();
-    const { contacts, channels, keptCardId, keptChannelIds } = withoutProtectedAgentCards(db, targetId, bundle);
+    const guarded = withoutProtectedAgentCards(db, targetId, bundle);
+    const { contacts, keptCardId } = guarded;
+    // An import into an instance in use keeps the cards of agents the backup has none for.
+    const agentCards: KeptAgentCards =
+      targetId === MAIN_CONTACT_LIST_ID && !ctx.hold
+        ? agentCardsKeptByImport(db, guarded)
+        : { cardIds: new Set(), channelIds: new Set(), channels: guarded.channels };
+    const channels = agentCards.channels;
+    const keptCardIds = new Set([...(keptCardId ? [keptCardId] : []), ...agentCards.cardIds]);
+    const keptChannelIds = new Set([...guarded.keptChannelIds, ...agentCards.channelIds]);
     const contactIdMap = new Map<string, string>();
     const channelIdMap = new Map<string, string>();
     const targetAccountByChannelId = new Map<string, unknown>();
@@ -300,10 +339,10 @@ export const contactListApplier: EntityApplier = {
       const existing = db.prepare("SELECT listId FROM contacts WHERE id = ?").get(...sqlParams(sourceId)) as
         | { listId: string }
         | undefined;
-      // A row that would land on the protected card kept here gets an id of its own.
+      // A row that would land on a card kept here gets an id of its own.
       contactIdMap.set(
         sourceId,
-        (existing && existing.listId !== targetId) || sourceId === keptCardId ? randomUUID() : sourceId,
+        (existing && existing.listId !== targetId) || keptCardIds.has(sourceId) ? randomUUID() : sourceId,
       );
     }
     for (const channel of channels) {
@@ -337,14 +376,14 @@ export const contactListApplier: EntityApplier = {
             )
             .get() as { id: string } | undefined)
         : undefined;
-    db.prepare("DELETE FROM contact_channels WHERE listId = ? AND contactId != ?").run(
-      ...sqlParams(targetId, keptCardId ?? ""),
-    );
+    db.prepare(
+      `DELETE FROM contact_channels WHERE listId = ? AND contactId NOT IN (${[...keptCardIds].map(() => "?").join(", ")})`,
+    ).run(...sqlParams(targetId, ...keptCardIds));
     // Keep contact rows whose id stays in this list (including the operator card) so
     // updating them in place via ON CONFLICT(id) DO UPDATE never fires ON DELETE CASCADE
     // on instance-owned child tables such as contact_modes / contact_active_modes (P3-1).
     const incomingContactIds = [...new Set(contactIdMap.values())];
-    const survivingContactIds = [...new Set([...incomingContactIds, ...(keptCardId ? [keptCardId] : [])])];
+    const survivingContactIds = [...new Set([...incomingContactIds, ...keptCardIds])];
     if (survivingContactIds.length === 0) {
       db.prepare("DELETE FROM contacts WHERE listId = ?").run(...sqlParams(targetId));
     } else {
@@ -353,7 +392,7 @@ export const contactListApplier: EntityApplier = {
         ...sqlParams(targetId, ...survivingContactIds),
       );
     }
-    const updatableIds = incomingContactIds.filter((id) => id !== keptCardId);
+    const updatableIds = incomingContactIds.filter((id) => !keptCardIds.has(id));
     if (updatableIds.length > 0) {
       const updatePlaceholders = updatableIds.map(() => "?").join(", ");
       // Clear unique columns on surviving rows via UPDATE (no cascade) so in-place upserts
@@ -362,7 +401,12 @@ export const contactListApplier: EntityApplier = {
         `UPDATE contacts SET isPrimary = 0, handle = NULL WHERE listId = ? AND id IN (${updatePlaceholders})`,
       ).run(...sqlParams(targetId, ...updatableIds));
     }
-    upsertRow("contact_lists", { ...bundle.list, id: targetId });
+    yieldPrimaryToBackup(db, agentCards.cardIds, contacts);
+    upsertRow("contact_lists", {
+      ...bundle.list,
+      id: targetId,
+      name: freeContactListName(db, textFromUnknown(bundle.list.name ?? ""), targetId, ctx),
+    });
     const contactColumns = readContactsTableColumns(db);
     for (const contact of contacts) {
       const sourceId = textFromUnknown(contact.id ?? "");
@@ -374,9 +418,14 @@ export const contactListApplier: EntityApplier = {
           listId: targetId,
           handle: adoptRestoredContactHandle(contact.handle),
           // A merged contact lives in its target's list, so its pointer names a
-          // contact of this same bundle and follows that contact's new id.
+          // contact of this same bundle and follows that contact's new id. One
+          // that names a card kept here instead is merged into nothing.
           ...(typeof contact.mergedInto === "string"
-            ? { mergedInto: contactIdMap.get(contact.mergedInto) ?? contact.mergedInto }
+            ? {
+                mergedInto:
+                  contactIdMap.get(contact.mergedInto) ??
+                  (agentCards.cardIds.has(contact.mergedInto) ? null : contact.mergedInto),
+              }
             : {}),
           ...avatars.get(sourceId),
         },

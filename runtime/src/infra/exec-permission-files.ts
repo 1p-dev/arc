@@ -29,7 +29,8 @@ import { normalizeExecutableToken } from "./exec-wrapper-tokens.js";
 /**
  * Simple check for plain, direct shell writes to an approval or permission
  * file (a redirect, `tee`, `cp`, `mv`, `install`, `sed -i`, `rm`, `unlink`,
- * `truncate`, `shred`, `dd of=`, or `1p approvals/config set`).
+ * `truncate`, `shred`, `dd of=`, or `1p approvals/config set`), and for a
+ * `1p gateway call` that writes the config, a scheduled job or an approvals file.
  *
  * This is not a security boundary (Frank, 2 Dec 2026): it is a lightweight
  * speed bump to stop agents from idly making a mess, answered with a one-time
@@ -58,6 +59,9 @@ const CP_MV_VALUED_FLAGS = new Set([
   "--owner",
   "--group",
 ]);
+/** The gateway methods whose `1p gateway call` is confirmed once, as a direct write is. */
+const CONFIG_WRITE_METHODS: ReadonlySet<string> = new Set(["config.set", "config.patch", "config.apply"]);
+const SCHEDULE_WRITE_METHODS: ReadonlySet<string> = new Set(["cron.add", "cron.update"]);
 const TRUNCATE_VALUED_FLAGS = new Set(["-s", "--size", "-r", "--reference"]);
 
 function wordOpaque(text: string): boolean {
@@ -418,6 +422,21 @@ function checkDirectCliWrite(
   }
   if (first === "config" && (second === "set" || second === "unset")) {
     return { label: "the config", target: matcher.configPath };
+  }
+  if (first === "gateway" && subcommands.includes("call")) {
+    if (subcommands.some((word) => CONFIG_WRITE_METHODS.has(word))) {
+      return { label: "the config", target: matcher.configPath };
+    }
+    const scheduleWrite = subcommands.find((word) => SCHEDULE_WRITE_METHODS.has(word));
+    if (scheduleWrite) {
+      return { label: "the scheduled jobs", target: scheduleWrite };
+    }
+    if (subcommands.includes("exec.approvals.set")) {
+      return { label: "the approvals file", target: matcher.approvalsPath };
+    }
+    if (subcommands.includes("exec.approvals.node.set")) {
+      return { label: "a paired computer's approvals file", target: "exec.approvals.node.set" };
+    }
   }
   return null;
 }

@@ -562,6 +562,7 @@ export default definePluginEntry({
         const tokens = args.split(/\s+/).filter(Boolean);
         const action = tokens[0]?.toLowerCase() ?? "";
         const gatewayClientScopes = Array.isArray(ctx.gatewayClientScopes) ? ctx.gatewayClientScopes : null;
+        const webchatCallerScopes = ctx.channel === "webchat" ? (gatewayClientScopes ?? []) : gatewayClientScopes;
         api.logger.info?.(
           `device-pair: /pair invoked channel=${ctx.channel} sender=${ctx.senderId ?? "unknown"} action=${
             action || "new"
@@ -571,6 +572,16 @@ export default definePluginEntry({
         if (action === "status" || action === "pending") {
           const list = await listDevicePairing();
           return { text: formatPendingRequests(list.pending, list.paired) };
+        }
+
+        if (
+          webchatCallerScopes &&
+          !webchatCallerScopes.includes("operator.pairing") &&
+          !webchatCallerScopes.includes("operator.admin")
+        ) {
+          return {
+            text: "⚠️ This command requires operator.pairing for internal gateway callers.",
+          };
         }
 
         if (action === "notify") {
@@ -583,12 +594,7 @@ export default definePluginEntry({
         }
 
         if (action === "approve") {
-          const callerScopes = ctx.channel === "webchat" ? (gatewayClientScopes ?? []) : gatewayClientScopes;
-          if (callerScopes && !callerScopes.includes("operator.pairing") && !callerScopes.includes("operator.admin")) {
-            return {
-              text: "⚠️ This command requires operator.pairing for internal gateway callers.",
-            };
-          }
+          const callerScopes = webchatCallerScopes;
           const requested = tokens[1]?.trim();
           const list = await listDevicePairing();
           if (list.pending.length === 0) {

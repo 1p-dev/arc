@@ -46,6 +46,7 @@ vi.mock("../../config/config.js", async (importOriginal) => ({
 vi.mock("../system-entry.js", () => ({ appendSystemEntry: vi.fn() }));
 vi.mock("../../voice/realtime-mode.js", () => ({ resolveRealtimeVoiceSession }));
 vi.mock("../../voice/sessions.js", () => ({
+  buildVoiceSessionKey: (agentId: string, callId: string) => `agent:${agentId}:voice:${callId}`,
   armVoiceSessionPreparationLease: vi.fn(),
   browserVoiceSession: (record: Record<string, unknown>) => record,
   endVoiceSession: vi.fn(),
@@ -143,6 +144,65 @@ beforeEach(() => {
 
 afterEach(() => {
   setProcessPlayerOneAuthServiceForTest(undefined);
+});
+
+describe("a client's voice.session.start and the phone fields", () => {
+  it("tells the registry the start is a client's, so it keeps a live call's phone fields", async () => {
+    const { result, started } = await startFrom(
+      { connect: { scopes: ["operator.write"] } },
+      { metadata: { note: "Quarterly report", ownerAuthority: true } },
+    );
+    expect(result.error).toBeUndefined();
+    expect(started?.fromClient).toBe(true);
+    expect(started?.metadata).toEqual({ note: "Quarterly report", ownerAuthority: true });
+  });
+});
+
+describe("a start that names only the call's id", () => {
+  const live = {
+    agentId: "main",
+    sessionKey: "agent:main:voice:live-1",
+    callId: "live-1",
+    instanceId: "instance-1",
+    transport: "telephony",
+    startedByOrigin: "phone",
+  };
+  const ownerPage = { connect: { scopes: ["operator.admin"] } };
+  const accountUse = () => resolveVoiceCallConnections.mock.calls.at(-1)?.[0]?.turnContext as unknown;
+
+  it("reconnects the live call as one that names its chat does", async () => {
+    getVoiceSession.mockImplementation((lookup: { sessionKey?: string; callId?: string }) =>
+      (lookup.sessionKey ?? live.sessionKey) === live.sessionKey && (lookup.callId ?? live.callId) === live.callId
+        ? live
+        : undefined,
+    );
+    const registry = await import("../../voice/sessions.js");
+    vi.mocked(registry.primeVoiceCall).mockClear();
+    vi.mocked(registry.endVoiceSession).mockClear();
+
+    const byChat = await startFrom(ownerPage, { sessionKey: live.sessionKey, callId: live.callId });
+    const useByChat = accountUse();
+    const byCall = await startFrom(ownerPage, { callId: live.callId }, { omitDefaultSessionKey: true });
+    const useByCall = accountUse();
+
+    expect(byChat.result.error).toBeUndefined();
+    expect(byCall.result.error).toBeUndefined();
+    // Neither greets again nor ends the call.
+    expect(registry.primeVoiceCall).not.toHaveBeenCalled();
+    expect(registry.endVoiceSession).not.toHaveBeenCalled();
+    // The accounts it may use are the live call's, not the page's own.
+    expect(useByCall).toEqual(useByChat);
+    expect(resolveRealtimeVoiceSession.mock.calls.at(-1)?.[0]).toMatchObject({
+      sessionKey: live.sessionKey,
+      telephonyTurn: true,
+    });
+
+    // Control: with no such call live it is a new one, primed, on the page's own account use.
+    getVoiceSession.mockReturnValue(undefined).mockImplementation(() => undefined);
+    await startFrom(ownerPage, { callId: "new-1" }, { omitDefaultSessionKey: true });
+    expect(registry.primeVoiceCall).toHaveBeenCalledTimes(1);
+    expect(accountUse()).not.toEqual(useByCall);
+  });
 });
 
 describe("who started a call, at voice.session.start", () => {

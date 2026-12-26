@@ -30,7 +30,11 @@ import {
   type ShareRequestChange,
 } from "../../canon/permission-requests-share.js";
 import { readPanels } from "../../panels/store.js";
-import type { PermissionRequestApplied, PermissionRequestRecord } from "../../permission-requests/registry.js";
+import type {
+  PermissionRequestApplied,
+  PermissionRequestApproval,
+  PermissionRequestRecord,
+} from "../../permission-requests/registry.js";
 import { shareAskLinkDigest, takeShareAskLink } from "../../permission-requests/share-ask-links.js";
 import { turnProvenanceStamp } from "../../sessions/message-origin.js";
 import { postShareVerb } from "../client.js";
@@ -261,8 +265,13 @@ async function joinChat(
 export async function applyShareRequest(
   record: PermissionRequestRecord,
   change: ShareRequestChange,
+  approval: PermissionRequestApproval = {},
 ): Promise<PermissionRequestApplied> {
-  const authority: ShareAuthority = { kind: "decision", requestId: record.id };
+  const authority: ShareAuthority = {
+    kind: "decision",
+    requestId: record.id,
+    approvedByOperator: approval.byOperator === true && record.operatorGaveLink === true && !record.promptedBy,
+  };
   const sessionKey = sessionOf(record);
   switch (change.action) {
     case "create": {

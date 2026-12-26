@@ -171,7 +171,7 @@ export function bundleCensusProblems(bundle: InstanceBundle, roots: RestoreRootD
   problems.unshift(
     ...[...leftOut.values()].map(({ entry, files, example }) => {
       const store = entry.store.kind === "path" ? `${entry.store.root}:${entry.store.path}` : censusKey(entry.store);
-      return `file: this backup holds ${files === 1 ? "a file" : `${files} files`} under ${store} (${example}), which Player One no longer backs up or restores: ${entry.reason} The backup was made by an earlier version of Player One; make a new backup on the old instance and restore that one.`;
+      return `file: this backup holds ${files === 1 ? "a file" : `${files} files`} under ${store} (${example}), which Arc no longer backs up or restores: ${entry.reason} The backup was made by an earlier version of Arc; make a new backup on the old instance and restore that one.`;
     }),
   );
   for (const database of Array.isArray(bundle.databases) ? bundle.databases : []) {

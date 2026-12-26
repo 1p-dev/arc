@@ -32,6 +32,7 @@
  */
 import {
   isPlayerOnePlanAccount,
+  isPlayerOneTrialProvider,
   isValidPlayerOnePlanId,
   parsePlayerOnePlanTier,
   PLAYER_ONE_AI_DISPLAY_NAME,
@@ -65,6 +66,7 @@ import { reconcileAccountPoolMembership } from "../auth-profiles/pool-members.js
 import type { AuthProfileCredential } from "../auth-profiles/types.js";
 import { inheritAccountPools, removeProfilesFromAccountPools } from "../routing/pools-store.js";
 import { cleanRoutingAfterProviderRemoved } from "../routing/removed-account-entries.js";
+import { removeProfilesFromHarnessPoolValues } from "../routing/store.js";
 import { clearProviderDiscoveryBackoff, refreshProviderDiscovery } from "./discovery-cache.js";
 import { emitCatalogChanged } from "./events.js";
 import { getKnownProvider } from "./known-providers.js";
@@ -84,7 +86,7 @@ import {
 } from "./player-one-plan-models.js";
 import { hasRoutableOwnChatAccount, readSwitchedOffProviderIds } from "./player-one-plans-own-chat.js";
 import { normalizePlayerOneApprovedRootUrl, PLAYER_ONE_PROVIDER_BASE_URL } from "./player-one-proxy-hosts.js";
-import { getProvider, type ProviderRecord, type ProviderWriteSource, upsertProvider } from "./store.js";
+import { deleteProvider, getProvider, type ProviderRecord, type ProviderWriteSource, upsertProvider } from "./store.js";
 
 const log = createSubsystemLogger("agents/player-one-plans");
 
@@ -197,6 +199,7 @@ export type PlayerOnePlanDeps = {
   removeAuthProfilesWithLock: (profileIds: readonly string[]) => Promise<boolean>;
   getProvider: typeof getProvider;
   upsertProvider: typeof upsertProvider;
+  deleteProvider?: typeof deleteProvider;
   emitCatalogChanged: (reason: string) => void;
   /** Offers the plan's model as the provider's one row (`player-one-plan-models.ts`), after every marker write. */
   applyPlanModel: (inUse: PlayerOnePlanModelInUse | undefined) => boolean;
@@ -230,6 +233,7 @@ const defaultDeps: PlayerOnePlanDeps = {
   removeAuthProfilesWithLock,
   getProvider,
   upsertProvider,
+  deleteProvider,
   emitCatalogChanged,
   applyPlanModel: applyPlayerOnePlanModel,
   now: Date.now,
@@ -626,7 +630,7 @@ async function syncPlanAccount(
   const profileId = playerOnePlanProfileId(plan.id, plan.tier);
   const credential = planCredential(plan, itemId); // secret-scan-ok: a Vault reference, not a key
   if (rotated || JSON.stringify(credential) !== JSON.stringify(existing)) {
-    const written = await d.upsertAuthProfileWithLock({ profileId, credential });
+    const written = await d.upsertAuthProfileWithLock({ profileId, credential, preserveOperatorDisable: true });
     if (!written) {
       throw new Error(`Unable to write the Player One AI plan account for plan ${plan.id}`);
     }
@@ -649,17 +653,30 @@ async function syncPlanAccount(
       throw new Error(`Unable to move the Player One plan account for plan ${plan.id} to its tier's provider`);
     }
   }
-  if (other.length > 0) {
-    try {
-      removeProfilesFromAccountPools(other);
-    } catch {
-      // Best-effort pool cleanup; routing.db may be unavailable in unit tests.
-    }
-  }
+  await leaveAccountLists(other);
+  dropEmptyTrialRow(d);
   return { created, rotated };
 }
 
-/** Remove plan accounts and their Vault items. */
+/** Take accounts that are gone from the auth store out of the account pools and out of every harness's own list. */
+async function leaveAccountLists(profileIds: readonly string[]): Promise<void> {
+  // The accounts are gone either way, and every read skips an id the auth store no longer holds.
+  try {
+    removeProfilesFromAccountPools(profileIds);
+  } catch (err) {
+    log.warn(`evt=plan_pool_cleanup_failed error=${err instanceof Error ? err.message : "unknown"}`);
+  }
+  try {
+    await removeProfilesFromHarnessPoolValues(profileIds);
+  } catch (err) {
+    log.warn(`evt=plan_harness_list_cleanup_failed error=${err instanceof Error ? err.message : "unknown"}`);
+  }
+}
+
+/**
+ * Remove plan accounts, their places in the account pools and the harnesses' lists, their Vault items, and a trial row
+ * left with no account.
+ */
 export async function removePlanAccounts(
   service: VaultService,
   planIds: string[],
@@ -675,6 +692,8 @@ export async function removePlanAccounts(
       throw new Error(`Unable to remove Player One AI plan accounts (${profileIds.join(", ")})`);
     }
   }
+  await leaveAccountLists(profileIds);
+  dropEmptyTrialRow(d);
   for (const planId of planIds) {
     await removePlanItem(service, planId);
   }
@@ -781,6 +800,27 @@ function ensurePlanProviderRow(provider: string, d: PlayerOnePlanDeps, baseUrl?:
     },
     "plan-check",
   );
+}
+
+/**
+ * Drop Player One Trial's connection row once no account uses it, so the provider is no longer listed as connected.
+ * `ensurePlanProviderRow` writes it again when a trial comes back. A row the operator wrote (one they switched off, for
+ * example) stays, and so does Player One Provider's, which holds the plan marker.
+ */
+function dropEmptyTrialRow(d: PlayerOnePlanDeps): void {
+  try {
+    const row = d.getProvider(PLAYER_ONE_TRIAL_PROVIDER_ID);
+    if (!row || !PLATFORM_ROW_WRITERS.has(row.updatedBy)) {
+      return;
+    }
+    const { profiles } = d.loadAuthProfileStore({ mode: "canonical-no-external-sync" });
+    if (Object.values(profiles).some((credential) => isPlayerOneTrialProvider(credential.provider))) {
+      return;
+    }
+    d.deleteProvider?.(PLAYER_ONE_TRIAL_PROVIDER_ID);
+  } catch (err) {
+    log.warn(`evt=plan_trial_row_cleanup_failed error=${err instanceof Error ? err.message : "unknown"}`);
+  }
 }
 
 function upsertMarker(marker: PlayerOnePlanCheckMarker, d: PlayerOnePlanDeps): void {

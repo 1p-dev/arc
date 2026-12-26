@@ -1,6 +1,14 @@
+import { isOwnerAppProvenance } from "../../apps/permissions/index.js";
 import { logVerbose } from "../../globals.js";
+import { isInternalMessageChannel } from "../../utils/message-channel.js";
+import { requireChannelOwnerCommand, requireDirectOwnerCommand } from "./command-gates.js";
 import { handleAcpDoctorAction, handleAcpInstallAction, handleAcpSessionsAction } from "./commands-acp/diagnostics.js";
-import { ACP_SESSION_ACTIONS, acpSessionActionScopeBlock } from "./commands-acp/gate.js";
+import {
+  ACP_DIAGNOSTIC_ACTIONS,
+  ACP_SESSION_ACTIONS,
+  acpDiagnosticActionBlock,
+  acpSessionActionScopeBlock,
+} from "./commands-acp/gate.js";
 import { handleAcpCancelAction, handleAcpCloseAction, handleAcpSteerAction } from "./commands-acp/lifecycle.js";
 import {
   handleAcpCwdAction,
@@ -62,6 +70,32 @@ export const handleAcpCommand: CommandHandler = async (params, allowTextCommands
     const scopeBlock = acpSessionActionScopeBlock(params, action);
     if (scopeBlock) {
       return scopeBlock;
+    }
+  }
+
+  if (action === "sessions" || action === "doctor" || action === "install") {
+    const channelOwnerRefusal = requireChannelOwnerCommand(params, `${COMMAND} ${action}`);
+    if (channelOwnerRefusal) {
+      return channelOwnerRefusal;
+    }
+  }
+
+  // The others (sessions, doctor, install) name no session: only the owner in a direct chat or admin web chat, or an
+  // owner app on the internal channel.
+  const ownerAppOnInternalChannel =
+    isInternalMessageChannel(params.command.channel) && isOwnerAppProvenance(params.ctx.InputProvenance);
+  if (!ownerAppOnInternalChannel) {
+    const ownerRefusal = requireDirectOwnerCommand(params, `${COMMAND} ${action}`);
+    if (ownerRefusal) {
+      return ownerRefusal;
+    }
+  }
+
+  // Diagnostic and setup actions are available to the operator on the dashboard and in their own channel DM.
+  if (ACP_DIAGNOSTIC_ACTIONS.has(action)) {
+    const diagnosticBlock = acpDiagnosticActionBlock(params, action);
+    if (diagnosticBlock) {
+      return diagnosticBlock;
     }
   }
 

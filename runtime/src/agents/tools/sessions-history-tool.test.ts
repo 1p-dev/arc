@@ -77,6 +77,27 @@ describe("sessions_history found flag", () => {
   });
 });
 
+describe("sessions_history and a failure's card for the owner alone", () => {
+  it.each(["json", "chat", "summary"])("never gives it to an agent, as %s", async (format) => {
+    const entry = (text: string, data: Record<string, unknown>) => ({
+      role: "user",
+      content: `[system] ${text}`,
+      __playerOne: { kind: "system", system: { type: "rate-limit", data } },
+    });
+    const tool = historyTool({
+      found: true,
+      messages: [
+        { role: "user", content: "hello" },
+        entry("for the owner", { cardOnly: true }),
+        entry("in the web chat", {}),
+      ],
+    });
+    const result = JSON.stringify(await tool.execute("call-1", { sessionKey: "main", format, includeSystem: true }));
+    expect(result).toContain("hello");
+    expect(result).not.toContain("for the owner");
+  });
+});
+
 describe("sessions_history reasoning and turn info toggles", () => {
   const assistantTurn = {
     role: "assistant",
@@ -1079,4 +1100,149 @@ describe("sessions_history run_notice callback URL redaction", () => {
       expect(serialized).toContain(namedHookUrl);
     },
   );
+});
+
+describe("sessions_history for a sandboxed reader", () => {
+  const SELF = "agent:ops:subagent:abc";
+  const EMAIL = "jane.doe@example.com";
+  const messages = [
+    { role: "user", content: "Please turn it on.", __playerOne: { id: "entry-1", seq: 1, ts: 1001 } },
+    {
+      role: "user",
+      content: `Command approval requested: Turn on "Use in Arc" for ${EMAIL}?`,
+      playerOneSystem: {
+        type: "exec-approval",
+        severity: "warn",
+        data: { source: "exec-approval", event: "requested", command: `Turn on for ${EMAIL}?`, cardOnly: true },
+      },
+      __playerOne: { id: "entry-2", seq: 2, ts: 1002, kind: "exec-approval" },
+    },
+    {
+      role: "user",
+      content: 'The operator said no on the card, so "Use in Arc" for vendor-off:acct-1a2b3c4d5e stays off.',
+      playerOneSystem: {
+        type: "exec-approval",
+        severity: "warn",
+        data: { source: "take-on", event: "denied", state: "denied", command: `Turn on for ${EMAIL}?` },
+      },
+      __playerOne: {
+        id: "entry-3",
+        seq: 3,
+        ts: 1003,
+        kind: "exec-approval",
+        system: { type: "exec-approval", data: { state: "denied", command: `Turn on for ${EMAIL}?` } },
+      },
+    },
+  ];
+
+  function tool(sandboxed: boolean) {
+    return createSessionsHistoryTool({
+      agentSessionKey: SELF,
+      config: {} as PlayerOneConfig,
+      sandboxed,
+      callGateway: (async () => ({ messages, found: true })) as never,
+    });
+  }
+
+  it.each(["json", "summary"] as const)(
+    "%s: drops the card's own entries and keeps no names from entry data",
+    async (format) => {
+      const result = await tool(true).execute("call-1", { sessionKey: SELF, format, includeSystem: true });
+      const text = JSON.stringify(parseResult(result as never));
+      expect(text).not.toContain("jane");
+      expect(text).not.toContain("Command approval requested");
+      expect(text).toContain("acct-1a2b3c4d5e");
+    },
+  );
+
+  it("json: leaves out the keys built from account ids and a routed answer's trace", async () => {
+    const id = `openai-codex:${EMAIL}`;
+    const keyed = [
+      {
+        role: "user",
+        content: "An account needs a new sign-in.",
+        idempotencyKey: `provider-terminal:${id}:0a1b`,
+        playerOneSystem: {
+          type: "connection-status",
+          severity: "error",
+          rollupKey: `provider-auth:${id}`,
+          idempotencyKey: `provider-terminal:${id}:0a1b`,
+        },
+        __playerOne: { id: "entry-1", seq: 1, ts: 1001 },
+      },
+      {
+        role: "user",
+        content: "The agent confirmed that this would stop your agents using openai-codex:acct-1a2b3c4d5e.",
+        playerOneSystem: {
+          type: "agent-confirmed",
+          severity: "info",
+          data: { operatorSummary: `that this would stop your agents using ${id}`, operatorText: id },
+        },
+        __playerOne: { id: "entry-3", seq: 3, ts: 1003 },
+      },
+      {
+        role: "assistant",
+        content: [{ type: "text", text: "Done." }],
+        routerTrace: { authIndex: "trace-handle", requestId: "r-1" },
+        __playerOne: { id: "entry-2", seq: 2, ts: 1002 },
+      },
+    ];
+    const read = async (sandboxed: boolean) =>
+      JSON.stringify(
+        parseResult(
+          (await createSessionsHistoryTool({
+            agentSessionKey: SELF,
+            config: {} as PlayerOneConfig,
+            sandboxed,
+            callGateway: (async () => ({ messages: keyed, found: true })) as never,
+          }).execute("call-1", { sessionKey: SELF, format: "json" })) as never,
+        ),
+      );
+    const text = await read(true);
+    expect(text).toContain("An account needs a new sign-in.");
+    expect(text).toContain("acct-1a2b3c4d5e");
+    expect(text).toContain("Done.");
+    expect(text).not.toContain("jane");
+    expect(text).not.toContain("trace-handle");
+    expect(await read(false)).toContain(`provider-auth:${id}`);
+  });
+
+  it("json: shows an account id in a saved failure reason as its stand-in", async () => {
+    const system = {
+      type: "compaction",
+      severity: "warn",
+      data: { state: "failed", reason: `No credentials found for profile "anthropic:${EMAIL}".`, operationId: "op-1" },
+    };
+    const saved = [
+      {
+        role: "user",
+        content: "Conversation compaction failed.",
+        playerOneSystem: system,
+        __playerOne: { id: "entry-1", seq: 1, ts: 1001, kind: "compaction", system },
+      },
+    ];
+    const read = async (sandboxed: boolean) =>
+      JSON.stringify(
+        parseResult(
+          (await createSessionsHistoryTool({
+            agentSessionKey: SELF,
+            config: {} as PlayerOneConfig,
+            sandboxed,
+            callGateway: (async () => ({ messages: saved, found: true })) as never,
+          }).execute("call-1", { sessionKey: SELF, format: "json", includeSystem: true })) as never,
+        ),
+      );
+    const text = await read(true);
+    expect(text).toContain("No credentials found for profile");
+    expect(text).toMatch(/anthropic:acct-[0-9a-f]{10}/u);
+    expect(text).not.toContain("jane");
+    expect(await read(false)).toContain(`anthropic:${EMAIL}`);
+  });
+
+  it("unsandboxed, json reads every entry as before", async () => {
+    const result = await tool(false).execute("call-1", { sessionKey: SELF, format: "json" });
+    const text = JSON.stringify(parseResult(result as never));
+    expect(text).toContain("Command approval requested");
+    expect(text).toContain(EMAIL);
+  });
 });

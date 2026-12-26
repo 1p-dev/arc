@@ -96,14 +96,13 @@ describe("a Google Antigravity account, told signed in, then a turn failing on t
           profileId: ID,
           accountWords: "Google Antigravity account",
           expiredRefusalPrefix: "the Google sign-in of",
-          setupSkill: "antigravity-setup",
           computerName: COMPUTER.name,
-          ...(account ? { account: { status: account.status, parked: false, removed: false } } : {}),
+          ...(account ? { account: { status: account.status, parked: false } } : {}),
         },
         now: NOW + 2000,
       }),
-    ).toMatch(
-      /the Google sign-in of its Google Antigravity account on studio .* has expired\. Sign in again from that account on Accounts/u,
+    ).toBe(
+      "Antigravity CLI was not started: the Google sign-in on studio has expired. On Accounts & Pools, press Sign in again beside it.",
     );
     for (const [launch] of open.mock.calls) {
       expect(JSON.stringify(launch)).not.toMatch(/"-p"|\/usage/u);

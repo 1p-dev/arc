@@ -281,6 +281,7 @@ describe("Commit 7: harness agent running natively on Arc (harness=arc)", () => 
       status: "valid",
       target: { kind: "native", harness: "arc", sessionKey: nativeKey, agentId: "coder-a" },
     });
+    expect(savedRow?.harnessChosenBy).toEqual({ by: "rule", ruleId: "rule-proj-arc" });
 
     // Resume on same native chat passes while "arc" is allowed, returning kind: "none" so native runner handles it.
     const resumed = await openHarnessAgentChat(
@@ -408,6 +409,26 @@ describe("Commit 7: harness agent running natively on Arc (harness=arc)", () => 
       expect(routedFallback.kind).toBe("target");
       if (routedFallback.kind === "target") {
         expect(routedFallback.target.harness).toBe("claude");
+      }
+
+      // An Arc entry that names an account ends the start: the fallback could run on another account.
+      const accountOnArc = "anthropic/claude-opus-4-6@anthropic:sub[harness=arc]";
+      const routedNamedAccount = await resolveSessionStartTarget(
+        {
+          agentId: "coder-a",
+          cfg,
+          poolScope: { projectId: project.id },
+          routingEntries: [accountOnArc, "anthropic/claude-opus-4-6[harness=claude]"],
+          store,
+        },
+        { familyHarnessesOf: () => ["claude"] },
+      );
+      expect(routedNamedAccount).toMatchObject({ kind: "refused", code: "harness_read_only_unsupported" });
+      if (routedNamedAccount.kind === "refused") {
+        expect(routedNamedAccount.error).toContain("change nothing");
+        expect(routedNamedAccount.error).toContain("no later entry was tried");
+        expect(routedNamedAccount.error).not.toContain("anthropic:sub");
+        expect(routedNamedAccount.diagnostics).toHaveLength(1);
       }
 
       // Run on eligibility marks Arc ineligible with the same code and message.

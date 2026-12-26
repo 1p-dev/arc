@@ -118,7 +118,7 @@ then build. Ask only what you don't already know:
 
 Everything else -- ID, tools -- you derive or default. Don't show a card for minor fields; ask in chat.
 
-**Once those are answered, build the whole agent in one go.** The answers are your approval, with no further confirmation between steps. Run in sequence without pausing: `agent_forge` with the confirmed `project_id` -> verify Project membership -> skill picks -> channel binding (if sandbox) -> primary `memory_system_create` + hydration (unless they opted out) -> agreed shared context connections -> agreed credential access -> Fold verify -> internal-agent team registration (if teams are set up) -> confirmation (`agent-verify`). Then hand back the agent's link (`/agents/<agentId>`) with a one-line summary.
+**Once those are answered, build the whole agent in one go.** The answers are your approval, with no further confirmation between steps. Run in sequence without pausing: `agent_forge` (it creates the agent in this chat's Project, so move the chat with `project_current` first if they chose another) -> verify Project membership -> skill picks -> channel binding (if sandbox) -> primary `memory_system_create` + hydration (unless they opted out) -> agreed shared context connections -> agreed credential access -> Fold verify -> internal-agent team registration (if teams are set up) -> confirmation (`agent-verify`). Then hand back the agent's link (`/agents/<agentId>`) with a one-line summary.
 
 ### Three identity fields -- keep them separate
 

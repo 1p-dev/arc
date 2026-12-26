@@ -83,6 +83,120 @@ describe("redactCommandText", () => {
     expect(text).toBe("PASSWORD=*** ./login.sh");
   });
 
+  it("masks additional credential assignment names across unquoted, quoted, and nested shell commands", () => {
+    const sample = ["s3cr", "3tVal", "99"].join("");
+    const longSample = ["s3cr", "3tVal", "990123456789xyz"].join("");
+    const names = [
+      "DB_PASS",
+      "SMTP_PASS",
+      "REDIS_PASS",
+      "PGPASS",
+      "MYSQL_PWD",
+      "DB_PWD",
+      "DB_PW",
+      "ADMIN_PW",
+      "SSH_PASSPHRASE",
+      "GPG_PASSPHRASE",
+      "AZURE_PAT",
+      "GITLAB_PAT",
+      "GH_PAT",
+      "DB_CRED",
+      "AWS_CREDS",
+      "DB_PASSWORD_1",
+      "API_TOKEN_VALUE",
+      "OAUTH_TOKEN_V2",
+      "CLIENT_SECRET_VALUE",
+      "API_KEY_PROD",
+      "API_TOKEN_V2_VALUE",
+    ];
+
+    for (const name of names) {
+      const unquoted = redactCommandText(`env ${name}=${sample} ./run.sh`).text;
+      expect(unquoted, `${name} unquoted`).toBe(`env ${name}=*** ./run.sh`);
+      expect(unquoted, `${name} unquoted`).not.toContain(sample);
+
+      const singleQuoted = redactCommandText(`env ${name}='${sample}' ./run.sh`).text;
+      expect(singleQuoted, `${name} single-quoted`).toBe(`env ${name}='<redacted ${sample.length} chars>' ./run.sh`);
+
+      const doubleQuoted = redactCommandText(`env ${name}="${longSample}" ./run.sh`).text;
+      expect(doubleQuoted, `${name} double-quoted`).toBe(
+        `env ${name}="<redacted ${longSample.length} chars>" ./run.sh`,
+      );
+
+      const nested = redactCommandText(`sh -lc "env ${name}=${sample} ./run.sh"`).text;
+      expect(nested, `${name} nested`).toBe(`sh -lc "env ${name}=*** ./run.sh"`);
+    }
+  });
+
+  it("keeps ordinary environment variables, non-credential names, and mode settings visible in commands", () => {
+    const safeCommands = [
+      "env PWD=/home/user/work ./run.sh",
+      "env PWD='/home/user/work' ./run.sh",
+      "env OLDPWD=/tmp ./run.sh",
+      "env OLD_PWD=/tmp ./run.sh",
+      "env BYPASS=custom-mode-1 ./run.sh",
+      "env BYPASS='custom-mode-1' ./run.sh",
+      "env GIT_ASKPASS=/usr/bin/ssh-askpass ./run.sh",
+      "env COMPASS=north-east-1 ./run.sh",
+      "env PW_HEADLESS=1 ./run.sh",
+      "env OAUTH=client-v2 ./run.sh",
+      "env OAUTH='client-v2' ./run.sh",
+      "env NO_AUTH=1 ./run.sh",
+      "env REQUIRE_AUTH=true ./run.sh",
+      "env AUTH=oauth ./run.sh",
+      "env HTTP_AUTH=basic ./run.sh",
+      "env COMPAT=v2-strict ./run.sh",
+      "env COMPAT='v2-strict' ./run.sh",
+      "env SACRED=value-123 ./run.sh",
+      "env KEY_ID=kid-1234567890 ./run.sh",
+      "env KEY_ID='kid-1234567890' ./run.sh",
+      "env TOKEN_LIMIT=4096 ./run.sh",
+      "env GOOGLE_TOKEN_ENDPOINT=https://oauth2.googleapis.com/token ./run.sh",
+      "env SECRET_SCAN_DISABLE=1 ./run.sh",
+      "env HOST_PWD='/mnt/c/code' ./run.sh",
+      "env BUILD_PWD='/workspace/build' ./run.sh", // secret-scan-ok: directory path fixture
+      "env FILE_PAT='*.tsx' ./run.sh",
+      "env GLOB_PAT='src/**/*.ts' ./run.sh",
+      "env REGEX_PAT='^[a-z]+$' ./run.sh",
+      "env PG_AUTH=scram-sha-256 ./run.sh",
+      "sed -n 's/pat=foo/bar/g'",
+      "player-one-vault env GITHUB_PAT='vault:{my-pat}'",
+      "player-one-vault env SRV_PASS='vault:{my-srv-pass}'",
+      "PASS: 95/95",
+      "**Live check, all PASS:**",
+      "All PASS: (A) realistic test",
+    ];
+
+    for (const command of safeCommands) {
+      expect(redactCommandText(command).text, command).toBe(command);
+    }
+  });
+
+  it("masks short prefixed assignments, backtick values, and whitespace-padded quoted values", () => {
+    const sample = ["s3cr", "3tVal", "99"].join("");
+    const alpha = ["let", "me", "in"].join("");
+    const pad260 = " ".repeat(260);
+    for (const command of [
+      `env db_pass=${alpha} ./run.sh`,
+      `env mysql_pwd=${alpha} ./run.sh`,
+      `env db_pw=${alpha} ./run.sh`,
+      `env pgpass=${alpha} ./run.sh`,
+      `PASS: DB_PASS=${sample}`,
+      `PASSWORD=\`${sample} extra\``,
+      `API_KEY=\`${sample} extra\``,
+      `s/password=${sample}!`,
+      `curl -d '{"password":${pad260}"${sample}"}' https://api.test`,
+      `mycli --password${pad260}'${sample}'`,
+      `curl -H "Authorization: Bearer${pad260}'${sample}'"`,
+    ]) {
+      const rendered = redactCommandText(command).text;
+      expect(rendered, command).not.toContain(sample);
+      expect(rendered, command).not.toContain(alpha);
+    }
+    const safePadded = `echo OLD_PWD=${" ".repeat(251)}'harmless123'`;
+    expect(redactCommandText(safePadded).text).toBe(safePadded);
+  });
+
   it("keeps a URL readable and takes only the token out of it", () => {
     const { text } = redactCommandText(`curl 'https://api.test/hook?limit=10&token=${LINE_KEY}'`);
     expect(text).not.toContain(LINE_KEY);

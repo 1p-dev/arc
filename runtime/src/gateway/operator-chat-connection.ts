@@ -1,3 +1,4 @@
+import { connectionCarriesOwnerAuthority } from "../agents/session-owner-authority.js";
 import { appIsTheOperator, isAppClient } from "../apps/permissions/index.js";
 import { isChatUiClient } from "../utils/message-channel.js";
 import type { GatewayClient } from "./server-methods/types.js";
@@ -5,10 +6,11 @@ import type { GatewayClient } from "./server-methods/types.js";
 /**
  * Is this connection the operator's own chat UI? Decided from facts the
  * gateway established at connect, never from the request: the authenticated
- * operator role, server-issued caller marks (`app`, `apiKeyCaller`,
- * `localRuntimeCapability`) and the chat client identity. A node, an API key,
- * a peer's dispatch and the platform's own synthetic clients all answer no,
- * whatever client identity their connect frame declared.
+ * operator role with owner authority (`operator.admin`), server-issued caller
+ * marks (`app`, `apiKeyCaller`, `localRuntimeCapability`) and the chat client
+ * identity. A node, an API key, a write-only device connection, a peer's
+ * dispatch and the platform's own synthetic clients all answer no, whatever
+ * client identity their connect frame declared.
  */
 export function isOperatorChatConnection(client: GatewayClient | null | undefined): boolean {
   // An Arc app's connection: this installation's app that an owner's device minted is the operator, like the UI
@@ -20,7 +22,11 @@ export function isOperatorChatConnection(client: GatewayClient | null | undefine
   if (client?.internal?.apiKeyCaller || client?.internal?.localRuntimeCapability || client?.internal?.platformCaller) {
     return false;
   }
-  return client?.connect?.role === "operator" && isChatUiClient(client.connect.client);
+  return (
+    client?.connect?.role === "operator" &&
+    connectionCarriesOwnerAuthority({ scopes: client.connect.scopes }) &&
+    isChatUiClient(client.connect.client)
+  );
 }
 
 /**

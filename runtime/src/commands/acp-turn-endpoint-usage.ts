@@ -12,6 +12,7 @@
  * Calls the harness makes for its own side work (a title, a subagent) run under the same key and are part of the turn.
  */
 
+import { CLAUDE_SIGN_IN_REFUSED, CLAUDE_SIGN_IN_REFUSED_MESSAGE } from "../gateway/claude-sign-in-refusal.js";
 import {
   summarizeUsageEventOutcomes,
   sumUsageEvents,
@@ -104,6 +105,22 @@ export function harnessTurnEndpointCalls(
     );
     return undefined;
   }
+}
+
+/**
+ * Pure. What a turn says when Anthropic's refusal of a Claude sign-in left it unanswered: the refusal is its latest
+ * failed call, with no call served and no output since. Undefined for a turn that went on after it.
+ */
+export function claudeSignInRefusalMessage(
+  calls: HarnessTurnEndpointCalls | undefined,
+  lastOutputAt: number | undefined,
+): string | undefined {
+  const refused = calls?.lastError;
+  if (!calls || calls.lastCall?.outcome === "ok" || refused?.errorReason !== CLAUDE_SIGN_IN_REFUSED) {
+    return undefined;
+  }
+  const unanswered = calls.ok === 0 || lastOutputAt === undefined || refused.ts >= lastOutputAt;
+  return unanswered ? CLAUDE_SIGN_IN_REFUSED_MESSAGE : undefined;
 }
 
 function formatProxyFailureDetail(detail: { upstreamStatus?: number; errorReason?: string } | undefined): string {

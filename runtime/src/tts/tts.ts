@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync, renameSync, unlinkS
 import path from "node:path";
 import { resolveSendableOutboundReplyParts } from "player-one/plugin-sdk/reply-payload";
 import { getKnownProvider } from "../agents/providers/known-providers.js";
-import { describeConnectionUnavailable } from "../agents/providers/provider-access-message.js";
+import { describeConnectionUnavailable, describeNotInPool } from "../agents/providers/provider-access-message.js";
 import {
   accountUseRefusalOfReason,
   type ProviderAccessReason,
@@ -13,10 +13,11 @@ import {
   rowUse,
 } from "../agents/providers/provider-access.js";
 import { logKindRouteDecision } from "../agents/routing/decision-log.js";
+import { describeKindPoolRefusal } from "../agents/routing/kind-pool-refusal.js";
 import { turnedOffRefusal, type KindOrder } from "../agents/routing/kind-resolver.js";
 import { isTurnedOffForKind } from "../agents/routing/kind-sources.js";
 import { readKindLists, writeKindLists } from "../agents/routing/store.js";
-import type { TurnContextInput } from "../agents/turn-use-scope.js";
+import { effectiveTurnUseContext, type TurnContextInput } from "../agents/turn-use-scope.js";
 import type { ReplyPayload } from "../auto-reply/types.js";
 import { curatedDefaultFor } from "../catalog/curated-models.js";
 import { normalizeChannelId } from "../channels/plugins/index.js";
@@ -538,7 +539,7 @@ export async function placeSpeechProviderFirst(
     const name = registered ? speechProviderName(registered) : key;
     return {
       ok: false,
-      reason: `${name} is used for spoken replies only when it is picked (${below.kept ? speechDropWords(below.kept) : "kept out"}), so it is never chosen by itself. Only the operator moves it above the line, on Voice Models > Speech.`,
+      reason: `${name} is used for spoken replies only when it is picked (${below.kept ? speechDropWords(below.kept) : "kept out"}), so it is never chosen by itself. Only the operator moves it above the line, on Admin > Voice > Services, What speaks.`,
     };
   }
   const placed = readKindLists("spoken-replies");
@@ -623,8 +624,30 @@ export function speechProviderConnectionStatus(
         connection,
         connected: false,
         reason: status.reason,
-        message: status.message ?? describeConnectionUnavailable(connection, status.reason),
+        message: speechRefusalMessage(connection, status, turnContext),
       };
+}
+
+/**
+ * The sentence for a speech connection the seam refused. A chat whose pool holds none of the provider's accounts
+ * (`not-in-pool`) is told the provider and its own pool only (the seam's `poolName`, set for the turn's own person), never
+ * the seam's sentence, whose account can be another pool's; an outsider the reason only. Any other refusal keeps the
+ * seam's own sentence.
+ */
+function speechRefusalMessage(
+  provider: string,
+  refused: { reason: ProviderAccessReason; message?: string; poolName?: string; lacksKind?: boolean },
+  turnContext?: TurnContextInput,
+): string {
+  if (refused.reason === "not-in-pool") {
+    return describeNotInPool({
+      provider,
+      ...(refused.poolName ? { poolName: refused.poolName } : {}),
+      ...(refused.lacksKind ? { lacksKind: true } : {}),
+      outside: effectiveTurnUseContext(turnContext).outside,
+    });
+  }
+  return refused.message ?? describeConnectionUnavailable(provider, refused.reason);
 }
 
 export function isTtsProviderConfigured(
@@ -692,7 +715,7 @@ async function resolveSpeechConnection(
   if (!access.ok) {
     return {
       ok: false,
-      error: access.message ?? describeConnectionUnavailable(access.provider, access.reason),
+      error: speechRefusalMessage(access.provider, access, turnContext),
       reason: access.reason,
     };
   }
@@ -840,8 +863,15 @@ export function cannotSpeakWords(provider: string, cfg: PlayerOneConfig): string
     : `${getKnownProvider(provider)?.displayName ?? provider} has no speech on this instance, so spoken replies cannot speak with this voice. Calls may still use it.`;
 }
 
-/** Why the list has no provider that can serve, one entry for each row. */
-function describeNoSpeechProvider(list: ReturnType<typeof readSpeechOrder> | undefined): string[] {
+/** Why the list has no provider that can serve: the chat's account pool when it is the reason, else one entry for each row. */
+function describeNoSpeechProvider(
+  list: ReturnType<typeof readSpeechOrder> | undefined,
+  turnContext: TurnContextInput | undefined,
+): string[] {
+  const poolRefusal = describeKindPoolRefusal("spoken-replies", turnContext);
+  if (poolRefusal) {
+    return [poolRefusal];
+  }
   return (list?.order.passedOver ?? []).map((entry) => `${entry.row.key}: ${speechDropWords(entry)}`);
 }
 
@@ -1015,6 +1045,7 @@ export async function synthesizeSpeech(params: {
       named: agentNamed,
       order: readSpeechOrder(params.cfg, params.turnContext ? { turnContext: params.turnContext } : {}).order,
       caller: { cfg: params.cfg, ...params.caller },
+      ...(params.turnContext ? { turnContext: params.turnContext } : {}),
     });
     agentNamedRefusal = gate.go ? undefined : gate.message;
   }
@@ -1057,7 +1088,7 @@ export async function synthesizeSpeech(params: {
   const errors: string[] = [];
   const failed: SpeechAttemptFailure[] = [];
   if (providers.length === 0) {
-    errors.push(...describeNoSpeechProvider(list));
+    errors.push(...describeNoSpeechProvider(list, params.turnContext));
   }
 
   for (const provider of providers) {
@@ -1233,7 +1264,7 @@ export async function textToSpeechTelephony(params: {
   const errors: string[] = [];
   const failed: SpeechAttemptFailure[] = [];
   if (providers.length === 0) {
-    errors.push(...describeNoSpeechProvider(list));
+    errors.push(...describeNoSpeechProvider(list, params.turnContext));
   }
 
   for (const provider of providers) {

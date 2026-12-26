@@ -10,15 +10,38 @@ import type { Model } from "@earendil-works/pi-ai";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import anthropicSubscriptionPlugin from "../../../extensions/anthropic-subscription/index.js";
 import anthropicPlugin from "../../../extensions/anthropic/index.js";
+import { createCliProxyVirtualAccountAdapter } from "../../../extensions/cliproxy/src/virtual-account-adapter.js";
 import { useBundledProviderPlugins } from "../../../test/helpers/bundled-provider-plugins.js";
+import { holdHarnessTurnOrigin, resetHarnessTurnOriginsForTests } from "../../acp/control-plane/harness-turn-origin.js";
+import { PLAN_TRY_INTERVAL_MS, setPlanTryDepsForTests } from "../../agents/auth-profiles/plan-try.js";
 import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
 import { __testing as usageTesting } from "../../agents/auth-profiles/usage.js";
 import { resetCooldownCoordinatorForTests } from "../../agents/cooldown/on-failure.js";
 import { resetRateLimitLogForTests } from "../../agents/cooldown/rate-limit-log.js";
 import { setAccountUsageProviderForTests } from "../../agents/cooldown/usage-provider.js";
+import {
+  clearVirtualAccountAdaptersForTests,
+  registerVirtualAccountAdapter,
+  setVirtualAccountAdapterLoader,
+} from "../../agents/providers/virtual-account-adapter.js";
+import { writeAccountPool } from "../../agents/routing/pools-store.js";
+import { setRoutingDbPathForTests } from "../../agents/routing/store.js";
+import {
+  type ProviderExtensionInstalledState,
+  setProviderExtensionInstalledStateResolver,
+} from "../../canon/provider-extension-installed.js";
+import { type LeftPlan, withPlanLeft } from "../../config/sessions/account-move.js";
+import type { SessionHarnessAccount } from "../../config/sessions/types.js";
+import { onAgentEvent } from "../../infra/agent-events.js";
 import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../../player-one-db/database.js";
+import {
+  type HarnessEndpointModels,
+  holdHarnessSessionKey,
+  resetHarnessSessionKeysForTests,
+} from "../../seat-keys/harness-session-registry.js";
 import { closeUsageDb, setUsageDbPathForTests } from "../usage-db/database.js";
 import { credentialIdentity } from "./credential-identity.js";
+import { resetTurnPicksForTests } from "./picked-account.js";
 import { setHarnessPlacerForTests, type HarnessPlacer } from "./place.js";
 import { openHarnessPool } from "./pool.js";
 import { forgetStickyAccountsForTests } from "./sticky.js";
@@ -37,7 +60,13 @@ const world = vi.hoisted(() => ({
   /** Callers by key, for a case with more than one session; a key not here is `caller`'s. */
   callers: {} as Record<string, Record<string, unknown>>,
   /** Each session row's harness pins as the pool last wrote them: provider to account and conversation. */
-  rows: new Map<string, Record<string, { profileId: string; conversation?: string }>>(),
+  rows: new Map<
+    string,
+    Record<
+      string,
+      { profileId: string; conversation?: string; left?: string[]; plans?: SessionHarnessAccount["plans"] }
+    >
+  >(),
   onLimit: "fallover" as "fallover" | "wait",
   waiting: [] as Array<{ sessionKey: string; until: number }>,
   cleared: [] as string[],
@@ -77,6 +106,8 @@ vi.mock("./caller.js", () => ({
     return {
       ...caller,
       accounts: Object.fromEntries(entries.map(([provider, pin]) => [provider, pin.profileId])),
+      accountsLeft: Object.fromEntries(entries.flatMap(([provider, pin]) => (pin.left ? [[provider, pin.left]] : []))),
+      plansLeft: Object.fromEntries(entries.flatMap(([provider, pin]) => (pin.plans ? [[provider, pin.plans]] : []))),
       accountConversations: Object.fromEntries(
         entries.flatMap(([provider, pin]) => (pin.conversation ? [[provider, pin.conversation]] : [])),
       ),
@@ -125,12 +156,23 @@ vi.mock("./session-pin.js", () => ({
     provider: string;
     profileId: string;
     conversation?: string;
+    fellFrom?: string;
+    leftBefore?: readonly string[];
+    plansBefore?: SessionHarnessAccount["plans"];
+    facts?: { leftPlan?: LeftPlan };
   }) => {
     world.pinned.push({ sessionKey: params.sessionKey, provider: params.provider, profileId: params.profileId });
     const row = world.rows.get(params.sessionKey) ?? {};
+    const left = [...(params.fellFrom ? [params.fellFrom] : []), ...(params.leftBefore ?? [])];
+    const before = row[params.provider.toLowerCase()];
+    const leftPlan = params.facts?.leftPlan;
+    const plansBefore = before ? before.plans : params.plansBefore;
+    const plans = leftPlan ? withPlanLeft(plansBefore, leftPlan, Date.now()) : plansBefore;
     row[params.provider.toLowerCase()] = {
       profileId: params.profileId,
       ...(params.conversation ? { conversation: params.conversation } : {}),
+      ...(left.length > 0 ? { left } : {}),
+      ...(plans ? { plans } : {}),
     };
     world.rows.set(params.sessionKey, row);
   },
@@ -729,6 +771,140 @@ describe("a harness's pool on the strict endpoint", () => {
     expect(res.statusCode).toBe(429);
   });
 
+  it("leaves an account used only when picked alone, first in the order or not, at the others' limit too", async () => {
+    world.store = makeStore({ accountPlace: { "anthropic-a": "not_routable" } });
+    const upstream = stubUpstream({});
+    await call();
+    expect(upstream.accounts).toEqual(["anthropic-b"]);
+
+    const limited = stubUpstream({ "anthropic-b": planLimit(3 * HOUR) });
+    const res = await call();
+    expect(limited.accounts).toEqual(["anthropic-b"]);
+    expect(res.statusCode).toBe(429);
+  });
+
+  it("serves one the session's own model names when a person named it, and not when an agent did", async () => {
+    world.store = makeStore({ accountPlace: { "anthropic-a": "not_routable" } });
+    const hold = (personNamedAccounts: string[]) =>
+      holdHarnessSessionKey({
+        keyId: "ak_seat",
+        sessionKey: String(world.caller?.sessionKey),
+        harness: "claude",
+        access: {
+          token: "t", // secret-scan-ok
+          endpoints: {},
+          models: { served: [], profilePins: { anthropic: ["anthropic-a"] }, personNamedAccounts },
+        },
+      });
+    try {
+      hold(["anthropic-a"]);
+      const byPerson = stubUpstream({});
+      await call();
+      expect(byPerson.accounts).toEqual(["anthropic-a"]);
+
+      hold([]);
+      const byAgent = stubUpstream({});
+      const res = await call();
+      expect(byAgent.accounts).toEqual([]);
+      expect(res.statusCode).toBe(400);
+    } finally {
+      resetHarnessSessionKeysForTests();
+    }
+  });
+
+  it("says that the account left is used only when picked, and how to use it, when no other can serve", async () => {
+    world.store = makeStore({ accountPlace: { "anthropic-a": "not_routable" } });
+    world.list = { accounts: [{ profileId: "anthropic-a" }], out: ["anthropic-b"] };
+    const upstream = stubUpstream({});
+    const outside = await call();
+    expect(outside.statusCode).toBe(400);
+    expect(outside.bodyText()).toContain(
+      "This chat can't be answered right now. Please contact the person who runs it.",
+    );
+    holdHarnessTurnOrigin({
+      sessionKey: "agent:main:acp:claude-1",
+      runId: "run-own",
+      origin: { origin: "operator", passedOn: false },
+      personsOwnChat: true,
+      useContext: { unattended: false, outside: false },
+    });
+    const res = await call();
+    resetHarnessTurnOriginsForTests();
+    expect(upstream.accounts).toEqual([]);
+    expect(res.statusCode).toBe(400);
+    expect(res.bodyText()).toContain(
+      "None of the accounts that pay for this chat can serve Claude models automatically now. One could, but it's used only when picked.",
+    );
+    expect(res.bodyText()).toContain(
+      "Name it for this chat: /model <provider/model>@<account>. Or switch Chat on for that account in its Used for panel (Admin, Accounts & Pools). Arc's own chats can then use it by themselves too.",
+    );
+    expect(res.bodyText()).not.toContain("anthropic-a");
+  });
+
+  it.each([
+    ["serves the model asked for", ["claude-haiku-4-5", "claude-sonnet-4-6"], true],
+    ["serves only other models of the provider", ["some-other-claude"], false],
+  ])("says that one could only where the router's account %s", (_label, servedModels, could) => {
+    const routed = "anthropic:via:cliproxy:a1";
+    world.store = makeStore({
+      profiles: {
+        "anthropic-b": oauth("b"),
+        [routed]: {
+          type: "api_key",
+          provider: "anthropic",
+          key: "router-key", // secret-scan-ok: test fixture
+          accountKind: "subscription",
+          servedModels,
+          servedKinds: ["chat"],
+          via: { adapter: "cliproxy", connectionProfileId: "cliproxy:default", prefix: "a1", ref: "a1", label: "R" },
+        },
+      },
+      accountPlace: { "anthropic-b": "routable", [routed]: "not_routable" },
+    });
+    world.list = { accounts: [{ profileId: routed }], out: ["anthropic-b"] };
+    setProviderExtensionInstalledStateResolver(() => "installed");
+    try {
+      const pool = openHarnessPool({
+        apiKeyId: "ak_seat",
+        provider: "anthropic",
+        modelId: "claude-sonnet-4-6",
+        personsOwnChat: true,
+      });
+      expect(pool.walkOptions.listed).toEqual([]);
+      expect(pool.keptForPick === true).toBe(could);
+    } finally {
+      setProviderExtensionInstalledStateResolver(undefined);
+    }
+  });
+
+  it("does not say so of an account that could not serve now anyway", async () => {
+    world.store = makeStore({
+      accountPlace: { "anthropic-a": "not_routable" },
+      operatorDisabled: { "anthropic-a": { setAt: Date.now() - HOUR } },
+    });
+    world.list = { accounts: [{ profileId: "anthropic-a" }], out: ["anthropic-b"] };
+    const upstream = stubUpstream({});
+    const res = await call();
+    expect(upstream.accounts).toEqual([]);
+    expect(res.statusCode).toBe(400);
+    expect(res.bodyText()).not.toContain("only when picked");
+  });
+
+  it("uses one kept for a pick when no account of its provider is on for chat, as a chat does", async () => {
+    world.store = makeStore({ accountPlace: { "anthropic-a": "not_routable", "anthropic-b": "not_routable" } });
+    const upstream = stubUpstream({});
+    await call();
+    expect(upstream.accounts).toEqual(["anthropic-a"]);
+  });
+
+  it("moves a session off its account once that one is used only when picked", async () => {
+    world.rows.set("agent:main:acp:claude-1", { anthropic: { profileId: "anthropic-a" } });
+    world.store = makeStore({ accountPlace: { "anthropic-a": "not_routable" } });
+    const upstream = stubUpstream({});
+    await call();
+    expect(upstream.accounts).toEqual(["anthropic-b"]);
+  });
+
   it("calls no account and no key from elsewhere when the list holds none for the provider", async () => {
     world.list = { accounts: [], out: ["anthropic-a", "anthropic-b"] };
     const upstream = stubUpstream({});
@@ -784,6 +960,938 @@ describe("a harness's pool on the strict endpoint", () => {
 
     expect(res.statusCode).toBeGreaterThanOrEqual(400);
     expect(upstream.accounts).toEqual([]);
+  });
+});
+
+describe("a chat set to an account a person named", () => {
+  const SESSION = "agent:main:acp:claude-1";
+  const moves: Array<{ from: unknown; to: unknown; text: unknown }> = [];
+  let stopListening = () => {};
+  let endTurn = () => {};
+
+  /** A turn of the chat; its requests are one turn's until the next one starts. */
+  function startTurn(runId: string) {
+    endTurn();
+    endTurn = holdHarnessTurnOrigin({
+      sessionKey: SESSION,
+      runId,
+      origin: { origin: "operator", passedOn: false },
+      personsOwnChat: true,
+      useContext: { unattended: false, outside: false },
+    });
+  }
+
+  beforeEach(() => {
+    moves.length = 0;
+    stopListening = onAgentEvent((event) => {
+      if (event.data.phase === "account_failover") {
+        moves.push({ from: event.data.fromProfileId, to: event.data.toProfileId, text: event.data.text });
+      }
+    });
+    world.caller = { ...world.caller, picked: { profileId: "anthropic-b", provider: "anthropic" } };
+  });
+
+  afterEach(() => {
+    endTurn();
+    endTurn = () => {};
+    stopListening();
+    resetHarnessTurnOriginsForTests();
+    resetTurnPicksForTests();
+  });
+
+  it("is served by it, ahead of the pool's order and of the account the chat was on", async () => {
+    const upstream = stubUpstream({});
+    world.rows.set(SESSION, { anthropic: { profileId: "anthropic-a" } });
+    startTurn("run-1");
+    await call();
+    expect(upstream.accounts).toEqual(["anthropic-b"]);
+    expect(moves).toEqual([]);
+  });
+
+  it("goes on with its list's other account at its limit, says so once in the turn, and is back on it after", async () => {
+    const upstream = stubUpstream({ "anthropic-b": planLimit(3 * HOUR) });
+    startTurn("run-1");
+    await call();
+    await call();
+    expect(upstream.accounts).toEqual(["anthropic-b", "anthropic-a", "anthropic-a"]);
+    expect(moves).toEqual([
+      {
+        from: "anthropic-b",
+        to: "anthropic-a",
+        // The harness's own list is no Account Pool, so the line names none.
+        text: expect.stringContaining("; moved this turn to anthropic-a. Your pin stays on anthropic-b."),
+      },
+    ]);
+
+    // The limit is over: the running turn stays where it is, and the next one is on the named account again.
+    world.store.usageStats = {};
+    const after = stubUpstream({});
+    await call();
+    startTurn("run-2");
+    await call();
+    expect(after.accounts).toEqual(["anthropic-a", "anthropic-b"]);
+    expect(moves).toHaveLength(1);
+  });
+
+  it("says that the other account is in the same pool, where the chat is on an Account Pool", async () => {
+    setRoutingDbPathForTests(join(directory, "routing.db"));
+    try {
+      writeAccountPool({
+        id: "team",
+        name: "Team",
+        isDefault: false,
+        accountOrder: ["anthropic-a", "anthropic-b"],
+        strategy: { kind: "inherit" },
+      });
+      world.list = { accounts: [], poolId: "team" };
+      const upstream = stubUpstream({ "anthropic-b": planLimit(3 * HOUR) });
+      startTurn("run-1");
+      await call();
+      expect(upstream.accounts).toEqual(["anthropic-b", "anthropic-a"]);
+      expect(moves).toEqual([
+        {
+          from: "anthropic-b",
+          to: "anthropic-a",
+          text: expect.stringContaining("; moved this turn to anthropic-a in the same pool. Your pin stays on"),
+        },
+      ]);
+    } finally {
+      setRoutingDbPathForTests(null);
+    }
+  });
+
+  it("never goes on with an account used only when picked: it answers the limit", async () => {
+    world.store = makeStore({ accountPlace: { "anthropic-a": "not_routable" } });
+    const upstream = stubUpstream({ "anthropic-b": planLimit(3 * HOUR) });
+    startTurn("run-1");
+    const res = await call();
+    expect(upstream.accounts).toEqual(["anthropic-b"]);
+    expect(res.statusCode).toBe(429);
+    expect(moves).toEqual([]);
+  });
+
+  it("is served by one used only when picked, when that is the one named", async () => {
+    world.store = makeStore({ accountPlace: { "anthropic-b": "not_routable" } });
+    const upstream = stubUpstream({});
+    startTurn("run-1");
+    await call();
+    expect(upstream.accounts).toEqual(["anthropic-b"]);
+  });
+
+  it("waits for it where the harness waits at a limit", async () => {
+    world.onLimit = "wait";
+    const upstream = stubUpstream({ "anthropic-b": planLimit(3 * HOUR) });
+    startTurn("run-1");
+    expect((await call()).statusCode).toBe(429);
+    startTurn("run-2");
+    expect((await call()).statusCode).toBe(429);
+    expect(upstream.accounts).toEqual(["anthropic-b"]);
+    expect(moves).toEqual([]);
+  });
+
+  it("stops, and says what to send without the account's id or email, once the account is out of the pool", async () => {
+    world.list = { accounts: [{ profileId: "anthropic-a" }], out: ["anthropic-b"] };
+    Object.assign(world.store.profiles["anthropic-b"] ?? {}, { email: "sam@example.com" }); // pii-ok
+    const upstream = stubUpstream({});
+    startTurn("run-1");
+    const res = await call();
+    expect(upstream.accounts).toEqual([]);
+    expect(res.statusCode).toBe(403);
+    expect(res.bodyText()).toContain("not in its account pool now, so nothing was sent");
+    expect(res.bodyText()).not.toContain("sam@example.com"); // pii-ok
+    expect(res.bodyText()).not.toContain("anthropic-b");
+  });
+
+  /** Puts the chat on an Account Pool that holds these accounts, in this order; undone by `closePool`. */
+  function onPool(accountOrder: string[]) {
+    setRoutingDbPathForTests(join(directory, "routing.db"));
+    writeAccountPool({ id: "team", name: "Team", isDefault: false, accountOrder, strategy: { kind: "inherit" } });
+    world.list = { accounts: [], poolId: "team" };
+  }
+  const closePool = () => setRoutingDbPathForTests(null);
+
+  it.each([
+    ["can't be read", "its harness's list", "unknown", "Arc can't read whether", "Try again in a moment"],
+    ["can't be read", "an Account Pool", "unknown", "Arc can't read whether", "Try again in a moment"],
+    ["is not installed", "its harness's list", "not_installed", "is not installed", "install the extension"],
+    ["is not installed", "an Account Pool", "not_installed", "is not installed", "install the extension"],
+  ] as const)("stops, asking no other account, while its extension %s, on %s", async (_name, on, state, why, fix) => {
+    if (on === "an Account Pool") {
+      onPool(["anthropic-a", "anthropic-b"]);
+    }
+    // The other account signs in another way, whose extension is there: it could serve, and pay.
+    world.store = makeStore({
+      profiles: {
+        "anthropic-a": { type: "token", provider: "anthropic", token: "tok-a" },
+        "anthropic-b": { ...oauth("b"), email: "sam@example.com" }, // pii-ok
+      },
+    });
+    const signIn: { state: ProviderExtensionInstalledState } = { state };
+    setProviderExtensionInstalledStateResolver((_provider, credType) =>
+      credType === "oauth" || credType === "device_code" ? signIn.state : "installed",
+    );
+    try {
+      const upstream = stubUpstream({});
+      startTurn("run-1");
+      const res = await call();
+      expect(upstream.accounts).toEqual([]);
+      expect(moves).toEqual([]);
+      expect(res.statusCode).toBe(403);
+      for (const words of [why, "Nothing else was tried", fix]) {
+        expect(res.bodyText()).toContain(words);
+      }
+      expect(res.bodyText()).not.toContain("sam@example.com"); // pii-ok
+      expect(res.bodyText()).not.toContain("anthropic-b");
+
+      signIn.state = "installed";
+      await call();
+      expect(upstream.accounts).toEqual(["anthropic-b"]);
+
+      // With no pick, the pool goes on with the account that can serve.
+      signIn.state = state;
+      world.caller = { keyId: "ak_seat", sessionKey: SESSION, harness: "claude" };
+      startTurn("run-2");
+      await call();
+      expect(upstream.accounts).toEqual(["anthropic-b", "anthropic-a"]);
+    } finally {
+      setProviderExtensionInstalledStateResolver(undefined);
+      closePool();
+    }
+  });
+
+  it("stops on a router account until its adapter is there, and loads it when it can", async () => {
+    const routed = "anthropic:via:cliproxy:a1";
+    onPool(["anthropic-a", routed]);
+    world.store = makeStore({
+      profiles: {
+        "anthropic-a": oauth("a"),
+        [routed]: {
+          type: "api_key",
+          provider: "anthropic",
+          key: "router-key", // secret-scan-ok: test fixture
+          accountKind: "subscription",
+          servedModels: ["claude-sonnet-4-6"],
+          servedKinds: ["chat"],
+          via: {
+            adapter: "cliproxy",
+            connectionProfileId: "cliproxy:default",
+            prefix: "a1",
+            ref: "a1",
+            label: "CLIProxyAPI",
+          },
+        },
+      },
+      accountPlace: { "anthropic-a": "routable", [routed]: "routable" },
+    });
+    world.caller = { ...world.caller, picked: { profileId: routed, provider: "anthropic" } };
+    const router: { state: ProviderExtensionInstalledState } = { state: "not_installed" };
+    setProviderExtensionInstalledStateResolver((provider) => (provider === "cliproxy" ? router.state : "installed"));
+    clearVirtualAccountAdaptersForTests();
+    setVirtualAccountAdapterLoader(undefined);
+    try {
+      const upstream = stubUpstream({});
+      for (const onLimit of ["fallover", "wait"] as const) {
+        world.onLimit = onLimit;
+        for (const [state, why] of [
+          ["not_installed", "is not installed"],
+          ["unknown", "Arc can't read whether"],
+          ["installed", "isn't loaded yet"],
+        ] as const) {
+          router.state = state;
+          startTurn(`run-${onLimit}-${state}`);
+          const res = await call();
+          expect(res.statusCode).toBe(403);
+          expect(res.bodyText()).toContain(why);
+          expect(res.bodyText()).toContain("Nothing else was tried");
+          expect(res.bodyText()).not.toContain(routed);
+        }
+      }
+      expect(upstream.accounts).toEqual([]);
+      expect(moves).toEqual([]);
+
+      const loaded: string[] = [];
+      setVirtualAccountAdapterLoader((adapterId) => {
+        loaded.push(adapterId);
+        registerVirtualAccountAdapter(createCliProxyVirtualAccountAdapter());
+      });
+      startTurn("run-loaded");
+      expect(openHarnessPool({ apiKeyId: "ak_seat", provider: "anthropic" }).walkOptions.preferredProfile).toBe(routed);
+      expect(loaded).toEqual(["cliproxy"]);
+    } finally {
+      setVirtualAccountAdapterLoader(undefined);
+      clearVirtualAccountAdaptersForTests();
+      setProviderExtensionInstalledStateResolver(undefined);
+      closePool();
+    }
+  });
+
+  it("follows a new pick from the next turn, never in the middle of one", async () => {
+    const upstream = stubUpstream({});
+    startTurn("run-1");
+    await call();
+    world.caller = { ...world.caller, picked: { profileId: "anthropic-a", provider: "anthropic" } };
+    await call();
+    startTurn("run-2");
+    await call();
+    expect(upstream.accounts).toEqual(["anthropic-b", "anthropic-b", "anthropic-a"]);
+  });
+
+  it("leaves a chat with no pick on the pool's order", async () => {
+    world.caller = { keyId: "ak_seat", sessionKey: SESSION, harness: "claude" };
+    const upstream = stubUpstream({});
+    startTurn("run-1");
+    await call();
+    expect(upstream.accounts).toEqual(["anthropic-a"]);
+  });
+});
+
+describe("a chat with no account named, passed on at a limit", () => {
+  const SESSION = "agent:main:acp:claude-1";
+  const lines: Array<{ from: unknown; to: unknown; text: unknown }> = [];
+  let stopListening = () => {};
+  let endTurn = () => {};
+
+  function startTurn(runId: string) {
+    endTurn();
+    endTurn = holdHarnessTurnOrigin({
+      sessionKey: SESSION,
+      runId,
+      origin: { origin: "operator", passedOn: false },
+      personsOwnChat: true,
+      useContext: { unattended: false, outside: false },
+    });
+  }
+
+  /** A plan's sign-in first, then a key that bills, in the list with the operator's yes. */
+  function planThenKey(over: Partial<AuthProfileStore> = {}) {
+    world.store = makeStore({
+      profiles: {
+        "anthropic-a": oauth("a"),
+        "anthropic-key": { type: "api_key", provider: "anthropic", key: "sk-test" }, // secret-scan-ok: test fixture
+      },
+      order: { anthropic: ["anthropic-a", "anthropic-key"] },
+      ...over,
+    });
+    const yes = {
+      at: Date.now(),
+      via: "card",
+      phrase: "pay_per_use",
+      fingerprint: credentialIdentity(world.store, "anthropic-key"),
+    };
+    world.list = { accounts: [{ profileId: "anthropic-a" }, { profileId: "anthropic-key", yes }] };
+  }
+  const resting = () => ({
+    usageStats: { "anthropic-a": { usageCooldownUntil: Date.now() + HOUR, usageCooldownReason: "5h-limit" } },
+  });
+  const TOLD = {
+    from: "anthropic-a",
+    to: "anthropic-key",
+    text: expect.stringMatching(/ is at its limit; this chat now runs on .*, which bills per use\.$/),
+  };
+
+  beforeEach(() => {
+    lines.length = 0;
+    stopListening = onAgentEvent((event) => {
+      if (event.data.phase === "account_failover") {
+        lines.push({ from: event.data.fromProfileId, to: event.data.toProfileId, text: event.data.text });
+      }
+    });
+  });
+
+  afterEach(() => {
+    endTurn();
+    endTurn = () => {};
+    stopListening();
+    resetHarnessTurnOriginsForTests();
+    resetTurnPicksForTests();
+  });
+
+  it("says once that it started on an account that bills, while the first one is at its limit", async () => {
+    planThenKey(resting());
+    const upstream = stubUpstream({});
+    startTurn("run-1");
+    await call();
+    await call();
+    startTurn("run-2");
+    await call();
+    expect(upstream.accounts).toEqual(["anthropic-key", "anthropic-key", "anthropic-key"]);
+    expect(lines).toEqual([TOLD]);
+  });
+
+  it.each([
+    ["the account's usage limit", () => planLimit(3 * HOUR)],
+    ["a limit on one model, which rests nothing", () => planLimit(3 * HOUR, "one-model")],
+  ])("says so when a running chat meets %s", async (_name, limit) => {
+    planThenKey();
+    world.rows.set(SESSION, { anthropic: { profileId: "anthropic-a" } });
+    const upstream = stubUpstream({ "anthropic-a": limit() });
+    startTurn("run-1");
+    await call();
+    expect(upstream.accounts).toEqual(["anthropic-a", "anthropic-key"]);
+    expect(lines).toEqual([TOLD]);
+  });
+
+  it("says nothing of a move to an account on a plan", async () => {
+    const upstream = stubUpstream({ "anthropic-a": planLimit(3 * HOUR) });
+    startTurn("run-1");
+    await call();
+    expect(upstream.accounts).toEqual(["anthropic-a", "anthropic-b"]);
+    expect(lines).toEqual([]);
+  });
+
+  it.each([
+    ["auth_unavailable", false],
+    ["auth_not_found", false],
+    ["upstream_404_served_model", false],
+    ["usage_limit_reached", true],
+  ])("reads a router's refusal %s as a limit: %s", async (reason, isLimit) => {
+    planThenKey();
+    startTurn("run-1");
+    const until = Date.now() + HOUR;
+    const open = () => openHarnessPool({ apiKeyId: "ak_seat", provider: "anthropic", modelId: "claude-sonnet-4-6" });
+
+    const stated = open();
+    stated.limitMet("anthropic-a", { until, reason });
+    await stated.served("anthropic-key");
+    expect(lines).toEqual(isLimit ? [TOLD] : []);
+
+    // The routes that translate a request give no reason: it is on the account's rest for the model.
+    lines.length = 0;
+    forgetStickyAccountsForTests();
+    world.rows.clear();
+    world.store.usageStats = { "anthropic-a": { modelCooldowns: { "claude-sonnet-4-6": { until, reason } } } };
+    startTurn("run-2");
+    const unstated = open();
+    unstated.limitMet("anthropic-a", { until });
+    await unstated.served("anthropic-key");
+    expect(lines).toEqual(isLimit ? [TOLD] : []);
+  });
+
+  it("says nothing of a limit when a router rests the account after an overload", async () => {
+    planThenKey();
+    startTurn("run-1");
+    const pool = openHarnessPool({ apiKeyId: "ak_seat", provider: "anthropic", modelId: "claude-sonnet-4-6" });
+    pool.limitMet("anthropic-a", undefined, "paused");
+    await pool.served("anthropic-key");
+    expect(lines).toEqual([]);
+  });
+
+  it("says nothing when the account that bills is ahead of the one at its limit", async () => {
+    planThenKey(resting());
+    const { accounts } = world.list as { accounts: unknown[] };
+    world.list = { accounts: accounts.toReversed() };
+    world.store.order = { anthropic: ["anthropic-key", "anthropic-a"] };
+    const upstream = stubUpstream({});
+    startTurn("run-1");
+    await call();
+    expect(upstream.accounts).toEqual(["anthropic-key"]);
+    expect(lines).toEqual([]);
+  });
+
+  it("still says so after a first request that failed on the account it was given", async () => {
+    planThenKey(resting());
+    setHarnessPlacerForTests(() => "anthropic-key");
+    stubUpstream({ "anthropic-key": { status: 500, body: "{}" } });
+    startTurn("run-1");
+    await call();
+    expect(lines).toEqual([]);
+    stubUpstream({});
+    await call();
+    expect(lines).toEqual([TOLD]);
+  });
+
+  it("says it in the chat's next turn when no turn ran as it moved", async () => {
+    planThenKey(resting());
+    stubUpstream({});
+    await call();
+    expect(lines).toEqual([]);
+    startTurn("run-1");
+    await call();
+    expect(lines).toEqual([TOLD]);
+  });
+});
+
+describe("a session on a routing entry that names an account", () => {
+  const SESSION = "agent:main:acp:claude-1";
+  const MODEL = "anthropic/claude-sonnet-4-6";
+  const moves: Array<{ from: unknown; to: unknown; text: unknown }> = [];
+  let stopListening = () => {};
+  let endTurn = () => {};
+
+  function startTurn(runId: string) {
+    endTurn();
+    endTurn = holdHarnessTurnOrigin({
+      sessionKey: SESSION,
+      runId,
+      origin: { origin: "operator", passedOn: false },
+      personsOwnChat: true,
+      useContext: { unattended: false, outside: false },
+    });
+  }
+
+  function hold(over: Partial<HarnessEndpointModels> = {}) {
+    holdHarnessSessionKey({
+      keyId: "ak_seat",
+      sessionKey: SESSION,
+      harness: "claude",
+      access: {
+        token: "t", // secret-scan-ok: a test fixture
+        endpoints: {},
+        models: {
+          main: "claude-sonnet-4-6",
+          provider: "anthropic",
+          served: [],
+          entryAccounts: [{ model: MODEL, profileId: "anthropic-b" }],
+          personNamedAccounts: ["anthropic-b"],
+          ...over,
+        },
+      },
+    });
+  }
+
+  beforeEach(() => {
+    moves.length = 0;
+    stopListening = onAgentEvent((event) => {
+      if (event.data.phase === "account_failover") {
+        moves.push({ from: event.data.fromProfileId, to: event.data.toProfileId, text: event.data.text });
+      }
+    });
+    hold();
+    startTurn("run-1");
+  });
+
+  afterEach(() => {
+    endTurn();
+    endTurn = () => {};
+    stopListening();
+    resetHarnessTurnOriginsForTests();
+    resetTurnPicksForTests();
+    resetHarnessSessionKeysForTests();
+  });
+
+  it("is served by that account, ahead of the order and of the account it was on, though a later entry names none", async () => {
+    hold({ entryAccounts: [{ model: MODEL, profileId: "anthropic-b" }, { model: "anthropic/claude-opus-4-6" }] });
+    world.rows.set(SESSION, { anthropic: { profileId: "anthropic-a" } });
+    const upstream = stubUpstream({});
+    await call();
+    expect(upstream.accounts).toEqual(["anthropic-b"]);
+    expect(moves).toEqual([]);
+  });
+
+  it("goes by the entry of the model asked for, when the chat's own model is another entry's", () => {
+    const opus = "anthropic/claude-opus-4-6";
+    hold({
+      entryAccounts: [
+        { model: MODEL, profileId: "anthropic-b" },
+        { model: opus, profileId: "anthropic-a" },
+        { model: "anthropic/claude-haiku-4-5" },
+      ],
+    });
+    const heldTo = (modelId?: string) =>
+      openHarnessPool({ apiKeyId: "ak_seat", provider: "anthropic", ...(modelId ? { modelId } : {}) }).walkOptions
+        .holdTo;
+    expect(heldTo("claude-opus-4-6")).toBe("anthropic-a");
+    expect(heldTo("claude-sonnet-4-6")).toBe("anthropic-b");
+    // An entry that names none, a model of no entry, or none asked: the chat's own entry.
+    expect(heldTo("claude-haiku-4-5")).toBe("anthropic-b");
+    expect(heldTo("claude-sonnet-5-5")).toBe("anthropic-b");
+    expect(heldTo()).toBe("anthropic-b");
+  });
+
+  it("keeps each entry's account in one turn that asks for both their models", async () => {
+    const opus = "anthropic/claude-opus-4-6";
+    hold({
+      entryAccounts: [
+        { model: MODEL, profileId: "anthropic-b" },
+        { model: opus, profileId: "anthropic-a" },
+      ],
+    });
+    const open = (modelId: string) => openHarnessPool({ apiKeyId: "ak_seat", provider: "anthropic", modelId });
+    await open("claude-sonnet-4-6").served("anthropic-b");
+    expect(open("claude-opus-4-6").walkOptions).toMatchObject({
+      holdTo: "anthropic-a",
+      preferredProfile: "anthropic-a",
+    });
+    await open("claude-opus-4-6").served("anthropic-a");
+    expect(open("claude-sonnet-4-6").walkOptions).toMatchObject({ holdTo: "anthropic-b" });
+  });
+
+  it("holds a request for another model to the account while only the entry's own model is at a limit", () => {
+    world.store = makeStore({
+      usageStats: {
+        "anthropic-b": {
+          modelCooldowns: { "claude-sonnet-4-6": { until: Date.now() + HOUR, reason: "weekly-limit" } },
+        },
+      } as AuthProfileStore["usageStats"],
+    });
+    const heldTo = (modelId: string) =>
+      openHarnessPool({ apiKeyId: "ak_seat", provider: "anthropic", modelId }).walkOptions.holdTo;
+    expect(heldTo("claude-haiku-4-5")).toBe("anthropic-b");
+    expect(heldTo("claude-sonnet-4-6")).toBeUndefined();
+  });
+
+  it("holds a request for another model in the turn that moved the entry's own model at its limit", async () => {
+    world.store = makeStore({
+      usageStats: {
+        "anthropic-b": {
+          modelCooldowns: { "claude-sonnet-4-6": { until: Date.now() + HOUR, reason: "weekly-limit" } },
+        },
+      } as AuthProfileStore["usageStats"],
+    });
+    const open = (modelId: string) => openHarnessPool({ apiKeyId: "ak_seat", provider: "anthropic", modelId });
+    await open("claude-sonnet-4-6").served("anthropic-a");
+    expect(open("claude-sonnet-4-6").walkOptions.preferredProfile).toBe("anthropic-a");
+    expect(open("claude-haiku-4-5").walkOptions).toMatchObject({
+      holdTo: "anthropic-b",
+      preferredProfile: "anthropic-b",
+    });
+  });
+
+  it("says the account is unavailable, and names no limit, when it rests on the model for want of a sign-in", async () => {
+    const until = Date.now() + 60_000;
+    world.store = makeStore({
+      usageStats: {
+        "anthropic-b": { modelCooldowns: { "claude-sonnet-4-6": { until, reason: "auth_unavailable" } } },
+      } as AuthProfileStore["usageStats"],
+    });
+    const pool = openHarnessPool({ apiKeyId: "ak_seat", provider: "anthropic", modelId: "claude-sonnet-4-6" });
+    await pool.served("anthropic-a");
+    expect(moves).toEqual([
+      { from: "anthropic-b", to: "anthropic-a", text: expect.stringContaining("is unavailable right now") },
+    ]);
+    expect(String(moves[0]?.text)).not.toContain("limit");
+  });
+
+  it("holds the session to its router account and that router's others, and to no direct or other router's", async () => {
+    const routed = (prefix: string, router = "cliproxy:default") => ({
+      type: "api_key",
+      provider: "anthropic",
+      key: "router-key", // secret-scan-ok: test fixture
+      accountKind: "subscription",
+      servedModels: ["claude-sonnet-4-6"],
+      servedKinds: ["chat"],
+      via: { adapter: "cliproxy", connectionProfileId: router, prefix, ref: prefix, label: "CLIProxyAPI" },
+    });
+    const [first, second, other] = ["a1", "a2", "b1"].map((prefix) => `anthropic:via:cliproxy:${prefix}`);
+    const accountOrder = ["anthropic-a", other, second, first];
+    setRoutingDbPathForTests(join(directory, "routing.db"));
+    writeAccountPool({ id: "team", name: "Team", isDefault: false, accountOrder, strategy: { kind: "inherit" } });
+    world.list = { accounts: [], poolId: "team" };
+    world.store = makeStore({
+      profiles: {
+        "anthropic-a": oauth("a"),
+        [first]: routed("a1"),
+        [second]: routed("a2"),
+        [other]: routed("b1", "cliproxy:other"),
+      } as unknown as AuthProfileStore["profiles"],
+      accountPlace: Object.fromEntries(accountOrder.map((id) => [id, "routable"])) as never,
+    });
+    hold({ entryAccounts: [{ model: MODEL, profileId: first }], personNamedAccounts: [first] });
+    setProviderExtensionInstalledStateResolver(() => "installed");
+    clearVirtualAccountAdaptersForTests();
+    setVirtualAccountAdapterLoader(() => registerVirtualAccountAdapter(createCliProxyVirtualAccountAdapter()));
+    try {
+      expect(openHarnessPool({ apiKeyId: "ak_seat", provider: "anthropic" }).walkOptions).toMatchObject({
+        preferredProfile: first,
+        holdTo: first,
+        holdWith: [first, second],
+      });
+
+      // Another account of that router answers while the first is at its limit: the session stays there after.
+      const open = () => openHarnessPool({ apiKeyId: "ak_seat", provider: "anthropic", modelId: "claude-sonnet-4-6" });
+      world.store.usageStats = { [first]: { usageCooldownUntil: Date.now() + HOUR, usageCooldownReason: "5h-limit" } };
+      await open().served(second);
+      expect(moves).toEqual([{ from: first, to: second, text: expect.stringContaining("where it stays") }]);
+      world.store.usageStats = {};
+      startTurn("run-2");
+      expect(open().walkOptions).toMatchObject({ preferredProfile: second, holdWith: [first, second] });
+    } finally {
+      setVirtualAccountAdapterLoader(undefined);
+      clearVirtualAccountAdaptersForTests();
+      setProviderExtensionInstalledStateResolver(undefined);
+      setRoutingDbPathForTests(null);
+    }
+  });
+
+  it("leaves the accounts to the pool on an entry that names none, whatever a later one names", async () => {
+    hold({ entryAccounts: [{ model: MODEL }, { model: "anthropic/claude-opus-4-6", profileId: "anthropic-b" }] });
+    const upstream = stubUpstream({});
+    await call();
+    expect(upstream.accounts).toEqual(["anthropic-a"]);
+  });
+
+  it.each([
+    { label: "its sign-in", reply: UNAUTHORIZED },
+    { label: "the model on its plan", reply: MODEL_UNAVAILABLE },
+  ])("calls no other account when the provider refuses $label", async ({ reply }) => {
+    const upstream = stubUpstream({ "anthropic-b": reply });
+    const res = await call();
+    expect(upstream.accounts).toEqual(["anthropic-b"]);
+    expect(res.statusCode).toBe(reply.status);
+    expect(moves).toEqual([]);
+  });
+
+  it("names the entry for a model no account serves when its account can't be used, and moves nothing", async () => {
+    inference.list.mockResolvedValue([]);
+    world.rows.set(SESSION, { anthropic: { profileId: "anthropic-b" } });
+    // The account could serve: the model is what is gone.
+    expect((await call()).statusCode).toBe(404);
+    world.store = makeStore({ operatorDisabled: { "anthropic-b": { setAt: 1 } } });
+    startTurn("run-2");
+    const stopped = await call();
+    expect(stopped.statusCode).toBe(403);
+    expect(stopped.bodyText()).toContain(`The routing entry for ${MODEL}`);
+    expect(stopped.bodyText()).toContain("it is switched off");
+    expect(world.pinned).toEqual([]);
+  });
+
+  it("stays on its account, set to wait, when that one rests on a guess and then refuses", async () => {
+    world.onLimit = "wait";
+    world.store = makeStore({
+      usageStats: { "anthropic-b": { usageCooldownUntil: Date.now() + HOUR, usageCooldownReason: "rate-limit-burst" } },
+    });
+    const upstream = stubUpstream({ "anthropic-b": UNAUTHORIZED });
+    await call();
+    expect(upstream.accounts).toEqual(["anthropic-b"]);
+  });
+
+  it("places no other account, set to wait, when that one is at its limit and switched off", async () => {
+    world.onLimit = "wait";
+    world.store = makeStore({
+      operatorDisabled: { "anthropic-b": { setAt: 1 } },
+      usageStats: { "anthropic-b": { usageCooldownUntil: Date.now() + HOUR, usageCooldownReason: "5h-limit" } },
+    });
+    setHarnessPlacerForTests(() => "anthropic-a");
+    const upstream = stubUpstream({});
+    expect((await call()).statusCode).toBe(403);
+    expect(upstream.accounts).toEqual([]);
+    expect(world.pinned).toEqual([]);
+  });
+
+  it("calls no account, and names the entry, when that one is switched off", async () => {
+    world.store = makeStore({ operatorDisabled: { "anthropic-b": { setAt: 1 } } });
+    const upstream = stubUpstream({});
+    const res = await call();
+    expect(upstream.accounts).toEqual([]);
+    expect(res.statusCode).toBe(403);
+    expect(res.bodyText()).toContain(`The routing entry for ${MODEL} names an account that can't be used now`);
+    expect(res.bodyText()).not.toContain("anthropic-b");
+  });
+
+  it("goes on with the pool's other account at its limit, says so once, and stays there after", async () => {
+    const upstream = stubUpstream({ "anthropic-b": planLimit(3 * HOUR) });
+    await call();
+    await call();
+    expect(upstream.accounts).toEqual(["anthropic-b", "anthropic-a", "anthropic-a"]);
+    expect(moves).toEqual([
+      {
+        from: "anthropic-b",
+        to: "anthropic-a",
+        text: expect.stringContaining("moved this chat to anthropic-a, where it stays."),
+      },
+    ]);
+    world.store.usageStats = {};
+    const after = stubUpstream({});
+    startTurn("run-2");
+    await call();
+    expect(after.accounts).toEqual(["anthropic-a"]);
+    expect(moves).toHaveLength(1);
+  });
+
+  it("stays on the account a later entry names, once the first entry's limit is over", async () => {
+    hold({
+      entryAccounts: [
+        { model: MODEL, profileId: "anthropic-b" },
+        { model: MODEL, profileId: "anthropic-a" },
+      ],
+    });
+    const open = () => openHarnessPool({ apiKeyId: "ak_seat", provider: "anthropic", modelId: "claude-sonnet-4-6" });
+    world.store.usageStats = {
+      "anthropic-b": { usageCooldownUntil: Date.now() + HOUR, usageCooldownReason: "5h-limit" },
+    };
+    expect(open().walkOptions.holdTo).toBe("anthropic-a");
+    await open().served("anthropic-a");
+    expect(moves).toEqual([
+      { from: "anthropic-b", to: "anthropic-a", text: expect.stringContaining("where it stays") },
+    ]);
+    world.store.usageStats = {};
+    startTurn("run-2");
+    expect(open().walkOptions.preferredProfile).toBe("anthropic-a");
+  });
+
+  it("is back on it from an account that bills per use", async () => {
+    world.store = makeStore({
+      profiles: {
+        "anthropic-a": { type: "api_key", provider: "anthropic", key: "k" }, // secret-scan-ok: a test fixture
+        "anthropic-b": oauth("b"),
+      },
+      accountPlace: { "anthropic-a": "routable" },
+    });
+    const fingerprint = credentialIdentity(world.store, "anthropic-a");
+    const yes = { at: Date.now(), via: "card", phrase: "pay_per_use", fingerprint };
+    world.list = { accounts: [{ profileId: "anthropic-a", yes }, { profileId: "anthropic-b" }] };
+    const open = () =>
+      openHarnessPool({
+        apiKeyId: "ak_seat",
+        provider: "anthropic",
+        modelId: "claude-sonnet-4-6",
+        cfg: { auth: { placement: { strategy: "fill" } } },
+      });
+    await open().served("anthropic-a");
+    startTurn("run-2");
+    expect(open().walkOptions).toMatchObject({ holdTo: "anthropic-b", preferredProfile: "anthropic-b" });
+  });
+
+  it.each([
+    { label: "is switched off", over: { operatorDisabled: { "anthropic-b": { setAt: 1 } } }, list: undefined },
+    { label: "is out of the list", over: {}, list: { accounts: [{ profileId: "anthropic-a" }], out: ["anthropic-b"] } },
+  ])("stops when that account $label, though it still carries a limit and a later entry names another", async (c) => {
+    hold({
+      entryAccounts: [
+        { model: MODEL, profileId: "anthropic-b" },
+        { model: MODEL, profileId: "anthropic-a" },
+      ],
+    });
+    world.list = c.list;
+    world.store = makeStore({
+      ...c.over,
+      usageStats: { "anthropic-b": { usageCooldownUntil: Date.now() + HOUR, usageCooldownReason: "5h-limit" } },
+    });
+    const upstream = stubUpstream({});
+    const res = await call();
+    expect(upstream.accounts).toEqual([]);
+    expect(res.statusCode).toBe(403);
+    expect(res.bodyText()).toContain(`The routing entry for ${MODEL}`);
+  });
+
+  it.each(["unknown", "not_installed"] as const)(
+    "stops, asking no other account, while the extension of that account is %s",
+    async (state) => {
+      world.store = makeStore({
+        profiles: {
+          "anthropic-a": { type: "token", provider: "anthropic", token: "tok-a" },
+          "anthropic-b": oauth("b"),
+        },
+      });
+      setProviderExtensionInstalledStateResolver((_provider, credType) =>
+        credType === "oauth" || credType === "device_code" ? state : "installed",
+      );
+      try {
+        const upstream = stubUpstream({});
+        const res = await call();
+        expect(upstream.accounts).toEqual([]);
+        expect(res.statusCode).toBe(403);
+        expect(res.bodyText()).toContain(`The routing entry for ${MODEL}`);
+        expect(res.bodyText()).toContain("Try again in a moment");
+        expect(moves).toEqual([]);
+      } finally {
+        setProviderExtensionInstalledStateResolver(undefined);
+      }
+    },
+  );
+
+  it("stops on a router account until its adapter is there, and loads it when it can", async () => {
+    const routed = "anthropic:via:cliproxy:a1";
+    setRoutingDbPathForTests(join(directory, "routing.db"));
+    writeAccountPool({
+      id: "team",
+      name: "Team",
+      isDefault: false,
+      accountOrder: ["anthropic-a", routed],
+      strategy: { kind: "inherit" },
+    });
+    world.list = { accounts: [], poolId: "team" };
+    world.store = makeStore({
+      profiles: {
+        "anthropic-a": oauth("a"),
+        [routed]: {
+          type: "api_key",
+          provider: "anthropic",
+          key: "router-key", // secret-scan-ok: test fixture
+          accountKind: "subscription",
+          servedModels: ["claude-sonnet-4-6"],
+          servedKinds: ["chat"],
+          via: {
+            adapter: "cliproxy",
+            connectionProfileId: "cliproxy:default",
+            prefix: "a1",
+            ref: "a1",
+            label: "CLIProxyAPI",
+          },
+        },
+      },
+      accountPlace: { "anthropic-a": "routable", [routed]: "routable" },
+    });
+    hold({ entryAccounts: [{ model: MODEL, profileId: routed }], personNamedAccounts: [routed] });
+    setProviderExtensionInstalledStateResolver(() => "installed");
+    clearVirtualAccountAdaptersForTests();
+    setVirtualAccountAdapterLoader(undefined);
+    try {
+      const upstream = stubUpstream({});
+      const res = await call();
+      expect(upstream.accounts).toEqual([]);
+      expect(res.statusCode).toBe(403);
+      expect(res.bodyText()).not.toContain(routed);
+      setVirtualAccountAdapterLoader(() => registerVirtualAccountAdapter(createCliProxyVirtualAccountAdapter()));
+      startTurn("run-2");
+      expect(openHarnessPool({ apiKeyId: "ak_seat", provider: "anthropic" }).walkOptions).toMatchObject({
+        preferredProfile: routed,
+        holdTo: routed,
+      });
+    } finally {
+      setVirtualAccountAdapterLoader(undefined);
+      clearVirtualAccountAdaptersForTests();
+      setProviderExtensionInstalledStateResolver(undefined);
+      setRoutingDbPathForTests(null);
+    }
+  });
+
+  it("goes on at a limit on one model too, which rests nothing", async () => {
+    const upstream = stubUpstream({ "anthropic-b": planLimit(HOUR, "one-model") });
+    await call();
+    expect(upstream.accounts).toEqual(["anthropic-b", "anthropic-a"]);
+    expect(moves).toHaveLength(1);
+  });
+
+  it("never goes on with an account used only when picked: it answers the limit", async () => {
+    world.store = makeStore({ accountPlace: { "anthropic-a": "not_routable" } });
+    const upstream = stubUpstream({ "anthropic-b": planLimit(3 * HOUR) });
+    expect((await call()).statusCode).toBe(429);
+    expect(upstream.accounts).toEqual(["anthropic-b"]);
+  });
+
+  it("waits for its account where the harness waits at a limit", async () => {
+    world.onLimit = "wait";
+    const upstream = stubUpstream({ "anthropic-b": planLimit(3 * HOUR) });
+    expect((await call()).statusCode).toBe(429);
+    expect(upstream.accounts).toEqual(["anthropic-b"]);
+    expect(moves).toEqual([]);
+  });
+
+  it("is served by one used only when picked when a person named it, and stops when an agent did", async () => {
+    world.store = makeStore({ accountPlace: { "anthropic-b": "not_routable" } });
+    const byPerson = stubUpstream({});
+    await call();
+    expect(byPerson.accounts).toEqual(["anthropic-b"]);
+    hold({ personNamedAccounts: [] });
+    startTurn("run-2");
+    const byAgent = stubUpstream({});
+    expect((await call()).statusCode).toBe(400);
+    expect(byAgent.accounts).toEqual([]);
+  });
+
+  it("says once in the chat which entry its start left at a limit", async () => {
+    hold({
+      entryAccounts: [{ model: "openai-codex/gpt-6.2-sol", profileId: "codex-a" }, { model: MODEL }],
+      leftAtLimit: { model: "openai-codex/gpt-6.2-sol", profileId: "codex-a" },
+    });
+    stubUpstream({});
+    await call();
+    startTurn("run-2");
+    await call();
+    expect(moves).toEqual([
+      { from: "codex-a", to: "anthropic-a", text: expect.stringContaining(`this chat started on ${MODEL} on`) },
+    ]);
   });
 });
 
@@ -880,6 +1988,179 @@ describe("a harness session's account, on its session row", () => {
       { sessionKey: SESSION, provider: "anthropic", profileId: "anthropic-b" },
       { sessionKey: SESSION, provider: "anthropic", profileId: undefined },
     ]);
+  });
+});
+
+describe("a harness session that fell over from its plan", () => {
+  const SESSION = "agent:main:acp:claude-1";
+  let endTurn = () => {};
+  function startTurn(runId: string) {
+    endTurn();
+    endTurn = holdHarnessTurnOrigin({
+      sessionKey: SESSION,
+      runId,
+      origin: { origin: "operator", passedOn: false },
+      personsOwnChat: true,
+      useContext: { unattended: false, outside: false },
+    });
+  }
+  /** The account the next request goes to, for a session on `anthropic-b` that left `anthropic-a`. */
+  const goesTo = (over: Partial<AuthProfileStore> = {}) => {
+    world.store = makeStore({
+      profiles: {
+        "anthropic-a": oauth("a"),
+        "anthropic-b": { type: "api_key", provider: "anthropic", key: "k" }, // secret-scan-ok: a test fixture
+      },
+      ...over,
+    });
+    const fingerprint = credentialIdentity(world.store, "anthropic-b");
+    const yes = { at: Date.now(), via: "card", phrase: "pay_per_use", fingerprint };
+    world.list = { accounts: [{ profileId: "anthropic-a" }, { profileId: "anthropic-b", yes }] };
+    world.rows.set(SESSION, { anthropic: { profileId: "anthropic-b", left: ["anthropic-a"] } });
+    return openHarnessPool({ apiKeyId: "ak_seat", provider: "anthropic", modelId: "claude-sonnet-4-6" });
+  };
+
+  afterEach(() => {
+    endTurn();
+    endTurn = () => {};
+    resetHarnessTurnOriginsForTests();
+    resetTurnPicksForTests();
+  });
+
+  it("goes back to it from an account that bills per use, as a turn starts and not within one", async () => {
+    startTurn("run-1");
+    expect(goesTo().walkOptions.preferredProfile).toBe("anthropic-a");
+    await goesTo().served("anthropic-b");
+    expect(goesTo().walkOptions.preferredProfile).toBe("anthropic-b");
+    startTurn("run-2");
+    expect(goesTo().walkOptions.preferredProfile).toBe("anthropic-a");
+  });
+
+  it("stays on its account when the plan serves only the one model that waits for a yes there", async () => {
+    startTurn("run-1");
+    const pool = goesTo({
+      accountYesSince: 1,
+      profiles: {
+        "anthropic-a": oauth("a"),
+        "anthropic-b": {
+          type: "api_key",
+          provider: "anthropic",
+          key: "k", // secret-scan-ok: a test fixture
+          accountKind: "subscription",
+          servedModels: ["claude-sonnet-4-6"],
+          servedKinds: ["chat"],
+          via: { adapter: "cliproxy", connectionProfileId: "cliproxy:default", prefix: "b", ref: "b", label: "Router" },
+        },
+      },
+      ownerBilling: {
+        "anthropic-b": {
+          models: { "claude-sonnet-4-6": { mode: "pay_per_use", by: "operator", at: "2026-12-01T00:00:00.000Z" } },
+        },
+      },
+    });
+    expect(pool.walkOptions.listed).toEqual(["anthropic-a"]);
+    expect(pool.walkOptions.preferredProfile).toBeUndefined();
+    await pool.served("anthropic-a");
+    expect(world.rows.get(SESSION)?.anthropic?.profileId).toBe("anthropic-b");
+  });
+
+  it("goes back to a plan it left twice only once its limit has reset, not after a short rest", async () => {
+    const open = () => openHarnessPool({ apiKeyId: "ak_seat", provider: "anthropic", modelId: "claude-sonnet-4-6" });
+    startTurn("run-1");
+    goesTo();
+    world.rows.set(SESSION, {
+      anthropic: { profileId: "anthropic-b", left: ["anthropic-a"], plans: { "anthropic-a": { left: 1, at: 1 } } },
+    });
+    await open().served("anthropic-a");
+    const resetsAt = Date.now() + HOUR;
+    world.store.usageStats = { "anthropic-a": { usageCooldownUntil: resetsAt, usageCooldownReason: "5h-limit" } };
+    startTurn("run-2");
+    await open().served("anthropic-b");
+    const pin = world.rows.get(SESSION)?.anthropic;
+    expect(pin?.plans).toMatchObject({ "anthropic-a": { left: 2, resetsAt } });
+
+    // The plan could serve again, but its limit has not reset.
+    world.store.usageStats = {};
+    startTurn("run-3");
+    expect(open().walkOptions.preferredProfile).toBe("anthropic-b");
+    const plans = { "anthropic-a": { left: 2, at: 1, resetsAt: Date.now() - 1 } };
+    world.rows.set(SESSION, { anthropic: { ...pin!, plans } });
+    expect(open().walkOptions.preferredProfile).toBe("anthropic-a");
+  });
+
+  it("asks a plan it left twice with one small request when nobody states its reset", async () => {
+    const ask = vi.fn(async () => true);
+    setPlanTryDepsForTests({ ask });
+    try {
+      const at = Date.now() - PLAN_TRY_INTERVAL_MS;
+      goesTo();
+      world.rows.set(SESSION, {
+        anthropic: { profileId: "anthropic-b", left: ["anthropic-a"], plans: { "anthropic-a": { left: 2, at } } },
+      });
+      const open = () =>
+        openHarnessPool({ apiKeyId: "ak_seat", provider: "anthropic", modelId: "claude-sonnet-4-6", cfg: {} });
+      startTurn("run-1");
+      expect(open().walkOptions.preferredProfile).toBe("anthropic-b");
+      expect(ask).toHaveBeenCalledTimes(1);
+      await Promise.resolve();
+      await Promise.resolve();
+      startTurn("run-2");
+      expect(open().walkOptions.preferredProfile).toBe("anthropic-a");
+    } finally {
+      setPlanTryDepsForTests(undefined);
+    }
+  });
+
+  it.each([
+    ["failed", "messages" as const],
+    ["only counted tokens", "count_tokens" as const],
+  ])("remembers that plan when the request that placed the session %s", async (_name, first) => {
+    startTurn("run-1");
+    const usageStats = { "anthropic-a": { usageCooldownUntil: Date.now() + HOUR, usageCooldownReason: "5h-limit" } };
+    goesTo({ usageStats } as Partial<AuthProfileStore>);
+    world.rows.delete(SESSION);
+    setHarnessPlacerForTests(() => "anthropic-b");
+    stubUpstream(first === "messages" ? { "anthropic-b": { status: 500, body: "{}" } } : {});
+    await call(first);
+    expect(world.rows.get(SESSION)).toBeUndefined();
+    stubUpstream({});
+    await call();
+    expect(world.rows.get(SESSION)?.anthropic).toMatchObject({
+      profileId: "anthropic-b",
+      left: ["anthropic-a"],
+      plans: { "anthropic-a": { left: 1 } },
+    });
+  });
+
+  it("goes to the plan that could not serve as it started, once it can", async () => {
+    startTurn("run-1");
+    const usageStats = { "anthropic-a": { usageCooldownUntil: Date.now() + HOUR, usageCooldownReason: "5h-limit" } };
+    goesTo({ usageStats } as Partial<AuthProfileStore>);
+    world.rows.delete(SESSION);
+    setHarnessPlacerForTests(() => "anthropic-b");
+    const open = () => openHarnessPool({ apiKeyId: "ak_seat", provider: "anthropic", modelId: "claude-sonnet-4-6" });
+    await open().served("anthropic-b");
+    expect(world.rows.get(SESSION)?.anthropic).toMatchObject({
+      profileId: "anthropic-b",
+      left: ["anthropic-a"],
+      plans: { "anthropic-a": { left: 1 } },
+    });
+    startTurn("run-2");
+    expect(open().walkOptions.preferredProfile).toBe("anthropic-b");
+    world.store.usageStats = {};
+    expect(open().walkOptions.preferredProfile).toBe("anthropic-a");
+  });
+
+  it("waits until the plan can serve", () => {
+    startTurn("run-1");
+    const usageStats = { "anthropic-a": { usageCooldownUntil: Date.now() + HOUR, usageCooldownReason: "5h-limit" } };
+    expect(goesTo({ usageStats } as Partial<AuthProfileStore>).walkOptions.preferredProfile).toBe("anthropic-b");
+  });
+
+  it("stays on another plan", () => {
+    startTurn("run-1");
+    const profiles = { "anthropic-a": oauth("a"), "anthropic-b": oauth("b") };
+    expect(goesTo({ profiles }).walkOptions.preferredProfile).toBe("anthropic-b");
   });
 });
 

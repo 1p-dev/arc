@@ -246,7 +246,9 @@ describe("runConfigureWizard", () => {
     expect(written.plugins?.entries?.firecrawl).toEqual({ enabled: true });
     const note = webSearchNotes().at(-1) ?? "";
     expect(note).toContain("Firecrawl Search runs on your Firecrawl connection.");
-    expect(note).toContain("Firecrawl is not connected. Connect Firecrawl on the Accounts page (Admin → Accounts).");
+    expect(note).toContain(
+      "Firecrawl is not connected. Connect Firecrawl on the Accounts page (Admin → Accounts & Pools).",
+    );
   });
 
   it("says a connected search provider runs on its connection, and marks it connected in the list", async () => {

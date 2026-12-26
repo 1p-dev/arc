@@ -54,6 +54,7 @@ export async function runTelegramAnnounceTurn(params: {
     deliverWhenQuiet?: boolean;
   };
   deliveryContract?: "cron-owned" | "shared";
+  ownerAllowFrom?: string[];
   /**
    * The conversation the job belongs to. A job that names no channel resolves
    * its destination from this session and nowhere else (#532), so a
@@ -64,6 +65,7 @@ export async function runTelegramAnnounceTurn(params: {
   return runCronIsolatedAgentTurn({
     cfg: makeCfg(params.home, params.storePath, {
       channels: { telegram: { botToken: "t-1" } },
+      ...(params.ownerAllowFrom ? { commands: { ownerAllowFrom: params.ownerAllowFrom } } : {}),
     }),
     deps: params.deps,
     job: {

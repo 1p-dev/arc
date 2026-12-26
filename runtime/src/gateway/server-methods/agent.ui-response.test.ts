@@ -14,40 +14,20 @@
 
 import { createHash } from "node:crypto";
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { GatewayRequestContext } from "./types.js";
 
 const commandSpy = vi.hoisted(() => vi.fn());
 const session = vi.hoisted(() => ({
-  storePath: "",
   transcriptPath: "",
   sessionId: "session-ui-response",
-  sendPolicy: undefined as "allow" | "deny" | undefined,
 }));
 
 vi.mock("../../commands/agent.js", () => ({
   agentCommand: commandSpy,
   agentCommandFromIngress: commandSpy,
 }));
-
-vi.mock("../session-utils.js", async (importOriginal) => {
-  const original = await importOriginal<typeof import("../session-utils.js")>();
-  return {
-    ...original,
-    loadSessionEntry: (rawKey: string) => ({
-      cfg: { session: { mainKey: "main" } },
-      storePath: session.storePath,
-      entry: {
-        sessionId: session.sessionId,
-        sessionFile: session.transcriptPath,
-        ...(session.sendPolicy ? { sendPolicy: session.sendPolicy } : {}),
-      },
-      canonicalKey: rawKey,
-    }),
-  };
-});
 
 // The jailed-chat web upload placement, as a spy: what is pinned here is WHO
 // the door hands a message to it for, not what it does
@@ -61,6 +41,8 @@ vi.mock("../../sessions/jailed-chat-web-uploads.js", () => ({
 
 const { agentHandlers } = await import("./agent.js");
 const { setPlayerOneDbPathForTests, closePlayerOneDb } = await import("../../player-one-db/database.js");
+const { resolveStorePath } = await import("../../config/sessions/paths.js");
+const { mutateSessionStoreEntry } = await import("../../config/sessions/store.js");
 const { installUiCards } = await import("../../ui-cards/index.js");
 const { buildUiResponseMarker, parseUiResponseMarkers } = await import("../../ui-cards/compose.js");
 const { publishSessionTranscriptAppend } = await import("../../sessions/transcript-mutations.js");
@@ -111,7 +93,23 @@ const OPERATOR = {
 
 let env: ReturnType<typeof createA2aTestEnvironment>;
 let runtime: Runtime;
-let fixtureDir: string;
+
+/**
+ * The session's row in the real store, where the door and the failure writer both look it up. A mocked
+ * `loadSessionEntry` reaches only the modules loaded after the mock, so the two could read different transcripts.
+ */
+async function writeSession(sendPolicy?: "allow" | "deny") {
+  await mutateSessionStoreEntry({
+    storePath: resolveStorePath(undefined, { agentId: "main" }),
+    sessionKey: SESSION,
+    mutate: () => ({
+      sessionId: session.sessionId,
+      sessionFile: session.transcriptPath,
+      updatedAt: Date.now(),
+      ...(sendPolicy ? { sendPolicy } : {}),
+    }),
+  });
+}
 
 function createContext(): GatewayRequestContext {
   return {
@@ -195,16 +193,16 @@ function card() {
   };
 }
 
-beforeEach(() => {
+beforeEach(async () => {
   placement.place.mockClear();
   commandSpy.mockReset();
   commandSpy.mockResolvedValue({ runId: "run-1" });
-  session.sendPolicy = undefined;
   env = createA2aTestEnvironment("ui-response-agent-");
   env.writeAgentsConfig([{ id: "main", default: true }]);
-  fixtureDir = fs.mkdtempSync(path.join(os.tmpdir(), "player-one-ui-response-agent-"));
-  session.storePath = path.join(fixtureDir, "sessions.json");
-  session.transcriptPath = path.join(fixtureDir, `${session.sessionId}.jsonl`);
+  const sessionsDir = path.dirname(resolveStorePath(undefined, { agentId: "main" }));
+  fs.mkdirSync(sessionsDir, { recursive: true });
+  session.transcriptPath = path.join(sessionsDir, `${session.sessionId}.jsonl`);
+  await writeSession();
   setPlayerOneDbPathForTests(":memory:");
   runtime = installUiCards({
     validate: (input) => ({ ok: true, card: { ...(input as CardSpecShape), version: "v0.9.1" } }),
@@ -218,7 +216,6 @@ afterEach(() => {
   runtime.dispose();
   closePlayerOneDb();
   setPlayerOneDbPathForTests(null);
-  fs.rmSync(fixtureDir, { recursive: true, force: true });
   env.dispose();
 });
 
@@ -294,14 +291,14 @@ describe("a card press through the agent door", () => {
     // (here: the session's send policy) must not leave the card locked for
     // the TTL. Driven through the real handler: the policy refusal is a
     // `respond(false)` the wrapper turns into a release.
-    session.sendPolicy = "deny";
+    await writeSession("deny");
     const respond = await press({ uiResponse: uiResponse() });
     expect(refusal(respond)?.message).toBe("send blocked by session policy");
     expect(commandSpy).not.toHaveBeenCalled();
     expect(runtime.store.get(UI_ID)?.state).toBe("open");
     expect(runtime.store.lockInfo(UI_ID)?.pressKey).toBeNull();
     // The control: with the policy back, the same press is accepted.
-    session.sendPolicy = undefined;
+    await writeSession();
     const again = await press({ uiResponse: uiResponse() });
     expect(again).toHaveBeenCalledWith(true, expect.anything(), undefined, expect.anything());
     expect(runtime.store.get(UI_ID)?.state).toBe("pending");

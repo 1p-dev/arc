@@ -54,6 +54,29 @@ describe("ProviderUsageOrchestrator", () => {
     expect(read).toHaveBeenCalledTimes(1);
   });
 
+  it("reads an account anew after Arc changed its usage, past its floor and behind a read already on its way", async () => {
+    const orchestrator = new ProviderUsageOrchestrator();
+    const auth = anthropic("anthropic:a");
+    const other = anthropic("anthropic:b");
+    await orchestrator.load({ auths: [auth, other], now: start, read: async (entry) => snapshot(entry, 100) });
+
+    // A scheduled read is out, from before the change.
+    const old = deferred<ProviderUsageSnapshot>();
+    const due = start + 10 * minute;
+    await orchestrator.load({ auths: [auth], now: due, read: () => old.promise });
+    orchestrator.requestReread({ profileId: "anthropic:a" });
+    const read = vi.fn(async (entry: ProviderAuth) => snapshot(entry, 0));
+    const loading = orchestrator.load({ auths: [auth, other], now: due + 1, read });
+    old.resolve(snapshot(auth, 100));
+    const own = (await loading).providers.find((entry) => entry.profileId === "anthropic:a");
+    expect(own).toMatchObject({ windows: [{ usedPercent: 0 }], stale: false });
+    expect(read.mock.calls.filter(([entry]) => entry.profileId === "anthropic:a")).toHaveLength(1);
+
+    // Once only: the floor holds again.
+    await orchestrator.load({ auths: [auth], now: due + 2, read });
+    expect(read.mock.calls.filter(([entry]) => entry.profileId === "anthropic:a")).toHaveLength(1);
+  });
+
   it("does not mark a provider warm when loaded accounts have empty tokens, and warms it once a token is present", async () => {
     const orchestrator = new ProviderUsageOrchestrator();
     const signedOut: ProviderAuth = { provider: "anthropic", profileId: "anthropic:a", token: "" };

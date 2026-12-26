@@ -159,7 +159,7 @@ export function registerLineCardCommand(api: PlayerOnePluginApi): void {
     name: "card",
     description: "Send a rich card message (LINE).",
     acceptsArgs: true,
-    requireAuth: false,
+    requireAuth: true,
     handler: async (ctx) => {
       const argsStr = ctx.args?.trim() ?? "";
       if (!argsStr) {

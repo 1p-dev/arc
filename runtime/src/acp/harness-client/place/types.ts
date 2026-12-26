@@ -49,7 +49,7 @@ export type PlacePaths = {
   agentHome(agentId: string): string | undefined;
   /**
    * The harness's root of settings homes for Arc's endpoint there. `root` is the folder of Arc's for harnesses there
-   * (on a computer, `HarnessComputerSide.harnessesRoot`); this installation's state folder when left out.
+   * (on a computer, `ComputerPlace.harnessesRoot`); this installation's state folder when left out.
    */
   endpointHome(harness: string, root?: string): string;
 };

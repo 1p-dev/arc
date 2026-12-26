@@ -497,10 +497,20 @@ const SQLITE_WRITE_MODULES: Record<string, WriteModuleEntry> = {
   "sharing/store-documents.ts": { store: "1p.db", route: "slot" },
   "sharing/store-requests.ts": { store: "1p.db", route: "slot" },
   "sharing/store-roster.ts": { store: "1p.db", route: "slot" },
+  "sharing/operator-join.ts": {
+    store: "1p.db",
+    route: "sync",
+    note: "the operator's own join of a share (one `player_one_meta` row per share): its statements run only inside a transaction its callers hold through the slot, when a join is asked for, its one turn is taken or the share is over. It opens none itself.",
+  },
   "sharing/readonly/store.ts": { store: "1p.db", route: "slot" },
   "sharing/sends.ts": { store: "1p.db", route: "slot" },
   "sharing/files/budget-store.ts": { store: "1p.db", route: "slot" },
   "sharing/files/wake-cards.ts": { store: "1p.db", route: "slot" },
+  "sharing/kept-messages.ts": {
+    store: "1p.db",
+    route: "slot",
+    note: "a share member's words, and a share's own lines, until they are in the chat (share_messages_kept): one insert when they arrive, one delete once they are written, and deletes when a member goes, the share ends or a start finds them too old. Each is one statement through the slot, paced by members' messages and the share's changes.",
+  },
   "instance-transfer/store.ts": { store: "1p.db", route: "slot" },
   "player-one-db/database.ts": { store: "1p.db", route: "slot" },
   "player-one-db/schema.ts": { store: "1p.db", route: "sync" },
@@ -621,6 +631,7 @@ const SQLITE_WRITE_MODULES: Record<string, WriteModuleEntry> = {
     route: "sync",
     note: "per-chat, per-pool notification dedupe claims (`player_one_meta` keys `pool-kept:*` and `pool-moved:*`): one `INSERT OR IGNORE` written at most once per chat, pool, outcome, and surface after a chat or inbox notice is delivered on `1p.db` (gateway-only).",
   },
+  "gateway/limit-resets/attempts.ts": { store: "1p.db", route: "slot" },
   "gateway/usage-db/schema.ts": { store: "1p.db", route: "sync" },
   "media-understanding/audio-transcript-checkpoints.ts": { store: "1p.db", route: "sync" },
   "migrations/index.ts": { store: "1p.db", route: "sync" },
@@ -777,6 +788,7 @@ const SQLITE_WRITE_MODULES: Record<string, WriteModuleEntry> = {
     route: "sync",
     note: "The full restore's boot step: row dumps and its progress table, written through the stores' own connections before the gateway serves anything, only when a restore is pending.",
   },
+  "backup/contact-list-kept-agent-cards.ts": { store: "orchestration.db", route: "sync" },
   "backup/import-run.ts": { store: "orchestration.db", route: "sync" },
   "backup/move/store.ts": { store: "orchestration.db", route: "sync" },
   "backup/prepared-set.ts": { store: "orchestration.db", route: "sync" },
@@ -813,6 +825,11 @@ const SQLITE_WRITE_MODULES: Record<string, WriteModuleEntry> = {
     store: "orchestration.db",
     route: "sync",
     note: "issues a contact's handle inside the caller's own write: the contact insert (which is on the slot for the ingress path) or the one lazy backfill of an older row.",
+  },
+  "flowdown/runtime/contact-trust.ts": {
+    store: "orchestration.db",
+    route: "sync",
+    note: "the Trusted switch of a contact card (contact_trust): one upsert when the owner turns it on or points it at another chat, one DELETE when they turn it off, both from `contacts.trust.set`. Operator-paced, like the operator's contact CRUD in contacts.ts; a message's path only reads it.",
   },
   "flowdown/runtime/contacts.ts": {
     store: "orchestration.db",
@@ -888,8 +905,13 @@ const SQLITE_WRITE_MODULES: Record<string, WriteModuleEntry> = {
   "config/sessions/sessions-db.ts": { store: "sessions.db", route: "slot" },
   "sessions/passthrough-reaper.ts": { store: "sessions.db", route: "sync" },
 
-  // ---- team-chat.db (1) ----
+  // ---- team-chat.db (2) ----
   "agents/team-chat/thread-store.ts": { store: "team-chat.db", route: "sync" },
+  "agents/team-chat/trusted-questions.ts": {
+    store: "team-chat.db",
+    route: "sync",
+    note: "the questions the operator's chats asked a trusted contact (trusted_questions), on thread-store.ts's own connection, which only the gateway opens and which sets no busy_timeout, so a write never waits on the loop. One single-row statement when a question is asked, one when its answer claims it, and one to undo either when the delivery fails. Paced by those messages.",
+  },
 
   // ---- journal.db (7) ----
   // The arc journal (private-repo/1p/plans/arc/): each entry and its file rows in one

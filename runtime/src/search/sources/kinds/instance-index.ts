@@ -48,7 +48,7 @@ export const instanceIndexKind: SourceKind = {
             projectScope,
             projectSkillNames,
             // The context skills_load resolves in, so a skill row is one it loads.
-            { agentId, workspaceDir, projectId },
+            { agentId, workspaceDir, projectId, sessionKey: caller.sessionKey },
             // Whose chats it may read: public chats only fenced, and only on request.
             { requesterAgentId: agentId, publicChats: caller.publicChats },
             // The angle's question in words: with "Search chats by meaning" on, chats are found by meaning as well

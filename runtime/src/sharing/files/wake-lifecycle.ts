@@ -3,18 +3,23 @@
  * D27, lanes/files-and-wake.md "Wake", L7): a run that starts takes in
  * everything that arrived before it, so the cards clear, their bells come down
  * and the waiting sends read as seen; a run that ends moves each document's
- * base to the send its copy now equals.
+ * base to the send its copy now equals. What is still on its way into the chat
+ * is not taken in: that sender's card and bell stand until a later start.
  */
 
+import { peersWithWordsUnderway } from "../../agents/session-input/remote-words-underway.js";
 import { onAgentEvent } from "../../infra/agent-events.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { shareJoinedBellKey } from "../bell.js";
+import { parseSharePeerId } from "../paths.js";
 import { markShareSendsSeen } from "../sends.js";
 import { listShareDocuments } from "../store-documents.js";
+import { getShareRosterMember } from "../store-roster.js";
 import type { ShareRecord } from "../store-rows.js";
 import { settleDocumentBase } from "./copy-hash.js";
 import { shareFilesDeps } from "./deps.js";
 import { finishShareJoinWakesOnTurnEnd } from "./join-wake.js";
+import { participantsWithNotesUnderway, sendIdsUnderway } from "./notes-underway.js";
 import {
   clearShareWakeCards,
   clearShareWakeRowsOf,
@@ -33,6 +38,17 @@ async function cancelShareWakeBell(bell: HeldShareWakeBell, reason: string): Pro
     .catch(() => undefined);
 }
 
+/** The senders, by key, whose words or file note are on their way into this chat. */
+function sendersUnderway(sessionKey: string, shares: readonly ShareRecord[]): string[] {
+  const authors = peersWithWordsUnderway(sessionKey).map((peerId) => parseSharePeerId(peerId));
+  return shares.flatMap((share) =>
+    [
+      ...authors.flatMap((author) => (author?.shareId === share.shareId ? [author.participantId] : [])),
+      ...participantsWithNotesUnderway(share.localId),
+    ].flatMap((participantId) => getShareRosterMember(share.localId, participantId)?.keyId ?? []),
+  );
+}
+
 /** A turn started in this chat at `at`: clear what it takes in. */
 export async function clearShareChatOnTurnStart(sessionKey: string, at: number): Promise<void> {
   const shares = liveSharesOfChat(sessionKey);
@@ -40,20 +56,18 @@ export async function clearShareChatOnTurnStart(sessionKey: string, at: number):
     return;
   }
   const deps = shareFilesDeps();
+  const underway = sendersUnderway(sessionKey, shares);
   for (const row of listShareWakeRows(sessionKey)) {
-    if (row.bellSince !== null && (row.lastArrivalAt ?? 0) <= at) {
+    if (row.bellSince !== null && (row.lastArrivalAt ?? 0) <= at && !underway.includes(row.senderKey)) {
       await cancelShareWakeBell(
         { sessionKey, senderKey: row.senderKey, bellSince: row.bellSince },
         "the agent took it in",
       );
     }
   }
-  const cleared = await clearShareWakeCards(sessionKey, at, deps.now());
-  const seen = await markShareSendsSeen(
-    shares.map((share) => share.localId),
-    at,
-    deps.now(),
-  );
+  const cleared = await clearShareWakeCards(sessionKey, at, deps.now(), underway);
+  const shareLocalIds = shares.map((share) => share.localId);
+  const seen = await markShareSendsSeen(shareLocalIds, at, deps.now(), sendIdsUnderway(shareLocalIds));
   if (cleared + seen > 0) {
     deps.emitChanged({ sessionKey });
   }
@@ -111,6 +125,10 @@ export function startShareWakeLifecycle(): () => void {
     }
     const sessionKey = event.sessionKey;
     if (event.data.phase === "start") {
+      // A harness reads only its prompt: its card clears with the message that tells it (`harness-take-in.ts`).
+      if (shareFilesDeps().isHarnessChat(sessionKey)) {
+        return;
+      }
       void clearShareChatOnTurnStart(sessionKey, event.ts).catch((error: unknown) =>
         log.warn(`evt=share-wake-clear-failed: ${String(error)}`),
       );

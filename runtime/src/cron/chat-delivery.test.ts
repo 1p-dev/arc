@@ -42,6 +42,42 @@ describe("buildCronChatPost", () => {
     expect(post?.text).toBe('"Morning briefing" did not finish: it ran out of time at its 600s limit.');
   });
 
+  it("says a run refused for its agent's unreadable settings did not run, and why", () => {
+    const post = buildCronChatPost({
+      job: JOB,
+      run: { status: "error", error: "refused", errorKind: "agent-settings-unreadable" },
+      runAtMs: RUN_AT,
+    });
+
+    expect(post?.text).toBe("\"Morning briefing\" did not run: Arc couldn't read its agent's settings.");
+    expect(post?.marker.status).toBe("error");
+  });
+
+  it("marks ownerFailure structurally from errorReason or ownerFailure regardless of error wording", () => {
+    const byReason = buildCronChatPost({
+      job: JOB,
+      run: { status: "error", error: "Work hit its weekly limit", errorReason: "rate_limit" },
+      runAtMs: RUN_AT,
+    });
+    expect(byReason?.text).toBe('"Morning briefing" did not finish: Work hit its weekly limit.');
+    expect(byReason?.marker.ownerFailure).toBe(true);
+
+    const byFlag = buildCronChatPost({
+      job: JOB,
+      run: { status: "error", error: "Account refused by provider", ownerFailure: true },
+      runAtMs: RUN_AT,
+    });
+    expect(byFlag?.text).toBe('"Morning briefing" did not finish: Account refused by provider.');
+    expect(byFlag?.marker.ownerFailure).toBe(true);
+
+    const ordinary = buildCronChatPost({
+      job: JOB,
+      run: { status: "error", error: "network timeout" },
+      runAtMs: RUN_AT,
+    });
+    expect(ordinary?.marker.ownerFailure).toBeUndefined();
+  });
+
   it("posts nothing for a skipped run, or when the agent chose to say nothing", () => {
     expect(buildCronChatPost({ job: JOB, run: { status: "skipped" }, runAtMs: RUN_AT })).toBeUndefined();
     const silent = buildCronChatPost({ job: JOB, run: { status: "ok", outputText: "NO_REPLY" }, runAtMs: RUN_AT });

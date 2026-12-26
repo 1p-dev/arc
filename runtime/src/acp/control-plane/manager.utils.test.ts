@@ -22,6 +22,20 @@ describe("the error a runtime's error event fails its turn with", () => {
     );
   });
 
+  it("carries the account limit behind it", () => {
+    const limitText = "Claude Code reached its usage limit.";
+    expect(acpErrorFromTurnEvent({ code: "ACP_TURN_FAILED", message: "Internal error", limitText })).toMatchObject({
+      message: "Internal error",
+      limitText,
+    });
+  });
+
+  it("carries that it is a refusal Arc understands, and only when the event says so", () => {
+    const event = { code: "ACP_TURN_FAILED", message: "Antigravity CLI is at its limit." };
+    expect(acpErrorFromTurnEvent({ ...event, knownRefusal: true }).knownRefusal).toBe(true);
+    expect(acpErrorFromTurnEvent(event)).not.toHaveProperty("knownRefusal");
+  });
+
   it("carries none for an event without one, whatever its message says", () => {
     const error = acpErrorFromTurnEvent({
       code: "acp_turn_failed",

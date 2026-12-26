@@ -8,6 +8,7 @@ import { OUTPUT_SPENT_ON_THINKING } from "../agents/output-spent-on-thinking.js"
 import type { SessionEntry } from "../config/sessions/types.js";
 import { turnCutOf, type TurnCutWhy } from "../infra/agent-events.js";
 import { logWarn } from "../logger.js";
+import { CANCELLED_TURN_MESSAGE } from "../process/command-queue.js";
 import type { JournalStatus } from "./fields.js";
 import { JOURNAL_RUNTIME_NOTES as NOTES } from "./runtime-notes.js";
 import { appendRuntimeTaskEvent, type JournalServiceDeps } from "./service.js";
@@ -102,6 +103,7 @@ function isDisplayableResetAt(until: unknown, referenceAt: number): until is num
 
 type SerializedModelFailureLike = {
   reason?: unknown;
+  title?: unknown;
   why?: unknown;
   attempts?: unknown;
 };
@@ -136,6 +138,11 @@ export function extractLifecycleFailureDetail(data: LifecycleEventLike["data"]):
   const explicitReset = readCooldownResetAt({ data });
   const failure = rawFailure as SerializedModelFailureLike;
   const reason = typeof failure.reason === "string" ? failure.reason : undefined;
+  if (reason === "gateway_restarting") {
+    // The refusal ended the turn. A model that rested before it is no reason to wait for its reset, and `why` names it.
+    const restart = cleanFailureDetail(typeof failure.title === "string" ? failure.title : "");
+    return restart ? { detail: restart } : {};
+  }
   const attempts = Array.isArray(failure.attempts) ? (failure.attempts as SerializedAttemptLike[]) : [];
   const coolingRefs: string[] = [];
   let earliestUntil: number | undefined;
@@ -195,6 +202,15 @@ export function extractLifecycleFailureDetail(data: LifecycleEventLike["data"]):
   return detail ? { detail } : {};
 }
 
+/**
+ * A turn that was still waiting when a newer message or a stop took its place. It ends as an error, since its caller
+ * gets no answer, but nothing of it ran and the session goes on, so it is no failure of the session's work. Every
+ * runner reports it with this one text, which is compared whole: a longer error that quotes it is still a failure.
+ */
+function wasReplacedBeforeStart(event: LifecycleEventLike): boolean {
+  return event.data?.phase === "error" && event.data.error === CANCELLED_TURN_MESSAGE;
+}
+
 /** What a run's start, end or error means for the task, or null when it is not one to record. */
 export function taskEventOf(event: LifecycleEventLike): TaskEvent | null {
   const phase = event.data?.phase;
@@ -202,6 +218,9 @@ export function taskEventOf(event: LifecycleEventLike): TaskEvent | null {
     return { note: NOTES.started, urgency: "routine", status: "active" };
   }
   if (phase === "error") {
+    if (wasReplacedBeforeStart(event)) {
+      return null;
+    }
     if (readCooldownResetAt(event) !== undefined) {
       return { note: NOTES.waitingForReset, urgency: "routine", status: "waiting" };
     }
@@ -259,9 +278,10 @@ function harnessEndReasonOf(value: unknown): string | undefined {
 /**
  * The same reading of a run's end, for its manager: a clean finish ended its
  * work, a stop stopped it, a failure or a timeout killed it. A start, a
- * hand-off and a run cut short by a restart, a newer message or a dropped
- * caller are none of these. A manager's stop is not told from here: its halt
- * tells it, knowing who stopped it (`agents/session-branch-halt.ts`).
+ * hand-off, a turn replaced before it started and a run cut short by a
+ * restart, a newer message or a dropped caller are none of these. A manager's
+ * stop is not told from here: its halt tells it, knowing who stopped it
+ * (`agents/session-branch-halt.ts`).
  *
  * A coding harness's turn that someone cut short (`commands/agent.ts`: the
  * operator's Stop, or a newer message from the operator or another session)

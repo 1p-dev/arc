@@ -4,6 +4,7 @@ import { withAuthProfileStoreReadScope } from "../agents/auth-profiles/store.js"
 import { hasStaticProviderAuth } from "../agents/model-auth.js";
 import { modelKey } from "../agents/model-key.js";
 import { isProviderSwitchedOff, providerAccessStatus } from "../agents/providers/provider-access.js";
+import { poolRefusesPlatformProvider } from "../agents/routing/kind-pool-refusal.js";
 import {
   resolveKindOrder,
   type KindOrder,
@@ -17,6 +18,7 @@ import {
   splitKindKey,
   withHandWrittenRows,
 } from "../agents/routing/kind-sources.js";
+import type { TurnContextInput } from "../agents/turn-use-scope.js";
 import { isVoiceOnlyProvider } from "../canon/player-one-voice.js";
 import {
   curatedDefaultFor,
@@ -71,6 +73,8 @@ export type MediaKindDeps = {
   managedProviders?: () => readonly string[];
   /** Why a provider cannot serve this kind now, as a value the caller words; undefined when it can. Absent: asked of the stores. */
   blockOf?: (provider: string) => string | undefined;
+  /** The turn the list is read for, when the caller is not in its scope: its pool's accounts are the ones judged. */
+  turnContext?: TurnContextInput;
 };
 
 type RowPlan = { provider: string; model: string; leading: boolean; tier: number };
@@ -163,7 +167,7 @@ function storedFileRows(stored: KindStoredLists): KindStoredLists {
 export function mediaKindOrder(kind: MediaListKind, params: { cfg: PlayerOneConfig } & MediaKindDeps): KindOrder {
   return withAuthProfileStoreReadScope(() => {
     const { cfg } = params;
-    const sources = params.sources ?? productionKindSources(kind);
+    const sources = params.sources ?? productionKindSources(kind, { turnContext: params.turnContext });
     const stored = sources.stored();
     const ignored = sources.ignored();
     // Without the config, so no plugin is loaded to answer: the adapters are the bundled ones and the active registry's.
@@ -198,22 +202,27 @@ export function mediaKindOrder(kind: MediaListKind, params: { cfg: PlayerOneConf
           }
           return hasStaticProviderAuth({ provider, cfg, agentDir }) ? undefined : "not-connected";
         }
-        const status = providerAccessStatus({ provider, cfg, agentDir });
+        const status = providerAccessStatus({
+          provider,
+          cfg,
+          agentDir,
+          ...(params.turnContext ? { turnContext: params.turnContext } : {}),
+        });
         return status.ok ? undefined : status.reason;
       });
     // Call-local memo: evaluate each provider once for this resolution, never across calls or agents.
     const blockCache = new Map<string, string | undefined>();
-    // The platform's own transcriber holds no operator account and is never "not connected".
+    // The platform's own transcriber holds no operator account and is never "not connected",
+    // but still honors a chat pool that has its use switched off, is gone or can't be read (`poolRefusesPlatformProvider`).
     const blockOf = (provider: string): string | undefined => {
-      if (managed.has(provider)) {
-        return undefined;
-      }
       if (blockCache.has(provider)) {
         return blockCache.get(provider);
       }
       const verdict = kindBlockOf(provider);
-      blockCache.set(provider, verdict);
-      return verdict;
+      const effective =
+        managed.has(provider) && !poolRefusesPlatformProvider(verdict, params.turnContext) ? undefined : verdict;
+      blockCache.set(provider, effective);
+      return effective;
     };
     return resolveKindOrder({
       kind,
@@ -223,7 +232,7 @@ export function mediaKindOrder(kind: MediaListKind, params: { cfg: PlayerOneConf
         providerOrder: sources.providerOrder(),
         providerBlock: (row) => blockOf(row.provider),
         ignored: (row) => ignored.has(row.key),
-        ...kindAccountFacts({ kind, authStore: params.authStore, agentDir }),
+        ...kindAccountFacts({ kind, authStore: params.authStore, agentDir, turnContext: params.turnContext }),
       },
     });
   });

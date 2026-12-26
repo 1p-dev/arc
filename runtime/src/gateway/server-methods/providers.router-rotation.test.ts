@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createCliProxyVirtualAccountAdapter } from "../../../extensions/cliproxy/src/virtual-account-adapter.js";
 import { setAccountOwnerBilling, setModelOwnerBilling } from "../../agents/auth-profiles/owner-billing.js";
 import { setAuthProfileOrder } from "../../agents/auth-profiles/profiles.js";
+import { isPlaceStepOpen, providerRoutability } from "../../agents/auth-profiles/routability.js";
 import {
   clearRuntimeAuthProfileStoreSnapshots,
   ensureAuthProfileStore,
@@ -38,9 +39,12 @@ import { StaticVaultKeyProvider } from "../../vault/key-provider.js";
 import { VaultService } from "../../vault/service.js";
 import { VaultStore } from "../../vault/store.js";
 import type { VaultAuthorizationContext, VaultRef } from "../../vault/types.js";
+import { accountConsentedForHarnessPool } from "../harness-pool/effective-pool.js";
+import { readHarnessPoolRecordStrict, writeHarnessPoolRecord } from "../harness-pool/list-store.js";
 import { AGENT_TOOL_CLIENT_DISPLAY_NAME, GATEWAY_CLIENT_IDS } from "../protocol/client-info.js";
 import { ErrorCodes } from "../protocol/index.js";
 import { isSameCliProxyRouterAddress, readRouterPanelMeta, withRouterPanelMeta } from "../router-panel/config.js";
+import { providerPlacesHandlers } from "./providers-places.js";
 import { providersHandlers } from "./providers.js";
 
 const mocks = vi.hoisted(() => ({
@@ -70,7 +74,7 @@ type RespondCall = [boolean, unknown?, { code: number; message: string; details?
 
 async function call(method: string, params: Record<string, unknown>, client: unknown = null): Promise<RespondCall> {
   const respond = vi.fn();
-  await providersHandlers[method]({
+  await (providersHandlers[method] ?? providerPlacesHandlers[method])({
     params,
     respond: respond as never,
     context: {} as never,
@@ -470,7 +474,174 @@ describe("providers.connect same-address CLIProxyAPI in-place rotation (T-1212 P
     expect(routerA.seenAuthHeaders.at(-1)?.auth).toBe(`Bearer ${KEY_TWO}`);
   });
 
-  it("enforces owner-authority boundary for ownerBilling on same-address rotation (owner agent keeps; non-owner, different-address, and non-cliproxy clear)", async () => {
+  it.each([
+    { way: "the page's connect", method: "providers.connect" },
+    { way: "providers.set", method: "providers.set" },
+  ])(
+    "a router moved to another address by $way asks for Allow again, and the same address asks nothing",
+    async ({ method }) => {
+      const ROUTER = "cliproxy:default";
+      const COPIES = ["anthropic:via:cliproxy:a1", "anthropic:via:cliproxy:a2"];
+      const connect = async (
+        baseUrl: string,
+        key: string,
+        title: string,
+        who: unknown,
+        acknowledgeReplace?: string,
+      ) => {
+        const captured = await captureKey(title, key);
+        return await call(
+          "providers.connect",
+          {
+            provider: { id: "cliproxy", type: "cliproxy", baseUrl },
+            credentialRef: captured.ref,
+            projectId: "project-a",
+            requestedBy: "main",
+            ...(acknowledgeReplace ? { acknowledgeReplace } : {}),
+          },
+          who,
+        );
+      };
+      const set = async (baseUrl: string) =>
+        await call(
+          "providers.set",
+          { provider: { id: "cliproxy", type: "cliproxy", baseUrl, api: "openai-completions", discovery: false } },
+          operatorClient,
+        );
+      const read = () => ensureAuthProfileStore(agentDir, { allowKeychainPrompt: false });
+      const answers = () => {
+        const { accountPlace, accountKindPlaces, accountYes } = read();
+        return structuredClone({ accountPlace, accountKindPlaces, accountYes });
+      };
+      const harnessYes = () => {
+        const result = readHarnessPoolRecordStrict("claude");
+        return result.status === "present"
+          ? result.record.accounts.find((account) => account.profileId === ROUTER)?.yes
+          : undefined;
+      };
+
+      expect((await connect(routerA.baseUrl, KEY_ONE, "Key 1", operatorClient))[0]).toBe(true);
+      const stored = read().profiles[ROUTER];
+      await seedFullRouterState(stored?.type === "api_key" ? (stored.keyRef as VaultRef) : ({} as VaultRef));
+      upsertProvider({ ...getProvider("cliproxy")!, meta: undefined }, "operator");
+      const yes = { by: "operator", at: 1, via: "page", phrase: "pay_per_use" } as const;
+      await updateAuthProfileStoreWithLock({
+        agentDir,
+        updater: (store) => {
+          store.accountPlace = { ...store.accountPlace, [ROUTER]: "routable" };
+          store.accountYes = { ...store.accountYes, [ROUTER]: { chat: yes } };
+          return true;
+        },
+      });
+      writeHarnessPoolRecord("claude", {
+        accounts: [{ profileId: ROUTER, yes: { at: 1, via: "page", phrase: "pay_per_use" } }],
+      });
+      const before = answers();
+      expect(harnessYes()).toBeDefined();
+
+      // The same address in other spellings, and a new key on it.
+      for (const same of [`${routerA.baseUrl}/`, routerA.baseUrl.replace("http:", "HTTP:"), `${routerA.baseUrl}/v1/`]) {
+        expect((await set(same))[0]).toBe(true);
+      }
+      expect((await connect(routerA.baseUrl, KEY_TWO, "Key 2", operatorClient))[0]).toBe(true);
+      expect(answers()).toEqual(before);
+      expect(harnessYes()).toBeDefined();
+
+      const elsewhere = "http://127.0.0.1:19419";
+      if (method === "providers.set") {
+        expect((await set(`${elsewhere}/v1`))[0]).toBe(true);
+      } else {
+        const [, got] = await call("providers.get", { id: "cliproxy" }, operatorClient);
+        const fingerprint = (got as { replaceConfirm?: { fingerprint?: string } }).replaceConfirm?.fingerprint;
+        const [ok, , error] = await connect(elsewhere, KEY_THREE, "Key 3", operatorClient, fingerprint);
+        expect({ ok, message: error?.message }).toEqual({ ok: true, message: undefined });
+      }
+      expect(getProvider("cliproxy")?.baseUrl).toBe(`${elsewhere}/v1`);
+
+      const held = read();
+      for (const profileId of [ROUTER, ...COPIES]) {
+        expect(isPlaceStepOpen(held, profileId)).toBe(true);
+        expect(held.accountPlace?.[profileId]).toBe("not_routable");
+        expect(held.accountYes?.[profileId]).toBeUndefined();
+        expect(accountConsentedForHarnessPool({ store: held, profileId, record: undefined })).toBe(false);
+      }
+      expect(providerRoutability({ store: held, provider: "anthropic", kind: "chat" })).toMatchObject({
+        routable: false,
+      });
+      expect(harnessYes()).toBeUndefined();
+
+      // Only the operator answers, for each account.
+      const allow = { profileId: COPIES[0], kind: "chat", place: "routable", shown: "in_your_plan" };
+      expect((await call("providers.setAccountPlace", allow, agentLoopbackClient))[0]).toBe(false);
+      expect((await call("providers.setAccountPlace", allow, operatorClient))[0]).toBe(true);
+      const after = read();
+      expect(isPlaceStepOpen(after, COPIES[0])).toBe(false);
+      expect(accountConsentedForHarnessPool({ store: after, profileId: COPIES[0], record: undefined })).toBe(true);
+      expect(isPlaceStepOpen(after, COPIES[1])).toBe(true);
+      expect(isPlaceStepOpen(after, ROUTER)).toBe(true);
+    },
+  );
+
+  it("only the operator changes a connected router's address; an agent still gives it a new key", async () => {
+    const first = await captureKey("Key 1", KEY_ONE);
+    const connectAs = async (client: unknown, baseUrl: string, ref: VaultRef, acknowledgeReplace?: string) =>
+      await call(
+        "providers.connect",
+        {
+          provider: { id: "cliproxy", type: "cliproxy", baseUrl },
+          credentialRef: ref,
+          projectId: "project-a",
+          requestedBy: "main",
+          ...(acknowledgeReplace ? { acknowledgeReplace } : {}),
+        },
+        client,
+      );
+    // A first connection is open to an agent.
+    expect((await connectAs(agentLoopbackClient, routerA.baseUrl, first.ref))[0]).toBe(true);
+    const before = structuredClone(ensureAuthProfileStore(agentDir, { allowKeychainPrompt: false }));
+
+    const elsewhere = "http://127.0.0.1:19420";
+    const second = await captureKey("Key 2", KEY_TWO);
+    const [, got] = await call("providers.get", { id: "cliproxy" }, operatorClient);
+    const fingerprint = (got as { replaceConfirm?: { fingerprint?: string } }).replaceConfirm?.fingerprint;
+    expect(fingerprint).toBeTruthy();
+    for (const client of [agentLoopbackClient, null]) {
+      const [ok, , error] = await connectAs(client, elsewhere, second.ref, fingerprint);
+      expect(ok).toBe(false);
+      expect(error?.message).toContain("the operator's to change (Admin → Accounts, the router's address)");
+      expect(error?.details?.routerReplaceConfirm).toBeUndefined();
+      for (const provider of [
+        { id: "cliproxy", type: "cliproxy", baseUrl: `${elsewhere}/v1`, api: "openai-completions" },
+        { id: "cliproxy", type: "cliproxy", api: "openai-completions" },
+        { id: "cliproxy", type: "openai_compat", baseUrl: `${elsewhere}/v1`, api: "openai-completions" },
+      ]) {
+        const [setOk, , setError] = await call("providers.set", { provider }, client);
+        expect(setOk).toBe(false);
+        expect(setError?.message).toContain("the operator's to change (Admin → Accounts, the router's address)");
+      }
+    }
+    expect(getProvider("cliproxy")?.baseUrl).toBe(`${routerA.baseUrl}/v1`);
+    expect(ensureAuthProfileStore(agentDir, { allowKeychainPrompt: false }).profiles).toEqual(before.profiles);
+
+    // With a management key linked, the answer names the place too.
+    const row = getProvider("cliproxy")!;
+    const linked = withRouterPanelMeta(row.meta, { managementKeyVaultItemId: "mgmt-vault-item-1" });
+    upsertProvider({ ...row, meta: linked }, "operator");
+    const moved = { id: "cliproxy", type: "cliproxy", baseUrl: `${elsewhere}/v1`, api: "openai-completions" };
+    for (const [ok, , error] of [
+      await connectAs(agentLoopbackClient, elsewhere, second.ref, fingerprint),
+      await call("providers.set", { provider: moved }, agentLoopbackClient),
+    ]) {
+      expect(ok).toBe(false);
+      expect(error?.message).toContain("Admin → Accounts, where the router's address is in its Settings");
+    }
+    upsertProvider({ ...row }, "operator");
+
+    expect((await connectAs(agentLoopbackClient, `${routerA.baseUrl}/v1/`, second.ref))[0]).toBe(true);
+    expect((await connectAs(operatorClient, elsewhere, second.ref))[2]?.details?.routerReplaceConfirm).toBeDefined();
+  });
+
+  it("enforces owner-authority boundary for ownerBilling on same-address rotation (owner agent keeps; non-owner and non-cliproxy clear)", async () => {
     const first = await captureKey("Key 1", KEY_ONE);
     await call(
       "providers.connect",
@@ -544,8 +715,8 @@ describe("providers.connect same-address CLIProxyAPI in-place rotation (T-1212 P
       releaseNonOwnerRun();
     }
 
-    // 3. Re-set billing, then verify an owner-authority agent moving to a DIFFERENT router STILL clears ownerBilling (P2-3).
-    // (Unlink management key first so the agent move isn't blocked by LINKED_ROUTER_OPERATOR_ONLY_MESSAGE.)
+    // 3. Re-set billing, then verify an owner-authority agent can't move to a DIFFERENT router, and billing stays.
+    // (Unlink management key first so the answer isn't LINKED_ROUTER_OPERATOR_ONLY_MESSAGE.)
     const row = getProvider("cliproxy")!;
     upsertProvider({ ...row, meta: undefined }, "operator");
     await setAccountOwnerBilling({
@@ -578,9 +749,9 @@ describe("providers.connect same-address CLIProxyAPI in-place rotation (T-1212 P
         },
         agentLoopbackClient,
       );
-      expect(okMove).toBe(true);
+      expect(okMove).toBe(false);
       const storeAfterMove = ensureAuthProfileStore(agentDir, { allowKeychainPrompt: false });
-      expect(storeAfterMove.ownerBilling?.["cliproxy:default"]).toBeUndefined();
+      expect(storeAfterMove.ownerBilling?.["cliproxy:default"]?.default?.mode).toBe("flat_rate");
     } finally {
       releaseOwnerMove();
     }

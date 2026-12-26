@@ -64,6 +64,49 @@ function makeStore(profiles: AuthProfileStore["profiles"]): AuthProfileStore {
   return { version: 1, profiles };
 }
 
+/** A Codex agent on a pool of its own, and what a teammate start of it needs; `spawn` records the call. */
+async function codexAgentStart(own: string) {
+  await setAgentHarness({ ...defaultAgentHarnessRow("coder-a", "codex"), model: own });
+  writeAccountPool({
+    id: "own-pool",
+    name: "Own Pool",
+    isDefault: false,
+    accountOrder: ["openai-codex:plan"],
+    strategy: { kind: "inherit" },
+  });
+  writeAgentPool("coder-a", "own-pool");
+  const spawn = vi.fn<StartHarnessDeps["spawn"]>(
+    async (): Promise<SpawnAcpResult> => ({
+      status: "accepted",
+      childSessionKey: "agent:coder-a:acp:33333333-3333-4333-8333-333333333333",
+      runId: "run-1",
+    }),
+  );
+  const deps: StartHarnessDeps = {
+    spawn,
+    drives: () => true,
+    mayStartHarness: async () => true,
+    startOutsideRouting: async (_i, _o, start) => ({ result: await start() }),
+    arcTeams: { read: () => undefined, write: async () => true },
+    startProject: {
+      resolveProject: () => "default",
+      projectName: () => null,
+      memberAgents: () => new Set(["main", "coder-a"]),
+      sessionProject: () => "default",
+    },
+    models: async (): Promise<HarnessChatModels> => ({
+      agentId: "coder-a",
+      harness: "codex",
+      models: [own],
+      source: "arc",
+      agentDefault: own,
+    }),
+    agentUse: { readFacts: async () => ({ kind: "untouched" }) },
+    store: makeStore({ "openai-codex:plan": PLAN_CODEX }),
+  };
+  return { spawn, deps };
+}
+
 beforeEach(() => {
   scratch = fs.mkdtempSync(path.join(os.tmpdir(), "run-on-doors-"));
   savedHome = process.env.PLAYER_ONE_HOME;
@@ -122,7 +165,7 @@ describe("Commit 3: start doors and live pool allowedHarnesses enforcement", () 
 
     const opened = await openHarnessAgentChat(
       { cfg: {}, sessionKey, readEntry: () => undefined, byPerson: true },
-      { initialize, stampOperatorOrigin: async () => {}, store },
+      { initialize, stampOperatorOrigin: async () => {}, appendNotice: async () => ({ ok: true }), store },
     );
     expect(opened).toMatchObject({
       kind: "opened",
@@ -133,6 +176,8 @@ describe("Commit 3: start doors and live pool allowedHarnesses enforcement", () 
         sessionKey,
         agent: "codex",
         model: "openai-codex/gpt-5.4",
+        modelInitiatedBy: "rule",
+        modelRule: { ruleId: "run-on-codex", when: [{ provider: "scope", value: "harness:claude" }] },
         pinModel: true,
         effort: "high",
       }),
@@ -245,7 +290,14 @@ describe("Commit 3: start doors and live pool allowedHarnesses enforcement", () 
     expect(accepted.harness).toBe("codex");
     expect(modelsSpy).toHaveBeenCalledWith(expect.objectContaining({ harness: "codex" }));
     expect(spawnSpy).toHaveBeenCalledWith(
-      expect.objectContaining({ agentId: "coder-a", harness: "codex", model: "openai-codex/gpt-5.4" }),
+      expect.objectContaining({
+        agentId: "coder-a",
+        harness: "codex",
+        model: "openai-codex/gpt-5.4",
+        harnessChosenBy: { by: "rule", ruleId: "proj-codex" },
+        modelInitiatedBy: "rule",
+        modelRule: { ruleId: "proj-codex", when: [{ provider: "project", value: proj.id }] },
+      }),
       expect.anything(),
     );
 
@@ -267,6 +319,49 @@ describe("Commit 3: start doors and live pool allowedHarnesses enforcement", () 
     expect(refused.status).toBe("error");
     expect(refused.error).toMatch(/does not allow Codex/i);
     expect(spawnSpy).not.toHaveBeenCalled();
+  });
+
+  it("startHarnessTeammate passes on a rule's model for the harness the agent already runs on", async () => {
+    const own = "openai-codex/gpt-5.4";
+    const ruled = "openai-codex/gpt-5.3-codex";
+    const { spawn, deps } = await codexAgentStart(own);
+    writeRoutingTable({
+      rules: [
+        {
+          id: "own-harness",
+          when: [{ provider: "agent", value: "coder-a" }],
+          use: { models: [`${ruled}[harness=codex]`] },
+        },
+      ],
+    });
+    const started = await startHarnessTeammate(
+      { agentId: "coder-a", title: "Task", message: "Do work" },
+      { agentSessionKey: "agent:main:main", config: {} as PlayerOneConfig },
+      deps,
+    );
+    expect(started.status, String(started.error)).toBe("accepted");
+    expect(spawn).toHaveBeenCalledWith(
+      expect.objectContaining({ ignoredRuleModel: { harness: "codex", model: ruled, agentModel: own } }),
+      expect.anything(),
+    );
+    expect(spawn.mock.calls[0]?.[0].model).toBeUndefined();
+  });
+
+  it("startHarnessTeammate names the harness to the spawn and says Auto chose it when the start asked for Auto", async () => {
+    const { spawn, deps } = await codexAgentStart("openai-codex/gpt-5.4");
+    const start = (runOn?: string) =>
+      startHarnessTeammate(
+        { agentId: "coder-a", title: "Task", message: "Do work", ...(runOn ? { runOn } : {}) },
+        { agentSessionKey: "agent:main:main", config: {} as PlayerOneConfig },
+        deps,
+      );
+    const auto = await start("auto");
+    expect(auto.status, String(auto.error)).toBe("accepted");
+    expect(spawn.mock.calls[0]?.[0]).toMatchObject({ harness: "codex", harnessChosenBy: { by: "auto" } });
+
+    const plain = await start();
+    expect(plain.status, String(plain.error)).toBe("accepted");
+    expect(spawn.mock.calls[1]?.[0]).toMatchObject({ harness: "codex", harnessChosenBy: { by: "agent-default" } });
   });
 
   it("enforces pool allowedHarnesses and Rule 5 agent-harness settlement in effective-pool, pool.ts, and harness-endpoint", async () => {
@@ -379,7 +474,7 @@ describe("Commit 3: start doors and live pool allowedHarnesses enforcement", () 
       poolAllowed: async () => ({
         ok: false,
         code: "pool_harness_not_allowed",
-        error: 'Account pool "Claude Only" does not allow Codex (allowed harnesses: claude). Nothing was started.',
+        error: 'Account pool "Claude Only" does not allow Codex (it allows Claude Code). Nothing was started.',
       }),
     };
     await expect(

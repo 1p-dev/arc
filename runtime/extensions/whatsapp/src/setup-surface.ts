@@ -66,7 +66,7 @@ async function promptWhatsAppOwnerAllowFrom(params: {
 }): Promise<{ normalized: string; allowFrom: string[] }> {
   const { prompter, existingAllowFrom } = params;
 
-  await prompter.note("We need the sender/owner number so Player One can allowlist you.", "WhatsApp number");
+  await prompter.note("We need the sender/owner number so Arc can allowlist you.", "WhatsApp number");
   const entry = await prompter.text({
     message: "Your personal WhatsApp number (the phone you will message from)",
     placeholder: "+15555550123",
@@ -170,7 +170,7 @@ async function promptWhatsAppDmAccess(params: {
     message: "WhatsApp phone setup",
     options: [
       { value: "personal", label: "This is my personal phone number" },
-      { value: "separate", label: "Separate phone just for Player One" },
+      { value: "separate", label: "Separate phone just for Arc" },
     ],
   });
 

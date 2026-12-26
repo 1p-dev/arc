@@ -251,7 +251,7 @@ describe("models list by kind", () => {
     const result = await run({ kind: "image-generation", format: "full" });
     expect(result).toMatchObject({
       kind: "image-generation",
-      setting: "the Image Models, Generation lists (routing store)",
+      setting: "the Routing & Models page, Other Uses, Images lists (routing store)",
       routable: [`${IMAGE.ref} (cannot serve now)`, "openai-codex/gpt-image-2"],
       notRoutable: ["openai/gpt-image-2 · Pay per use · not-routable:account"],
     });
@@ -276,7 +276,7 @@ describe("models list by kind", () => {
     expect(await run({ kind: "web-search" })).toMatchObject({
       routable: ["fixture-search · Free", "brave · Pay per use (cannot serve now)"],
       notRoutable: ["exa · Pay per use · not-routable:blocked"],
-      setting: "the Web Search lists (routing store)",
+      setting: "the Routing & Models page, Other Uses, Web Search lists (routing store)",
     });
   });
 
@@ -319,7 +319,7 @@ describe("models list by kind", () => {
     expect(await run({ kind: "pdf-reading" })).toMatchObject({
       status: "ok",
       kind: "pdf-reading",
-      setting: "the Image Models, Vision, PDFs lists (routing store)",
+      setting: "the Routing & Models page, Other Uses, Vision & PDFs, PDFs lists (routing store)",
       routable: [`${FLAGSHIP.ref} · In your plan`],
       notRoutable: ["fixture-api/pdf-reader · Pay per use · not-routable:account"],
     });

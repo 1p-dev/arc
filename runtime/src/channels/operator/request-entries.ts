@@ -39,6 +39,7 @@ import { parseAgentSessionKey } from "../../sessions/session-key-utils.js";
 import type { SystemSeverity } from "../../sessions/system-entry.js";
 import type { ScheduledJobMakers } from "../../sessions/turn-scheduled-jobs.js";
 import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
+import { quoteAnswerPersonForModel, sanitizeAnswerPersonForModel } from "./answer-person.js";
 import type { InboxBodyCardSnapshot } from "./card-lifting.js";
 import type {
   InboxOptionFromCard,
@@ -47,6 +48,7 @@ import type {
   InboxThreadReplyTarget,
   OperatorReplyAttachmentRef,
 } from "./inbox-conversation-contract.js";
+import { renderInboxThreadSection, type InboxThreadSection } from "./inbox-thread-section.js";
 import type { OperatorAnswerMeta, OperatorAnswerSender, OperatorRequest, OperatorRequestSource } from "./registry.js";
 
 export const OPERATOR_REQUEST_ENTRY_TYPE = "operator-request";
@@ -85,6 +87,10 @@ export type OperatorRequestEntryData = {
   uiMessage: string;
   /** Entry deadline carried on reply turns so the agent sees time remaining. */
   deadline?: string;
+  /** Bounded question excerpt carried on `answered` turns so a delivery-failure notice can name the question. */
+  questionText?: string;
+  /** Operator's answer (pressed choice or typed text) carried on `answered` turns. */
+  answerText?: string;
   /** Operator's message text on `reply` turns so `operator.inboxThread` can read it back cleanly. */
   replyText?: string;
   /** Workspace attachment refs carried on `reply` turns. */
@@ -102,16 +108,24 @@ export type OperatorReplyTurnDeliveryParams = {
   operatorText: string;
   /** Structured entry + recent thread context carried so busy/compacted/restarted agents stay in context. */
   entryContextText: string;
+  /** Where `entryContextText` holds the recent thread, so the queue can bring it up to date before the turn runs. */
+  threadSection?: InboxThreadSection;
   /** Optional workspace attachment references prepared by the session-input queue. */
   attachments?: OperatorReplyAttachmentRef[];
   /** Explicit origin (`"operator"` for direct operator/own-app to asking chat, `"api"` otherwise). */
   origin?: MessageOrigin;
+  /** Whether the reply target is the same chat that created the Inbox entry. */
+  sameAsAsker?: boolean;
   /** Metadata stamped onto the entry record when written as a system entry. */
   data: OperatorRequestEntryData;
 };
 
 export type OperatorReplyTurnDeliveryResult = {
   delivered: boolean;
+  /** Why the reply was refused, in words for the person. */
+  refusal?: string;
+  /** Machine error code for `refusal` (defaults to `"attachment_refused"` for file refusals). */
+  refusalError?: string;
   /** The agent run's dispatch/run id (matches `chat` events and `onChatReplyFinal.runId`). */
   runId?: string;
   /** The session's active transcript `sessionId` at dispatch time. */
@@ -202,6 +216,8 @@ export type OperatorChatBridge = {
     projectId?: string;
     label?: string;
     preferFresh?: boolean;
+    operatorText?: string;
+    attachments?: OperatorReplyAttachmentRef[];
   }) => Promise<OperatorReplySessionResolution>;
   /** Read-only inspection of the entry's reply target for `operator.inboxThread` (never creates a session). */
   inspectReplyTarget?: (params: { agentId: string; sessionKey?: string }) => InboxThreadReplyTarget | null;
@@ -542,6 +558,8 @@ export async function resolveInboxReplySession(params: {
   projectId?: string;
   label?: string;
   preferFresh?: boolean;
+  operatorText?: string;
+  attachments?: OperatorReplyAttachmentRef[];
 }): Promise<OperatorReplySessionResolution> {
   const bridge = bridgeSlot.current;
   if (bridge?.resolveReplySession) {
@@ -615,13 +633,20 @@ function chatLabelForUi(source: OperatorRequestSource, bridge: OperatorChatBridg
   return title ? `“${bounded(title, 80)}”` : describeSource(source, bridge);
 }
 
-/** Who answered: the operator, or a harness answering on their behalf over MCP. */
+/** Who answered: the operator, a named signed-in person, or a harness answering on their behalf over MCP. */
 function answerer(request: OperatorRequest): { model: string; ui: string } {
   if (request.answeredVia === MCP_CHANNEL_ID) {
     const name = request.answeredFrom?.displayName?.trim() || "A connected coding tool";
     return {
       model: `${name} (a coding tool connected over MCP, answering for the operator)`,
       ui: name,
+    };
+  }
+  const person = quoteAnswerPersonForModel(request.answeredFrom?.person?.name);
+  if (person) {
+    return {
+      model: person,
+      ui: sanitizeAnswerPersonForModel(request.answeredFrom?.person?.name) || "The operator",
     };
   }
   return { model: "The operator", ui: "The operator" };
@@ -789,6 +814,8 @@ export async function returnOperatorAnswerToChat(
       : meta?.answerOrigin && meta.answerOrigin !== "operator"
         ? meta.answerOrigin
         : nonOperatorAnswerOrigin(request.answeredVia);
+  const questionText = bounded(request.question, MAX_EXCERPT);
+  const answerText = bounded(request.answer, MAX_ANSWER);
   const delivered = await guarded(bridge, `answer delivery for ${request.id}`, () =>
     bridge.deliverTurn({
       sessionKey: chat,
@@ -802,14 +829,18 @@ export async function returnOperatorAnswerToChat(
         rollupKey: rollupKey(request.id),
         modelContextLimit: 1,
         origin: answerOrigin,
-        data: entryData({
-          event: "answered",
-          request,
-          kind: "ask",
-          bridge,
-          via: request.answeredVia,
-          uiMessage: `${who.ui} answered ${viaLabel(request.answeredVia, request.answeredFrom)}`,
-        }),
+        data: {
+          ...entryData({
+            event: "answered",
+            request,
+            kind: "ask",
+            bridge,
+            via: request.answeredVia,
+            uiMessage: `${who.ui} answered ${viaLabel(request.answeredVia, request.answeredFrom)}`,
+          }),
+          ...(questionText ? { questionText } : {}),
+          ...(answerText ? { answerText } : {}),
+        },
       },
     }),
   );
@@ -831,6 +862,8 @@ export async function requestOperatorExplanation(params: {
   requestedAt: string;
   via: string;
   from?: OperatorAnswerSender;
+  /** Explicit turn origin when the press did not come from an operator chat connection. */
+  origin?: "api";
 }): Promise<boolean> {
   const { request } = params;
   const chat = operatorRequestReplyTarget(request);
@@ -862,7 +895,7 @@ export async function requestOperatorExplanation(params: {
         // answer that settles the question later does not hide it.
         rollupKey: `${rollupKey(request.id)}:explain`,
         modelContextLimit: 1,
-        ...(crossSession ? { origin: "api" as const } : {}),
+        ...(crossSession || params.origin === "api" ? { origin: "api" as const } : {}),
         data: entryData({
           event: "explain",
           request,
@@ -968,22 +1001,17 @@ export async function deliverInboxReplyTurn(params: {
     ...(request.options && request.options.length > 0 ? [`Options: ${request.options.join(" | ")}`] : []),
     ...(request.deadline ? [`Deadline: ${request.deadline}`] : []),
   ];
-  if (params.recentThreadLines && params.recentThreadLines.length > 0) {
-    contextLines.push("Recent inbox thread:");
-    for (const line of params.recentThreadLines) {
-      contextLines.push(`- ${line}`);
-    }
-  }
-  if (params.seededFreshSession) {
-    contextLines.push(
-      "This is a fresh session opened for the operator's reply to this inbox entry. Answer directly about this entry; do not assume earlier session context exists.",
-    );
-  } else {
-    contextLines.push(
-      `The operator replied ${where} inside inbox entry ${request.id} (not settling it). Answer directly about this entry.`,
-    );
-  }
-  const entryContextText = contextLines.join("\n");
+  const entryLines = contextLines.join("\n");
+  const threadLines = renderInboxThreadSection(params.recentThreadLines ?? []);
+  const threadSection: InboxThreadSection = {
+    requestId: request.id,
+    start: entryLines.length,
+    end: entryLines.length + threadLines.length,
+  };
+  const closingLine = params.seededFreshSession
+    ? "This is a fresh session opened for the operator's reply to this inbox entry. Answer directly about this entry; do not assume earlier session context exists."
+    : `The operator replied ${where} inside inbox entry ${request.id} (not settling it). Answer directly about this entry.`;
+  const entryContextText = `${entryLines}${threadLines}\n${closingLine}`;
   const replyKey = params.idempotencyKey?.trim() || randomUUID();
   const userMessageId =
     params.idempotencyKey?.trim() || `${OPERATOR_REQUEST_ENTRY_TYPE}:${request.id}:reply:${chat}:${replyKey}`;
@@ -1021,12 +1049,18 @@ export async function deliverInboxReplyTurn(params: {
         steerMode: "defer",
         operatorText: bounded(text, MAX_ANSWER),
         entryContextText,
+        threadSection,
         ...(attachments ? { attachments } : {}),
         ...(origin ? { origin } : {}),
+        sameAsAsker,
         data,
       });
       if (!res.delivered) {
-        return { delivered: false };
+        return {
+          delivered: false,
+          ...(res.refusal ? { refusal: res.refusal } : {}),
+          ...(res.refusalError ? { refusalError: res.refusalError } : {}),
+        };
       }
       return {
         delivered: true,
@@ -1131,14 +1165,17 @@ export async function relayOperatorReplyToChat(params: {
         rollupKey: `${rollupKey(request.id)}:reply:${replyKey}`,
         modelContextLimit: 1,
         ...(crossSession ? { origin: "api" as const } : {}),
-        data: entryData({
-          event: "reply",
-          request,
-          kind: request.deadline || request.answeredAt ? "ask" : "notice",
-          bridge,
-          via: params.via,
-          uiMessage: `The operator replied ${viaLabel(params.via)}: “${bounded(text, 160)}”`,
-        }),
+        data: {
+          ...entryData({
+            event: "reply",
+            request,
+            kind: request.deadline || request.answeredAt ? "ask" : "notice",
+            bridge,
+            via: params.via,
+            uiMessage: `The operator replied ${viaLabel(params.via)}: “${bounded(text, 160)}”`,
+          }),
+          replyText: bounded(text, MAX_ANSWER),
+        },
       },
     }),
   );

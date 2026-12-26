@@ -1,7 +1,9 @@
 import { spawnSubagentDirect } from "../../../agents/subagent-spawn.js";
 import { withSessionPassOnMark } from "../../../agents/tools/policy/inside-session.js";
 import { readTurnOrigin } from "../../../agents/turn-origin.js";
+import { runtimeNoticeInputProvenance, SUBAGENTS_COMMAND_SOURCE_TOOL } from "../../../sessions/input-provenance.js";
 import type { CommandHandlerResult } from "../commands-types.js";
+import { isOperatorsOwnMessage } from "../operators-own-message.js";
 import { type SubagentsCommandContext, stopWithText } from "./shared.js";
 
 export async function handleSubagentsSpawnAction(ctx: SubagentsCommandContext): Promise<CommandHandlerResult> {
@@ -41,9 +43,18 @@ export async function handleSubagentsSpawnAction(ctx: SubagentsCommandContext): 
       mode: "run",
       cleanup: "keep",
       expectsCompletionMessage: true,
+      inputProvenance: runtimeNoticeInputProvenance(SUBAGENTS_COMMAND_SOURCE_TOOL, requesterKey),
     },
     {
       agentSessionKey: requesterKey,
+      ...(model &&
+      isOperatorsOwnMessage({
+        senderIsOwner: params.command.senderIsOwner,
+        ownerAuthoritySource: params.command.ownerAuthoritySource,
+        ...(params.ctx.InputProvenance ? { inputProvenance: params.ctx.InputProvenance } : {}),
+      })
+        ? { modelNamedByOperator: true as const }
+        : {}),
       // The command is a message entering here: the helper is started with
       // the origin it gives this turn, read as a run reads its own
       // (`agents/turn-origin.ts`).

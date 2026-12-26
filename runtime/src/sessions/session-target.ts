@@ -48,6 +48,10 @@ import { isMachineRefusal, MACHINE_LIMITS, readNodeId } from "../machines/valida
 import { ENGRAM_AGENT_ID, PASSTHROUGH_AGENT_ID } from "../projects/types.js";
 import { isAcpSessionKey, isValidAgentId, normalizeAgentId, parseAgentSessionKey } from "../routing/session-key.js";
 
+/** `sessions.create` refuses `nativeTarget` from any connection but the runtime's own. */
+export const NATIVE_TARGET_NOT_STATED =
+  "nativeTarget is stated only by the runtime's own connection, when it starts a chat on Arc";
+
 export type SessionTargetErrorCode =
   | "invalid_target"
   | "unexpected_field"
@@ -88,6 +92,8 @@ export type SessionTargetCreateSignInInput = {
   home?: string;
   /** Canonical machine sign-in store profile id; derived via `machineSignInProfileId` when omitted. */
   profileId?: string;
+  /** The account's identity anchor at the start (`SessionTargetSignInRef.expectedEmail`). */
+  expectedEmail?: string;
 };
 
 export type SessionTargetCreateInput =
@@ -123,7 +129,10 @@ const CREATE_NATIVE_KEYS = ["sessionKey", "agentId", "kind", "harness", "recorde
 const CREATE_HARNESS_KEYS = ["sessionKey", "agentId", "kind", "harness", "place", "signIn", "recordedAt"] as const;
 const GATEWAY_PLACE_KEYS = ["kind"] as const;
 const SIDEKICK_PLACE_KEYS = ["kind", "name", "nodeId"] as const;
-const SIGN_IN_KEYS = ["provider", "profileId", "home"] as const;
+const SIGN_IN_KEYS = ["provider", "profileId", "home", "expectedEmail"] as const;
+
+/** The longest email kept: an address, never a message. */
+const MAX_EXPECTED_EMAIL = 254;
 
 type Err = { ok: false; code: SessionTargetErrorCode; error: string };
 
@@ -282,12 +291,22 @@ function parseSignInRef(params: {
   if (profileId !== canonicalProfileId) {
     return fail("sign_in_conflict", `signIn.profileId must be canonical "${canonicalProfileId}".`);
   }
+  const rawExpectedEmail = own(checked.record, "expectedEmail");
+  if (
+    rawExpectedEmail !== undefined &&
+    (typeof rawExpectedEmail !== "string" ||
+      rawExpectedEmail.length > MAX_EXPECTED_EMAIL ||
+      !/^[^\s@]+@[^\s@]+\.[^\s@]+$/u.test(rawExpectedEmail))
+  ) {
+    return fail("invalid_sign_in", "signIn.expectedEmail must be one email address.");
+  }
   return {
     ok: true,
     signIn: {
       provider: expectedProvider,
       profileId: canonicalProfileId,
       ...(home !== undefined ? { home } : {}),
+      ...(rawExpectedEmail !== undefined ? { expectedEmail: rawExpectedEmail } : {}),
     },
   };
 }
@@ -487,10 +506,12 @@ export function createSessionTarget(input: SessionTargetCreateInput): SessionTar
     const profileId =
       own(checkedSignIn.record, "profileId") ??
       machineSignInProfileId(placeResult.place.nodeId, expectedProvider, rawHome);
+    const rawExpectedEmail = own(checkedSignIn.record, "expectedEmail");
     signInCandidate = {
       provider,
       profileId,
       ...(rawHome !== undefined ? { home: rawHome } : {}),
+      ...(rawExpectedEmail !== undefined ? { expectedEmail: rawExpectedEmail } : {}),
     };
   }
 
@@ -520,6 +541,8 @@ function sameSignIn(left: SessionTargetSignInRef | undefined, right: SessionTarg
   if (left === undefined || right === undefined) {
     return left === right;
   }
+  // The identity snapshot (`expectedEmail`) is not where the session runs: a restart's rebuilt target keeps the one
+  // recorded at the first start rather than conflicting with it.
   return left.provider === right.provider && left.profileId === right.profileId && left.home === right.home;
 }
 

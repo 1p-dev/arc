@@ -1,5 +1,6 @@
 import type { PlayerOneConfig } from "../../config/config.js";
 import { mediaKindOrder } from "../../media-understanding/media-kind.js";
+import { isDelegatedManualOnly } from "../providers/discovered-model-metadata.js";
 import { ToolInputError } from "./common.js";
 import { coerceImageAssistantText } from "./image-assistant-text.js";
 import { type ToolModelConfig } from "./model-config.helpers.js";
@@ -53,15 +54,28 @@ export function listedImageModelConfig(cfg?: PlayerOneConfig, agentDir?: string)
   return primary ? { primary, ...(fallbacks.length > 0 ? { fallbacks } : {}) } : {};
 }
 
+/**
+ * The first image-capable model `provider` declares in the config, as `provider/model`. Player One picks this one by
+ * itself, so a model the catalogue marks `manualOnly` is passed over, as Auto and the router pass it over.
+ * `includeManualOnly` counts those too, for a list that offers the model to be chosen by hand.
+ */
 export function resolveProviderVisionModelFromConfig(params: {
   cfg?: PlayerOneConfig;
   provider: string;
+  includeManualOnly?: boolean;
 }): string | null {
-  const providerCfg = params.cfg?.models?.providers?.[params.provider] as unknown as
+  const { cfg, provider } = params;
+  const providerCfg = cfg?.models?.providers?.[provider] as unknown as
     | { models?: Array<{ id?: string; input?: string[] }> }
     | undefined;
-  const models = providerCfg?.models ?? [];
-  const picked = models.find((m) => Boolean((m?.id ?? "").trim()) && m.input?.includes("image"));
-  const id = (picked?.id ?? "").trim();
-  return id ? `${params.provider}/${id}` : null;
+  for (const model of providerCfg?.models ?? []) {
+    const id = (model?.id ?? "").trim();
+    if (!id || !model.input?.includes("image")) {
+      continue;
+    }
+    if (params.includeManualOnly || !isDelegatedManualOnly({ provider, modelId: id, cfg })) {
+      return `${provider}/${id}`;
+    }
+  }
+  return null;
 }

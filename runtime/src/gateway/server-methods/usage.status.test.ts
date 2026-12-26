@@ -13,6 +13,7 @@ const mocks = vi.hoisted(() => ({
   antigravityUsageEntries: vi.fn(),
   listProjectIdsForEntities: vi.fn(),
   loadAuthProfileStoreForRuntime: vi.fn(),
+  readOpenLimitResetAttempts: vi.fn(() => new Map()),
 }));
 
 vi.mock("../../agents/auth-profiles/store.js", async (importOriginal) => {
@@ -37,6 +38,11 @@ vi.mock("../../projects/store.js", async (importOriginal) => {
 
 vi.mock("../../infra/provider-usage.js", () => ({
   loadProviderUsageSummaryCached: mocks.loadProviderUsageSummaryCached,
+}));
+
+vi.mock("../limit-resets/attempts.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../limit-resets/attempts.js")>()),
+  readOpenLimitResetAttempts: mocks.readOpenLimitResetAttempts,
 }));
 
 vi.mock("../../agents/cooldown/reconcile.js", () => ({
@@ -312,6 +318,9 @@ describe("usage.status: a sign-in's told email", () => {
       agentIds: ["agy-pc"],
       email: TOLD,
       emailTold: true as const,
+      identityCheck: true as const,
+      identityDrift: { expected: TOLD, seen: "other@example.test", since: 1 }, // pii-ok: fake address
+      identityRecheckDue: true as const,
     },
   };
   function who(kind: "operator" | "read-only" | "agent"): GatewayClient {
@@ -337,7 +346,13 @@ describe("usage.status: a sign-in's told email", () => {
 
   it("keeps it for the operator's own client", async () => {
     const { entry } = await signInFor(who("operator"));
-    expect(entry?.signIn).toMatchObject({ email: TOLD, emailTold: true });
+    expect(entry?.signIn).toMatchObject({
+      email: TOLD,
+      emailTold: true,
+      identityCheck: true,
+      identityDrift: { expected: TOLD, seen: "other@example.test", since: 1 }, // pii-ok: fake address
+      identityRecheckDue: true,
+    });
   });
 
   it.each([
@@ -352,6 +367,9 @@ describe("usage.status: a sign-in's told email", () => {
       computerName: "pc",
       agentIds: ["agy-pc"],
       projectIds: [DEFAULT_PROJECT_ID],
+      // The identity marks stay; the drift, which names two emails, goes like the email.
+      identityCheck: true,
+      identityRecheckDue: true,
     });
     expect(entry?.profileId).toBe("google-antigravity:node-pc");
     expect(JSON.stringify(payload)).not.toContain("@example.test");

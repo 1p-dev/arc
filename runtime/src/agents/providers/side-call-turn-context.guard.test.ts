@@ -100,7 +100,7 @@ const OUTSIDE: Class = {
 };
 const NO_SWITCH: Class = {
   kind: "no-switch",
-  why: "takes a named account's key with no switch (resolveApiKeyForProfile) for usage reads and setup, the operator's own; Use in Arc already keeps these accounts out (#1014)",
+  why: "takes a named account's key with no switch (resolveApiKeyForProfile) for usage reads, setup and the read of an account's own model list, the operator's own; Use in Arc already keeps these accounts out (#1014)",
 };
 const RUN: Class = {
   kind: "run",
@@ -226,6 +226,7 @@ const CALLERS: Record<string, Class> = {
   "src/image-generation/runtime.ts": RUN,
   "src/judge/chat-fallback.runtime.ts": RUN,
   "src/judge/service.ts": RUN,
+  "src/judge/turn-refusal.ts": RUN,
   "src/media-understanding/image-runtime.ts": RUN,
   "src/media-understanding/image.ts": RUN,
   "src/media-understanding/media-kind.ts": RUN,
@@ -254,9 +255,11 @@ const CALLERS: Record<string, Class> = {
   "src/judge/probe.ts": OUTSIDE,
   "src/gateway/server-methods/api-keys.ts": LISTING,
   "src/gateway/server-methods/providers.ts": LISTING,
+  "src/gateway/default-model-move.ts": NO_SWITCH,
   "src/agents/cooldown/usage-provider.ts": NO_SWITCH,
   "src/commands/onboard-non-interactive/api-keys.ts": NO_SWITCH,
   "src/infra/provider-usage.auth.ts": NO_SWITCH,
+  "src/gateway/account-model-list.ts": NO_SWITCH,
   "extensions/discord/src/channel.ts": CHANNEL,
   "extensions/discord/src/monitor/message-handler.preflight.ts": CHANNEL,
   "extensions/discord/src/monitor/message-handler.ts": CHANNEL,
@@ -313,8 +316,12 @@ const WIDENERS: Record<string, string> = {
   "src/agents/auth-profiles.ts": "re-exports resolveApiKeyForProfile for core",
   "src/plugin-sdk/agent-runtime.ts":
     "re-exports resolveApiKeyForProfile (no extension may call it: the caller check below)",
+  "src/gateway/default-model-move.ts":
+    "resolveApiKeyForProfile: whether a direct key is a setup token, for the operator's offer; compared here, sent nowhere",
   "src/agents/cooldown/usage-provider.ts": "resolveApiKeyForProfile: usage reads, the operator's",
   "src/infra/provider-usage.auth.ts": "resolveApiKeyForProfile: usage reads, the operator's",
+  "src/gateway/account-model-list.ts":
+    "resolveApiKeyForProfile: the model list of an account chats may use by themselves, for the operator's offer; it runs no model",
   "src/commands/onboard-non-interactive/api-keys.ts": "resolveApiKeyForProfile: setup, the operator's",
   "src/agents/providers/account-probe.ts": "OUTSIDE_ANY_TURN: the account probe (Test, models list --probe)",
   "src/agents/tools/providers-connect-router.verify.ts":
@@ -323,13 +330,16 @@ const WIDENERS: Record<string, string> = {
   "src/commands/models/scan.ts": "OUTSIDE_ANY_TURN: the models scan command",
   "src/embeddings/probe.ts": "OUTSIDE_ANY_TURN: the embedding probe (Test)",
   "src/gateway/server-methods/account-test.ts": "OUTSIDE_ANY_TURN: Test on the Accounts page",
-  "src/gateway/server-methods/model-purposes.ts": "runOutsideAnyTurn: the model pages' shared payload",
+  "src/gateway/server-methods/model-purposes.ts":
+    "runOutsideAnyTurn: the model pages' shared payload, and the same lists for the pool of the chat an owner connection names (resolveCallerTurnUseContext); a listing, no key",
   "src/infra/clawhub.ts": "OUTSIDE_ANY_TURN: the skills store's own token",
   "src/auto-reply/reply/inbound-turn-use.ts":
     "withInboundTurnUseScope: enters the message's own turn (readTurnUseContextOfRun over its facts) before the run",
   "src/auto-reply/reply/get-reply.ts":
     "enters the message's own turn for inbound media, voice notes, Auto's ask and inline actions",
   "src/auto-reply/reply/dispatch-acp.ts": "enters the ACP turn's own context (useContext) for its inbound media",
+  "src/agents/agent-harness/auto-before-start.ts":
+    "leaves the starter's scope for Auto's ask before a new chat starts: enters the chat's pool with the stricter of both turns' flags",
   "src/commands/agent.ts": "enters the run's own turn (readTurnUseContextOfRun) for Auto's ask before the run",
   "src/gateway/auto-title/titler.ts":
     "leaves the scheduling run's scope, then enters the titled chat's last turn (readSessionLastTurnUseContext)",
@@ -383,6 +393,10 @@ const WIDENERS: Record<string, string> = {
     "sessionTurnUseContext: the MCP door's tools, by the credential-bound actor's own session, never the request's",
   "src/agents/session-input/service.ts":
     "withoutTurnUseScope: detaches queued wakes and drains from the caller's AsyncLocalStorage scope (T-1208); each woken run enters its own durable turn, and unscoped calls stay unknown (outside)",
+  "src/voice/phone-line-voice.ts":
+    "runInPhoneLineTurn: leaves the run an agent speaks on a call from and enters the line's own turn, always outside, unattended when the run is, with the line's pool: the call pays from it, not from the agent's chat's",
+  "src/engram/coordinator.ts":
+    "withoutTurnUseScope: detaches the coordinator's ticks and run watchers from the turn that kicked them; each sleep enters its own turn, and unscoped calls stay unknown (outside)",
 };
 
 const WIDENER_NAMES = [
@@ -528,6 +542,16 @@ const EXTENSION_WIDENERS: Record<string, string> = {
     "withInboundTurnUseScope over the message's own facts, for sticker description and the topic label",
   "extensions/discord/src/monitor/preflight-audio.ts":
     "withInboundTurnUseScope over the message's own facts, for the audio preflight before dispatch",
+  "extensions/discord/src/voice/manager.ts":
+    "withInboundTurnUseScope over the speaker's own facts, for a voice channel's segment before its run",
+  "extensions/telegram/src/bot-message-context.body.ts":
+    "withInboundTurnUseScope over the message's own facts, for the audio preflight before the mention check",
+  "extensions/voice-call/src/runtime.ts":
+    "phoneLineVoiceRefusal, which asks in the line's own turn (runInPhoneLineTurn), always outside",
+  "extensions/voice-call/src/telephony-tts.ts":
+    "runInPhoneLineTurn: speech on a call, in the line's own turn, always outside",
+  "extensions/voice-call/src/webhook.ts":
+    "runInPhoneLineTurn: a call's listening and replies, in the line's own turn, always outside",
   "extensions/whatsapp/src/auto-reply/monitor.ts":
     "calls the reply pipeline (getReplyFromConfig), which enters the message's own turn",
   "extensions/whatsapp/src/auto-reply/sentry-runner.ts":

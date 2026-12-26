@@ -307,6 +307,44 @@ describe("the questions tool, action by action", () => {
     expect((await call(mine, { action: "list" })).questions).toEqual([]);
   });
 
+  it("list: says what an entry has that it doesn't show, and gives one entry whole by its requestId", async () => {
+    const mine = createQuestionsTool("main", CHAT);
+    const theirs = createQuestionsTool("main", OTHER_CHAT);
+    const asked = await call(mine, {
+      action: "ask",
+      question: "Ship it?",
+      context: "The build is green.",
+      body: { markdown: "Three fixes and one new page." },
+      options: ["Ship", "Wait"],
+      recommendation: "Ship",
+    });
+    const plain = await call(mine, { action: "ask", question: "Anything else?" });
+
+    const listed = (await call(mine, { action: "list" })).questions as Array<Record<string, unknown>>;
+    const inShort = listed.find((entry) => entry.requestId === asked.requestId);
+    expect(inShort?.leftOut).toEqual(["context", "body", "options", "recommendation"]);
+    expect(inShort).not.toHaveProperty("body");
+    expect(listed.find((entry) => entry.requestId === plain.requestId)).not.toHaveProperty("leftOut");
+
+    const whole = (await call(mine, { action: "list", requestId: asked.requestId })).questions;
+    expect(whole).toHaveLength(1);
+    expect(whole[0]).toMatchObject({
+      requestId: asked.requestId,
+      question: "Ship it?",
+      context: "The build is green.",
+      body: { markdown: "Three fixes and one new page." },
+      options: ["Ship", "Wait"],
+      recommendation: "Ship",
+    });
+    expect(whole[0]).not.toHaveProperty("leftOut");
+
+    // Another chat's entry reads as one that isn't there.
+    expect(await call(theirs, { action: "list", requestId: asked.requestId })).toMatchObject({
+      ok: false,
+      error: "not_found",
+    });
+  });
+
   it("update: expiresInMinutes moves when the question expires, and the answer says when", async () => {
     const tool = createQuestionsTool("main", CHAT);
     const asked = await call(tool, { action: "ask", question: "Ship it?", hold: true, expiresInMinutes: 30 });

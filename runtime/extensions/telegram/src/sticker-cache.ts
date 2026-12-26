@@ -2,7 +2,11 @@ import path from "node:path";
 import { resolveApiKeyForProvider } from "player-one/plugin-sdk/agent-runtime";
 import type { ModelCatalogEntry } from "player-one/plugin-sdk/agent-runtime";
 import { findModelInCatalog, loadModelCatalog, modelSupportsVision } from "player-one/plugin-sdk/agent-runtime";
-import { resolveDefaultModelForAgent } from "player-one/plugin-sdk/agent-runtime";
+import {
+  defaultModelAfterRefusal,
+  recordModelRefusal,
+  resolveDefaultModelForAgent,
+} from "player-one/plugin-sdk/agent-runtime";
 import type { PlayerOneConfig } from "player-one/plugin-sdk/config-runtime";
 import { loadJsonFile, saveJsonFile } from "player-one/plugin-sdk/json-store";
 import { resolveAutoImageModel } from "player-one/plugin-sdk/media-runtime";
@@ -191,10 +195,8 @@ export async function describeStickerImage(params: DescribeStickerParams): Promi
     return null;
   }
 
-  const { provider, model } = resolved;
-  logVerbose(`telegram: describing sticker with ${provider}/${model}`);
-
-  try {
+  const describe = async (provider: string, model: string, allowed: boolean) => {
+    logVerbose(`telegram: describing sticker with ${provider}/${model}`);
     const result = await describeImageFileWithModel({
       filePath: imagePath,
       mime: "image/webp",
@@ -207,11 +209,33 @@ export async function describeStickerImage(params: DescribeStickerParams): Promi
       timeoutMs: 30_000,
       // A model the operator allowed for describing images may run on a kept-out account that cannot bill; any other
       // the cache chose by itself never runs on a kept-out account.
-      ...(resolved.allowed ? { allowed: true } : {}),
+      ...(allowed ? { allowed: true } : {}),
     });
     return result.text ?? null;
+  };
+
+  const { provider, model } = resolved;
+  try {
+    return await describe(provider, model, resolved.allowed === true);
   } catch (err) {
     logVerbose(`telegram: failed to describe sticker: ${String(err)}`);
-    return null;
+    // A refused model is recorded, and its provider's next one is asked once.
+    const ref = { provider, model };
+    const kind = "image-description" as const;
+    const next =
+      resolved === activeModel
+        ? defaultModelAfterRefusal({ cfg, ref, error: err, context: agentId ? { agentId } : {}, kind })
+        : recordModelRefusal({ ...ref, error: err, kind })
+          ? await resolveAutoImageModel({ cfg, agentDir })
+          : undefined;
+    if (!next?.model || next.provider !== provider || next.model === model) {
+      return null;
+    }
+    try {
+      return await describe(next.provider, next.model, "allowed" in next && next.allowed === true);
+    } catch (again) {
+      logVerbose(`telegram: failed to describe sticker: ${String(again)}`);
+      return null;
+    }
   }
 }

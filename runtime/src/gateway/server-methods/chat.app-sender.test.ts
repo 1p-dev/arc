@@ -111,10 +111,23 @@ function pageClient() {
       minProtocol: 3,
       maxProtocol: 3,
       role: "operator",
-      scopes: ["operator.read", "operator.write"],
+      scopes: ["operator.admin", "operator.read", "operator.write"],
       client: { id: "player-one-control-ui", mode: "ui", version: "1", platform: "web" },
     },
     connId: "page-conn",
+  };
+}
+
+function writeOnlyDeviceClient() {
+  return {
+    connect: {
+      minProtocol: 3,
+      maxProtocol: 3,
+      role: "operator",
+      scopes: ["operator.read", "operator.write"],
+      client: { id: "player-one-control-ui", mode: "ui", version: "1", platform: "web" },
+    },
+    connId: "write-only-conn",
   };
 }
 
@@ -185,5 +198,17 @@ describe("chat.send from an Arc app's connection", () => {
     expect(resolveCommandAuthorization({ ctx, cfg: WILDCARD_OWNERS, commandAuthorized: true }).senderIsOwner).toBe(
       true,
     );
+  });
+
+  it("keeps a write-only device connection non-owner and stamped api on an owner-stamped chat", async () => {
+    const ctx = await send(writeOnlyDeviceClient(), "write-only-send-1", "/config set gateway.mode open");
+    expect(ctx.SessionOwnerAuthority).toBeUndefined();
+    expect(ctx.SenderIsExternalUser).toBe(true);
+    expect(ctx.CommandAuthorized).toBe(false);
+    expect(ctx.InputProvenance).toMatchObject({ kind: "external_user", sourceChannel: "webchat", origin: "api" });
+    const auth = resolveCommandAuthorization({ ctx, cfg: WILDCARD_OWNERS, commandAuthorized: false });
+    expect(auth.senderIsOwner).toBe(false);
+    expect(auth.ownerAuthoritySource).toBe("none");
+    expect(auth.isAuthorizedSender).toBe(false);
   });
 });

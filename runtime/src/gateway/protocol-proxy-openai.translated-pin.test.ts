@@ -35,6 +35,7 @@ const world = vi.hoisted(() => ({
   resolve: vi.fn(),
   run: vi.fn(),
   clearSessionWaiting: vi.fn(async (..._args: unknown[]) => {}),
+  recordSessionWaiting: vi.fn(async (..._args: unknown[]) => {}),
 }));
 
 vi.mock("./protocol-proxy-inference.js", async (importOriginal) => ({
@@ -52,7 +53,8 @@ vi.mock("../agents/model-auth.js", () => ({
     if (!params.profileId) {
       throw new Error("no account named");
     }
-    return { apiKey: `key-${params.profileId}`, profileId: params.profileId, mode: "oauth" }; // secret-scan-ok: test fixture
+    const mode = world.store.profiles[params.profileId]?.type === "api_key" ? "api-key" : "oauth";
+    return { apiKey: `key-${params.profileId}`, profileId: params.profileId, mode }; // secret-scan-ok: test fixture
   },
 }));
 vi.mock("../agents/providers/provider-dispatch-prepare.js", () => ({
@@ -86,7 +88,7 @@ vi.mock("./harness-pool/session-pin.js", () => ({
   },
 }));
 vi.mock("./harness-pool/waiting.js", () => ({
-  recordSessionWaiting: async () => {},
+  recordSessionWaiting: (...args: unknown[]) => world.recordSessionWaiting(...args),
   clearSessionWaiting: (...args: unknown[]) => world.clearSessionWaiting(...args),
 }));
 
@@ -208,6 +210,7 @@ beforeEach(() => {
   setHarnessPlacerForTests(({ listed }) => listed[0]);
   world.recordedPins.length = 0;
   world.clearedPins.length = 0;
+  world.recordSessionWaiting.mockClear();
   world.resolve.mockReset();
   world.run.mockReset();
   world.store = {
@@ -376,7 +379,7 @@ describe("/v1/chat/completions holds the harness pin and records the serving acc
       releaseAgentTurn();
     }
 
-    // And when EVERY account is off for an agent turn, refuse 503 and never run upstream.
+    // And when EVERY account is off for an agent turn, refuse and never run upstream: a 404, which no app sends again.
     world.store.agentUse = {
       "kimi:a": { allowed: false, by: "operator", at: AT },
       "kimi:b": { allowed: false, by: "operator", at: AT },
@@ -398,7 +401,7 @@ describe("/v1/chat/completions holds the harness pin and records the serving acc
     const resAllOff = makeRes();
     await handleProtocolProxyChatRequest(reqAllOff, resAllOff, { apiKey: KEY });
 
-    expect(resAllOff.statusCode).toBe(503);
+    expect(resAllOff.statusCode).toBe(404);
     expect(world.run).not.toHaveBeenCalled();
   });
 
@@ -471,5 +474,94 @@ describe("/v1/chat/completions holds the harness pin and records the serving acc
     expect(res.statusCode).toBe(200);
     expect(JSON.parse(res.bodyText()).choices[0].message.content).toBe("reply survived bookkeeping error");
     expect(world.clearSessionWaiting).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("/v1/chat/completions keeps a chat on its one account where the provider allows no moving between them", () => {
+  const ONE = "google-antigravity:one";
+  const TWO = "google-antigravity:two";
+  const RESET = Date.now() + 3 * HOUR;
+
+  /** One request of the chat, with the accounts that rest and the ones switched off as they are at that moment. */
+  async function ask(params: { onRow?: string; resting?: string[]; off?: string[]; fails?: Error } = {}) {
+    world.caller = {
+      keyId: KEY.id,
+      sessionKey: "agent:kimi:acp:one",
+      harness: "kimi",
+      accounts: params.onRow ? { "google-antigravity": params.onRow } : {},
+    };
+    const allowed = (id: string) => ({ allowed: !params.off?.includes(id), by: "operator", at: AT });
+    const each = <T>(value: (id: string) => T) => ({ [ONE]: value(ONE), [TWO]: value(TWO) });
+    world.store = {
+      version: 1,
+      profiles: each((id) => ({ type: "api_key", provider: "google-antigravity", key: `k-${id}` })), // secret-scan-ok: test fixture
+      order: { "google-antigravity": [ONE, TWO] },
+      agentUse: each(() => allowed("")),
+      arcUse: each(allowed),
+      unattendedUse: each(() => allowed("")),
+      othersUse: each(() => allowed("")),
+      usageStats: Object.fromEntries(
+        (params.resting ?? []).map((id) => [id, { usageCooldownUntil: RESET, usageCooldownReason: "5h-limit" }]),
+      ),
+    } as unknown as AuthProfileStore;
+    world.resolve.mockResolvedValueOnce({
+      ...resolvedModel(ONE),
+      id: "google-antigravity/gemini-4-pro",
+      model: { ...kimiModel, provider: "google-antigravity", id: "gemini-4-pro", api: "openai-completions" },
+    });
+    world.run
+      .mockReset()
+      .mockReturnValueOnce(makeStream(params.fails ? { error: params.fails } : { result: assistant() }));
+    const res = makeRes();
+    const headers: Record<string, unknown> = {};
+    res.setHeader = ((name: string, value: unknown) => {
+      headers[name.toLowerCase()] = value;
+      return res;
+    }) as typeof res.setHeader;
+    const req = makeReq({ model: "google-antigravity/gemini-4-pro", messages: [{ role: "user", content: "hi" }] });
+    await handleProtocolProxyChatRequest(req, res, { apiKey: KEY });
+    const asked = world.run.mock.calls[0]?.[0] as { resolved: { profileId?: string } } | undefined;
+    return { status: res.statusCode, body: res.bodyText(), headers, account: asked?.resolved.profileId };
+  }
+
+  it("answers its account's limit with the reset, records the wait, and asks no other account", async () => {
+    const answer = await ask({ onRow: ONE, resting: [ONE] });
+
+    expect(answer).toMatchObject({ status: 429, account: undefined });
+    expect(Number(answer.headers["retry-after"])).toBeGreaterThan(2 * 60 * 60);
+    expect(world.recordSessionWaiting).toHaveBeenCalledWith(
+      expect.objectContaining({ limit: expect.objectContaining({ until: RESET, scope: "account" }) }),
+    );
+  });
+
+  it("says that the chat stays on its account when that one can't be used at all", async () => {
+    // The operator's own turn: anyone from outside reads no reason.
+    holdHarnessTurnOrigin({
+      sessionKey: "agent:kimi:acp:one",
+      runId: "run-own",
+      origin: { origin: "operator", passedOn: false },
+      personsOwnChat: true,
+      useContext: { unattended: false, outside: false },
+    });
+    const answer = await ask({ onRow: ONE, off: [ONE] });
+
+    expect(answer).toMatchObject({ status: 503, account: undefined });
+    expect(answer.body).toContain("This chat stays on one");
+    expect(answer.headers["retry-after"]).toBeUndefined();
+    expect(world.recordSessionWaiting).not.toHaveBeenCalled();
+  });
+
+  it("asks no other account after a limit on the chat's first request", async () => {
+    const limit = Object.assign(new Error("429 rate limit exceeded"), { status: 429 });
+    expect(await ask({ fails: limit })).toMatchObject({ status: 429, account: ONE });
+
+    expect(await ask({ resting: [ONE] })).toMatchObject({ status: 429, account: undefined });
+    expect(await ask()).toMatchObject({ status: 200, account: ONE });
+  });
+
+  it("passes over an account that can't serve a new chat, then stays on the one that did", async () => {
+    expect(await ask({ resting: [ONE] })).toMatchObject({ status: 200, account: TWO });
+    // The first one is back and the chat's own is at its limit.
+    expect(await ask({ resting: [TWO] })).toMatchObject({ status: 429, account: undefined });
   });
 });

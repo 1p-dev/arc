@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -362,6 +362,52 @@ describe("pools.* RPC handlers", () => {
       expect(summaryOf("default")).toBe("Default Pool (instance default accounts)");
     });
 
+    it("says when the pool store can't be opened, and nothing of the kind when a pool is only missing", async () => {
+      seedClientX();
+      const readable = await invoke("pools.list");
+      expect(readable.payload).not.toHaveProperty("storeUnavailable");
+
+      closeRoutingStore();
+      const blockingFile = join(stateDir, "not-a-folder");
+      writeFileSync(blockingFile, "x");
+      setRoutingDbPathForTests(join(blockingFile, "routing.db"));
+      try {
+        const shut = await invoke("pools.list");
+        expect(shut.ok).toBe(true);
+        const pools = (shut.payload?.pools ?? []) as AccountPool[];
+        expect(pools.map((pool) => pool.id)).toEqual(["default"]);
+        expect(shut.payload?.storeUnavailable).toBe(true);
+      } finally {
+        closeRoutingStore();
+        setRoutingDbPathForTests(null);
+      }
+    });
+
+    it("says when the pools were lost with their store, until a pool is written again", async () => {
+      const dbPath = join(stateDir, "lost-pools-list.db");
+      setRoutingDbPathForTests(dbPath);
+      try {
+        seedClientX();
+        expect((await invoke("pools.list")).payload).not.toHaveProperty("poolsLost");
+
+        closeRoutingStore();
+        for (const suffix of ["", "-wal", "-shm"]) {
+          rmSync(`${dbPath}${suffix}`, { force: true });
+        }
+        setRoutingDbPathForTests(dbPath);
+        const lost = await invoke("pools.list");
+        expect(((lost.payload?.pools ?? []) as AccountPool[]).map((pool) => pool.id)).toEqual(["default"]);
+        expect(lost.payload?.poolsLost).toBe(true);
+        expect(lost.payload).not.toHaveProperty("storeUnavailable");
+
+        expect((await invoke("pools.create", { name: "Client X" })).ok).toBe(true);
+        expect((await invoke("pools.list")).payload).not.toHaveProperty("poolsLost");
+      } finally {
+        closeRoutingStore();
+        setRoutingDbPathForTests(null);
+      }
+    });
+
     it("lists every agent's own pool beside the pools", async () => {
       seedClientX();
       expect((await invoke("pools.list")).payload?.agentPools).toEqual({});
@@ -584,15 +630,23 @@ describe("pools.* RPC handlers", () => {
         allowedHarnesses: ["arc", "claude"],
       });
 
-      // Removing a reference or deleting a pool never disconnects the computer and never triggers pool_remove_last_pool.
-      const cleared = await invoke("pools.update", {
+      // Emptying harnessSignInRefs to [] stores an explicit empty list (distinct from null / never listed)
+      // and never disconnects the computer or triggers pool_remove_last_pool; null keeps an already-set pool at [].
+      const emptied = await invoke("pools.update", {
         id: "local-co",
         harnessSignInRefs: [],
         allowedHarnesses: null,
       });
+      expect(emptied.ok).toBe(true);
+      expect(emptied.payload?.pool).toMatchObject({ harnessSignInRefs: [] });
+      expect(emptied.payload?.pool).not.toHaveProperty("allowedHarnesses");
+
+      const cleared = await invoke("pools.update", {
+        id: "local-co",
+        harnessSignInRefs: null,
+      });
       expect(cleared.ok).toBe(true);
-      expect(cleared.payload?.pool).not.toHaveProperty("harnessSignInRefs");
-      expect(cleared.payload?.pool).not.toHaveProperty("allowedHarnesses");
+      expect(cleared.payload?.pool).toMatchObject({ harnessSignInRefs: [] });
 
       const deletedSecond = await invoke("pools.delete", { id: "second-co" });
       expect(deletedSecond.ok).toBe(true);
@@ -974,6 +1028,23 @@ describe("pools.* RPC handlers", () => {
         expect(swUnreadable).not.toHaveProperty("harnessSignInRefs");
         expect(swUnreadable).not.toHaveProperty("harnessSignIns");
         expect(swUnreadable).not.toHaveProperty("harnessSignInRefsError");
+
+        const nonOwnerAppClient = {
+          connect: {
+            role: "operator",
+            scopes: ["operator.read", "operator.write"],
+            client: { id: "player-one-control-ui", displayName: "App" },
+          },
+          internal: {
+            app: { source: "workspace", name: "other-app", mintedByOwner: false },
+          },
+        } as unknown as GatewayClient;
+        const appRes = await invoke("pools.list", {}, nonOwnerAppClient);
+        expect(appRes.ok).toBe(true);
+        const appSerialized = JSON.stringify(appRes.payload);
+        for (const forbidden of [refA, refB, refPriv, "pc-1", "pc-secret", "home-alpha", "corrupt-node-raw"]) {
+          expect(appSerialized).not.toContain(forbidden);
+        }
       } finally {
         setRoutingDbPathForTests(null);
       }

@@ -5,6 +5,7 @@ import path from "node:path";
 import { hasAvailableAuthForProvider } from "../agents/model-auth.js";
 import { findModelInCatalog, loadModelCatalog, modelSupportsVision } from "../agents/model-catalog.js";
 import { modelKey } from "../agents/model-key.js";
+import { recordModelRefusal } from "../agents/model-refusal.js";
 import { providerAccessStatus } from "../agents/providers/provider-access.js";
 import { logKindRouteDecision } from "../agents/routing/decision-log.js";
 import { type KindStoredLists, turnedOffRefusal } from "../agents/routing/kind-resolver.js";
@@ -29,6 +30,7 @@ import { type MediaListKind, mediaKindOrder } from "./media-kind.js";
 import { buildMediaUnderstandingRegistry, normalizeMediaProviderId } from "./provider-registry.js";
 import { resolveConfiguredEntries, resolveScopeDecision } from "./resolve.js";
 import { buildModelDecision, formatDecisionSummary, runCliEntry, runProviderEntry } from "./runner.entries.js";
+import { noteTranscriptionOutcome } from "./transcription-pool-notice.js";
 import type {
   MediaAttachment,
   MediaUnderstandingCapability,
@@ -451,12 +453,15 @@ async function runAttachmentEntries(params: {
   allowedEntries?: ReadonlySet<MediaUnderstandingModelConfig>;
   /** The entries whose model is turned off for the kind, each with its refusal: skipped, never run. */
   turnedOff?: ReadonlyMap<MediaUnderstandingModelConfig, string>;
+  /** The list's own entries read again: after a refusal, the refused model's provider leads with its next one. */
+  listNow?: () => Promise<MediaUnderstandingModelConfig[]>;
   config?: MediaUnderstandingConfig;
 }): Promise<{
   output: MediaUnderstandingOutput | null;
   attempts: MediaUnderstandingModelDecision[];
 }> {
-  const { entries, capability } = params;
+  const { capability } = params;
+  const entries = [...params.entries];
   const attempts: MediaUnderstandingModelDecision[] = [];
   for (const entry of entries) {
     const entryType = entry.type ?? (entry.command ? "cli" : "provider");
@@ -528,10 +533,37 @@ async function runAttachmentEntries(params: {
       if (shouldLogVerbose()) {
         logVerbose(`${capability} understanding failed: ${String(err)}`);
       }
+      // A refused model of the list is answered by its provider's next one, before any other provider. An entry the
+      // operator wrote names its model.
+      const { provider, model } = entry;
+      if (
+        params.listNow &&
+        provider &&
+        model &&
+        !params.onPurposeEntries?.has(entry) &&
+        recordModelRefusal({ provider, model, error: err, kind: "image-description" })
+      ) {
+        const at = entries.indexOf(entry);
+        const same = (a: MediaUnderstandingModelConfig, b: MediaUnderstandingModelConfig) =>
+          a.provider === b.provider && a.model === b.model;
+        // The list as it reads now, so an order the operator wrote is kept.
+        const next = (await params.listNow()).find(
+          (listed) => !entries.slice(0, at + 1).some((tried) => same(tried, listed)),
+        );
+        if (next?.provider === provider) {
+          const later = entries.findIndex((other, index) => index > at && same(other, next));
+          entries.splice(at + 1, 0, later >= 0 ? entries.splice(later, 1)[0] : next);
+        }
+      }
     }
   }
 
   return { output: null, attempts };
+}
+
+/** The attempt never reached its provider: the connection could not serve it (`MediaUnderstandingSkipError`). */
+function wasRefusedConnection(attempt: MediaUnderstandingModelDecision): boolean {
+  return attempt.outcome === "skipped" && attempt.reason?.startsWith("no-connection:") === true;
 }
 
 export async function runCapability(params: {
@@ -658,6 +690,9 @@ export async function runCapability(params: {
   const onPurposeEntries = new Set<MediaUnderstandingModelConfig>(configured);
   const allowedEntries = auto.onPurpose;
   if (resolvedEntries.length === 0) {
+    if (capability === "audio") {
+      noteTranscriptionOutcome({ cfg, outcome: "refused" });
+    }
     return {
       outputs: [],
       decision: {
@@ -683,6 +718,19 @@ export async function runCapability(params: {
       onPurposeEntries,
       allowedEntries,
       turnedOff,
+      ...(capability === "image"
+        ? {
+            listNow: async () =>
+              (
+                await resolveAutoEntries({
+                  cfg,
+                  agentDir: params.agentDir,
+                  providerRegistry: params.providerRegistry,
+                  capability,
+                })
+              ).entries,
+          }
+        : {}),
       config,
     });
     if (output) {
@@ -693,6 +741,13 @@ export async function runCapability(params: {
       attempts,
       chosen: attempts.find((attempt) => attempt.outcome === "success"),
     });
+  }
+  if (capability === "audio") {
+    if (outputs.length > 0) {
+      noteTranscriptionOutcome({ cfg, outcome: "transcribed" });
+    } else if (attachmentDecisions.every(({ attempts }) => attempts.every(wasRefusedConnection))) {
+      noteTranscriptionOutcome({ cfg, outcome: "refused" });
+    }
   }
   const decision: MediaUnderstandingDecision = {
     capability,

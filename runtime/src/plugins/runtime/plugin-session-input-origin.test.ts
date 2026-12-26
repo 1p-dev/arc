@@ -113,6 +113,39 @@ describe("a loaded plugin's sessionInput.deliver states no inside origin", () =>
     expect((delivered() as { inputProvenance?: { origin?: unknown } }).inputProvenance?.origin).toBe("api");
   });
 
+  it("names no inbox entry for the runtime to read into the turn", async () => {
+    const { api, delivered } = setup();
+    const inboxThread = { requestId: "r-1", start: 0, end: 0 };
+    for (const params of [user(), system()]) {
+      const input = { ...params.input, inboxThread } as DeliverSessionInputParams["input"];
+      await api.runtime.sessionInput.deliver({ ...params, input });
+      expect(delivered()).toMatchObject({ kind: params.input.kind, text: params.input.text });
+      expect(delivered()).not.toHaveProperty("inboxThread");
+    }
+  });
+
+  it("strips inboundReadGrants and attachments from a loaded plugin's user delivery", async () => {
+    const { api, delivered } = setup();
+    const base = user();
+    const input = {
+      ...base.input,
+      inboundReadGrants: [{ workspaceId: "ws-1", path: "attachments/secret.pdf" }],
+      attachments: [
+        {
+          workspaceId: "ws-1",
+          path: "attachments/secret.pdf",
+          fileName: "secret.pdf",
+          mimeType: "application/pdf",
+          size: 12,
+        },
+      ],
+    } as DeliverSessionInputParams["input"];
+    await api.runtime.sessionInput.deliver({ ...base, input });
+    expect(delivered()).toMatchObject({ kind: "user", text: base.input.text });
+    expect(delivered()).not.toHaveProperty("inboundReadGrants");
+    expect(delivered()).not.toHaveProperty("attachments");
+  });
+
   // T-7c41d2e9a8b3: the operator's own answer to a question is a system input `operator-request` stamped with the
   // operator's origin by the runtime alone. A plugin that sends the same entry, stamp and all, is the plugin's.
   it("an operator-request entry stamped as the operator's own answer becomes api", async () => {

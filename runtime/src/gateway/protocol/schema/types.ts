@@ -158,6 +158,7 @@ export type ProvidersConfirmPlacesResult = SchemaType<"ProvidersConfirmPlacesRes
 export type ProvidersSetAgentUseParams = SchemaType<"ProvidersSetAgentUseParams">;
 export type ProvidersSetAccountUseParams = SchemaType<"ProvidersSetAccountUseParams">;
 export type ProvidersPauseInRouterParams = SchemaType<"ProvidersPauseInRouterParams">;
+export type ProvidersUseLimitResetParams = SchemaType<"ProvidersUseLimitResetParams">;
 export type ProvidersRetargetParams = SchemaType<"ProvidersRetargetParams">;
 export type ProvidersSetBillingParams = SchemaType<"ProvidersSetBillingParams">;
 export type ProvidersSetModelBillingParams = SchemaType<"ProvidersSetModelBillingParams">;

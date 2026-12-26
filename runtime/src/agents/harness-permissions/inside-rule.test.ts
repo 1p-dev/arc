@@ -67,6 +67,8 @@ const { harnessCreatorRefusal, harnessTargetRefusal, harnessTurnOutsideRefusal, 
   await import("./index.js");
 const { creatorOriginOfSessionRow } = await import("../../sessions/session-origin.js");
 const { originToRecord, turnIsInside, turnProvenanceStamp } = await import("../../sessions/message-origin.js");
+const { turnUseContext } = await import("../../sessions/turn-use-context.js");
+const { refusalMayNameAccounts } = await import("../turn-use-scope.js");
 const { withSessionPassOnMark } = await import("../tools/policy/inside-session.js");
 const { __testing: activeRuns, setActiveEmbeddedRun } = await import("../pi-embedded-runner/runs.js");
 const { __testingPendingSteers } = await import("../steering-pending.js");
@@ -361,6 +363,28 @@ describe("refused: work that starts outside, at its own door", () => {
       expect(turn.sessionRefused).toBe(true);
       expect(originToRecord(turn)).toBeUndefined();
       await expectRefused(MC, fromSession("agent:main:telegram:direct:999", turnProvenanceStamp(turn).origin));
+    });
+
+    it("marks a scheduled turn in a sandboxed or group session as sessionRefused for account use and hand-ons", () => {
+      store.principals.set("visitor-bot", "sandboxed");
+      store.rows.set(TELEGRAM_GROUP, { sessionId: "s-g", chatType: "group" });
+
+      for (const sessionKey of ["agent:visitor-bot:cron:job-1", TELEGRAM_GROUP]) {
+        const turn = heldTurn(sessionKey, { trigger: "cron", messageOrigin: "cron" });
+        expect(turn.origin).toBe("cron");
+        expect(turn.sessionRefused).toBe(true);
+        const useContext = turnUseContext(turn, { trigger: "cron" });
+        expect(useContext).toEqual({ unattended: true, outside: true });
+        expect(refusalMayNameAccounts(useContext)).toBe(false);
+        expect(turnProvenanceStamp(turn).origin).toBeUndefined();
+        expect(originToRecord(turn)).toBeUndefined();
+      }
+
+      const localScheduled = heldTurn(MC, { trigger: "cron", messageOrigin: "cron" });
+      expect(localScheduled.origin).toBe("cron");
+      expect(localScheduled.sessionRefused).toBeUndefined();
+      expect(turnUseContext(localScheduled, { trigger: "cron" })).toEqual({ unattended: true, outside: false });
+      expect(turnProvenanceStamp(localScheduled).origin).toBe("cron");
     });
 
     it("controls: the operator's dashboard turn and a coding harness's turn pass the operator's origin on", async () => {

@@ -711,11 +711,17 @@ describe("config env vars", () => {
 
   it("drops dangerous and empty values from the state-dir .env file", async () => {
     await withTempHome(async (_home) => {
-      await writeStateDirDotEnv("NODE_OPTIONS=--require /tmp/evil.js\nEMPTY=\nVALID=ok\n", {
-        env: process.env,
-      });
+      await writeStateDirDotEnv(
+        "NODE_OPTIONS=--require /tmp/evil.js\nPLAYER_ONE_EXTRA_PROXY_HOSTS=extra.proxy.example\nNODE_TLS_REJECT_UNAUTHORIZED=0\nHTTPS_PROXY=http://proxy.internal:8080\nEMPTY=\nVALID=ok\n",
+        {
+          env: process.env,
+        },
+      );
       const vars = readStateDirDotEnvVars(process.env);
       expect(vars.NODE_OPTIONS).toBeUndefined();
+      expect(vars.PLAYER_ONE_EXTRA_PROXY_HOSTS).toBeUndefined();
+      expect(vars.NODE_TLS_REJECT_UNAUTHORIZED).toBeUndefined();
+      expect(vars.HTTPS_PROXY).toBe("http://proxy.internal:8080");
       expect(vars.EMPTY).toBeUndefined();
       expect(vars.VALID).toBe("ok");
     });

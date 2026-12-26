@@ -37,6 +37,7 @@ import { loadWebMedia } from "../../media/web-media.js";
 import { resolveGeneratedMediaDestination } from "../../sessions/generated-media-destination.js";
 import { resolveUserPath } from "../../utils.js";
 import { decideOneCallModel } from "../one-call-model.js";
+import { describeKindPoolLack } from "../routing/kind-pool-refusal.js";
 import { ToolInputError, readNumberParam, readStringParam } from "./common.js";
 import { decodeDataUrl } from "./image-tool.helpers.js";
 import { createProtectedMediaSourceReadFile, resolveMediaToolLocalRoots } from "./media-tool-shared.js";
@@ -83,7 +84,7 @@ const ImageGenerateToolSchema = Type.Object({
   size: Type.Optional(
     Type.String({
       description:
-        'Optional size hint like 1024x1024, 1536x1024, or 1024x1536. Provider-dependent: openai (and OpenAI-compatible custom endpoints) takes size and does NOT take aspectRatio; google and fal accept size too. Run action="list" for each provider\'s options.',
+        'Optional size hint like 1024x1024, 1536x1024, or 1024x1536. Provider-dependent: openai (and OpenAI-compatible custom endpoints) takes size for a new image, not when editing a reference image, and does NOT take aspectRatio; google and fal accept size in both; openai-codex, xai and openrouter do NOT take size. Leave it out where it is not taken. Run action="list" for each provider\'s options.',
     }),
   ),
   aspectRatio: Type.Optional(
@@ -439,8 +440,8 @@ function buildImageGenerationUnconfiguredResult(cfg: PlayerOneConfig) {
   const text =
     "Image generation is not configured: no image-generation provider is connected yet. " +
     (ids
-      ? `Connect one of these (${ids}) on the Accounts page (Admin → Accounts), or with the \`providers\` tool -- the user enters the key in a secure prompt, then \`providers\` action=connect provider=<id>. It applies live. `
-      : "Connect an image-generation provider on the Accounts page (Admin → Accounts), or with the `providers` tool. ") +
+      ? `Connect one of these (${ids}) on the Accounts page (Admin → Accounts & Pools), or with the \`providers\` tool -- the user enters the key in a secure prompt, then \`providers\` action=connect provider=<id>. It applies live. `
+      : "Connect an image-generation provider on the Accounts page (Admin → Accounts & Pools), or with the `providers` tool. ") +
     "A key in the environment or the config is never used: do NOT write one there via site_admin, and do not restart the gateway to pick it up. " +
     'Run this tool with action="list" for provider + model details. ' +
     "Tell the user a provider needs connecting; do not retry image_generate until one is.";
@@ -495,7 +496,7 @@ export function createImageGenerateTool(options?: {
     label: "Image Generation",
     name: "image_generate",
     description:
-      'Generate new images or edit reference images with the first model in the Images routable list that can serve, and the next when it fails; the operator orders that list under Admin → Routing & Models → Other Uses → Images. The provider must be connected on the Accounts page (Admin → Accounts); a key in the environment or the config is never used. Parameter support varies by provider (openai takes size; google/xai/fal/openrouter take aspectRatio and resolution); with no `model` pinned, a connected provider that supports the requested parameters is selected automatically. Use action="list" to inspect available providers, models, capabilities, and which are connected. Generated images are delivered automatically from the tool result as MEDIA paths.',
+      'Generate new images or edit reference images with the first model in the Images routable list that can serve, and the next when it fails; the operator orders that list under Admin → Routing & Models → Other Uses → Images. The provider must be connected on the Accounts page (Admin → Accounts & Pools); a key in the environment or the config is never used. Parameter support varies by provider (openai takes size for a new image, not for an edit; openai-codex takes no size, aspectRatio or resolution; google/xai/fal/openrouter take aspectRatio and resolution); with no `model` pinned, a connected provider that supports the requested parameters is selected automatically. Use action="list" to inspect available providers, models, capabilities, and which are connected. Generated images are delivered automatically from the tool result as MEDIA paths.',
     parameters: ImageGenerateToolSchema,
     execute: async (_toolCallId, args) => {
       const params = args as Record<string, unknown>;
@@ -533,7 +534,7 @@ export function createImageGenerateTool(options?: {
             ...(provider.connected
               ? []
               : [
-                  `  to connect: ${provider.id} on the Accounts page (Admin → Accounts), or with the \`providers\` tool`,
+                  `  to connect: ${provider.id} on the Accounts page (Admin → Accounts & Pools), or with the \`providers\` tool`,
                 ]),
             ...(caps.length > 0 ? [`  capabilities: ${caps.join("; ")}`] : []),
           ];
@@ -646,6 +647,10 @@ export function createImageGenerateTool(options?: {
       // A call that names its model is a choice on purpose, which works from the Not routable list too: only an
       // unnamed call needs a row of the routable list that can serve.
       if (!model && !resolveImageGenerationModelConfigForTool({ cfg: effectiveCfg, agentDir: options?.agentDir })) {
+        const poolRefusal = describeKindPoolLack("image-generation", { agentDir: options?.agentDir });
+        if (poolRefusal) {
+          throw new ToolInputError(poolRefusal);
+        }
         return buildImageGenerationUnconfiguredResult(effectiveCfg);
       }
 

@@ -107,6 +107,33 @@ describe("ui.cards.get", () => {
     expect(store.sessionIsStale(SESSION)).toBe(false);
   });
 
+  it("reads the transcript once for calls that find the session stale together", async () => {
+    store.create(card(), { transcriptPath: "/tmp/a.jsonl" });
+    store.markStaleBySession(SESSION);
+    let finish: (cards: CardRecord[]) => void = () => {};
+    const slow = vi.fn(() => new Promise<CardRecord[]>((resolve) => (finish = resolve)));
+    const handlers = createUiCardsHandlers({ runtime: () => ({ store, rebuild: slow }), now: () => clock });
+    const get = async () => {
+      const respond = vi.fn();
+      await handlers[UI_CARDS_GET_METHOD]({
+        params: { uiId: UI_ID },
+        respond: respond as never,
+        req: { type: "req", id: "1", method: UI_CARDS_GET_METHOD },
+        client: null,
+        isWebchatConnect: () => false,
+        context: {} as never,
+      });
+      return respond.mock.calls[0]?.[1] as { card: CardRecord };
+    };
+
+    const both = Promise.all([get(), get()]);
+    await vi.waitFor(() => expect(slow).toHaveBeenCalled());
+    finish([card({ state: "answered", answeredEntryId: "e1" })]);
+
+    expect((await both).map((payload) => payload.card.state)).toEqual(["answered", "answered"]);
+    expect(slow).toHaveBeenCalledTimes(1);
+  });
+
   it("rebuilds a lost row when the caller names the session, and answers null when it really is not there", async () => {
     const [, found] = await call(UI_CARDS_GET_METHOD, { uiId: UI_ID, sessionKey: SESSION });
     expect(rebuild).toHaveBeenCalledWith(SESSION);

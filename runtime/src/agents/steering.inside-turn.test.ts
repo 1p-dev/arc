@@ -7,6 +7,7 @@
  * The two outside cases are the reviewer's stated proofs (review/pr208-proofs @ 48fa62d1a0), ported as written.
  */
 import { afterEach, describe, expect, it } from "vitest";
+import { resetOperatorAnswerRunGateForTests } from "../channels/operator/operator-answer-run-gate.js";
 import type { InputProvenance } from "../sessions/input-provenance.js";
 import { __testing, setActiveEmbeddedRun } from "./pi-embedded-runner/runs.js";
 import { __testingPendingSteers } from "./steering-pending.js";
@@ -73,6 +74,7 @@ describe("PR #208 proof: an outside steer into an inside running turn", () => {
 
 describe("inside input still joins an inside running turn", () => {
   afterEach(() => {
+    resetOperatorAnswerRunGateForTests();
     __testing.resetActiveEmbeddedRuns();
     __testingPendingSteers.reset();
     resetRunTurnOriginsForTest();
@@ -105,6 +107,79 @@ describe("inside input still joins an inside running turn", () => {
     expect(rejected).toEqual(["origin_mismatch"]);
     expect(turnIsInside(readRunTurnOrigin(B_RUN))).toBe(true);
     release();
+  });
+
+  describe("an owner turn that a teammate's message started", () => {
+    const teammate: InputProvenance = {
+      kind: "inter_session",
+      origin: "operator",
+      sourceSessionKey: "agent:arc-orch:subagent:lyra",
+    };
+    /** A steer into an owner turn; by default one that a teammate started and that holds its session's stamp. */
+    function steerInto(over: {
+      source?: "inter_session" | "user";
+      message?: InputProvenance;
+      turn?: Parameters<typeof holdRunTurnOrigin>[1];
+      handle?: Partial<RunHandle>;
+    }): boolean {
+      setActiveEmbeddedRun(
+        "sid-builder",
+        { ...runHandle(), runId: B_RUN, ownerBySessionStamp: true, ...over.handle },
+        B_SESSION,
+        "builder",
+      );
+      const release = holdRunTurnOrigin(B_RUN, over.turn ?? { origin: "operator", passedOn: true }, B_SESSION);
+      const steered = steerIntoActiveRun("sid-builder", "main has moved, take the new head", {
+        source: over.source ?? "inter_session",
+        sessionKey: B_SESSION,
+        inputProvenance: over.message ?? teammate,
+      });
+      release();
+      return steered;
+    }
+
+    it("takes another inside teammate's message mid-turn", () => {
+      expect(steerInto({})).toBe(true);
+    });
+
+    const refused: Array<[string, Parameters<typeof steerInto>[0]]> = [
+      ["when the operator started the turn", { turn: { origin: "operator", passedOn: false } }],
+      ["when the owner's authority is not the session's stamp", { handle: { ownerBySessionStamp: false } }],
+      ["when the run takes no message mid-turn", { handle: { closedToSteering: "owner-turn" } }],
+      ["when this process holds no turn for the run", { handle: { runId: "run-not-held" } }],
+      [
+        "when the turn's message was sent for a scheduled job",
+        { turn: { origin: "operator", passedOn: true, scheduledJobs: ["job-1"], receivedScheduledJobs: ["job-1"] } },
+      ],
+      ["for a message sent for a scheduled job", { message: { ...teammate, scheduledJobs: ["job-1"] } }],
+      ["for a teammate's message from a contact's turn", { message: { ...teammate, origin: "contact" } }],
+      ["for a teammate's message with no origin", { message: { ...teammate, origin: undefined } }],
+      ["for a contact's own message", { source: "user", message: { kind: "external_user", origin: "contact" } }],
+    ];
+    for (const [name, over] of refused) {
+      it(`refuses it ${name}`, () => {
+        expect(steerInto(over)).toBe(false);
+      });
+    }
+
+    it("refuses it from the moment the operator's own message is queued, in a fallback attempt of the run too", () => {
+      const operatorTyped = {
+        source: "user" as const,
+        message: { kind: "external_user" as const, origin: "operator" as const },
+      };
+      expect(steerInto({})).toBe(true);
+      // Queued only: nothing here says the run has read it.
+      expect(steerInto(operatorTyped)).toBe(true);
+      expect(steerInto({})).toBe(false);
+      // Each call registers a new handle under the same run id, as a fallback's next attempt does.
+      expect(steerInto({})).toBe(false);
+      expect(steerInto(operatorTyped)).toBe(true);
+    });
+
+    it("still takes it after a contact's message was refused", () => {
+      expect(steerInto({ source: "user", message: { kind: "external_user", origin: "contact" } })).toBe(false);
+      expect(steerInto({})).toBe(true);
+    });
   });
 
   it("an inside-origin teammate message still steers into a non-owner inside turn", () => {
@@ -417,6 +492,146 @@ describe("an outside message takes its own turn beside an owner turn", () => {
       sessionKey: B_SESSION,
       inputProvenance: { kind: "external_user", origin: "operator" },
     });
+    expect(steered).toBe(true);
+    release();
+  });
+});
+
+describe("a harness notice and the turns it meets", () => {
+  afterEach(() => {
+    __testing.resetActiveEmbeddedRuns();
+    __testingPendingSteers.reset();
+    resetRunTurnOriginsForTest();
+  });
+
+  type HeldTurn = Parameters<typeof holdRunTurnOrigin>[1];
+  const RUN = "run-notice-meets";
+  const NOTICE_TURN: HeldTurn = { origin: "operator", passedOn: true, ownerAuthorityWithheld: true };
+
+  function running(ownerTurn: boolean, held: HeldTurn | undefined): () => void {
+    setActiveEmbeddedRun("sid-notice", { ...runHandle(), ownerTurn, runId: RUN }, B_SESSION, "builder");
+    return held ? holdRunTurnOrigin(RUN, held, B_SESSION) : () => {};
+  }
+
+  function steerNotice(messageOrigin: "operator" | "contact" | undefined) {
+    const rejected: string[] = [];
+    const steered = steerSystemEntryIntoActiveRun(
+      "sid-notice",
+      { type: "acp-progress", text: "coder-1 run failed.", idempotencyKey: "notice-meets" },
+      {
+        sessionKey: B_SESSION,
+        ...(messageOrigin ? { messageOrigin } : {}),
+        onRejected: (reason) => rejected.push(reason),
+      },
+    );
+    return { steered, rejected };
+  }
+
+  const turns: Array<[string, boolean, HeldTurn | undefined]> = [
+    ["the operator's turn", true, { origin: "operator", passedOn: false }],
+    ["an owner turn whose origin is outside", true, { origin: "direct", passedOn: true }],
+    ["an inside turn without the owner's tools", false, { origin: "operator", passedOn: true }],
+    ["another notice's turn", false, NOTICE_TURN],
+    ["a turn whose origin is not held", false, undefined],
+  ];
+  for (const [name, ownerTurn, held] of turns) {
+    for (const stamp of ["operator", "contact", undefined] as const) {
+      it(`a notice stamped ${stamp ?? "with no origin"} does not join ${name}`, () => {
+        const release = running(ownerTurn, held);
+        expect(steerNotice(stamp)).toEqual({ steered: false, rejected: ["origin_mismatch"] });
+        release();
+      });
+    }
+  }
+
+  it("a notice with an inside stamp does not join an outside turn, and one without joins it", () => {
+    const release = running(false, { origin: "contact", passedOn: true });
+    expect(steerNotice("operator")).toEqual({ steered: false, rejected: ["origin_mismatch"] });
+    expect(steerNotice(undefined)).toEqual({ steered: true, rejected: [] });
+    release();
+  });
+
+  it("the operator's own message takes its own turn beside a notice's turn, and a teammate's joins it", () => {
+    const release = running(false, NOTICE_TURN);
+    const rejected: string[] = [];
+    const operator = steerIntoActiveRun("sid-notice", "do this first", {
+      source: "user",
+      sessionKey: B_SESSION,
+      inputProvenance: { kind: "external_user", origin: "operator" },
+      onRejected: (reason) => rejected.push(reason),
+    });
+    expect({ operator, rejected }).toEqual({ operator: false, rejected: ["origin_mismatch"] });
+    const teammate = steerIntoActiveRun("sid-notice", "an update", {
+      source: "inter_session",
+      sessionKey: B_SESSION,
+      inputProvenance: { kind: "inter_session", sourceTool: "teammate", origin: "operator" },
+    });
+    expect(teammate).toBe(true);
+    release();
+  });
+
+  function steerWaitEnded(data: Record<string, unknown>): boolean {
+    return steerSystemEntryIntoActiveRun(
+      "sid-notice",
+      {
+        type: "wait-ended",
+        text: "The session you were waiting on finished its turn.",
+        idempotencyKey: "wait-ended:1",
+        data: { originRecorded: true, ...data },
+      },
+      { sessionKey: B_SESSION, messageOrigin: "operator" },
+    );
+  }
+
+  it("a wait's end joins the operator's turn, except for a harness's turn end", () => {
+    const release = running(true, { origin: "operator", passedOn: false });
+    expect(steerWaitEnded({ outcome: "ended", ownerAuthorityWithheld: true })).toBe(false);
+    expect(steerWaitEnded({ outcome: "died" })).toBe(true);
+    release();
+  });
+
+  function steerOpenWait(data: Record<string, unknown>): boolean {
+    return steerSystemEntryIntoActiveRun(
+      "sid-notice",
+      {
+        type: "open-wait",
+        text: "A session below has open work nothing will wake.",
+        idempotencyKey: "open-wait:1",
+        data: { originRecorded: true, ...data },
+      },
+      { sessionKey: B_SESSION, messageOrigin: "operator" },
+    );
+  }
+
+  it("an open-wait notice joins an inside turn only when not marked without owner authority", () => {
+    const release = running(true, { origin: "operator", passedOn: false });
+    expect(steerOpenWait({ to: "manager", ownerAuthorityWithheld: true })).toBe(false);
+    expect(steerOpenWait({ to: "manager" })).toBe(true);
+    release();
+
+    const releaseOutside = running(false, { origin: "contact", passedOn: true });
+    expect(steerOpenWait({ to: "manager", ownerAuthorityWithheld: true })).toBe(false);
+    releaseOutside();
+  });
+
+  it("a marked timer callback still joins an inside turn", () => {
+    const release = running(true, { origin: "operator", passedOn: false });
+    const steered = steerSystemEntryIntoActiveRun(
+      "sid-notice",
+      { type: "timer-callback", text: "Check it.", idempotencyKey: "t-1", data: { ownerAuthorityWithheld: true } },
+      { sessionKey: B_SESSION, messageOrigin: "operator" },
+    );
+    expect(steered).toBe(true);
+    release();
+  });
+
+  it("a job's stop reaches a worker in a notice's turn", () => {
+    const release = running(false, NOTICE_TURN);
+    const steered = steerSystemEntryIntoActiveRun(
+      "sid-notice",
+      { type: "job-cancelled-stop", text: "Stop work now.", idempotencyKey: "stop-in-notice-turn" },
+      { sessionKey: B_SESSION, messageOrigin: "operator" },
+    );
     expect(steered).toBe(true);
     release();
   });

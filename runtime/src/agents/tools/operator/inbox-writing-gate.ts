@@ -5,7 +5,7 @@
  * and again after each compaction when any of these holds:
  *   1. `inbox-writing` is pinned in the session's `loadedSkills`;
  *   2. `inbox-writing` was loaded in full since the last compaction
- *      (`SessionEntry.hydrated.skills`, matched against `compactionCount`);
+ *      (`SessionEntry.hydrated.skills`, current by `isCurrentHydratedRecord`);
  *   3. this session already confirmed via the one-time token fallback at the
  *      current compaction count (used by sessions that cannot record `skills_load`,
  *      such as a harness calling over MCP).
@@ -18,6 +18,7 @@
 import type { SkillWindowRow } from "../../../config/sessions/types.js";
 import { normalizeNotificationLevel, normalizeUrgentReason } from "../../../notifications/contract.js";
 import { resolveAgentIdFromSessionKey } from "../../../routing/session-key.js";
+import { isCurrentHydratedRecord } from "../../../search/hydrate/record.js";
 import { readSkillWindowRow } from "../../../sessions/session-skill-state.js";
 import { resolveGlobalMap } from "../../../shared/global-singleton.js";
 import { confirmReasonRequiredMessage, confirmRequiredMessage, toolCallConfirmOf } from "../../confirm/call.js";
@@ -117,10 +118,10 @@ function isPinnedInSession(row: SkillWindowRow | undefined): boolean {
 
 function isLoadedInCurrentWindow(row: SkillWindowRow | undefined, compactionCount: number): boolean {
   const hydrated = row?.hydrated;
-  if (!hydrated || hydrated.compactionCount !== compactionCount) {
-    return false;
-  }
-  return Object.prototype.hasOwnProperty.call(hydrated.skills, INBOX_WRITING_SKILL_NAME);
+  return (
+    isCurrentHydratedRecord(hydrated, compactionCount) &&
+    Object.prototype.hasOwnProperty.call(hydrated.skills, INBOX_WRITING_SKILL_NAME)
+  );
 }
 
 function isUrgentInboxWrite(action: InboxWritingGatedAction, params: Record<string, unknown>): boolean {

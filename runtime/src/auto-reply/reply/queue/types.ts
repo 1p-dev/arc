@@ -1,4 +1,6 @@
+import type { ConfiguredRunModel, RunModelChoice } from "../../../agents/agent-scope.js";
 import type { ExecToolDefaults } from "../../../agents/bash-tools.js";
+import type { AutoPickOrigin } from "../../../agents/routing/router.js";
 import type { ResolvedPoolRef } from "../../../agents/routing/session-pool-rule.js";
 import type { SessionOwnerAuthoritySource } from "../../../agents/session-owner-authority.js";
 import type { SkillSnapshot } from "../../../agents/skills.js";
@@ -120,6 +122,8 @@ export type FollowupRun = {
     senderUsername?: string;
     senderE164?: string;
     senderIsOwner?: boolean;
+    /** The sender may run the chat's commands, `/compact` among them (`resolveCommandAuthorization`). */
+    senderMayCommand?: true;
     /**
      * WHICH arm granted that owner authority -- the connection, the session
      * stamp, or nothing. Carried beside `senderIsOwner` because a refusal that
@@ -139,12 +143,30 @@ export type FollowupRun = {
     model: string;
     authProfileId?: string;
     authProfileIdSource?: "auto" | "user";
+    /** Explicit profile id named on the session's `model@<profileId>` pin. */
+    pinnedProfileId?: string;
+    /** The account a person picked for this chat, or for the parent whose pick it runs on, as the message arrived. */
+    pickedAccountId?: string;
     /** The run is on the chat's own pick: the walk tries it on every account that serves it first (T-15b94974f8f3). */
     pickedModel?: boolean;
+    /** With `pickedModel`: how Auto came to it, when Auto chose it: another model may then answer a refusal. */
+    pickedByAuto?: AutoPickOrigin;
+    /** The operator set the model for this channel or for heartbeats (config). Only one written as a name gives way. */
+    configuredModel?: ConfiguredRunModel;
+    /** The channel and surface the message's route was read for. */
+    routedAs?: RunModelChoice["routedAs"];
     /** The pin is the operator's own pick (`isOperatorModelPin`): only then may a `<router>/<model>` use the router. */
     operatorPickedModel?: boolean;
+    /** The run inherited a deliberate pick from a parent chat (not a promoted fallback). */
+    inheritedPickedModel?: boolean;
     /** Optional hard payer-affinity allowlist for the primary candidate (`@profileId` pin or route). */
     primaryAllowedProfileIds?: readonly string[];
+    /**
+     * The message's route names an account for this model. Its accounts are worked out when the run starts
+     * (`run-route-accounts.ts`), as the route or the pool may have changed while the message waited. `named` is the
+     * account the route named when the message came; `own` is the chat's own account, which goes first.
+     */
+    routeAccount?: { named: string; own?: string };
     /** Active account pool ID to fence account selection, rotation, and compaction strictly to the pool. */
     poolId?: string;
     /** Internal-only already-resolved pool for this turn; never persisted to any store. */
@@ -159,6 +181,8 @@ export type FollowupRun = {
     attemptThinking?: AttemptThinkingInputs;
     /** Route-compile drops ahead of the fallback walk, so channel turns carry the same trace as web turns. */
     priorTrace?: ReadonlyArray<TraceStep>;
+    /** The chat's fast mode switch for this turn (`chatFastModeOfTurn`); each attempt asks `fastModeOfAttempt`. */
+    fastMode?: boolean;
     verboseLevel?: VerboseLevel;
     reasoningLevel?: ReasoningLevel;
     elevatedLevel?: ElevatedLevel;

@@ -20,6 +20,7 @@ import {
   splitTrailingThinkingLevel,
 } from "../../canon/chain-entry.js";
 import type { DecidingLevel } from "../../canon/model-routability.js";
+import { HARNESS_ORDER_SETTING } from "../../canon/permission-requests-harness-order.js";
 import {
   CHAT_ROUTE_SETTING,
   MODEL_DEFAULT_SETTINGS,
@@ -508,6 +509,11 @@ export async function resolveModelDefaultChange(
   if (change.setting === PROVIDER_ORDER_SETTING) {
     return { ok: true };
   }
+  if (change.setting === HARNESS_ORDER_SETTING) {
+    const { checkHarnessOrderRequest } = await import("../../gateway/harness-pool/request.js");
+    const reason = checkHarnessOrderRequest(change);
+    return reason ? { ok: false, reason } : { ok: true };
+  }
   return await resolveDefaultAgain(change);
 }
 
@@ -605,6 +611,11 @@ export async function applyModelDefaultChange(change: ModelDefaultRequest): Prom
   }
   if (change.setting === PROVIDER_ORDER_SETTING) {
     await applyProviderOrderChange(change);
+    return;
+  }
+  if (change.setting === HARNESS_ORDER_SETTING) {
+    const { applyHarnessOrderRequest } = await import("../../gateway/harness-pool/request.js");
+    applyHarnessOrderRequest(change);
     return;
   }
   const again = await resolveDefaultAgain(change);

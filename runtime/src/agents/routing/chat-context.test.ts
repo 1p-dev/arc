@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { chatRoutingContext } from "./chat-context.js";
+import { chatRoutingContext, sessionRowAccountInput } from "./chat-context.js";
 
 // A chat's routing context carries who assigned its pool, so the route names the tier the pool came from
 // (`ResolvedRoute.poolSource`). The project is passed in each case: it stands in for the stored lookup.
@@ -38,5 +38,22 @@ describe("chatRoutingContext pool fields", () => {
     });
     expect(context).not.toHaveProperty("poolId");
     expect(context).not.toHaveProperty("sessionPoolAssignedBy");
+  });
+});
+
+describe("the account a chat is on", () => {
+  it("is the one its row holds, picked or placed", () => {
+    const entry = { authProfileOverride: " anthropic:one " };
+    expect(chatRoutingContext({ sessionKey: SESSION_KEY, entry, projectId: "proj-1" }).chatAccount).toBe(
+      "anthropic:one",
+    );
+  });
+
+  it("is absent for a chat with none", () => {
+    expect(chatRoutingContext({ sessionKey: SESSION_KEY, entry: {}, projectId: "proj-1" })).not.toHaveProperty(
+      "chatAccount",
+    );
+    expect(sessionRowAccountInput(undefined)).toEqual({});
+    expect(sessionRowAccountInput({ authProfileOverride: " " })).toEqual({});
   });
 });

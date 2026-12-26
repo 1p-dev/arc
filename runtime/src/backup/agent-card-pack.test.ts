@@ -25,6 +25,7 @@ import {
 } from "../player-one-db/orchestration-store.js";
 import { AGENT_CARD_FILE, applyAgentCardFromPack, packAgentCard } from "./agent-card-pack.js";
 import type { ApplyContext } from "./apply-types.js";
+import { RestoreHoldCollector } from "./restore-hold.js";
 import type { ZipPartWriter } from "./zip-stream.js";
 
 useAgentCardStoreForTests();
@@ -170,17 +171,18 @@ describe("an agent's card in its pack", () => {
     expect(storedBytes("writer")?.equals(before!)).toBe(true);
   });
 
-  it("is left to the Main contact list when the same apply restores it whole", async () => {
+  it("is left to the Main contact list when a full restore brings it whole, and only then", async () => {
     ensureAgentCard({ agentId: "writer", name: "Wren" });
     await packAgentCard("writer", "agents/writer", stagingWriter(staging));
 
     moveToTarget();
-    await applyAgentCardFromPack(ctx({ applying: new Set(["agent:writer", "contactList:list_main"]) }), {
-      sourceId: "writer",
-      targetId: "writer",
-      registration: { id: "writer" },
-    });
+    const applying = new Set(["agent:writer", "contactList:list_main"]);
+    const params = { sourceId: "writer", targetId: "writer", registration: { id: "writer" } };
+    await applyAgentCardFromPack(ctx({ applying, hold: new RestoreHoldCollector() }), params);
     expect(readAgentCardName("writer")).toBeUndefined();
+
+    await applyAgentCardFromPack(ctx({ applying }), params);
+    expect(readAgentCardName("writer")?.name).toBe("Wren");
   });
 
   it("is made inside the import's transaction, and goes with it when the import fails", async () => {

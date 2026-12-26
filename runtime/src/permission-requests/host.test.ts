@@ -9,6 +9,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { nameAgentsForTests, useAgentCardStoreForTests } from "../../test/helpers/agent-cards.js";
 import type { MemoryCopyChange } from "../canon/permission-requests-memory.js";
+import type { PermissionRequestChange } from "../canon/permission-requests.js";
 import type { PermissionRequestRecord } from "./registry.js";
 
 const mocks = vi.hoisted(() => ({
@@ -16,6 +17,7 @@ const mocks = vi.hoisted(() => ({
   defaultSandbox: undefined as unknown,
   owners: {} as Record<string, string>,
   applyTools: vi.fn(async () => ({})),
+  applyType: vi.fn(async () => {}),
   applyShares: vi.fn(async () => {}),
   setAdmin: vi.fn(async () => {}),
   askOperator: vi.fn(async () => ({})),
@@ -31,6 +33,8 @@ vi.mock("../agents/tools/rpc.js", () => ({
     return entry ? { entry, defaultSandbox: mocks.defaultSandbox } : null;
   },
   applyAgentToolRequest: mocks.applyTools,
+  applyAgentTypeRequest: mocks.applyType,
+  agentTypeRequestRefusal: async (id: string) => (id === "website" ? "it is sandboxed" : null),
   isKnownToolName: (name: string) => ["web_fetch", "exec", "browser"].includes(name),
 }));
 vi.mock("../agents/sandbox/ownership.js", () => ({ getAgentOwner: (id: string) => mocks.owners[id] ?? null }));
@@ -170,6 +174,17 @@ describe("applying an approved change", () => {
       sharedBy: "main",
     });
     expect(mocks.setAdmin).toHaveBeenCalledWith("website", true);
+  });
+
+  it("checks a change of type with the tools' owner, and hands it there once approved", async () => {
+    const change: PermissionRequestChange = { kind: "tools", profile: "coding", allow: [], deny: [] };
+    expect(await host.checkChange?.({ id: "helper", name: "Helper", sandboxed: false }, change)).toBeNull();
+    expect(await host.checkChange?.({ id: "website", name: "Website", sandboxed: true }, change)).toBe(
+      "it is sandboxed",
+    );
+    await host.apply(record({ change }));
+    expect(mocks.applyType).toHaveBeenCalledWith("helper", "coding", expect.anything());
+    expect(mocks.applyTools).not.toHaveBeenCalled();
   });
 
   it("hands an approved copy of a Memory Space to the memory providers with the chat that asked, which hears its end", async () => {

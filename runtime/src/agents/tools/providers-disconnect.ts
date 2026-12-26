@@ -31,7 +31,16 @@ export const PROVIDERS_DISCONNECT_CONFIRM_KIND = "providers:disconnect";
 const REMOVED_NOTE =
   "Removed: the provider row and auth-profile bindings are deleted, so it drops off the provider list and model picker. Independently captured Vault items are retained, with this provider's use grant removed. To use one again, link it by its native ref (oc_vault search finds it).";
 
-export type DisconnectToolContext = { sessionKey: string; runId: string; agentId: string };
+export type DisconnectToolContext = {
+  sessionKey: string;
+  runId: string;
+  agentId: string;
+  /**
+   * The caller's exec runs in a sandbox. Its confirm's summary and data, which are recorded in the chat as a system
+   * entry no answer rewrites, then name the 1p.json entries by count, never by id.
+   */
+  sandboxed?: boolean;
+};
 
 type ReferencesCheck = {
   from: string;
@@ -371,6 +380,11 @@ export async function executeDisconnect(
   const poolIds = pools ? pools.map((p) => p.id).toSorted() : [];
   const poolNames = pools ? pools.map((p) => p.name).join(", ") : "";
   const configList = configEntries ? configEntries.join(", ") : "";
+  // What the chat's record of the confirm says: the entries themselves, or for a sandboxed caller only how many.
+  const recordedConfigList =
+    configEntries && ctx.sandboxed === true
+      ? `${configEntries.length} ${configEntries.length === 1 ? "entry" : "entries"}`
+      : configList;
   const fingerprint = [
     check?.fingerprint ?? "",
     ...(poolIds.length > 0 ? [`pools:${poolIds.join(",")}`] : []),
@@ -400,14 +414,14 @@ export async function executeDisconnect(
         ...(check ? [`while ${check.total} place(s) still named it`] : []),
         ...(pools ? [`from ${poolNames}`] : []),
         ...(plan ? ["and remove Player One AI"] : []),
-        ...(configEntries ? [`and remove ${configList} from 1p.json`] : []),
+        ...(configEntries ? [`and remove ${recordedConfigList} from 1p.json`] : []),
       ].join(" "),
       intent: plan && !check && !pools && !configEntries ? "remove Player One AI" : "disconnect it anyway",
       why:
         plan && !check && !pools && !configEntries
           ? "Player One AI may be the only AI this install has"
           : configEntries && !check && !pools && !plan
-            ? `this removes ${configList} from 1p.json`
+            ? `this removes ${recordedConfigList} from 1p.json`
             : pools && !check
               ? `its accounts are still in ${poolNames}`
               : "you are disconnecting it while these still name it",
@@ -420,7 +434,7 @@ export async function executeDisconnect(
         ...(check ? { counts: check.counts, total: check.total } : {}),
         ...(pools ? { pools } : {}),
         ...(plan ? { planProfiles: plan.planProfiles } : {}),
-        ...(configEntries ? { configEntries } : {}),
+        ...(configEntries && ctx.sandboxed !== true ? { configEntries } : {}),
       },
     },
     now(),

@@ -19,6 +19,8 @@ export type HeldSkillsInput = {
   names: string[];
   /** Those left out already, for the one-line note. */
   baseLoaded: readonly string[];
+  /** Those this kind of chat is not given (`skillsNotForChat`), for the note as well. */
+  leftOut?: readonly string[];
   preview: boolean;
   persistent: boolean;
   agentId?: string;
@@ -36,7 +38,7 @@ export type HeldSkillsInput = {
 
 /** The names left to load, and the line telling the model what was left out and why. */
 export async function skipHeldSkills(input: HeldSkillsInput): Promise<{ names: string[]; note: string }> {
-  const { baseLoaded, preview, persistent, agentId, sessionKey } = input;
+  const { baseLoaded, leftOut = [], preview, persistent, agentId, sessionKey } = input;
   const known = Boolean(!preview && agentId && sessionKey);
   const inChat =
     known && input.hydratedSkills
@@ -57,6 +59,9 @@ export async function skipHeldSkills(input: HeldSkillsInput): Promise<{ names: s
   names = names.filter((name) => !carried.has(name));
   const note = [
     baseLoaded.length > 0 ? `skipped, base prompt loaded: ${baseLoaded.join(", ")}` : "",
+    leftOut.length > 0
+      ? `not given: written for chats on Arc's own prompt, and this chat runs on a coding harness: ${leftOut.join(", ")}`
+      : "",
     promptHolds.length > 0
       ? `skipped, pinned to this session and already in your prompt: ${promptHolds.join(", ")}`
       : "",

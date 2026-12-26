@@ -73,7 +73,7 @@ describe("sessions_send gateway loopback", () => {
     const { callGateway } = await import("./call.js");
     await callGateway({
       method: "sessions.patch",
-      params: { key: "test-loopback", label: "test-loopback" },
+      params: { key: "test-loopback", label: "test-loopback", failIfExists: true },
       timeoutMs: 5000,
     });
 
@@ -139,7 +139,7 @@ describe("sessions_send label lookup", () => {
     const { callGateway } = await import("./call.js");
     await callGateway({
       method: "sessions.patch",
-      params: { key: "test-labeled-session", label: "my-test-worker" },
+      params: { key: "test-labeled-session", label: "my-test-worker", failIfExists: true },
       timeoutMs: 5000,
     });
 

@@ -93,7 +93,7 @@ describe("providers tool: set_place", () => {
     expect(
       (await setPlace({ profileId: "anthropic:work", place: "routable", grant: "g-123456789012345" })).status,
     ).toBe("ok");
-    expect(requests).toEqual([
+    expect(writes()).toEqual([
       { method: "providers.redeemPlaceGrant", params: { profileId: "anthropic:work", grant: "g-123456789012345" } },
     ]);
     grantAccepted = false;

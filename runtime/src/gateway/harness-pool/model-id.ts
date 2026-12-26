@@ -69,12 +69,16 @@ export function qualifyHarnessModel(
         normalizeProviderId(candidate.provider ?? session.provider ?? "") === normalizeProviderId(head),
     );
   const servedAs = namesProvider ? undefined : session?.served.find((candidate) => candidate.id === bare);
-  const servedProvider = servedAs ? (servedAs.provider ?? session?.provider) : undefined;
+  // A model named with an account is read on the provider it was named for, whoever else serves one of that id.
+  const { named } = caller;
+  const servedProvider =
+    named?.id === bare ? named.provider : servedAs ? (servedAs.provider ?? session?.provider) : undefined;
   if (servedProvider) {
     qualified = `${servedProvider}/${bare}`;
   } else if (!bare.includes("/")) {
     try {
-      const provider = (session && sessionProviderOfBareId(session, bare)) ?? readProviders(caller.harness, cfg)[0];
+      const provider =
+        named?.provider ?? (session && sessionProviderOfBareId(session, bare)) ?? readProviders(caller.harness, cfg)[0];
       qualified = provider ? `${provider}/${bare}` : model;
     } catch (error) {
       log.warn(`evt=harness-pool-model-unqualified harness=${caller.harness} error=${String(error)}`);
@@ -84,7 +88,7 @@ export function qualifyHarnessModel(
   const provider = qualified.includes("/") ? qualified.slice(0, qualified.indexOf("/")) : undefined;
   const outside = provider ? outsideProfileRefusal(caller.keyId, provider) : undefined;
   if (outside) {
-    const main = sessionMainOfKey(caller.keyId);
+    const main = named ? `${named.provider}/${named.id}` : sessionMainOfKey(caller.keyId);
     if (!main) {
       // With no model of its own to serve in its place, a model outside the profile is refused, as the strict route
       // refuses it: the session is never served another provider of its list by naming one.

@@ -149,6 +149,12 @@ export const TranscriptEntrySchema = z.object({
 });
 export type TranscriptEntry = z.infer<typeof TranscriptEntrySchema>;
 
+/**
+ * Why the line's account pool couldn't answer a call, kept on its record as `metadata.accountPoolRefusal`. `project` is
+ * the name of the project that decided the pool, where the line names none; with no `pool`, it couldn't be read.
+ */
+export type AccountPoolRefusal = { line: string; pool?: string; reason: string; project?: string };
+
 export const CallRecordSchema = z.object({
   callId: z.string(),
   providerCallId: z.string().optional(),

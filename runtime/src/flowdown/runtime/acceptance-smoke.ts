@@ -46,6 +46,7 @@ import {
 import { type FlowArtifactSpec } from "../builds/artifact-spec.js";
 import { type FlowRun, type FlowShape } from "../lib/types.js";
 import { getRun, listEvents } from "../store/runs.js";
+import { maskCommandTextForResponse } from "./artifact-response-mask.js";
 import {
   cleanupFlowdownAcceptanceAppData,
   FLOWDOWN_ACCEPTANCE_ATTEMPT_ENV,
@@ -170,32 +171,37 @@ export async function runAcceptanceSmokeAttempt(
   const v4Mode = Array.isArray(params.smokeTape);
   const modernMode = params.requireAgentFixtures === true;
   const ownerSmoke = params.makerOrigin === "operator";
-  const run = await startArtifactRun({
-    workspaceId: params.workspaceId,
-    flowName: params.flowName,
-    projectId: DEFAULT_PROJECT_ID,
-    flowPath: params.flowPath,
-    artifact: {
-      ...params.artifact,
-      env: {
-        ...params.artifact.env,
-        FLOWDOWN_TEST_MODE: "1",
-        FLOWDOWN_ACCEPTANCE_SMOKE: "1",
-        FLOWDOWN_DISABLE_EXTERNAL_SIDE_EFFECTS: "1",
-        [FLOWDOWN_ACCEPTANCE_ATTEMPT_ENV]: params.acceptanceAttemptId,
-        ...agentFixtureEnvironment,
+  let run: FlowRun;
+  try {
+    run = await startArtifactRun({
+      workspaceId: params.workspaceId,
+      flowName: params.flowName,
+      projectId: DEFAULT_PROJECT_ID,
+      flowPath: params.flowPath,
+      artifact: {
+        ...params.artifact,
+        env: {
+          ...params.artifact.env,
+          FLOWDOWN_TEST_MODE: "1",
+          FLOWDOWN_ACCEPTANCE_SMOKE: "1",
+          FLOWDOWN_DISABLE_EXTERNAL_SIDE_EFFECTS: "1",
+          [FLOWDOWN_ACCEPTANCE_ATTEMPT_ENV]: params.acceptanceAttemptId,
+          ...agentFixtureEnvironment,
+        },
       },
-    },
-    shape: params.shape,
-    input: params.smokeInput,
-    agentId: "passthrough",
-    triggeredBy: { kind: "validation", ref: "flow.build.acceptance_smoke" },
-    invocationReason: params.invocationReason ?? "trigger",
-    starterOrigin: ownerSmoke ? "operator" : null,
-    runtimeGrant: {
-      enforceAskAgentGrant: !ownerSmoke,
-    },
-  });
+      shape: params.shape,
+      input: params.smokeInput,
+      agentId: "passthrough",
+      triggeredBy: { kind: "validation", ref: "flow.build.acceptance_smoke" },
+      invocationReason: params.invocationReason ?? "trigger",
+      starterOrigin: ownerSmoke ? "operator" : null,
+      runtimeGrant: {
+        enforceAskAgentGrant: !ownerSmoke,
+      },
+    });
+  } catch (err) {
+    throw new Error(maskCommandTextForResponse(err instanceof Error ? err.message : String(err)), { cause: err });
+  }
   try {
     return await verifyAcceptanceSmokeRun(params, run, { timeoutMs, v4Mode, modernMode });
   } catch (error) {

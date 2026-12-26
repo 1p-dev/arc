@@ -12,13 +12,14 @@
  * tool steps and thinking blocks stripped.
  */
 
+import { extractAttachmentManifestFromText } from "../../sessions/chat-attachment-manifest-codec.js";
 import type {
   InboxThreadContentPart,
   InboxThreadMessage,
   InboxThreadPointer,
   OperatorReplyAttachmentRef,
 } from "./inbox-conversation-contract.js";
-import { OPERATOR_REQUEST_ENTRY_TYPE } from "./request-entries.js";
+import { OPERATOR_REQUEST_ENTRY_TYPE, readInboxThreadTurn } from "./request-entries.js";
 
 /** Raw transcript message shape returned by `readSessionMessagesAsync` / `readSessionMessages`. */
 export type RawTranscriptMessage = {
@@ -305,11 +306,7 @@ function extractUserContentParts(msg: RawTranscriptMessage): InboxThreadContentP
   }
 
   if (typeof msg.content === "string") {
-    const trimmed = msg.content.trim();
-    if (trimmed) {
-      parts.push({ type: "text", text: trimmed });
-    }
-    return parts;
+    return liftManifestFiles([{ type: "text", text: msg.content.trim() }]);
   }
 
   if (!Array.isArray(msg.content)) {
@@ -325,7 +322,36 @@ function extractUserContentParts(msg: RawTranscriptMessage): InboxThreadContentP
       parts.push(part);
     }
   }
-  return parts;
+  return liftManifestFiles(parts);
+}
+
+/**
+ * The operator's parts with their `<chat-attachments>` manifest turned into the files it names. Pictures the row holds
+ * itself stay as they are, unless one was too large to be held: then all are named, so none shows twice.
+ */
+function liftManifestFiles(parts: readonly InboxThreadContentPart[]): InboxThreadContentPart[] {
+  const refs: OperatorReplyAttachmentRef[] = [];
+  const own: InboxThreadContentPart[] = [];
+  for (const part of parts) {
+    if (part.type !== "text") {
+      own.push(part);
+      continue;
+    }
+    const lifted = extractAttachmentManifestFromText(part.text);
+    refs.push(...lifted.attachments);
+    if (lifted.text.trim()) {
+      own.push({ type: "text", text: lifted.text });
+    }
+  }
+  if (refs.length === 0) {
+    return own;
+  }
+  const isPicture = (ref: OperatorReplyAttachmentRef) => ref.mimeType.startsWith("image/");
+  const holdsPictures = own.filter((part) => part.type === "image").length >= refs.filter(isPicture).length;
+  return [
+    ...own.filter((part) => holdsPictures || part.type !== "image"),
+    ...refs.filter((ref) => !holdsPictures || !isPicture(ref)).map(attachmentRefToPart),
+  ];
 }
 
 function projectMediaOrTextBlock(block: Record<string, unknown>, isUser: boolean): InboxThreadContentPart | null {
@@ -611,6 +637,26 @@ export function summarizeRecentThreadForPrompt(
     total += line.length;
   }
   return lines;
+}
+
+/** How many of an entry's latest exchanges a reply's context is read from. */
+const RECENT_THREAD_POINTERS = 6;
+
+/**
+ * The bounded "Recent inbox thread" lines of an entry, read from the transcripts its pointers name. With
+ * `beforeMessageId`, only the exchanges before that reply count: its own pointer is written once it is queued.
+ */
+export async function readRecentInboxThreadLines(
+  thread: readonly InboxThreadPointer[],
+  opts: { beforeMessageId?: string } = {},
+): Promise<string[]> {
+  const own = opts.beforeMessageId ? thread.findIndex((pointer) => pointer.userMessageId === opts.beforeMessageId) : -1;
+  const earlier = own >= 0 ? thread.slice(0, own) : thread;
+  const messages: InboxThreadMessage[] = [];
+  for (const pointer of earlier.slice(-RECENT_THREAD_POINTERS)) {
+    messages.push(...(await readInboxThreadTurn(pointer)));
+  }
+  return summarizeRecentThreadForPrompt(messages);
 }
 
 export { readReplyTextFromMessage };

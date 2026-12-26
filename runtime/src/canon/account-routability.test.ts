@@ -5,6 +5,7 @@ import {
   CHAIN_KEYS_STAY_ROUTABLE_AT_UPGRADE,
   describeNotRoutableReason,
   EXISTING_KEYS_TAKE_NEW_DEFAULT,
+  lastStepIsOpen,
   placementAtUpgrade,
   placementForNewAccount,
   placementsForNewAccount,
@@ -120,6 +121,41 @@ describe("the placements of a new account, one for each kind it serves", () => {
       holdBillingUses: false,
     });
     expect(placements.map((p) => p.place)).toEqual(["routable", "routable"]);
+  });
+});
+
+describe("whether the last step of adding stays open", () => {
+  const placed = (planCovers: boolean, holdBillingUses: boolean, keyless = false) =>
+    placementsForNewAccount({
+      accountKind: "api",
+      keyless,
+      servedKinds: ["chat"],
+      planCoveredKinds: new Set<RoutableKind>(planCovers ? ["chat"] : []),
+      holdBillingUses,
+    });
+
+  it("stays open for a router connection that can bill, whether or not a plan covers its kinds", () => {
+    for (const planCovers of [false, true]) {
+      const placements = placed(planCovers, true);
+      expect(placements[0]?.place).toBe("not_routable");
+      expect(lastStepIsOpen({ placements, holdBillingUses: true, routerConnection: true })).toBe(true);
+    }
+  });
+
+  it("stays open for any other key only while a use is held", () => {
+    const open = (planCovers: boolean) =>
+      lastStepIsOpen({ placements: placed(planCovers, true), holdBillingUses: true, routerConnection: false });
+    expect(open(false)).toBe(true);
+    expect(open(true)).toBe(false);
+  });
+
+  it("is not open for an add with no last step, nor for a router that bills nothing", () => {
+    expect(lastStepIsOpen({ placements: placed(true, false), holdBillingUses: false, routerConnection: true })).toBe(
+      false,
+    );
+    expect(
+      lastStepIsOpen({ placements: placed(true, true, true), holdBillingUses: true, routerConnection: true }),
+    ).toBe(false);
   });
 });
 

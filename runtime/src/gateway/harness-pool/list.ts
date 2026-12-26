@@ -12,6 +12,8 @@
  *   it with the operator's yes, kept beside it (`yes`: when, from where, how it billed then). One that can bill with no
  *   yes that still holds (a plan account whose id came to hold a key, or one that bills another way now) is listed as
  *   needing their OK, and never used.
+ * - AN ACCOUNT USED "ONLY WHEN PICKED" stays listed and serves nothing by itself, by the ordinary chat's rule
+ *   (`only-when-picked.ts`): it serves where it is named (`usableListedAccounts`, `named`).
  * - THE ORDER IS THE TRY ORDER. An account that joins by itself comes in ahead of the first one that can bill; a
  *   cooling account is tried last until it is back (the walk's own sorting, `agents/auth-profiles/order.ts`).
  *
@@ -21,7 +23,13 @@
  */
 
 import { listProfilesForProvider } from "../../agents/auth-profiles/profiles.js";
-import { billingPhraseOfStoredProfile } from "../../agents/auth-profiles/routability.js";
+import {
+  billingPhraseOfStoredProfile,
+  everyUseWaits,
+  isPlaceStepOpen,
+  readAccountPlace,
+  storedProfileCanBill,
+} from "../../agents/auth-profiles/routability.js";
 import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
 import {
   findNormalizedProviderValue,
@@ -32,8 +40,10 @@ import { type BillingPhrase, isBillingPhrase, phraseCanBill } from "../../canon/
 import { ownSignInProviderOf } from "../../canon/harnesses/index.js";
 import { isMachineSignInCredentialType, machineSignInProviderOfHarness } from "../../canon/machine-sign-in.js";
 import type { PlayerOneConfig } from "../../config/config.js";
+import { waitsSincePlanCorrection } from "./corrected-plan.js";
 import { credentialIdentity } from "./credential-identity.js";
 import { normalizeQuotaHoldPercent } from "./machine-quota-store.js";
+import { keptForPick } from "./only-when-picked.js";
 
 /**
  * The operator's yes to an account that bills or belongs to another project being in a harness's pool: when, from
@@ -95,6 +105,12 @@ export type HarnessListedAccount = {
   yes?: HarnessPoolYes;
   /** It can bill and no yes holds for how it bills now, or for the credential it holds now: listed, and never used until the operator says yes. */
   needsOk?: true;
+  /** With `needsOk`: a yes holds for it, given for another harness than the one the chat runs on. */
+  yesElsewhere?: true;
+  /** A bound Account Pool's member, whose yes is its place for chat (`listedAccountsFromPool`). */
+  yesIsChatPlace?: true;
+  /** Used only when picked: listed, and never used by itself (`only-when-picked.ts`). */
+  onlyWhenPicked?: true;
   /** What tells its credential from another under the same id, for an account that can bill. */
   fingerprint?: string;
 };
@@ -227,8 +243,16 @@ export function harnessPoolList(params: {
       family: !canBill && providerInFamily(provider),
       ...(yes ? { yes } : {}),
       // A yes is for how the account billed when it was given, and for the credential it held: billing another way
-      // now, or holding another key under the same id, it is asked again.
-      ...(canBill && (yes?.phrase !== phrase || yes.fingerprint !== fingerprint) ? { needsOk: true as const } : {}),
+      // now, or holding another key under the same id, it is asked again. One that cannot bill is asked only while every
+      // use of it waits for the operator, or since they corrected it to be on a plan with Chat off.
+      ...((
+        canBill
+          ? yes?.phrase !== phrase || yes.fingerprint !== fingerprint
+          : everyUseWaits(store, profileId) || waitsSincePlanCorrection(store, profileId, yes)
+      )
+        ? { needsOk: true as const }
+        : {}),
+      ...(keptForPick(store, profileId) ? { onlyWhenPicked: true as const } : {}),
       ...(fingerprint ? { fingerprint } : {}),
     };
   };
@@ -253,17 +277,42 @@ export function harnessPoolList(params: {
 }
 
 /**
- * The accounts of one provider the pool may use, in the list's order: listed, and not waiting for the operator's OK.
+ * The accounts of one provider the pool may use, in the list's order: listed, not waiting for the operator's OK, and
+ * not used only when picked, unless it is one of `named`.
  * Synced virtual accounts already carry their real upstream provider, so one uniform check handles direct and routed accounts.
+ * A listed plan's key that bills for this provider's models (they share the key) needs the operator's yes to that, which
+ * is its place for chat: the list asks no yes for an account that is stored as a plan's.
  */
 export function usableListedAccounts(
   list: readonly HarnessListedAccount[],
   provider: string,
-  _store?: Pick<AuthProfileStore, "profiles">,
+  store?: AuthProfileStore,
+  named: readonly string[] = [],
 ): string[] {
   const key = normalizeProviderIdForAuth(provider);
+  const onForChat = (profileId: string): boolean =>
+    store !== undefined &&
+    !isPlaceStepOpen(store, profileId) &&
+    readAccountPlace(store, profileId, "chat", undefined, provider) === "routable";
+  const waitsForYes = (account: HarnessListedAccount): boolean => {
+    // Only a key a plan shares with the vendor's per-use models can bill another way for this provider than as listed.
+    if (!store || normalizeProviderId(account.provider) === normalizeProviderId(provider)) {
+      return account.needsOk === true;
+    }
+    const bills = storedProfileCanBill(store, account.profileId, undefined, provider);
+    if (account.needsOk) {
+      // On for its plan's models only: a pool's member serves those, and nothing that bills.
+      return bills || !account.yesIsChatPlace || !onForChat(account.profileId);
+    }
+    return bills && !account.canBill && !onForChat(account.profileId);
+  };
   return list
-    .filter((account) => !account.needsOk && normalizeProviderIdForAuth(account.provider) === key)
+    .filter(
+      (account) =>
+        (!account.onlyWhenPicked || named.includes(account.profileId)) &&
+        normalizeProviderIdForAuth(account.provider) === key &&
+        !waitsForYes(account),
+    )
     .map((account) => account.profileId);
 }
 

@@ -179,6 +179,8 @@ export type HostAppRouterConnectResult =
       clientKeyRef: HostAppVaultRef;
       managementKeyLinked: boolean;
       alreadyConnected: boolean;
+      /** True when the router provider row was switched off and stayed off. */
+      providerStayedOff?: boolean;
     }
   | HostAppOperatorRefusal<HostAppRouterConnectCode>;
 

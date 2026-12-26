@@ -10,6 +10,7 @@ import { resolveNodeMatches } from "../../shared/node-match.js";
 import { isNodeCommandAllowed, resolveNodeCommandAllowlist } from "../node-command-policy.js";
 import type { NodeSession } from "../node-registry.js";
 import { ErrorCodes, errorShape } from "../protocol/index.js";
+import { isInternalGatewayRuntimeCaller, isOwnerOperatorCaller } from "./agent-config-writer.js";
 import { respondUnavailableOnNodeInvokeError, safeParseJson } from "./nodes.helpers.js";
 import type { GatewayRequestHandlers } from "./types.js";
 
@@ -115,7 +116,18 @@ function applyProxyPaths(result: unknown, mapping: Map<string, string>) {
 }
 
 export const browserHandlers: GatewayRequestHandlers = {
-  "browser.request": async ({ params, respond, context }) => {
+  "browser.request": async ({ params, respond, context, client }) => {
+    if (client && !isOwnerOperatorCaller(client) && !isInternalGatewayRuntimeCaller(client)) {
+      respond(
+        false,
+        undefined,
+        errorShape(
+          ErrorCodes.INVALID_REQUEST,
+          "browser.request requires an owner connection or internal runtime caller",
+        ),
+      );
+      return;
+    }
     const typed = params as BrowserRequestParams;
     const methodRaw = typeof typed.method === "string" ? typed.method.trim().toUpperCase() : "";
     const path = typeof typed.path === "string" ? typed.path.trim() : "";

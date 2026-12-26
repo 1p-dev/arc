@@ -10,6 +10,7 @@ vi.mock("../plugins/providers.runtime.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../plugins/providers.runtime.js")>()),
   resolvePluginProviders: () => [],
 }));
+import { holdHarnessTurnOrigin } from "../acp/control-plane/harness-turn-origin.js";
 import { clearRuntimeAuthProfileStoreSnapshots } from "../agents/auth-profiles/store.js";
 import type { AuthProfileStore, VirtualAccountCredential } from "../agents/auth-profiles/types.js";
 import {
@@ -25,8 +26,10 @@ import {
 } from "../agents/routing/pools-store.js";
 import { setRoutingDbPathForTests } from "../agents/routing/store.js";
 import { closePlayerOneDb, getPlayerOneDb, setPlayerOneDbPathForTests } from "../player-one-db/database.js";
+import { createProject, setSessionProjectId } from "../projects/store.js";
 import { insertSeatKeyRow } from "../seat-keys/store.js";
 import { createApiKey } from "./api-keys-store.js";
+import { POOL_CHAT_OFF_NOTICE } from "./harness-pool/answer.js";
 import { resolveApiKeyPolicy, resolveProxyCallerPolicy } from "./harness-pool/api-key-policy.js";
 import { openHarnessPool } from "./harness-pool/pool.js";
 import { servedFromHarnessList } from "./harness-pool/translated.js";
@@ -105,13 +108,13 @@ function makeRes(): {
     getHeader(name: string) {
       return headers.get(name.toLowerCase());
     },
-    write(chunk: string | Buffer) {
-      raw += Buffer.isBuffer(chunk) ? chunk.toString("utf8") : chunk;
+    write(chunk: string | Uint8Array) {
+      raw += typeof chunk === "string" ? chunk : Buffer.from(chunk).toString("utf8");
       return true;
     },
-    end(chunk?: string | Buffer) {
+    end(chunk?: string | Uint8Array) {
       if (chunk !== undefined) {
-        raw += Buffer.isBuffer(chunk) ? chunk.toString("utf8") : chunk;
+        raw += typeof chunk === "string" ? chunk : Buffer.from(chunk).toString("utf8");
       }
       stub.headersSent = true;
       stub.writableEnded = true;
@@ -562,7 +565,10 @@ describe("API key pool binding and model allowlist policy", () => {
           prompt: { messages: 1, chars: 2, images: 0, hash: "00" } as never,
           onRecorded: () => {},
         }),
-      ).rejects.toThrow("no account could be tried");
+      ).rejects.toMatchObject({
+        status: 503,
+        message: "No account in this API key's bound pool can serve Anthropic models now.",
+      });
       expect(fetchCalled).toBe(false);
     } finally {
       globalThis.fetch = prevFetch;
@@ -804,6 +810,48 @@ describe("API key pool binding and model allowlist policy", () => {
   });
 });
 
+describe("a harness session whose project's account pools can't be read", () => {
+  it("is refused, and only the operator's own turn reads how to repair them", async () => {
+    seedDirectStore();
+    seedPools([DEFAULT_ANTHROPIC], [POOL_ANTHROPIC]);
+    const sessionKey = "agent:main:acp:unread-pools";
+    const project = createProject({ name: "Client work", allowedPools: ["1p-only"] });
+    setSessionProjectId(sessionKey, project.id);
+    getPlayerOneDb().prepare("UPDATE projects SET allowed_pools_json = '{}' WHERE id = ?").run(project.id);
+    const key = createApiKey({ name: "claude-seat" }).record;
+    await insertSeatKeyRow({
+      keyId: key.id,
+      claimId: "claim_unread_pools",
+      resource: "harness:claude",
+      sessionKey,
+      agentId: "main",
+      projectId: project.id,
+      vaultItemId: "",
+      createdAt: Date.now(),
+      expiresAt: Date.now() + 3_600_000,
+    });
+    const refusal = async () => {
+      const res = makeRes();
+      await handleProtocolProxyModelsRequest(res.res, { apiKey: { id: key.id } });
+      expect(res.status()).toBe(503);
+      return (res.json().error as { message: string }).message;
+    };
+
+    expect(await refusal()).toBe("This chat can't be answered right now. Try again later.");
+    const release = holdHarnessTurnOrigin({
+      sessionKey,
+      runId: "run-operator",
+      origin: { origin: "operator", passedOn: false },
+      useContext: { unattended: false, outside: false },
+    });
+    try {
+      expect(await refusal()).toContain("choose its pools again under Account pools and save");
+    } finally {
+      release();
+    }
+  });
+});
+
 describe("virtual Anthropic identity headers follow the key's harness binding", () => {
   const CLAUDE_CODE_HEADERS = {
     "content-type": "application/json",
@@ -896,5 +944,241 @@ describe("virtual Anthropic identity headers follow the key's harness binding", 
     expect(headers["x-stainless-runtime-version"]).toBe("v22.19.0");
     expect(headers["x-player-one-harness"]).toBeUndefined();
     expect(headers["x-claude-code-session-id"]).toBeUndefined();
+  });
+});
+
+describe("a pool-bound key uses the pool's accounts that are on for Chat", () => {
+  const ON = DEFAULT_ANTHROPIC;
+  const OFF = POOL_ANTHROPIC;
+  const ON_KEY = "sk-ant-default-a1-fixture"; // secret-scan-ok -- test fixture
+  const OFF_KEY = "sk-ant-pool-a2-fixture"; // secret-scan-ok -- test fixture
+  const CHAT_OFF: Partial<AuthProfileStore> = {
+    accountPlace: { [ON]: "routable", [OFF]: "not_routable", [DEFAULT_OPENAI]: "routable" },
+  };
+  const SWITCHED_OFF = { allowed: false, by: "operator", at: "2026-12-01T00:00:00Z" };
+  const LIMIT = {
+    type: "error",
+    error: { type: "rate_limit_error", message: "This account's rate limit is reached." },
+  };
+  const refusal = (status: number, body: unknown) => () =>
+    new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+  const answered = refusal(200, { type: "message", content: [], usage: { input_tokens: 1, output_tokens: 1 } });
+  const prevFetch = globalThis.fetch;
+
+  afterEach(() => {
+    globalThis.fetch = prevFetch;
+  });
+
+  /** Each account's key as it was sent upstream, and what the provider answers it (an answered call when not named). */
+  function stubProvider(answers: Record<string, () => Response>): string[] {
+    const sent: string[] = [];
+    globalThis.fetch = (async (_url: unknown, init?: RequestInit) => {
+      const headers = new Headers(init?.headers);
+      const key = headers.get("x-api-key") ?? headers.get("authorization")?.replace("Bearer ", "") ?? "";
+      sent.push(key);
+      return (answers[key] ?? answered)();
+    }) as typeof fetch;
+    return sent;
+  }
+
+  async function callStrict(poolId: string) {
+    const key = createApiKey({ name: "bound", poolId }).record;
+    const res = makeRes();
+    await handleProtocolProxyAnthropicForwardRequest(
+      makeReq("POST", "/proxy/anthropic/v1/messages", {
+        model: HAIKU_ID,
+        max_tokens: 16,
+        messages: [{ role: "user", content: "hi" }],
+      }),
+      res.res,
+      { apiKey: { id: key.id, name: key.name } },
+    );
+    return { status: res.status(), body: res.json() as { error?: { type?: string; message?: string } } };
+  }
+
+  it.each([
+    { pool: "a named pool", poolId: "1p-only", defaultOrder: [DEFAULT_OPENAI], namedOrder: [OFF, ON] },
+    { pool: "Default Pool", poolId: "default", defaultOrder: [OFF, ON], namedOrder: [DEFAULT_OPENAI] },
+  ])(
+    "is served by the account that is on, whatever its place in $pool",
+    async ({ poolId, defaultOrder, namedOrder }) => {
+      seedDirectStore(CHAT_OFF);
+      seedPools(defaultOrder, namedOrder);
+      const sent = stubProvider({});
+
+      expect((await callStrict(poolId)).status).toBe(200);
+      expect(sent).toEqual([ON_KEY]);
+    },
+  );
+
+  it("adds what to do to a limit's own answer, and names no account", async () => {
+    seedDirectStore(CHAT_OFF);
+    seedPools([DEFAULT_OPENAI], [ON, OFF]);
+    const sent = stubProvider({ [ON_KEY]: refusal(429, LIMIT) });
+
+    const { status, body } = await callStrict("1p-only");
+
+    expect(status).toBe(429);
+    expect(sent).toEqual([ON_KEY]);
+    expect(body.error?.type).toBe("rate_limit_error");
+    expect(body.error?.message).toBe(`${LIMIT.error.message}\n\n${POOL_CHAT_OFF_NOTICE}`);
+    expect(JSON.stringify(body)).not.toMatch(/anthropic:a[12]/);
+  });
+
+  it("says what to do when the account that is on is refused itself", async () => {
+    seedDirectStore(CHAT_OFF);
+    seedPools([DEFAULT_OPENAI], [ON, OFF]);
+    const sent = stubProvider({
+      [ON_KEY]: refusal(401, { type: "error", error: { type: "authentication_error", message: "invalid x-api-key" } }),
+    });
+
+    const { status, body } = await callStrict("1p-only");
+
+    expect(status).toBe(503);
+    expect(sent).toEqual([ON_KEY]);
+    expect(body.error?.message).toBe(POOL_CHAT_OFF_NOTICE);
+  });
+
+  it.each([
+    { why: "the pool has no account that is off", store: CHAT_OFF, order: [ON], status: 429, answer: LIMIT },
+    {
+      why: "the account that is off is resting too",
+      store: { ...CHAT_OFF, usageStats: { [OFF]: { usageCooldownUntil: Date.now() + 3_600_000 } } },
+      order: [ON, OFF],
+      status: 429,
+      answer: LIMIT,
+    },
+    {
+      why: "the account that is off for Chat is switched off in Arc",
+      store: { ...CHAT_OFF, arcUse: { [OFF]: SWITCHED_OFF } },
+      order: [ON, OFF],
+      status: 429,
+      answer: LIMIT,
+    },
+    {
+      why: "the account that is off for Chat is closed to other people's use",
+      store: { ...CHAT_OFF, othersUse: { [OFF]: SWITCHED_OFF } },
+      order: [ON, OFF],
+      status: 429,
+      answer: LIMIT,
+    },
+    {
+      why: "the provider is overloaded",
+      store: CHAT_OFF,
+      order: [ON, OFF],
+      status: 529,
+      answer: { type: "error", error: { type: "overloaded_error", message: "Overloaded" } },
+    },
+  ])("relays the provider's answer as it is when $why", async ({ store, order, status, answer }) => {
+    seedDirectStore(store);
+    seedPools([DEFAULT_OPENAI], order);
+    const sent = stubProvider({ [ON_KEY]: refusal(status, answer) });
+
+    expect(await callStrict("1p-only")).toEqual({ status, body: answer });
+    expect(sent).toEqual([ON_KEY]);
+  });
+
+  it.each([
+    { said: "has said yes to", yes: true, status: 200, calls: [ON_KEY, OFF_KEY] },
+    { said: "has not said yes to yet", yes: false, status: 429, calls: [ON_KEY] },
+  ])("moves on at a limit only to an account the owner $said", async ({ yes, status, calls }) => {
+    const chat = { by: "operator", at: 1, via: "page", phrase: "pay_per_use" } as const;
+    seedDirectStore({ accountYesSince: 1, accountYes: { [ON]: { chat }, ...(yes ? { [OFF]: { chat } } : {}) } });
+    seedPools([DEFAULT_OPENAI], [ON, OFF]);
+    const sent = stubProvider({ [ON_KEY]: refusal(429, LIMIT) });
+
+    expect((await callStrict("1p-only")).status).toBe(status);
+    expect(sent).toEqual(calls);
+  });
+
+  it("treats a pool whose only account is off as a key without a pool is treated", async () => {
+    // Another account of the provider is on for Chat, in another pool.
+    const store = seedDirectStore(CHAT_OFF);
+    seedPools([ON], [OFF]);
+    const sent = stubProvider({});
+    expect((await callStrict("1p-only")).status).toBe(404);
+    expect(sent).toEqual([]);
+
+    // No account of the provider is on for Chat: the model named is served.
+    const { [ON]: _on, ...profiles } = store.profiles;
+    seedDirectStore({ ...CHAT_OFF, profiles });
+    seedPools([DEFAULT_OPENAI], [OFF]);
+    expect((await callStrict("1p-only")).status).toBe(200);
+    expect(sent).toEqual([OFF_KEY]);
+  });
+
+  const resolvedOn = {
+    id: `anthropic/${HAIKU_ID}`,
+    model: {
+      id: HAIKU_ID,
+      name: HAIKU_ID,
+      api: "openai-responses" as const,
+      provider: "anthropic",
+      baseUrl: "https://api.anthropic.com",
+      reasoning: false,
+      input: ["text" as const],
+      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+      contextWindow: 200_000,
+      maxTokens: 4096,
+    },
+    apiKey: ON_KEY,
+    profileId: ON,
+    stream: (() => {
+      throw new Error("should not stream");
+    }) as never,
+  };
+
+  it("says what to do on a translating route when no account can be tried", async () => {
+    const store = seedDirectStore({
+      ...CHAT_OFF,
+      arcUse: { [ON]: { allowed: false, by: "operator", at: "2026-12-01T00:00:00Z" } },
+    });
+    seedPools([DEFAULT_OPENAI], [ON, OFF]);
+    const key = createApiKey({ name: "bound", poolId: "1p-only" }).record;
+    const pool = openHarnessPool({ apiKeyId: key.id, provider: "anthropic", store: () => store });
+
+    expect(pool.walkOptions.listed).toEqual([]);
+    await expect(servedFromHarnessList({ resolved: resolvedOn, apiKeyId: key.id, pool })).rejects.toMatchObject({
+      status: 503,
+      message: POOL_CHAT_OFF_NOTICE,
+    });
+  });
+
+  it("keeps a forwarded Responses limit's type and reset time beside what to do", async () => {
+    const store = seedDirectStore(CHAT_OFF);
+    seedPools([DEFAULT_OPENAI], [ON, OFF]);
+    const error = {
+      type: "usage_limit_reached",
+      message: "The usage limit has been reached",
+      resets_at: 1_900_000_000,
+    };
+    const sent = stubProvider({ [ON_KEY]: refusal(429, { error }) });
+    const key = createApiKey({ name: "bound", poolId: "1p-only" }).record;
+    const body = { model: `anthropic/${HAIKU_ID}`, input: "hi" };
+    const req = makeReq("POST", "/proxy/openai/v1/responses", body);
+    const res = makeRes();
+    const abort = createIdleAbortScope(req, res.res, { initialMs: 5_000 });
+    try {
+      await forwardResponsesToOpenAi({
+        req,
+        res: res.res,
+        body,
+        resolved: resolvedOn,
+        forward: { forwards: () => true, upstreamUrl: () => "https://api.anthropic.com/v1/responses" },
+        callingKey: { id: key.id, name: key.name },
+        pool: openHarnessPool({ apiKeyId: key.id, provider: "anthropic", store: () => store }),
+        abort,
+        out: createStreamWriter(res.res, { ms: 5_000, arm: abort.arm }),
+        startedAt: Date.now(),
+        prompt: { messages: 1, chars: 2, images: 0, hash: "00" } as never,
+        onRecorded: () => {},
+      });
+    } finally {
+      abort.dispose();
+    }
+
+    expect(res.status()).toBe(429);
+    expect(sent).toEqual([ON_KEY]);
+    expect(res.json()).toEqual({ error: { ...error, message: `${error.message}\n\n${POOL_CHAT_OFF_NOTICE}` } });
   });
 });

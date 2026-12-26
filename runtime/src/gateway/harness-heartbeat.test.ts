@@ -498,7 +498,7 @@ describe("a harness waiting for an account to reset", () => {
     expect(w.delivered[0]?.text).toContain("The limit has now reset.");
     expect(w.told).toHaveLength(1);
     expect(w.told[0]?.text).toContain("waited for an account limit to reset until");
-    expect(w.told[0]?.text).toContain("Player One sent it a continue turn");
+    expect(w.told[0]?.text).toContain("Arc sent it a continue turn");
   });
 
   it("is sent on each time it waits, with no cap: every wait ends in a reset of its own", async () => {

@@ -13,6 +13,8 @@ The list survives a compaction. While any item is pending or in progress, every 
 
 Keep each item's text a short line the user can scan, and put its instructions, IDs and conditions in its `detail`, which the web card shows folded.
 
+For your own working steps, keep a separate list: `list: "<name>"` with `hidden: true`. The chat doesn't draw it, so never write it out in a message. Use a shown list for what the person is following. Never put something you need from them only in a hidden list: ask with the question or approval tools, or in your reply.
+
 Before a workflow pauses for user action, a callback, a restart or a later turn, keep a checkpoint item whose line names the goal, with the next action and exact durable non-secret IDs or refs in its detail. Never store secrets, codes, authorisation URLs, or Vault binding, session or capability IDs. Resume from the checkpoint instead of rediscovering identifiers.
 
 The list is session-scoped, so it cannot follow work you hand to a helper. Keep a delegated slice as one item here and close it when the helper's reply lands.

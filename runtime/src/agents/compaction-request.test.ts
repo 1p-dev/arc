@@ -138,6 +138,23 @@ describe("a compaction someone asks for", () => {
     }
   });
 
+  it("makes no paid call while the chat's account pools can't be read, and ends the episode saying so", async () => {
+    const effects = deps({
+      accountPoolsUnreadable: vi.fn(() => true),
+      inspectPreCompactionCheck: vi.fn(() => ({ state: "none" as const })),
+    });
+
+    const outcome = await requestSessionCompaction(request(), effects);
+
+    expect(outcome).toEqual({ status: "not_compacted", episodeId: "cmp-first", reason: "account_pools_unreadable" });
+    expect(effects.runCompactOnly).not.toHaveBeenCalled();
+    expect(effects.fallback).not.toHaveBeenCalled();
+    expect(effects.releaseRequest).toHaveBeenCalledWith(SESSION_KEY, "cmp-first", {
+      completed: false,
+      reason: "account_pools_unreadable",
+    });
+  });
+
   it("joins a compaction already under way, so a second request makes no second compaction", async () => {
     const effects = deps();
     let releaseFirst: () => void = () => undefined;

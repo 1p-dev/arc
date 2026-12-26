@@ -18,6 +18,7 @@ import { getTaggedLogger } from "../logging/tagged-log.js";
 import { bringAllInstanceMemorySpacesLevel } from "../memory-space-registry/level.js";
 import { getOrchestrationDb as getDb } from "../player-one-db/orchestration-store.js";
 import { installImportedProjectAvatar } from "../projects/avatars.js";
+import { ensureProjectEntityLinked } from "../projects/entity-links.js";
 import { parseProjectSkillEntityId, projectSkillEntityId } from "../projects/skills-store.js";
 import {
   DEFAULT_PROJECT_ID,
@@ -41,16 +42,29 @@ import {
 } from "./apply-instance.js";
 import { getApplier, hasApplier } from "./apply.js";
 import { writeAudit } from "./audit.js";
-import { INSTANCE_ENTITY_TYPE, isSafeRelativePath } from "./full-contracts.js";
+import { INSTANCE_ENTITY_TYPE, isSafeRelativePath, type ImportExistingProject } from "./full-contracts.js";
 import { MAX_MANIFEST_BYTES, StagedArchive, isStagingOwnName, safeStagingPath } from "./import-archive.js";
 import { withAdmittedConnectedMemories } from "./import-connected-memories.js";
+import {
+  defaultWorkspacesToWrite,
+  describeExistingProjects,
+  importedGlobalLinkAccess,
+  importedMembershipAccess,
+  keptItemKeys,
+  readExistingProjects,
+} from "./import-existing-projects.js";
 import { mapImportedKnowledgeSettings, reportDroppedKnowledgeSettings } from "./import-knowledge-settings.js";
 import {
   provisionLegacyImportedProjectDefaults,
   validateV6ProjectDefaultWorkspacePlan,
 } from "./import-legacy-shapes.js";
 import { countDeclaredFlowScheduleTriggers, isImportedActiveJobBundle } from "./import-origin.js";
-import { bootDefaultWorkspaceTargets, buildPlanForApply, restorableManifest } from "./import-plan.js";
+import {
+  bootDefaultWorkspaceTargets,
+  buildPlanForApply,
+  planAppliesInstance,
+  restorableManifest,
+} from "./import-plan.js";
 import { mapImportedProjectParents, reportDroppedParents } from "./import-project-parents.js";
 import {
   countStagedParts,
@@ -84,9 +98,11 @@ import { knownTargetAgentIdsForManifest } from "./orphan-agent-target.js";
 import { isSoftOrphanAgentDep } from "./orphan-agent.js";
 import { flowArchiveSegment } from "./pack.js";
 import { proposeProjectMappings, type ImportPlan, type PlannedMembership } from "./planner.js";
+import { assertPlacedFolders, type FlowIdFacts, previewFlowIdFacts, previewItemsHere } from "./preview-items-here.js";
 import { getImport, updateImportStatus } from "./registry.js";
 import type { RestoreHoldCollector } from "./restore-hold.js";
 import { PROJECT_TYPE_BY_ENTITY_TYPE } from "./scope.js";
+import { assertWholeBackupChoices } from "./whole-backup-import.js";
 
 /** Compute the diff for a staged import. */
 export async function previewImport(importId: string): Promise<ImportDiff> {
@@ -120,7 +136,12 @@ export async function previewImport(importId: string): Promise<ImportDiff> {
   //    until the apply reads it.
   // 2. Read the master manifest. Prefer the sidecar file if present
   //    (carries correct part checksums); otherwise read the in-zip copy.
-  const { master, flowScheduleCounts } = await readStagedForPreview(importId, rec.exportId, stagingDir, extractDir);
+  const { master, flowScheduleCounts, flowIdFacts } = await readStagedForPreview(
+    importId,
+    rec.exportId,
+    stagingDir,
+    extractDir,
+  );
   const partsPresent = countStagedParts(stagingDir);
   if (master.schemaVersion === 1 && master.entities.some((entity) => entity.type === "projects")) {
     throw new Error(
@@ -157,6 +178,7 @@ export async function previewImport(importId: string): Promise<ImportDiff> {
   // dependants are concerned: they need it from this instance or a mapping.
   const archivedKeys = new Set(master.entities.map((e) => `${e.type}:${e.id}`));
   const presentIds = new Set(master.entities.map((e) => `${e.type}:${e.id}`).filter((key) => !unrestorable.has(key)));
+  const found = previewItemsHere({ master, extractDir, restorableKeys: presentIds, projectIdMap: previewProjectIdMap });
   const knownTargetAgentIds = knownTargetAgentIdsForManifest(master.entities);
   const diff: EntityDiff[] = [];
   for (const entity of master.entities) {
@@ -187,7 +209,8 @@ export async function previewImport(importId: string): Promise<ImportDiff> {
     }
     const applier = getApplier(entity.type);
     const entityKey = `${entity.type}:${entity.id}`;
-    let previewTargetId = bootDefaultTargets[entityKey] ?? agentTargets[entityKey] ?? entity.id;
+    let previewTargetId =
+      bootDefaultTargets[entityKey] ?? agentTargets[entityKey] ?? found.targets[entityKey] ?? entity.id;
     if (entity.type === "projectSkill") {
       const source = parseProjectSkillEntityId(entity.id);
       const targetProjectId = previewProjectIdMap[source.projectId];
@@ -195,7 +218,8 @@ export async function previewImport(importId: string): Promise<ImportDiff> {
         previewTargetId = projectSkillEntityId({ ...source, projectId: targetProjectId });
       }
     }
-    const action = applier.exists(previewTargetId) ? "collision" : "new";
+    const isHere = applier.exists(previewTargetId) || found.here.has(entityKey);
+    const action = isHere && !found.emptied.has(entityKey) ? "collision" : "new";
     // Missing deps: any dep not present in the export itself that also
     // does not exist live. A valid non-reserved agent absent from both the
     // archive manifest and this target Arc is recorded as a soft orphan agent
@@ -239,6 +263,7 @@ export async function previewImport(importId: string): Promise<ImportDiff> {
       ...(flowSchedules > 0 ? { flowScheduleCount: flowSchedules } : {}),
       ...(activeJob ? { activeJob: true } : {}),
       ...(deliveryChannel ? { deliveryChannel } : {}),
+      ...(entity.type === "flow" ? flowIdFacts.get(entity.id) : {}),
       ...provenance,
     });
   }
@@ -423,7 +448,7 @@ async function readStagedForPreview(
   exportId: string | null,
   stagingDir: string,
   extractDir: string,
-): Promise<{ master: MasterManifest; flowScheduleCounts: Map<string, number> }> {
+): Promise<{ master: MasterManifest; flowScheduleCounts: Map<string, number>; flowIdFacts: Map<string, FlowIdFacts> }> {
   const archive = await StagedArchive.open(importId, listStagedPartPaths(importId), exportId);
   try {
     if (archive.has("manifest.json")) {
@@ -435,7 +460,8 @@ async function readStagedForPreview(
     }
     await extractPrimaryFiles(archive, master, extractDir);
     const flowScheduleCounts = await readFlowScheduleCountsFromArchive(archive, master, extractDir);
-    return { master, flowScheduleCounts };
+    const flowIdFacts = await previewFlowIdFacts(archive, master);
+    return { master, flowScheduleCounts, flowIdFacts };
   } finally {
     archive.close();
   }
@@ -669,6 +695,10 @@ export interface ApplyImportOptions {
    * before the hold marker is written, so a marker never outlives its record.
    */
   recordHold?: (prepared: PreparedInstanceRestore) => void;
+  /** The projects already here that an import of chosen items reached, recorded inside its transaction. */
+  recordExistingProjects?: (projects: ImportExistingProject[]) => void;
+  /** A full restore's items are about to be saved: recorded inside their transaction, so it holds exactly when they do. */
+  recordItemsSaved?: () => void;
   /** The turn that approved this import (`import-origin.ts`). Absent fails closed. */
   approvingTurn?: TurnOrigin;
 }
@@ -721,8 +751,11 @@ export async function applyImport(
 
   const v2Master = isMasterManifestV2(master) ? master : null;
   const plan = v2Master
-    ? buildPlanForApply(v2Master, diff, resolution, bootDefaultWorkspaceTargets(v2Master, extractDir))
+    ? buildPlanForApply(v2Master, diff, resolution, bootDefaultWorkspaceTargets(v2Master, extractDir), extractDir)
     : null;
+  if (!plan) {
+    assertWholeBackupChoices(resolution, diff, master.entities);
+  }
   const plannedApplyKeys = plan
     ? new Set(
         plan.entities
@@ -783,6 +816,7 @@ export async function applyImport(
   if (plan && resolution.expectedPlan && JSON.stringify(plan) !== JSON.stringify(resolution.expectedPlan)) {
     throw new Error("import target changed after review; rebuild the import plan");
   }
+  const fullRestore = planAppliesInstance(plan, diff);
   const projectInputs =
     plan && v2Master
       ? (() => {
@@ -811,7 +845,9 @@ export async function applyImport(
                 throw new Error(`source project is not mapped: ${source.sourceId}`);
               }
               const create = getProject(targetId) === null;
-              const carryPoolBindings = create || v2Master.scope.kind === "instance";
+              // The pools decide who pays: a project already here keeps its own,
+              // unless the whole instance is being restored.
+              const carryPoolBindings = create || fullRestore;
               return {
                 sourceId: source.sourceId,
                 targetId,
@@ -826,6 +862,9 @@ export async function applyImport(
                 ...(carryPoolBindings && source.allowedPools !== undefined
                   ? { allowedPools: source.allowedPools }
                   : {}),
+                ...(carryPoolBindings && source.allowedPoolsUnreadable === true
+                  ? { allowedPoolsUnreadable: true as const }
+                  : {}),
                 ...(carryPoolBindings && source.defaultPoolId !== undefined
                   ? { defaultPoolId: source.defaultPoolId }
                   : {}),
@@ -839,6 +878,7 @@ export async function applyImport(
   if (plan && v2Master) {
     validateV6ProjectDefaultWorkspacePlan(v2Master, plan, projectInputs);
   }
+  const existingProjects = readExistingProjects(projectInputs, fullRestore);
   // Only a project this import creates takes the archive's parent; one that
   // is already here keeps its own.
   const importedParents =
@@ -853,6 +893,9 @@ export async function applyImport(
     throw new Error("target project is required for legacy V1 project-linked entities");
   }
 
+  if (plan) {
+    assertPlacedFolders(plan.entities);
+  }
   updateImportStatus(importId, "applying", {
     resolutionJson: JSON.stringify(plan ?? resolution),
   });
@@ -960,6 +1003,13 @@ export async function applyImport(
         entityIdMap: plan?.entityIdMap,
         projectIdMap: plan?.projectIdMap,
         targetId: planned?.targetId,
+        ownerless: planned?.ownerless,
+        workspaceFiles: planned?.workspaceFiles,
+        onlyMissing: planned?.onlyMissing,
+        folder: planned?.folder,
+        leaves: planned?.leaves,
+        agentHere: planned?.agentHere,
+        agentsStay: planned?.agentsStay,
         applying,
         inTransaction: true,
         fsUndo,
@@ -989,6 +1039,14 @@ export async function applyImport(
       }
     }
     if (plan && v2Master) {
+      // An agent's Workspace is in no project of its own. Brought in without
+      // its agent it stands alone, so it gets one, as every such Workspace does.
+      for (const { entity, planned } of work) {
+        if (planned?.ownerless && entity.type === "workspace") {
+          projectGraphApplied = true;
+          ensureProjectEntityLinked("workspace", planned.targetId);
+        }
+      }
       // A connected memory's places, only for a row the `instance` part admitted
       // from the archive's own dump and brings at the next boot; its
       // every-project link is checked as every other is.
@@ -998,6 +1056,7 @@ export async function applyImport(
       const graphPlan = connected.plan;
       validatePlannedGlobalLinkTargets(graphPlan.globalLinks, new Set(graphPlan.connectedMemoryIds ?? []));
       const importedSettings = mapImportedKnowledgeSettings(v2Master.knowledgeSettings ?? [], graphPlan, projectInputs);
+      const kept: ReadonlySet<string> = fullRestore ? new Set() : keptItemKeys(plan);
       const graphResult = applyProjectGraph({
         projects: projectInputs.map((project) => ({ ...project, create: false })),
         memberships: graphPlan.memberships.map((membership) => ({
@@ -1005,12 +1064,12 @@ export async function applyImport(
           entityType: membership.entityType,
           targetEntityId: membership.targetEntityId,
           mode: membership.mode,
-          access: membership.access,
+          access: importedMembershipAccess(membership, kept),
         })),
         globalLinks: graphPlan.globalLinks.map((link) => ({
           entityType: link.entityType,
           targetEntityId: link.targetEntityId,
-          access: link.access,
+          access: importedGlobalLinkAccess(link, kept),
         })),
         knowledgeSettings: importedSettings.settings,
       });
@@ -1019,9 +1078,13 @@ export async function applyImport(
       if (projectInputs.length > 0 || plan.memberships.length > 0 || plan.globalLinks.length > 0) {
         projectGraphApplied = true;
       }
-      validatePlannedProjectDefaultWorkspaceTargets(plan);
-      for (const projectDefault of plan.projectDefaultWorkspaces) {
+      const projectDefaults = defaultWorkspacesToWrite(plan.projectDefaultWorkspaces, existingProjects, kept);
+      validatePlannedProjectDefaultWorkspaceTargets(projectDefaults);
+      for (const projectDefault of projectDefaults) {
         setProjectDefaultWorkspace(projectDefault.targetProjectId, projectDefault.targetWorkspaceId);
+      }
+      if (existingProjects.size > 0) {
+        options.recordExistingProjects?.(describeExistingProjects(existingProjects, projectDefaults));
       }
       if (plan.foldSourceConnections.length > 0) {
         projectGraphApplied = true;
@@ -1058,6 +1121,9 @@ export async function applyImport(
     }
     if (plan && v2Master && v2Master.schemaVersion < 6) {
       await provisionLegacyImportedProjectDefaults(projectInputs, fsUndo);
+    }
+    if (fullRestore) {
+      options.recordItemsSaved?.();
     }
     db.exec("COMMIT");
     bringImportedMemoryLinksLevel();

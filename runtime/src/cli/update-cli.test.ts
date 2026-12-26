@@ -434,7 +434,7 @@ describe("update-cli", () => {
         options: { json: false },
         assert: () => {
           const logs = vi.mocked(defaultRuntime.log).mock.calls.map((call) => call[0]);
-          expect(logs.join("\n")).toContain("Player One update status");
+          expect(logs.join("\n")).toContain("Arc update status");
         },
       },
       {

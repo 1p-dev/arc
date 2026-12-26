@@ -209,7 +209,7 @@ async function finishPendingRestore(
       roots,
       journal,
       "runtime_changed",
-      `The restore was staged by Player One ${journal.targetRuntimeVersion}, but this is ${runtimeVersion}.`,
+      `The restore was staged by Arc ${journal.targetRuntimeVersion}, but this is ${runtimeVersion}.`,
       now,
       log,
     );
@@ -226,7 +226,7 @@ async function finishPendingRestore(
       roots,
       journal,
       "too_new",
-      `This backup is from Player One ${journal.sourceRuntimeVersion}, newer than this instance's ${runtimeVersion}.`,
+      `This backup is from Arc ${journal.sourceRuntimeVersion}, newer than this instance's ${runtimeVersion}.`,
       now,
       log,
     );
@@ -237,7 +237,7 @@ async function finishPendingRestore(
       roots,
       journal,
       "too_old",
-      `This backup is from Player One ${journal.sourceRuntimeVersion}, older than the oldest upgrade this instance still carries (${oldest}).`,
+      `This backup is from Arc ${journal.sourceRuntimeVersion}, older than the oldest upgrade this instance still carries (${oldest}).`,
       now,
       log,
     );

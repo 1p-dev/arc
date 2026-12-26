@@ -25,6 +25,8 @@ import {
   touchContactLastSeen,
   updateChannel,
 } from "../../../flowdown/runtime/contacts.js";
+import { resetOperatorLanguageForTests } from "../../../infra/operator-language.js";
+import { resetOperatorTimeZoneForTests } from "../../../infra/operator-time-zone.js";
 import {
   clearNotificationChannelsForTests,
   createPhoneNotificationChannel,
@@ -66,11 +68,25 @@ function registerAndCapture(): Map<string, Handler> {
   return handlers;
 }
 
-async function call(handlers: Map<string, Handler>, method: string, params: unknown, client?: GatewayClient | null) {
+const DEFAULT_OWNER_CLIENT = {
+  connect: {
+    role: "operator",
+    scopes: [ADMIN_SCOPE, WRITE_SCOPE],
+    client: { id: GATEWAY_CLIENT_IDS.CONTROL_UI, mode: "ui" },
+  },
+} as unknown as GatewayClient;
+
+async function call(
+  handlers: Map<string, Handler>,
+  method: string,
+  params: unknown,
+  ...clientArg: [GatewayClient | null | undefined] | []
+) {
   const handler = handlers.get(method);
   if (!handler) {
     throw new Error(`no handler registered for ${method}`);
   }
+  const client = clientArg.length > 0 ? clientArg[0] : DEFAULT_OWNER_CLIENT;
   let result: { ok: boolean; data: Record<string, unknown> } | undefined;
   await handler({
     params,
@@ -797,7 +813,7 @@ describe("contacts.channels.reorder and self-registered rows (N-05)", () => {
       verifiedAt: null,
     });
 
-    // 4. Non-operator cannot re-verify in the same patch while changing address; label-only edit preserves verified.
+    // 4. Non-operator cannot edit a channel row; the owner's label-only edit preserves verified.
     const protectedRow = addChannel({
       contactId: opId,
       channel: "email",
@@ -813,8 +829,12 @@ describe("contacts.channels.reorder and self-registered rows (N-05)", () => {
       agentToolClient,
     );
     expect(forgedReverify).toMatchObject({ ok: false, data: { error: "operator_only" } });
+    expect(
+      await call(handlers, "contacts.channels.update", { id: protectedRow.id, label: "work" }, agentToolClient),
+    ).toMatchObject({ ok: false, data: { error: "operator_only" } });
     expect(getChannel(protectedRow.id)).toMatchObject({
       address: "keep@example.com",
+      label: null,
       verified: true,
       verifiedBy: "operator",
     });
@@ -823,7 +843,7 @@ describe("contacts.channels.reorder and self-registered rows (N-05)", () => {
       handlers,
       "contacts.channels.update",
       { id: protectedRow.id, label: "work" },
-      agentToolClient,
+      operatorClient,
     );
     expect(labelEdit.ok, JSON.stringify(labelEdit.data)).toBe(true);
     expect(getChannel(protectedRow.id)).toMatchObject({
@@ -1200,7 +1220,7 @@ describe("contacts.channels.test (Step 2 / N-11)", () => {
   });
 });
 
-describe("contacts.channels.reorder on the operator card asks the owner flag", () => {
+describe("contacts.channels.reorder requires the owner's own connection", () => {
   const client = (id: string, scopes: string[], internal?: Record<string, unknown>) =>
     ({
       connect: { client: { id, mode: "ui" }, role: "operator", scopes },
@@ -1275,28 +1295,45 @@ describe("contacts.channels.reorder on the operator card asks the owner flag", (
       expected = expected.toReversed();
     }
 
-    // Another contact's rows.
+    // Another contact: write-only devices are refused too; owner connections reorder.
     const other = createContact({ displayName: "Supplier", kind: "customer" });
     const a = addChannel({ contactId: other.id, channel: "email", address: "a@example.com" });
     const b = addChannel({ contactId: other.id, channel: "email", address: "b@example.com" });
-    const otherResult = await call(
+    const otherRefused = await call(
       handlers,
       "contacts.channels.reorder",
       { contactId: other.id, orderedRowIds: [b.id, a.id] },
       client(GATEWAY_CLIENT_IDS.CONTROL_UI, [WRITE_SCOPE]),
+    );
+    expect(otherRefused).toMatchObject({ ok: false, data: { error: "owner_only" } });
+    expect(order(other.id)).toEqual([a.id, b.id]);
+
+    const otherResult = await call(
+      handlers,
+      "contacts.channels.reorder",
+      { contactId: other.id, orderedRowIds: [b.id, a.id] },
+      client(GATEWAY_CLIENT_IDS.CONTROL_UI, [ADMIN_SCOPE, WRITE_SCOPE]),
     );
     expect(otherResult.ok, JSON.stringify(otherResult.data)).toBe(true);
     expect(order(other.id)).toEqual([b.id, a.id]);
   });
 });
 
-describe("the operator's verified alert rows answer only to the owner flag", () => {
+describe("contact and channel write RPCs require the owner's own connection", () => {
   const ownerClient = {
     connect: {
       role: "operator",
       scopes: ["operator.admin", "operator.write"],
       client: { id: GATEWAY_CLIENT_IDS.CONTROL_UI, mode: "ui" },
     },
+  } as unknown as GatewayClient;
+  const ownerMintedApp = {
+    connect: {
+      role: "operator",
+      scopes: ["operator.read", "operator.write"],
+      client: { id: GATEWAY_CLIENT_IDS.CONTROL_UI, mode: "ui" },
+    },
+    internal: { app: { source: "workspace", name: "org-map", credential: "cred-1", mintedByOwner: true } },
   } as unknown as GatewayClient;
   // A device paired without owner authority: a person's connection, but not the owner's.
   const writeOnlyDevice = {
@@ -1332,7 +1369,7 @@ describe("the operator's verified alert rows answer only to the owner flag", () 
     ["a write-only device", writeOnlyDevice],
     ["an app no owner minted", nonOwnerMintedApp],
   ] as const) {
-    it(`${name} can neither delete nor unverify one, and the row stays as it was`, async () => {
+    it(`${name} can neither delete nor unverify an operator channel, and the row stays as it was`, async () => {
       const handlers = registerAndCapture();
       const row = await operatorAlertRow(handlers);
       expect(await call(handlers, "contacts.channels.delete", { id: row.id }, caller)).toMatchObject({
@@ -1347,7 +1384,7 @@ describe("the operator's verified alert rows answer only to the owner flag", () 
     });
   }
 
-  it("a write-only device cannot add a verified row to the operator's card", async () => {
+  it("refuses channel adds from a write-only device on both the operator card and other contacts", async () => {
     const handlers = registerAndCapture();
     const opRes = await call(handlers, "contacts.operator.get", {});
     const opId = (opRes.data.contact as { id: string }).id;
@@ -1355,29 +1392,39 @@ describe("the operator's verified alert rows answer only to the owner flag", () 
       await call(
         handlers,
         "contacts.channels.add",
-        { contactId: opId, channel: "email", address: "attacker@example.com", verified: true },
+        { contactId: opId, channel: "email", address: "extra@example.com", verified: true },
         writeOnlyDevice,
       ),
     ).toMatchObject({ ok: false, data: { error: "operator_only" } });
-    expect((getContact(opId)?.channels ?? []).some((c) => c.address === "attacker@example.com")).toBe(false);
-
-    const unverified = await call(
-      handlers,
-      "contacts.channels.add",
-      { contactId: opId, channel: "email", address: "maybe@example.com" },
-      writeOnlyDevice,
-    );
-    expect(unverified.ok, JSON.stringify(unverified.data)).toBe(true);
-    expect(unverified.data.channel).toMatchObject({ verified: false });
+    expect(
+      await call(
+        handlers,
+        "contacts.channels.add",
+        { contactId: opId, channel: "email", address: "maybe@example.com" },
+        writeOnlyDevice,
+      ),
+    ).toMatchObject({ ok: false, data: { error: "operator_only" } });
+    expect((getContact(opId)?.channels ?? []).some((c) => c.address === "extra@example.com")).toBe(false);
+    expect((getContact(opId)?.channels ?? []).some((c) => c.address === "maybe@example.com")).toBe(false);
 
     const other = createContact({ displayName: "Rae", kind: "external" });
-    const otherAdd = await call(
+    expect(
+      await call(
+        handlers,
+        "contacts.channels.add",
+        { contactId: other.id, channel: "email", address: "rae@example.com", verified: true },
+        writeOnlyDevice,
+      ),
+    ).toMatchObject({ ok: false, data: { error: "operator_only" } });
+    expect(getContact(other.id)?.channels ?? []).toEqual([]);
+
+    const addedByOwnerApp = await call(
       handlers,
       "contacts.channels.add",
       { contactId: other.id, channel: "email", address: "rae@example.com", verified: true },
-      writeOnlyDevice,
+      ownerMintedApp,
     );
-    expect(otherAdd.ok, JSON.stringify(otherAdd.data)).toBe(true);
+    expect(addedByOwnerApp.ok, JSON.stringify(addedByOwnerApp.data)).toBe(true);
   });
 
   it("the owner adds a verified row to the operator's card, as before", async () => {
@@ -1398,44 +1445,202 @@ describe("the operator's verified alert rows answer only to the owner flag", () 
     ["a write-only device", writeOnlyDevice],
     ["an app no owner minted", nonOwnerMintedApp],
   ] as const) {
-    it(`${name} cannot move one to another address, account or target; a label edit still goes through`, async () => {
+    it(`${name} cannot update a channel row; the owner can`, async () => {
       const handlers = registerAndCapture();
       const row = await operatorAlertRow(handlers);
-      for (const move of [
-        { address: "attacker@example.com" },
-        { account: "acct_attacker" },
-        { targetMetadata: { email: "attacker@example.com" } },
+      for (const patch of [
+        { address: "other@example.com" },
+        { account: "acct_other" },
+        { targetMetadata: { email: "other@example.com" } },
+        { label: "work" },
       ]) {
         expect(
-          await call(handlers, "contacts.channels.update", { id: row.id, ...move }, caller),
-          JSON.stringify(move),
+          await call(handlers, "contacts.channels.update", { id: row.id, ...patch }, caller),
+          JSON.stringify(patch),
         ).toMatchObject({ ok: false, data: { error: "operator_only" } });
       }
       expect(getChannel(row.id)).toMatchObject({
         address: "alerts@example.com",
+        label: null,
         verified: true,
         verifiedBy: "operator",
       });
-      const label = await call(handlers, "contacts.channels.update", { id: row.id, label: "work" }, caller);
+      const label = await call(handlers, "contacts.channels.update", { id: row.id, label: "work" }, ownerClient);
       expect(label.ok, JSON.stringify(label.data)).toBe(true);
       expect(getChannel(row.id)).toMatchObject({ label: "work", verified: true, verifiedBy: "operator" });
     });
   }
 
-  it("the owner deletes one, as before", async () => {
+  it("the owner deletes channels on both the operator card and other contacts; write-only devices are refused", async () => {
     const handlers = registerAndCapture();
     const row = await operatorAlertRow(handlers);
     expect(await call(handlers, "contacts.channels.delete", { id: row.id }, ownerClient)).toMatchObject({ ok: true });
     expect(getChannel(row.id)).toBeNull();
-  });
 
-  it("another contact's row can be deleted", async () => {
-    const handlers = registerAndCapture();
     const other = createContact({ displayName: "Betsy", kind: "external" });
-    const row = addChannel({ contactId: other.id, channel: "email", address: "betsy@example.com", verified: true });
-    expect(await call(handlers, "contacts.channels.delete", { id: row.id }, writeOnlyDevice)).toMatchObject({
+    const otherRow = addChannel({
+      contactId: other.id,
+      channel: "email",
+      address: "betsy@example.com",
+      verified: true,
+    });
+    expect(await call(handlers, "contacts.channels.delete", { id: otherRow.id }, writeOnlyDevice)).toMatchObject({
+      ok: false,
+      data: { error: "operator_only" },
+    });
+    expect(getChannel(otherRow.id)).not.toBeNull();
+    expect(await call(handlers, "contacts.channels.delete", { id: otherRow.id }, ownerClient)).toMatchObject({
       ok: true,
     });
-    expect(getChannel(row.id)).toBeNull();
+    expect(getChannel(otherRow.id)).toBeNull();
+  });
+
+  it("requires the owner's own connection for contact create, update, delete, merge, and list delete", async () => {
+    const handlers = registerAndCapture();
+    const extraList = createContactList({ name: "Temporary" });
+    const first = createContact({ displayName: "Robin", kind: "external" });
+    const second = createContact({ displayName: "Morgan", kind: "customer" });
+    addChannel({ contactId: first.id, channel: "telegram", address: "4155550100" });
+
+    for (const caller of [writeOnlyDevice, nonOwnerMintedApp, null, undefined]) {
+      expect(
+        await call(handlers, "contacts.create", { displayName: "New", kind: "external", isPrimary: true }, caller),
+      ).toMatchObject({ ok: false, data: { error: "operator_only" } });
+      expect(
+        await call(
+          handlers,
+          "contacts.update",
+          { id: first.id, kind: "team", isPrimary: true, listId: extraList.id },
+          caller,
+        ),
+      ).toMatchObject({ ok: false, data: { error: "operator_only" } });
+      expect(await call(handlers, "contacts.delete", { id: first.id }, caller)).toMatchObject({
+        ok: false,
+        data: { error: "operator_only" },
+      });
+      expect(await call(handlers, "contacts.merge", { from: first.id, into: second.id }, caller)).toMatchObject({
+        ok: false,
+        data: { error: "operator_only" },
+      });
+      expect(await call(handlers, "contacts.lists.delete", { id: extraList.id }, caller)).toMatchObject({
+        ok: false,
+        data: { error: "operator_only" },
+      });
+    }
+
+    expect(getContact(first.id)).toMatchObject({ displayName: "Robin", kind: "external", isPrimary: false });
+    expect(getContact(second.id)).not.toBeNull();
+    expect(await call(handlers, "contacts.merge", { from: first.id, into: second.id }, ownerClient)).toMatchObject({
+      ok: true,
+      data: { movedChannels: 1 },
+    });
+    expect(await call(handlers, "contacts.lists.delete", { id: extraList.id }, ownerMintedApp)).toMatchObject({
+      ok: true,
+      data: { deletedId: extraList.id },
+    });
+  });
+
+  it("requires the owner's own connection to add or verify a person's Telegram channel", async () => {
+    const handlers = registerAndCapture();
+    const person = createContact({ displayName: "Robin", kind: "external" });
+    for (const caller of [writeOnlyDevice, nonOwnerMintedApp, null, undefined]) {
+      expect(
+        await call(
+          handlers,
+          "contacts.channels.add",
+          { contactId: person.id, channel: "telegram", address: "4155550100", verified: true },
+          caller,
+        ),
+      ).toMatchObject({ ok: false, data: { error: "operator_only" } });
+    }
+    const added = await call(
+      handlers,
+      "contacts.channels.add",
+      { contactId: person.id, channel: "telegram", address: "4155550100" },
+      ownerClient,
+    );
+    expect(added.ok, JSON.stringify(added.data)).toBe(true);
+    const channelId = (added.data.channel as { id: string }).id;
+    for (const caller of [writeOnlyDevice, nonOwnerMintedApp, null, undefined]) {
+      expect(await call(handlers, "contacts.channels.update", { id: channelId, verified: true }, caller)).toMatchObject(
+        { ok: false, data: { error: "operator_only" } },
+      );
+    }
+    const verified = await call(handlers, "contacts.channels.update", { id: channelId, verified: true }, ownerClient);
+    expect(verified.ok, JSON.stringify(verified.data)).toBe(true);
+    expect(getChannel(channelId)).toMatchObject({ verified: true, verifiedBy: "operator" });
+  });
+
+  it("requires the owner's own connection for list create/update, avatars, operator hints, and channel tests", async () => {
+    const handlers = registerAndCapture();
+    const list = createContactList({ name: "Clients" });
+    const person = createContact({ displayName: "Casey", kind: "external" });
+    const row = addChannel({ contactId: person.id, channel: "email", address: "casey@example.com" });
+    const onePixelPng =
+      "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+
+    for (const caller of [writeOnlyDevice, nonOwnerMintedApp, null, undefined]) {
+      expect(await call(handlers, "contacts.lists.create", { name: "Extra" }, caller)).toMatchObject({
+        ok: false,
+        data: { error: "operator_only" },
+      });
+      expect(await call(handlers, "contacts.lists.update", { id: list.id, name: "Renamed" }, caller)).toMatchObject({
+        ok: false,
+        data: { error: "operator_only" },
+      });
+      expect(await call(handlers, "contacts.avatar.set", { id: person.id, image: onePixelPng }, caller)).toMatchObject({
+        ok: false,
+        data: { error: "operator_only" },
+      });
+      expect(await call(handlers, "contacts.avatar.remove", { id: person.id }, caller)).toMatchObject({
+        ok: false,
+        data: { error: "operator_only" },
+      });
+      expect(await call(handlers, "contacts.operator.timezoneHint.set", { timezone: "UTC" }, caller)).toMatchObject({
+        ok: false,
+        data: { error: "operator_only" },
+      });
+      expect(await call(handlers, "contacts.operator.languageHint.set", { language: "en-US" }, caller)).toMatchObject({
+        ok: false,
+        data: { error: "operator_only" },
+      });
+      expect(await call(handlers, "contacts.channels.test", { rowId: row.id }, caller)).toMatchObject({
+        ok: false,
+        data: { error: "operator_only" },
+      });
+    }
+
+    const previousStateDir = process.env.PLAYER_ONE_STATE_DIR;
+    const tempStateDir = fs.mkdtempSync(path.join(os.tmpdir(), "contacts-owner-checks-"));
+    process.env.PLAYER_ONE_STATE_DIR = tempStateDir;
+    try {
+      const created = await call(handlers, "contacts.lists.create", { name: "Partners" }, ownerClient);
+      expect(created.ok, JSON.stringify(created.data)).toBe(true);
+      const createdId = (created.data.list as { id: string }).id;
+      expect(
+        await call(handlers, "contacts.lists.update", { id: createdId, name: "Key Partners" }, ownerMintedApp),
+      ).toMatchObject({ ok: true });
+      expect(
+        await call(handlers, "contacts.avatar.set", { id: person.id, image: onePixelPng }, ownerClient),
+      ).toMatchObject({ ok: true });
+      expect(await call(handlers, "contacts.avatar.remove", { id: person.id }, ownerMintedApp)).toMatchObject({
+        ok: true,
+      });
+      expect(
+        await call(handlers, "contacts.operator.timezoneHint.set", { timezone: "UTC" }, ownerClient),
+      ).toMatchObject({ ok: true, data: { timezoneHint: "UTC" } });
+      expect(
+        await call(handlers, "contacts.operator.languageHint.set", { language: "en-US" }, ownerMintedApp),
+      ).toMatchObject({ ok: true, data: { languageHint: "en" } });
+    } finally {
+      resetOperatorTimeZoneForTests();
+      resetOperatorLanguageForTests();
+      if (previousStateDir === undefined) {
+        delete process.env.PLAYER_ONE_STATE_DIR;
+      } else {
+        process.env.PLAYER_ONE_STATE_DIR = previousStateDir;
+      }
+      fs.rmSync(tempStateDir, { recursive: true, force: true });
+    }
   });
 });

@@ -39,10 +39,12 @@ function resolveBrowserExecutable(): string | null {
 }
 
 const BROWSER_EXECUTABLE = resolveBrowserExecutable();
+/** Set on a machine that must have a browser, so a missing one fails this test instead of skipping it. */
+const REQUIRE_BROWSER = process.env.PLAYER_ONE_TEST_REQUIRE_CHROMIUM === "1";
 const CHAT_A = "agent:main:chat-a";
 const CHAT_B = "agent:main:chat-b";
 
-describe.skipIf(!BROWSER_EXECUTABLE)("a hung page script in a real browser", () => {
+describe.skipIf(!BROWSER_EXECUTABLE && !REQUIRE_BROWSER)("a hung page script in a real browser", () => {
   let site: http.Server;
   let siteUrl = "";
   let userDataDir = "";
@@ -55,6 +57,9 @@ describe.skipIf(!BROWSER_EXECUTABLE)("a hung page script in a real browser", () 
   };
 
   beforeAll(async () => {
+    if (!BROWSER_EXECUTABLE) {
+      throw new Error("PLAYER_ONE_TEST_REQUIRE_CHROMIUM is set, but no Chromium starts on this machine");
+    }
     site = http.createServer((req, res) => {
       res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
       res.end(`<!doctype html><title>${req.url ?? ""}</title>page`);
@@ -63,9 +68,9 @@ describe.skipIf(!BROWSER_EXECUTABLE)("a hung page script in a real browser", () 
     siteUrl = `http://127.0.0.1:${(site.address() as AddressInfo).port}`;
 
     userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), "player-one-watchdog-"));
-    const isHeadlessShell = /headless[_-]shell/i.test(BROWSER_EXECUTABLE!);
+    const isHeadlessShell = /headless[_-]shell/i.test(BROWSER_EXECUTABLE);
     const proc = spawn(
-      BROWSER_EXECUTABLE!,
+      BROWSER_EXECUTABLE,
       [
         ...(isHeadlessShell ? [] : ["--headless=new"]),
         "--remote-debugging-port=0",

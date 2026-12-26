@@ -376,7 +376,7 @@
     connect: function () {
       if (gateway) return Promise.resolve(gateway);
       if (!framed || !instanceId) {
-        return Promise.reject(new Error("This page is not open as an app in Player One."));
+        return Promise.reject(new Error("This page is not open as an app in Arc."));
       }
       return new Promise(function (resolve) {
         waiting.push(resolve);

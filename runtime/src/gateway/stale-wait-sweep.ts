@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { isHarnessSessionRow } from "../acp/runtime/session-meta.js";
 import type { DeliverSessionInputParams } from "../agents/session-input/types.js";
 import {
   buildStaleWaitNoticeText,
@@ -188,6 +189,13 @@ export async function sweepStaleJournalWaits(
             continue;
           }
         }
+        const quotesHarnessWait = liveWaits.some((wait) => {
+          const writer = readSession(wait.sessionKey);
+          return (
+            isHarnessSessionRow(wait.sessionKey, writer?.row) ||
+            (writer !== undefined && isHarnessSessionRow(writer.canonicalKey, writer.row))
+          );
+        });
         await deps.deliver({
           sessionKey: batch.recipientKey,
           idempotencyKey: batchIdempotencyKey(batch.recipientKey, liveWaits),
@@ -204,6 +212,7 @@ export async function sweepStaleJournalWaits(
               to: batch.role,
               staleWait: true,
               ...(originStamp?.originRecorded ? { originRecorded: true } : {}),
+              ...(quotesHarnessWait ? { ownerAuthorityWithheld: true } : {}),
               entryIds: liveWaits.map((wait) => wait.entryId),
               taskIds: liveWaits.map((wait) => wait.taskId),
               uiMessage: `Stale journal wait${liveWaits.length === 1 ? "" : "s"} (>4h): ${liveWaits.length} task${liveWaits.length === 1 ? "" : "s"}`,

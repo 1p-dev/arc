@@ -2,7 +2,7 @@
   "name": "@1p-dev/email",
   "version": "0.1.0",
   "private": true,
-  "description": "Email channel plugin for the Player One gateway (IMAP inbound, SMTP outbound).",
+  "description": "Email channel plugin for the Arc gateway (IMAP inbound, SMTP outbound).",
   "type": "module",
   "dependencies": {
     "imapflow": "1.7.8",
@@ -35,7 +35,7 @@
       "selectionLabel": "Email (IMAP + SMTP)",
       "docsPath": "/channels/email",
       "docsLabel": "email",
-      "blurb": "Receive and send email as a first-class Player One channel. IMAP IDLE inbound, SMTP outbound, non-LLM filter pipeline, bounce surfacing to operator inbox.",
+      "blurb": "Receive and send email as a first-class Arc channel. IMAP IDLE inbound, SMTP outbound, non-LLM filter pipeline, bounce surfacing to operator inbox.",
       "order": 95
     }
   }

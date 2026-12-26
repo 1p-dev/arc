@@ -180,6 +180,20 @@ describe("stopSessionBranch", () => {
     expect(setup.stopped).toEqual(stopsIt ? [worker.key] : []);
   });
 
+  it.each([
+    [true, 1],
+    [false, 0],
+  ])("a finished session the registry's walk passed, with a turn on its way: %s", async (coming, stops) => {
+    const worker: SessionTreeNode = { ...node("agent:main:subagent:worker", 1, ROOT), state: "done" };
+    const setup = deps({ nodes: [worker] });
+    await stopSessionBranch({
+      sessionKey: ROOT,
+      seen: new Set([ROOT, worker.key]),
+      deps: { ...setup.deps, isTurnComing: () => coming },
+    });
+    expect(setup.stopped).toHaveLength(stops);
+  });
+
   it("never stops a session twice across branches", async () => {
     const shared = node("agent:main:subagent:shared", 1, ROOT);
     const setup = deps({ nodes: [shared] });

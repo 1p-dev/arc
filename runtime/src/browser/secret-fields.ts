@@ -14,6 +14,7 @@
 // with sidekick `browser/chromium/src/agent/masking.ts`. Keep the token list in step.
 
 import { withTimeout } from "../infra/timeout.js";
+import { maskKeyShapes } from "./key-shapes.js";
 import {
   blockTextValue,
   containsValueDerivedText,
@@ -867,10 +868,10 @@ type TrackerInstallablePage = {
 
 export const STICKY_TRACKER_INSTALL_TIMEOUT_MS = 1500;
 /**
- * Short eager-frame deadline for Sidekick CDP relay pages: a fresh relay
- * connect finishes `frame.evaluate` in ~5 ms (protecting pages already loaded
- * before Arc connected), while a stale reconnected session without a main-world
- * `Runtime.executionContextCreated` times out once here instead of hanging
+ * Short eager-frame deadline for Sidekick CDP relay pages: a relay connect
+ * finishes `frame.evaluate` in ~5 ms (protecting pages already loaded before
+ * Arc connected). The relay has the page's contexts listed to later clients
+ * too; should one still be missing, this times out once instead of hanging
  * `navigate` or stalling later calls.
  */
 export const STICKY_TRACKER_RELAY_FRAME_TIMEOUT_MS = 300;
@@ -1792,6 +1793,8 @@ function normalizeVerdict(answer: SecretFieldProbeAnswer | undefined): SecretFie
  * accessible name, description, or placeholder of every secret field (password,
  * one-time code, card) replaced by `[masked]`. Static labels ("API key", "Passwort")
  * remain readable. Fails closed on `null`, probe errors, and refs past the cap.
+ * Text shaped like a known key is masked wherever it stands (`key-shapes.ts`),
+ * in a browser that masks its own fields too; `masked` counts the fields.
  */
 export async function maskSecretValues(
   snapshot: string,
@@ -1800,7 +1803,7 @@ export async function maskSecretValues(
 ): Promise<{ snapshot: string; masked: number }> {
   const mcp = maskChromeMcpValues(snapshot);
   const result = await maskPlaywrightValues(mcp.snapshot, probe, targetId);
-  return { snapshot: result.snapshot, masked: result.masked + mcp.masked };
+  return { snapshot: maskKeyShapes(result.snapshot), masked: result.masked + mcp.masked };
 }
 
 const MCP_VALUE_LINE = new RegExp(

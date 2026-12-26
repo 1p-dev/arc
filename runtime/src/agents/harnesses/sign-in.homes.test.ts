@@ -110,8 +110,14 @@ describe("a limit on a session in a sign-in home", () => {
       signIn.restingRefusal({ agentId: "agy-a", computer: DEFAULT_COMPUTER, now, refused: "start" }),
     ).toBeUndefined();
     expect(signIn.restingRefusal({ agentId: "agy-b", computer: HOME_COMPUTER, now, refused: "start" })).toBe(
-      `Antigravity CLI on ${MACHINE} (~/${HOME}) is at its Google limit until ${new Date(until).toISOString()}, as Accounts shows, so its session was not started. It can run again after that time.`,
+      `Antigravity CLI on ${MACHINE} (~/${HOME}) is at its Google limit until ${new Date(until).toISOString()}, as Accounts & Pools shows, so its session was not started. It can run again after that time.`,
     );
+    const hidden = { agentId: "agy-b", computer: HOME_COMPUTER, now, refused: "turn", redactLocations: true } as const;
+    expect(signIn.restingRefusal(hidden)).toBe(
+      `Antigravity CLI is at its Google limit until ${new Date(until).toISOString()}, as Accounts & Pools shows, so this turn was not sent. It can run again after that time.`,
+    );
+    expect(watch.limitOf?.(new Error(`Antigravity CLI prompt failed: ${REACHED}`))).toEqual({ resetsAt: until });
+    expect(watch.limitOf?.(new Error("connection lost"))).toBeUndefined();
     expect(watch.details?.(now)).toEqual({ restingUntil: new Date(until).toISOString(), restingReason: "limit" });
     const defaultWatch = signIn.watch({
       sessionKey: "agent:agy-a:acp:1",

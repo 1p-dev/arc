@@ -7,8 +7,8 @@ function item(id: string, status: ConversationTodoItem["status"]): ConversationT
 }
 
 /** A one-row session store, the shape `todo` writes and `todo.get` reads. */
-function storeWith(todos: unknown): TodoSessionStore {
-  const row = { sessionId: "s-1", updatedAt: 1, todos };
+function storeWith(todos: unknown, todoLists?: unknown): TodoSessionStore {
+  const row = { sessionId: "s-1", updatedAt: 1, todos, todoLists };
   return {
     get: (_path, sessionKey) => (sessionKey === "agent:main:main" ? row : undefined),
     update: async () => null,
@@ -42,10 +42,10 @@ describe("the open todo count", () => {
       store: storeWith({ revision: 4, updatedAt: 2, items: [item("a", "in_progress"), item("b", "completed")] }),
       resolveStorePath: () => "/state/agents/main/sessions/sessions.json",
     });
-    expect(readOpenTodosLine("agent:main:main", "main", (key, id) => service.view(key, id))).toBe(
+    expect(readOpenTodosLine("agent:main:main", "main", (key, id) => service.viewAll(key, id))).toBe(
       "Todo: 1 open (1 in progress). The `todo` tool's view action lists them.",
     );
-    expect(readOpenTodosLine("agent:main:other", "main", (key, id) => service.view(key, id))).toBe("");
+    expect(readOpenTodosLine("agent:main:other", "main", (key, id) => service.viewAll(key, id))).toBe("");
   });
 
   it("leaves the line out when the store cannot be read, and does not throw", () => {
@@ -53,5 +53,28 @@ describe("the open todo count", () => {
       throw new Error("store unreadable");
     };
     expect(readOpenTodosLine("agent:main:main", undefined, view)).toBe("");
+  });
+
+  it("names each named list with open items, a hidden one too, and still no item", () => {
+    const summary = (list: string, hidden: boolean, open: number) => ({ list, hidden, open, revision: 1 });
+    const lists = [summary("Market stall", false, 3), summary("Stall checks", true, 2), summary("Finished", true, 0)];
+    expect(renderOpenTodosLine([], lists)).toBe('Todo: 5 open: 3 in "Market stall", 2 in "Stall checks" (hidden).');
+    expect(renderOpenTodosLine([item("a", "in_progress"), item("b", "completed")], lists)).toBe(
+      'Todo: 6 open: 1 in the unnamed list, 3 in "Market stall", 2 in "Stall checks" (hidden).',
+    );
+  });
+
+  it("is today's text while no named list has open items", () => {
+    const lists = [{ list: "Finished", hidden: false, open: 0, revision: 3 }];
+    expect(renderOpenTodosLine([item("a", "pending")], lists)).toBe(renderOpenTodosLine([item("a", "pending")]));
+    expect(renderOpenTodosLine([], lists)).toBe("");
+  });
+
+  it("reads the named lists from the session's row", () => {
+    const own = { name: "Own", hidden: true, revision: 1, updatedAt: 1, items: [item("a", "pending")] };
+    const service = createTodoService({ store: storeWith(undefined, [own]), resolveStorePath: () => "store" });
+    expect(readOpenTodosLine("agent:main:main", "main", (key, id) => service.viewAll(key, id))).toBe(
+      'Todo: 1 open: 1 in "Own" (hidden).',
+    );
   });
 });

@@ -41,7 +41,7 @@ All in `flows/<flow>/`:
 | `TESTING.md` | **this loop's durable log** — what's been tried, what passed, what was corrected, what's left. Resume from here. |
 | `business-logic.mjs` / `artifact.mjs` / `manifest.json` / `scenarios.test.mjs` | generated compiler output; the resumed compiler worker changes these through the revision path |
 
-Tools: `flow_runs_start` / `flow_step` / `flow_runs_events` / `flow_runs_get` (run + inspect a real case), `flow_patch` / the revise path / `flowdown-compile` (apply a correction, see below), the contact tools (populate a test roster), `edit` (write `FLOW.md`, `REVIEW.md`, `TESTING.md`). Load `flowdown-tools` for exact method names. For every code-level correction, load `flowdown-revise` and follow its original-job resume contract before touching generated files or calling `flow_build`.
+Tools: `flow_runs_start` / `flow_runs_events` / `flow_runs_get` (run + inspect a real case), the revise path / `flowdown-compile` (apply a correction, see below), the contact tools (populate a test roster), `edit` (write `FLOW.md`, `REVIEW.md`, `TESTING.md`). Load `flowdown-tools` for exact method names. For every changed value or code-level correction, load `flowdown-revise` and follow its original-job resume contract before touching generated files or calling `flow_build`.
 
 `scenarios.test.mjs` runs grounded but with external sends OFF
 (`FLOWDOWN_DISABLE_EXTERNAL_SIDE_EFFECTS=1`): a scenario asserts the flow WOULD send /
@@ -66,7 +66,6 @@ without really sending. That is the "grounded, with side-effect assertions" bar.
    |---|---|---|
    | state-machine | the trigger/input + completes each operator/manager `ask` with the user's answer | `flow_runs_start` with the case input |
    | agent | the conversation: the replies a real counterpart would send | start it live + inject real replies |
-   | llm-stepped | the steps via `flow_step` (`complete`/`branch`/…) | drive it live via the conductor |
 
    Ground it on real data: real contacts (populate the test list yourself if empty —
    the operator authorised that for tests), real fixtures in `bindings.smoke.json`.
@@ -89,8 +88,7 @@ without really sending. That is the "grounded, with side-effect assertions" bar.
 
      | Change | Path |
      |---|---|
-     | a value (list id, threshold, tone, timeout, a data path) | `flow_patch` (~seconds) |
-     | code-level logic (a branch, a condition, wording in code) | load `flowdown-revise` and follow its `job_run` hand-off to the original job/run |
+     | a value (list id, threshold, tone, timeout, a data path) or code-level logic (a branch, a condition, wording in code) | load `flowdown-revise` and follow its `job_run` hand-off to the original job/run |
      | structural (steps added/removed, a trigger kind, an ask-schema shape) | full `flowdown-compile` |
 
    - Re-run the pinned scenario and re-test the case with the user.

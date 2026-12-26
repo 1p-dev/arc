@@ -1,6 +1,6 @@
 ---
 name: flowdown-compile
-description: "Building, compiling or recompiling an existing Flowdown FLOW.md so it can run, from the operator's chat: close gaps with the operator (accounts, contacts, delivery routes, whether a channel flow answers or owns those messages), lint, readiness and capability checks, a test message per delivery route, then one managed compile job, its input requests and the result. Also picks the smallest update for a change to a built flow (flow_patch, a revision, or a recompile). Authoring is flowdown."
+description: "Building, compiling or recompiling an existing Flowdown FLOW.md so it can run, from the operator's chat: close gaps with the operator (accounts, contacts, delivery routes, whether a channel flow answers or owns those messages), lint, readiness and capability checks, a test message per delivery route, then one managed compile job, its input requests and the result. Also picks the smallest update for a change to a built flow (a revision or a recompile). Authoring is flowdown."
 color: indigo
 emoji: "🏗️"
 vibe: Resolve real gaps with the operator, then let the managed compiler do the technical work.
@@ -14,7 +14,7 @@ disable-model-invocation: true
 
 # Flowdown compile entry
 
-Use when the operator wants an existing `FLOW.md` made runnable. Source authoring belongs to `flowdown`; corrections to an accepted flow normally use `flow_patch` or `flowdown-revise`.
+Use when the operator wants an existing `FLOW.md` made runnable. Source authoring belongs to `flowdown`; corrections to an accepted flow normally use `flowdown-revise`.
 
 Load `flow-build-chat` first. It owns the operator-facing setup and beta notice. This skill adds the state-machine compile hand-off.
 
@@ -77,9 +77,8 @@ The normal path uses one inventory call and one final permit call. If operator a
 
 | Change | Path |
 |---|---|
-| A value already in `bindings.json` | `flow_patch` |
 | A local correction after the first build was rejected and no build was accepted | Resume the original job/run with a fresh `operation:"compile"` workflow and no `baseBuildId` |
-| A local code or wording correction to an accepted artifact | Resume the original job/run; one `flowdown-compiler` worker using `flowdown-revise` |
+| A changed value already in `bindings.json`, or a local code or wording correction, on an accepted artifact | Resume the original job/run; one `flowdown-compiler` worker using `flowdown-revise` |
 | New or reordered steps, trigger kind, first skill/flow call, ask schema or reference shape | Managed compile job |
 
 For either local correction, record the amendment in `REVIEW.md` and `FLOW.md` where appropriate, repeat the affected pre-flight and final capability check, then resume the original job and run with the fresh typed workflow. Use `operation:"compile"` without `baseBuildId` when no build has yet been accepted; use `operation:"revise"` with the latest accepted `baseBuildId` after acceptance. The server rejects the wrong mode and replaces that job's verified source snapshot before resuming its original coordinator. Do not create a second job merely because the first run completed.

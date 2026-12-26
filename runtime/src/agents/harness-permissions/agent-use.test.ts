@@ -5,6 +5,7 @@
  */
 
 import { describe, expect, it, vi } from "vitest";
+import { harnessSettingsFaultWords } from "../../gateway/harness-pool/settings-fault.js";
 import type { TurnOrigin } from "../../sessions/message-origin.js";
 import {
   fixedAccountAgentUseRefusal,
@@ -138,6 +139,22 @@ describe("harnessAgentUseRefusal: an account whose switch is off", () => {
     expect(refusal).not.toContain("__unreadable__");
   });
 
+  it("says to reset the harness's settings, not to choose pools again, when those are what can't be read", async () => {
+    const refusal = await harnessAgentUseRefusal(
+      { sessionKey: SESSION, origin: { passedOn: true } },
+      deps({
+        kind: "pooled",
+        harness: "Claude Code",
+        anyAllowed: false,
+        unreadable: true,
+        settingsFault: harnessSettingsFaultWords("claude", "damaged"),
+      }),
+    );
+    expect(refusal).toContain("Claude Code's saved settings are damaged");
+    expect(refusal).toContain("The operator can reset these settings on Admin, Harnesses.");
+    expect(refusal).not.toContain("choose its pools again");
+  });
+
   it("refuses a pool whose accounts are all off, and lets one with an account on through", async () => {
     expect(await harnessAgentUseRefusal({ agentId: "coder", origin: { passedOn: true } }, deps(pooled(false)))).toBe(
       "coder runs on Claude Code accounts whose \"Let my agents use it\" switches are all off, so only a person's own chat with coder can give it work. Ask the operator: they can switch one on in Accounts, on that account's row.",
@@ -168,6 +185,32 @@ describe("the refusals, word for word", () => {
     expect(
       fixedAccountAgentUseRefusal({ agent: "gem", accountWords: "Google Antigravity account", computer: "Studio" }),
     ).toBe(OFF_SENTENCE);
+  });
+
+  it("uses general words instead of computer and home-folder names when locations are redacted", async () => {
+    const redacted = fixedAccountAgentUseRefusal({
+      agent: "gem",
+      accountWords: "Google Antigravity account",
+      computer: "Studio",
+      home: "work-home",
+      redactLocations: true,
+    });
+    expect(redacted).toContain("on a paired computer");
+    expect(redacted).toContain('whose "Let my agents use it" switch is off');
+    expect(redacted).not.toContain("Studio");
+    expect(redacted).not.toContain("work-home");
+
+    const fromRefusal = await harnessAgentUseRefusal(
+      { sessionKey: SESSION, origin: { passedOn: true }, redactLocations: true },
+      deps({
+        kind: "fixed",
+        accountWords: "Google Antigravity account",
+        computer: "Studio",
+        home: "work-home",
+        allowed: false,
+      }),
+    );
+    expect(fromRefusal).toBe(redacted);
   });
 
   it("names the agent and its harness for a pool", () => {

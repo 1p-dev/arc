@@ -29,6 +29,8 @@ export type HandleDirectiveOnlyCoreParams = {
   initialModelLabel: string;
   formatModelSwitchEvent: (label: string, alias?: string) => string;
   modelRefusalRequestId?: string;
+  /** The operator wrote the message themselves (`operators-own-message.ts`). */
+  fromOperator?: boolean;
   /** The chat the reply goes to, for a reply that prints an account. */
   accountChat?: AccountChat;
 };

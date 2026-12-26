@@ -48,7 +48,11 @@ import {
   touchBrowserObserve,
 } from "../../browser/human-login.js";
 import type { LocateContext } from "../../browser/locate/locate.runtime.js";
-import { DEFAULT_UPLOAD_DIR, resolveExistingPathsWithinRoot } from "../../browser/paths.js";
+import {
+  DEFAULT_UPLOAD_DIR,
+  resolveExistingPathsWithinRoot,
+  resolveStrictExistingPathsWithinRoot,
+} from "../../browser/paths.js";
 import { getBrowserProfileCapabilities } from "../../browser/profile-capabilities.js";
 import { applyBrowserProxyPaths, persistBrowserProxyFiles } from "../../browser/proxy-files.js";
 import { cdpRelayProfileName, isCdpRelayProfileName } from "../../browser/relay-profiles.js";
@@ -77,6 +81,7 @@ import {
 import { getSessionProjectId } from "../../projects/store.js";
 import { DEFAULT_IMAGE_MAX_DIMENSION_PX } from "../image-sanitization.js";
 import { resolveImageSanitizationLimits } from "../model-image-limits.js";
+import { readActRequest, withActNote } from "./browser-tool.act-request.js";
 import {
   executeActAction,
   executeConsoleAction,
@@ -371,63 +376,13 @@ function readUploadTarget(params: Record<string, unknown>) {
 const UPLOAD_FRAME_ON_EXTENSION_REFUSAL =
   "upload: frame is not supported in your own browser through the Sidekick extension; pass the file input's inputRef from a snapshot of that frame, or use a managed browser.";
 
+/** An upload to a person's own browser sends files from this installation: a path on their computer names none. */
+const UPLOAD_FILE_NOT_HERE_REFUSAL =
+  "upload: paths name files on this installation, not on the computer the browser runs on, so nothing was attached. " +
+  `Copy the file into ${DEFAULT_UPLOAD_DIR} here first and pass that path, or ask the user to pick the file themselves.`;
+
 function readTargetUrlParam(params: Record<string, unknown>) {
   return readStringParam(params, "targetUrl") ?? readStringParam(params, "url", { required: true, label: "targetUrl" });
-}
-
-const LEGACY_BROWSER_ACT_REQUEST_KEYS = [
-  "targetId",
-  "ref",
-  "doubleClick",
-  "button",
-  "modifiers",
-  "text",
-  "submit",
-  "slowly",
-  "key",
-  "delayMs",
-  "startRef",
-  "endRef",
-  "values",
-  "fields",
-  "width",
-  "height",
-  "timeMs",
-  "textGone",
-  "selector",
-  "url",
-  "loadState",
-  "fn",
-  "timeoutMs",
-  "find",
-  "steps",
-  "expect",
-  "goal",
-  "doneWhen",
-  "inputs",
-  "sites",
-] as const;
-
-function readActRequestParam(params: Record<string, unknown>) {
-  const requestParam = params.request;
-  if (requestParam && typeof requestParam === "object") {
-    return requestParam as Parameters<typeof browserAct>[1];
-  }
-
-  const kind = readStringParam(params, "kind");
-  // A sequence carries its kinds per step, and a goal has none: both are acts without one.
-  if (!kind && !Array.isArray(params.steps) && typeof params.goal !== "string") {
-    return undefined;
-  }
-
-  const request: Record<string, unknown> = kind ? { kind } : {};
-  for (const key of LEGACY_BROWSER_ACT_REQUEST_KEYS) {
-    if (!Object.hasOwn(params, key)) {
-      continue;
-    }
-    request[key] = params[key];
-  }
-  return request as Parameters<typeof browserAct>[1];
 }
 
 type BrowserProxyFile = {
@@ -2131,19 +2086,23 @@ export function createBrowserTool(opts?: {
           if (paths.length === 0) {
             throw new Error("paths required");
           }
-          const uploadPathsResult = await resolveExistingPathsWithinRoot({
+          const { ref, inputRef, element, frame } = readUploadTarget(params);
+          const toExtension = nodeTarget ? await isExtensionNode() : false;
+          if (frame && toExtension) {
+            throw new Error(UPLOAD_FRAME_ON_EXTENSION_REFUSAL);
+          }
+          const resolveUploadPaths = toExtension
+            ? resolveStrictExistingPathsWithinRoot
+            : resolveExistingPathsWithinRoot;
+          const uploadPathsResult = await resolveUploadPaths({
             rootDir: DEFAULT_UPLOAD_DIR,
             requestedPaths: paths,
             scopeLabel: `uploads directory (${DEFAULT_UPLOAD_DIR})`,
           });
           if (!uploadPathsResult.ok) {
-            throw new Error(uploadPathsResult.error);
+            throw new Error(toExtension ? UPLOAD_FILE_NOT_HERE_REFUSAL : uploadPathsResult.error);
           }
           const normalizedPaths = uploadPathsResult.paths;
-          const { ref, inputRef, element, frame } = readUploadTarget(params);
-          if (frame && nodeTarget && (await isExtensionNode())) {
-            throw new Error(UPLOAD_FRAME_ON_EXTENSION_REFUSAL);
-          }
           const { targetId, timeoutMs } = readOptionalTargetAndTimeout(params);
           if (proxyRequest) {
             const result = await proxyRequest({
@@ -2204,12 +2163,12 @@ export function createBrowserTool(opts?: {
           );
         }
         case "act": {
-          const request = readActRequestParam(params);
+          const { request, note } = readActRequest(params);
           if (!request) {
             throw new Error("request required");
           }
           if (isGoalRequest(request)) {
-            return await executeGoalAct({
+            const acted = await executeGoalAct({
               request,
               baseUrl,
               profile,
@@ -2219,9 +2178,10 @@ export function createBrowserTool(opts?: {
               nodeId: nodeTarget?.nodeId,
               isUnknownCommand: (error) => readNodeErrorCode(error) === SIDEKICK_UNKNOWN_COMMAND,
             });
+            return withActNote(acted, note);
           }
           if (isLocateRequest(request)) {
-            return await executeLocateAct({
+            const acted = await executeLocateAct({
               request,
               baseUrl,
               profile,
@@ -2231,10 +2191,11 @@ export function createBrowserTool(opts?: {
               isUnknownCommand: (error) => readNodeErrorCode(error) === SIDEKICK_UNKNOWN_COMMAND,
               secretProbe,
             });
+            return withActNote(acted, note);
           }
           const expect = readExpectation(request);
           if (expect) {
-            return await executeExpectedAct({
+            const acted = await executeExpectedAct({
               request,
               expect,
               baseUrl,
@@ -2243,13 +2204,15 @@ export function createBrowserTool(opts?: {
               locate: opts?.locate ?? null,
               secretProbe,
             });
+            return withActNote(acted, note);
           }
-          return await executeActAction({
+          const acted = await executeActAction({
             request,
             baseUrl,
             profile,
             proxyRequest,
           });
+          return withActNote(acted, note);
         }
         default:
           throw new Error(`Unknown action: ${action}`);

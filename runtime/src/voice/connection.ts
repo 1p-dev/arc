@@ -46,6 +46,8 @@ export type VoiceConnectionStatus =
       message: string;
       /** `not-in-pool` only: the chat's pool name, as the seam sets it for the turn's own person (never an outsider). */
       poolName?: string;
+      /** `not-in-pool` only: true when the pool has this kind switched off rather than lacking an account. */
+      lacksKind?: true;
     };
 
 /** What a connected voice provider gives a call: its key, the API root its paths start under, and the account chosen. */
@@ -66,7 +68,16 @@ export class VoiceConnectionError extends Error {
   readonly profileId?: string;
   /** `not-in-pool` only: the chat's pool name, as the seam sets it for the turn's own person (never an outsider). */
   readonly poolName?: string;
-  constructor(provider: string, reason: ProviderAccessReason, message?: string, profileId?: string, poolName?: string) {
+  /** `not-in-pool` only: true when the pool has this kind switched off rather than lacking an account. */
+  readonly lacksKind?: true;
+  constructor(
+    provider: string,
+    reason: ProviderAccessReason,
+    message?: string,
+    profileId?: string,
+    poolName?: string,
+    lacksKind?: boolean,
+  ) {
     super(message ?? describeConnectionUnavailable(provider, reason));
     this.name = "VoiceConnectionError";
     this.provider = provider;
@@ -76,6 +87,9 @@ export class VoiceConnectionError extends Error {
     }
     if (poolName) {
       this.poolName = poolName;
+    }
+    if (lacksKind) {
+      this.lacksKind = true;
     }
   }
 }
@@ -141,6 +155,7 @@ export function voiceConnectionStatus(
       reason: status.reason,
       message: status.message ?? describeConnectionUnavailable(status.provider, status.reason),
       ...(status.poolName ? { poolName: status.poolName } : {}),
+      ...(status.lacksKind ? { lacksKind: true as const } : {}),
     };
   }
   const refusal = liveCallEndpointRefusal(status.provider, providerEndpoint(status.provider, deps));
@@ -200,7 +215,14 @@ export async function resolveVoiceConnection(
     deps,
   );
   if (!access.ok) {
-    throw new VoiceConnectionError(access.provider, access.reason, access.message, access.profileId, access.poolName);
+    throw new VoiceConnectionError(
+      access.provider,
+      access.reason,
+      access.message,
+      access.profileId,
+      access.poolName,
+      access.lacksKind,
+    );
   }
   // Preserve `/v1` on proxied virtual-account transports instead of stripping it via `voiceApiRoot`.
   const baseUrl = access.fetch
@@ -241,7 +263,7 @@ export function liveCallEndpointRefusal(provider: string, baseUrl: string | unde
     return undefined;
   }
   const name = connectionProviderName(provider);
-  return `${name}'s connection names an endpoint of its own, and live calls reach ${name} only at its public address, so its key is not sent there. Live calls need ${name} connected without an endpoint of its own on the Accounts page (Admin → Accounts).`;
+  return `${name}'s connection names an endpoint of its own, and live calls reach ${name} only at its public address, so its key is not sent there. Live calls need ${name} connected without an endpoint of its own on the Accounts page (Admin → Accounts & Pools).`;
 }
 
 /** The connection, or a `VoiceConnectionError` (`unavailable`) when it serves no live call. */

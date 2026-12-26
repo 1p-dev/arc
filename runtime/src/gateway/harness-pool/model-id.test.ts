@@ -78,6 +78,13 @@ describe("a harness's model id at the endpoint, for a session on a routing profi
     );
   });
 
+  it("reads a model named with an account on its provider, and serves that one in place of a model outside", async () => {
+    await holdProfile("ak_named");
+    const named = { ...claude("ak_named"), named: { provider: "openrouter", id: "z-ai/glm-5" } };
+    expect(qualifyHarnessModel("z-ai/glm-5", named, undefined, pools)).toBe("openrouter/z-ai/glm-5");
+    expect(qualifyHarnessModel("anthropic/claude-opus-5-5", named, undefined, pools)).toBe("openrouter/z-ai/glm-5");
+  });
+
   it("serves a model of a provider outside the profile as the session's own model", async () => {
     await holdProfile("ak_p2");
     expect(qualifyHarnessModel("anthropic/claude-opus-5-5", claude("ak_p2"), undefined, pools)).toBe(

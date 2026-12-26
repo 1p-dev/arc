@@ -1,6 +1,8 @@
 import { request as httpRequest } from "node:http";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { createModelFallbackFailureError } from "../agents/model-fallback-failure.js";
 import { extractInboundSenderLabel, stripInboundMetadata } from "../auto-reply/reply/strip-inbound-meta.js";
+import { CONTACT_FAILURE_TEXT } from "../canon/contact-failure.js";
 import { emitAgentEvent } from "../infra/agent-events.js";
 import { StaticVaultKeyProvider } from "../vault/key-provider.js";
 import { closeVaultRuntimeForTests, setVaultRuntimeOptionsForTests } from "../vault/runtime.js";
@@ -26,6 +28,22 @@ import { agentCommand, getFreePort, installGatewayTestHooks } from "./test-helpe
  * mistake is visible from outside, which is why the double answers what it
  * heard rather than a fixed string.
  */
+
+const { cardsWritten } = vi.hoisted(() => ({
+  cardsWritten: [] as Array<{ rawError: string; cardOnly?: boolean }>,
+}));
+vi.mock("./chat-request-failure.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./chat-request-failure.js")>();
+  return {
+    ...actual,
+    persistChatRequestFailureInSessionLane: (
+      params: Parameters<typeof actual.persistChatRequestFailureInSessionLane>[0],
+    ) => {
+      cardsWritten.push(params);
+      return actual.persistChatRequestFailureInSessionLane(params);
+    },
+  };
+});
 
 installGatewayTestHooks({ scope: "suite" });
 
@@ -81,6 +99,7 @@ type RunOpts = {
   message?: string;
   messageChannel?: string;
   deliver?: boolean;
+  replyIsSpoken?: boolean;
   senderIsOwner?: boolean;
   inputSystemEntry?: unknown;
   runContext?: { routing?: { surface?: string; voiceMode?: boolean; scope?: string } };
@@ -97,9 +116,13 @@ function contentOf(sse: string): string {
     .join("");
 }
 
-/** One provider request, streamed, resolved with everything that came back. */
-function postTelephonyTurn(params: { callId: string; messages: Array<{ role: string; content: string }> }) {
-  return new Promise<string>((resolve, reject) => {
+/** One provider request, streamed or JSON, resolved with status and body. */
+function postTelephonyRequest(params: {
+  callId: string;
+  messages: Array<{ role: string; content: string }>;
+  stream?: boolean;
+}) {
+  return new Promise<{ statusCode: number; body: string }>((resolve, reject) => {
     let received = "";
     const req = httpRequest(
       {
@@ -110,14 +133,10 @@ function postTelephonyTurn(params: { callId: string; messages: Array<{ role: str
         headers: { "content-type": "application/json", authorization: `Bearer ${lineKey}` },
       },
       (res) => {
-        if (res.statusCode !== 200) {
-          reject(new Error(`unexpected status ${res.statusCode}`));
-          return;
-        }
         res.on("data", (chunk) => {
           received += String(chunk);
         });
-        res.on("end", () => resolve(received));
+        res.on("end", () => resolve({ statusCode: res.statusCode ?? 0, body: received }));
         res.on("error", reject);
       },
     );
@@ -125,7 +144,7 @@ function postTelephonyTurn(params: { callId: string; messages: Array<{ role: str
     req.end(
       JSON.stringify({
         model: "player-one",
-        stream: true,
+        stream: params.stream ?? true,
         messages: params.messages,
         call: {
           id: params.callId,
@@ -136,6 +155,15 @@ function postTelephonyTurn(params: { callId: string; messages: Array<{ role: str
       }),
     );
   });
+}
+
+/** One provider request, streamed, resolved with everything that came back. */
+async function postTelephonyTurn(params: { callId: string; messages: Array<{ role: string; content: string }> }) {
+  const { statusCode, body } = await postTelephonyRequest({ ...params, stream: true });
+  if (statusCode !== 200) {
+    throw new Error(`unexpected status ${statusCode}`);
+  }
+  return body;
 }
 
 describe("two phone turns on the real /v1 request path", () => {
@@ -198,6 +226,7 @@ describe("two phone turns on the real /v1 request path", () => {
       expect(run.runContext?.routing).toMatchObject({ surface: "voice", voiceMode: true, scope: "telephony" });
       expect(run.messageChannel).toBe("webchat");
       expect(run.deliver).toBe(false);
+      expect(run.replyIsSpoken).toBe(true);
       // A stranger's number: non-owner, explicitly (operator ruling, 2026-09-04).
       expect(run.senderIsOwner).toBe(false);
     }
@@ -206,4 +235,81 @@ describe("two phone turns on the real /v1 request path", () => {
     expect(getVoiceSession({ callId })?.metadata?.lastReplyText).toBe(`You said: ${secondWords}`);
     endVoiceSession({ callId });
   }, 60_000);
+
+  it("answers a phone caller with one fixed sentence when the turn fails", async () => {
+    const callId = `vapi-fail-${Date.now()}`;
+    const rawDetail = "anthropic/work-account: 402 Payment Required";
+
+    agentCommand.mockReset();
+    agentCommand.mockRejectedValueOnce(new Error(rawDetail));
+    const streamedSse = await postTelephonyTurn({
+      callId,
+      messages: [{ role: "user", content: "Hello?" }],
+    });
+    expect(contentOf(streamedSse)).toBe(CONTACT_FAILURE_TEXT);
+    expect(streamedSse).not.toContain(rawDetail);
+
+    agentCommand.mockRejectedValueOnce(new Error(rawDetail));
+    const nonStreamRes = await postTelephonyRequest({
+      callId,
+      messages: [{ role: "user", content: "Hello again?" }],
+      stream: false,
+    });
+    const parsed = JSON.parse(nonStreamRes.body) as { error?: { message?: string; code?: string } };
+    expect(parsed.error?.message).toBe(CONTACT_FAILURE_TEXT);
+    expect(parsed.error?.code).toBe("unavailable");
+    expect(nonStreamRes.body).not.toContain(rawDetail);
+
+    agentCommand.mockResolvedValueOnce({
+      payloads: [{ text: rawDetail, isError: true }],
+      meta: { stopReason: "error" },
+    } as never);
+    const errorPayloadSse = await postTelephonyTurn({
+      callId,
+      messages: [{ role: "user", content: "Still there?" }],
+    });
+    expect(contentOf(errorPayloadSse)).toBe(CONTACT_FAILURE_TEXT);
+    expect(errorPayloadSse).not.toContain(rawDetail);
+
+    // What the real command hands back: its delivery already put the sentence in and dropped the error mark.
+    for (const stream of [true, false]) {
+      agentCommand.mockResolvedValueOnce({
+        payloads: [{ text: CONTACT_FAILURE_TEXT }],
+        meta: { stopReason: "error" },
+      } as never);
+      const { statusCode, body } = await postTelephonyRequest({
+        callId,
+        messages: [{ role: "user", content: "Anyone?" }],
+        stream,
+      });
+      expect(statusCode).toBe(200);
+      const spoken = stream
+        ? contentOf(body)
+        : (JSON.parse(body) as { choices: Array<{ message: { content: string } }> }).choices[0]?.message.content;
+      expect(spoken).toBe(CONTACT_FAILURE_TEXT);
+    }
+
+    endVoiceSession({ callId });
+  }, 60_000);
+
+  it.each([true, false])(
+    "keeps the whole reason no model answered on the owner's card (stream: %s)",
+    async (stream) => {
+      const callId = `vapi-walk-${stream}-${Date.now()}`;
+      const reason = "All models failed (1): openai-codex/gpt-6.3-astra: Work rate limited (rate_limit)";
+      const attempt = { provider: "openai-codex", model: "gpt-6.3-astra", error: "Work rate limited" };
+      cardsWritten.length = 0;
+      agentCommand.mockReset();
+      agentCommand.mockRejectedValueOnce(
+        createModelFallbackFailureError({ message: reason, attempts: [{ ...attempt, reason: "rate_limit" }] }),
+      );
+      const { body } = await postTelephonyRequest({ callId, messages: [{ role: "user", content: "Hello?" }], stream });
+      expect(body).toContain(CONTACT_FAILURE_TEXT);
+      expect(body).not.toContain("Work");
+      expect(cardsWritten).toHaveLength(1);
+      expect(cardsWritten[0]).toMatchObject({ cardOnly: true, rawError: expect.stringContaining("Work rate limited") });
+      endVoiceSession({ callId });
+    },
+    60_000,
+  );
 });

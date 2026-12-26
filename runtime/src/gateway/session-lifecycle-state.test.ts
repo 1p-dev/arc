@@ -378,6 +378,21 @@ describe("who started a run", () => {
     ).toEqual({ sessionKey: "agent:main:subagent:lead" });
   });
 
+  it("says a message went unanswered for the session that sent it, and for nobody else", () => {
+    const unanswered = { unanswered: true };
+    expect(
+      resolveRunStarter(
+        { inputProvenance: { kind: "inter_session", sourceSessionKey: "agent:main:subagent:lead" } },
+        unanswered,
+      ),
+    ).toEqual({ sessionKey: "agent:main:subagent:lead", unanswered: true });
+    expect(resolveRunStarter({ inputProvenance: { kind: "external_user" } }, unanswered)).toEqual({ outside: true });
+    expect(
+      resolveRunStarter({ inputSystemEntry: { type: "session-end", data: { sessionKey: CHILD } } }, unanswered),
+    ).toEqual({ sessionKey: CHILD });
+    expect(resolveRunStarter({ inputSystemEntry: { type: "gateway-restart" } }, unanswered)).toBeUndefined();
+  });
+
   // Live on the dev host (2026-11-17): a worker's end woke its manager, and the
   // manager's turn on that news then woke the session above it.
   it("is the session below whose end or progress the run was started on, so news of it does not climb the tree", () => {

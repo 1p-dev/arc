@@ -331,10 +331,21 @@ describe("routing.poolFenceSeen flag and routing.db fail-closed policy (T-1207 /
     for (const context of [
       { agentId: "main", sessionId: "agent:main:web:grep-1" },
       { agentId: "main", sessionId: "agent:main:web:grep-2", poolId: DEFAULT_ACCOUNT_POOL_ID },
-      { agentId: "main", sessionId: "agent:main:web:grep-3", poolId: "g1" },
-      { agentId: "main", sessionId: "agent:main:web:grep-4", poolId: UNREADABLE_ACTIVE_POOL_ID },
+      {
+        agentId: "main",
+        sessionId: "agent:main:web:grep-3",
+        poolId: "g1",
+        sessionPoolAssignedBy: "operator" as const,
+      },
+      {
+        agentId: "main",
+        sessionId: "agent:main:web:grep-4",
+        poolId: UNREADABLE_ACTIVE_POOL_ID,
+        sessionPoolAssignedBy: "operator" as const,
+      },
     ]) {
       const route = resolveRoute({ cfg, context });
+      expect(route.poolId, context.sessionId).toBe(context.poolId ?? DEFAULT_ACCOUNT_POOL_ID);
       expect(route.source).toBe("none");
       if (route.source === "none") {
         surfaces.push(route.reason);

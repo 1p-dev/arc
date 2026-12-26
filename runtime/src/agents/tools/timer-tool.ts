@@ -211,7 +211,7 @@ export function createTimerTool(options?: TimerToolOptions, deps?: TimerToolDeps
       // 2026-10-20): every action is refused for its chats, set, list and
       // cancel alike. The floor, the ceiling and every turn's allow list leave
       // it out; this is the refusal for a path that did not.
-      if (isAgentJailed(resolveSessionAgentId({ sessionKey, config: cfg }))) {
+      if (isAgentJailed(resolveSessionAgentId({ sessionKey, config: cfg }), { sessionKey })) {
         throw jailedTimerRefusal();
       }
 
@@ -367,6 +367,7 @@ export function createTimerTool(options?: TimerToolOptions, deps?: TimerToolDeps
             // Each callback's turn carries the origin of the turn setting it;
             // one with none is outside.
             ...(settingOrigin ? { origin: settingOrigin } : {}),
+            ...(settingTurn?.ownerAuthorityWithheld ? { ownerAuthorityWithheld: true } : {}),
           },
           delivery: { mode: "none" },
           failureAlert: false,

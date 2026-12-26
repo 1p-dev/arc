@@ -5,6 +5,7 @@ import type { ModelAliasIndex } from "../../agents/model-selection.js";
 import { getPrimedContextWindow } from "../../agents/routing/router.js";
 import { curatedContextWindow } from "../../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../../config/config.js";
+import { setChatFastMode } from "../../config/sessions/fast-mode-account.js";
 import { upsertSessionStoreEntry } from "../../config/sessions/store.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
 import { releaseSessionCooldownWaitIfModelRoutable } from "../../gateway/session-cooldown-release.js";
@@ -13,9 +14,15 @@ import { enqueueSystemEvent } from "../../infra/system-events.js";
 import { applyVerboseOverride } from "../../sessions/level-overrides.js";
 import { assertSessionFitsCandidateModel } from "../../sessions/model-fit-check.js";
 import { applyModelOverrideToSessionEntry } from "../../sessions/model-overrides.js";
+import { isInternalMessageChannel } from "../../utils/message-channel.js";
 import { resolveModelSelectionFromDirective } from "./directive-handling.model-selection.js";
 import type { InlineDirectives } from "./directive-handling.parse.js";
-import { canPersistInternalExecDirective, enqueueModeSwitchEvents } from "./directive-handling.shared.js";
+import {
+  canChannelSenderEnableFastMode,
+  canChannelSenderPickModel,
+  canPersistInternalExecDirective,
+  enqueueModeSwitchEvents,
+} from "./directive-handling.shared.js";
 import type { ElevatedLevel, ReasoningLevel } from "./directives.js";
 
 export async function persistInlineDirectives(params: {
@@ -70,6 +77,7 @@ export async function persistInlineDirectives(params: {
   const activeAgentId = sessionKey ? resolveSessionAgentId({ sessionKey, config: cfg }) : resolveDefaultAgentId(cfg);
   const agentDir = params.agentDir ?? resolveAgentDir(cfg, activeAgentId);
 
+  const allowElevatedPersistence = isInternalMessageChannel(params.surface) || params.senderIsOwner === true;
   if (sessionEntry && sessionStore && sessionKey) {
     const prevElevatedLevel =
       (sessionEntry.elevatedLevel as ElevatedLevel | undefined) ??
@@ -77,7 +85,11 @@ export async function persistInlineDirectives(params: {
       (elevatedAllowed ? ("on" as ElevatedLevel) : ("off" as ElevatedLevel));
     const prevReasoningLevel = (sessionEntry.reasoningLevel as ReasoningLevel | undefined) ?? "off";
     let elevatedChanged =
-      directives.hasElevatedDirective && directives.elevatedLevel !== undefined && elevatedEnabled && elevatedAllowed;
+      allowElevatedPersistence &&
+      directives.hasElevatedDirective &&
+      directives.elevatedLevel !== undefined &&
+      elevatedEnabled &&
+      elevatedAllowed;
     let reasoningChanged = directives.hasReasoningDirective && directives.reasoningLevel !== undefined;
     let modelPinChanged = false;
     let updated = false;
@@ -102,7 +114,13 @@ export async function persistInlineDirectives(params: {
         (directives.reasoningLevel !== prevReasoningLevel && directives.reasoningLevel !== undefined);
       updated = true;
     }
-    if (directives.hasElevatedDirective && directives.elevatedLevel && elevatedEnabled && elevatedAllowed) {
+    if (
+      allowElevatedPersistence &&
+      directives.hasElevatedDirective &&
+      directives.elevatedLevel &&
+      elevatedEnabled &&
+      elevatedAllowed
+    ) {
       // Persist "off" explicitly so inline `/elevated off` overrides defaults.
       sessionEntry.elevatedLevel = directives.elevatedLevel;
       elevatedChanged =
@@ -148,7 +166,19 @@ export async function persistInlineDirectives(params: {
         allowedModelCatalog: [],
         provider,
       });
-      if (modelResolution.modelSelection) {
+      if (
+        modelResolution.modelSelection &&
+        canChannelSenderPickModel({
+          cfg,
+          surface: params.surface,
+          senderIsOwner: params.senderIsOwner,
+          agentDir,
+          provider: modelResolution.modelSelection.provider,
+          model: modelResolution.modelSelection.model,
+          hasNamedAccount: Boolean(modelResolution.profileOverride || directives.rawModelProfile?.trim()),
+          defaultProvider,
+        })
+      ) {
         // Guard: refuse the switch when the candidate's known context window
         // can't hold the current thread under the shared model-fit policy.
         //
@@ -191,6 +221,21 @@ export async function persistInlineDirectives(params: {
             selection: modelResolution.modelSelection,
             profileOverride: modelResolution.profileOverride,
           });
+          if (
+            !isInternalMessageChannel(params.surface) &&
+            params.senderIsOwner !== true &&
+            sessionEntry.fastMode === true &&
+            !canChannelSenderEnableFastMode({
+              surface: params.surface,
+              senderIsOwner: params.senderIsOwner,
+              provider: candidateProvider,
+              model: candidateModel,
+              sessionEntry,
+            })
+          ) {
+            setChatFastMode(sessionEntry, false);
+            updated = true;
+          }
           provider = modelResolution.modelSelection.provider;
           model = modelResolution.modelSelection.model;
           const nextLabel = `${provider}/${model}`;

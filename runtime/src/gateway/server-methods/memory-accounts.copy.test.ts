@@ -58,8 +58,10 @@ const { memoryAccountsHandlers } = await import("./memory-accounts.js");
 
 type Reply = [boolean, Record<string, unknown>?];
 
-function client(id: string): GatewayClient {
-  return { connect: { client: { id, version: "1", platform: "test", mode: "ui" } } } as GatewayClient;
+function client(id: string, scopes: string[] = ["operator.admin", "operator.write", "operator.read"]): GatewayClient {
+  return {
+    connect: { role: "operator", scopes, client: { id, version: "1", platform: "test", mode: "ui" } },
+  } as GatewayClient;
 }
 const operatorUi = client("player-one-control-ui");
 // An agent's tools reach the gateway over the loopback, as the runtime's own backend client.

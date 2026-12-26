@@ -74,6 +74,21 @@ describe("resolveSession Player One metadata", () => {
     expect(result.sessionStore?.[sessionKey]).toBe(result.sessionEntry);
   });
 
+  it.each([
+    ["turns off a fast mode that was on", { fastMode: true, fastModeCostShown: true }, undefined],
+    ["keeps a fast mode turned off", { fastMode: false }, false],
+  ])("%s when an expired conversation starts over", (_name, fast, kept) => {
+    const sessionKey = "agent:main:expired-fast";
+    fs.writeFileSync(storePath, JSON.stringify({ [sessionKey]: { sessionId: "old", updatedAt: 0, ...fast } }), "utf-8");
+
+    const { isNewSession, sessionEntry } = resolveSession({ cfg: config(), sessionKey });
+
+    expect(isNewSession).toBe(true);
+    // Named although empty: the save merges this copy over the stored row.
+    expect(sessionEntry).toHaveProperty("fastMode", kept);
+    expect(sessionEntry).toHaveProperty("fastModeCostShown", undefined);
+  });
+
   it("does not upgrade a fresh legacy conversation", () => {
     const sessionKey = "agent:main:legacy-fresh";
     fs.writeFileSync(

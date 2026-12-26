@@ -71,6 +71,22 @@ describe("a member's words reach the model only under the foreign-agent marker",
     expect(row.provenance).toMatchObject({ kind: "remote_peer", sourceChannel: "share" });
   });
 
+  it("answers at once when the budget reserves no injection, though the write waits behind the running turn", async () => {
+    const h = harness({ active: true });
+    h.append.mockImplementation(() => new Promise<boolean>(() => {}));
+    expect(await deliverPassiveRemoteInput({ ...words(), mayInject: async () => false }, h.deps)).toBe("appended");
+    expect(h.append).toHaveBeenCalledTimes(1);
+  });
+
+  it("hands the steer sharing's mark when the member's delivery carries it, and none otherwise", async () => {
+    const h = harness({ active: true });
+    const mayInject = async () => true;
+    await deliverPassiveRemoteInput({ ...words("share-message:m1"), mayInject, shareMember: true }, h.deps);
+    await deliverPassiveRemoteInput({ ...words("share-message:m2"), mayInject }, h.deps);
+    expect(h.steer.mock.calls[0]?.[2]).toMatchObject({ shareMember: true });
+    expect(h.steer.mock.calls[1]?.[2]).not.toHaveProperty("shareMember");
+  });
+
   it("gives an idle chat one row and starts no turn", async () => {
     const h = harness({ active: false });
     const mayInject = vi.fn(async () => true);
@@ -93,6 +109,36 @@ describe("a member's words reach the model only under the foreign-agent marker",
       await deliverPassiveRemoteInput({ ...words("share-message:same"), mayInject: async () => false }, h.deps),
     ).toBe("skipped");
     expect(h.append).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ["the budget reserves no injection", "threw"],
+    ["the budget reserves no injection", "wrote no row"],
+    ["the running turn ended before it read them", "threw"],
+  ])("writes the same message sent again when, after %s, its write %s", async (reason, failure) => {
+    const h = harness({ active: true });
+    const again = { ...words("share-message:again"), mayInject: async () => reason.startsWith("the running") };
+    if (failure === "threw") {
+      h.append.mockRejectedValueOnce(new Error("disk full"));
+    } else {
+      h.append.mockResolvedValueOnce(false);
+    }
+    await deliverPassiveRemoteInput(again, h.deps);
+    (h.steer.mock.calls[0]?.[2] as { onLost?: () => void } | undefined)?.onLost?.();
+    await vi.waitFor(() => expect(h.append).toHaveBeenCalledTimes(1));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(await deliverPassiveRemoteInput({ ...again, mayInject: async () => false }, h.deps)).toBe("appended");
+    expect(h.append).toHaveBeenCalledTimes(2);
+    expect(await deliverPassiveRemoteInput(again, h.deps)).toBe("skipped");
+  });
+
+  it("tells an idle chat's sender that the write failed, and takes the same message again", async () => {
+    const h = harness({ active: false });
+    const message = { ...words("share-message:idle"), mayInject: async () => false };
+    h.append.mockRejectedValueOnce(new Error("disk full"));
+    await expect(deliverPassiveRemoteInput(message, h.deps)).rejects.toThrow("disk full");
+    expect(await deliverPassiveRemoteInput(message, h.deps)).toBe("appended");
   });
 
   it("refuses a delivery that is not the share principal's", async () => {

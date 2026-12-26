@@ -68,6 +68,8 @@ import { isReasoningTagProvider } from "../../utils/provider-utils.js";
 import { applyAccountPlanCost } from "../account-plan-cost.js";
 import { resolvePlayerOneCodingAgentDir } from "../agent-paths.js";
 import { resolveSessionAgentId, resolveSessionAgentIds } from "../agent-scope.js";
+import { pickedAccountUnableToServe } from "../auth-profiles/picked-account-extension-failure.js";
+import { ensureAuthProfileStore } from "../auth-profiles/store.js";
 import type { ExecElevatedDefaults } from "../bash-tools.js";
 import { makeBootstrapWarn, resolveBootstrapContextForRun } from "../bootstrap-files.js";
 import { listChannelSupportedActions, resolveChannelMessageToolHints } from "../channel-tools.js";
@@ -98,6 +100,7 @@ import { DEFAULT_CONTEXT_TOKENS } from "../defaults.js";
 import { assertAgentMayRunOnArc } from "../harness-permissions/index.js";
 import { applyLocalNoAuthHeaderOverride, getApiKeyForModel, resolveModelAuthMode } from "../model-auth.js";
 import { noConnectedProviderFailure } from "../model-fallback-failure.js";
+import type { RouteNamedAccount } from "../model-fallback.types.js";
 import { supportsModelTools } from "../model-tool-support.js";
 import { ensurePlayerOneModelsJson } from "../models-config.js";
 import { createConfiguredOllamaStreamFn } from "../ollama-stream.js";
@@ -116,6 +119,7 @@ import { createPlayerOneCodingTools } from "../pi-tools.js";
 import { selectDuePreCompactionPinsForCompletedNotice } from "../pins/pre-compaction-pins-format.js";
 import { isAgentJailed } from "../policy/local-resource-principal.js";
 import { withStreamAuthProfileId } from "../providers/served-model-capture.js";
+import { formatRemovedRouteAccountRefusal, removedRouteAccountRecord } from "../routing/removed-account-refusal.js";
 import { ensureRuntimePluginsLoaded } from "../runtime-plugins.js";
 import { resolveSandboxContext } from "../sandbox.js";
 import { repairSessionFileIfNeeded } from "../session-file-repair.js";
@@ -135,6 +139,7 @@ import { createTestHarnessContextWrapper } from "../test-harness/stream-wrapper.
 import { resolveTranscriptPolicy } from "../transcript-policy.js";
 import { readHeldRunTurnUseContext } from "../turn-origin.js";
 import { currentTurnUseScope, runInTurnUseScope } from "../turn-use-scope.js";
+import { compactForReader } from "./compaction-reader.js";
 import { resolveCompactionRuntimeTarget } from "./compaction-runtime-target.js";
 import { compactWithSafetyTimeout, resolveCompactionTimeoutMs } from "./compaction-safety-timeout.js";
 import { runContextEngineMaintenance } from "./context-engine-maintenance.js";
@@ -381,6 +386,17 @@ export type CompactEmbeddedPiSessionParams = {
   poolId?: string;
   /** Hard payer-affinity allowlist of profile IDs permitted for this compaction call. */
   allowedProfileIds?: readonly string[];
+  /** The account the turn's route names (`RunEmbeddedPiAgentParams.routeAccount`), judged again once the lanes are free. */
+  routeAccount?: RouteNamedAccount;
+  /** The account a person picked for the chat (`RunEmbeddedPiAgentParams.pickedAccountId`), judged again once the lanes are free. */
+  pickedAccountId?: string;
+  /** The run it is part of names its own model: the chat keeps its saved account (`RunEmbeddedPiAgentParams`). */
+  keepSessionAccount?: true;
+  /**
+   * The operator's own `<router>/<model>` pick that no synced account serves (`RunEmbeddedPiAgentParams`): the
+   * router's own connection may answer the compaction, as it does the turn.
+   */
+  operatorPickedModel?: boolean;
   /** Group id for channel-level tool policy resolution. */
   groupId?: string | null;
   /** Group channel label (e.g. #general) for channel-level tool policy resolution. */
@@ -1035,7 +1051,21 @@ export async function compactEmbeddedPiSessionDirect(
     return fail(reason);
   }
   let runtimeModel = model;
-  const allowedProfiles = params.allowedProfileIds;
+  let allowedProfiles = params.allowedProfileIds;
+  if (params.routeAccount) {
+    // Read after the waits for the lanes, during which the account can go: then only the chat's own may pay.
+    const { profiles } = ensureAuthProfileStore(agentDir, { allowKeychainPrompt: false });
+    const isStored = (id: string | undefined): id is string => Boolean(id && profiles[id]);
+    const routeRecord = removedRouteAccountRecord(params.routeAccount.profileId, isStored);
+    if (routeRecord) {
+      const own = [params.allowedProfileIds?.[0]].find(isStored);
+      params.routeAccount.onRemoved(routeRecord, own);
+      if (!own) {
+        return fail(formatRemovedRouteAccountRefusal(routeRecord));
+      }
+      allowedProfiles = [own];
+    }
+  }
   const scopedAuthProfileId =
     authProfileId && (!allowedProfiles || allowedProfiles.includes(authProfileId)) ? authProfileId : undefined;
   let apiKeyInfo: Awaited<ReturnType<typeof getApiKeyForModel>> | null = null;
@@ -1052,6 +1082,7 @@ export async function compactEmbeddedPiSessionDirect(
           : {}),
       agentDir,
       routableFor: "chat",
+      ...(params.operatorPickedModel ? { use: "on-purpose" as const } : {}),
       // The run this compaction is part of: its account is chosen for that turn, unattended or from outside
       // (T-1206). None held (a manual compaction, whose run id is the session's): today's choice.
       turnContext: readHeldRunTurnUseContext(params.runId),
@@ -1226,7 +1257,10 @@ export async function compactEmbeddedPiSessionDirect(
     // Host-side MCP and LSP bundles never start on a jailed or sandboxed session
     // (mirrors run/attempt.ts: a sandboxed agent uses owner-authored sandbox_ tools).
     const allowHostBundles =
-      toolsEnabled && !isEngramAgentId(headerAgentId) && !sandbox?.enabled && !isAgentJailed(headerAgentId);
+      toolsEnabled &&
+      !isEngramAgentId(headerAgentId) &&
+      !sandbox?.enabled &&
+      !isAgentJailed(headerAgentId, { sessionKey: sandboxSessionKey });
     const bundleMcpRuntime = allowHostBundles
       ? await createBundleMcpToolRuntime({
           workspaceDir: effectiveWorkspace,
@@ -1453,6 +1487,8 @@ export async function compactEmbeddedPiSessionDirect(
             authProfileId: apiKeyInfo?.profileId ?? authProfileId,
             ...(params.poolId ? { poolId: params.poolId } : {}),
             ...(allowedProfiles !== undefined ? { allowedProfileIds: allowedProfiles } : {}),
+            ...(params.keepSessionAccount ? { keepSessionAccount: true } : {}),
+            ...(params.operatorPickedModel ? { operatorPickedModel: true } : {}),
             sessionKey: params.sessionKey,
             runId: params.runId,
             compactionSettings: resolveCompactionSettings({
@@ -2315,10 +2351,33 @@ export async function compactEmbeddedPiSession(
     enqueueCommandInLane(sessionLane, task, { source: laneSource });
   // Read at the call, in the caller's context, and entered inside the global lane's task, as run.ts does (T-1207).
   const turn = params.turnContext ?? readHeldRunTurnUseContext(params.runId) ?? currentTurnUseScope();
-  const enqueueGlobalAs = <T>(task: () => Promise<T>) =>
-    enqueueGlobal(inCompactionTurn(turn, task), { source: laneSource });
+  const enqueueGlobalAs = (task: () => Promise<EmbeddedPiCompactResult>) =>
+    enqueueGlobal(
+      inCompactionTurn(turn, () => compactForReader(params, task)),
+      { source: laneSource },
+    );
   return enqueueSessionAs(() =>
     enqueueGlobalAs(async () => {
+      const pickUnable =
+        params.pickedAccountId && params.provider
+          ? pickedAccountUnableToServe({
+              store: ensureAuthProfileStore(params.agentDir ?? resolvePlayerOneCodingAgentDir(), {
+                allowKeychainPrompt: false,
+              }),
+              pickedAccountId: params.pickedAccountId,
+              provider: params.provider,
+              model: params.model ?? "",
+              ...(params.poolId ? { poolId: params.poolId } : {}),
+              ...(params.config ? { config: params.config } : {}),
+            })
+          : undefined;
+      if (pickUnable) {
+        // Before a turn's model it ends the turn; asked for by itself, it is a compaction that wasn't made.
+        if (params.trigger === "local_player_one") {
+          throw pickUnable;
+        }
+        return { ok: false, compacted: false, reason: pickUnable.message };
+      }
       const { sessionAgentId } = resolveSessionAgentIds({
         sessionKey: params.sessionKey,
         config: params.config,

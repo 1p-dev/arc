@@ -32,6 +32,7 @@
 import { listProjectAncestors } from "../../projects/ancestry.js";
 import {
   isProjectSkillName,
+  isProtectedProjectSkillName,
   listProjectSkills,
   readProjectSkillNotesAt,
   readProjectSkillsConfig,
@@ -136,7 +137,9 @@ export async function readScopeSearchableSkills(scope: ProjectSkillScope): Promi
   for (const layer of scope.layers) {
     const [searchable, routed] = await Promise.all([layer.searchable(), layer.routed()]);
     skills.push(...searchable.filter((skill) => !nearer.has(skill.name)));
-    for (const skill of [...searchable, ...routed]) nearer.add(skill.name);
+    for (const skill of [...searchable, ...routed]) {
+      nearer.add(skill.name);
+    }
   }
   return skills;
 }
@@ -173,7 +176,11 @@ export async function readScopeInheritedSkills(scope: ProjectSkillScope): Promis
         inherited.push({ ...skill, visibility, ...(shadowedBy ? { shadowedBy } : {}) });
       }
     }
-    for (const skill of skills) if (!nearest.has(skill.name)) nearest.set(skill.name, layer.projectId);
+    for (const skill of skills) {
+      if (!nearest.has(skill.name)) {
+        nearest.set(skill.name, layer.projectId);
+      }
+    }
   }
   return inherited;
 }
@@ -190,12 +197,15 @@ export async function readScopeVisibility(
  * The project's notes for a skill whose body is not a project's own (the note
  * overlay), or null. The active project's alone: whether an ancestor's
  * overlay applies is not ruled. A store fault throws, as it always has; a
- * name no project skill can have (a workspace skill named `Synthesize`) has no
- * overlay, so it reads as none rather than as a fault that fails the load.
+ * name no project skill can have (a workspace skill named `Synthesize`, or a
+ * protected one such as `nano-boundaries`) has no overlay, so it reads as none
+ * rather than as a fault that fails the load.
  */
 export async function readScopeNoteOverlay(scope: ProjectSkillScope, skillName: string): Promise<string | null> {
   const active = scope.layers.at(0);
-  if (!active || !isProjectSkillName(skillName)) return null;
+  if (!active || !isProjectSkillName(skillName) || isProtectedProjectSkillName(skillName)) {
+    return null;
+  }
   const overlay = await readProjectSkillNotesAt({ projectId: active.projectId, library: "skills", name: skillName });
   return overlay.content?.trim() ? overlay.content : null;
 }

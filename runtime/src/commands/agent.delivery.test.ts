@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ReplyPayload } from "../auto-reply/types.js";
+import { CONTACT_FAILURE_TEXT } from "../canon/contact-failure.js";
 import type { CliDeps } from "../cli/deps.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import type { SessionEntry } from "../config/sessions.js";
@@ -9,11 +10,17 @@ const mocks = vi.hoisted(() => ({
   deliverOutboundPayloads: vi.fn(async () => []),
   getChannelPlugin: vi.fn(() => ({})),
   resolveOutboundTarget: vi.fn(() => ({ ok: true as const, to: "+15551234567" })),
+  persistChatRequestFailureInSessionLane: vi.fn(async (_params: Record<string, unknown>) => ({ ok: true })),
 }));
 
 vi.mock("../channels/plugins/index.js", () => ({
   getChannelPlugin: mocks.getChannelPlugin,
+  listChannelPlugins: () => [],
   normalizeChannelId: (value: string) => value,
+}));
+
+vi.mock("../gateway/chat-request-failure.js", () => ({
+  persistChatRequestFailureInSessionLane: mocks.persistChatRequestFailureInSessionLane,
 }));
 
 vi.mock("../infra/outbound/deliver.js", () => ({
@@ -376,6 +383,82 @@ describe("deliverAgentCommandResult", () => {
     });
   });
 
+  it.each([
+    ["the owner", true, { deliver: true }, "HTTP 500: upstream failed", 0],
+    ["an outside contact", false, { deliver: true }, CONTACT_FAILURE_TEXT, 1],
+    ["the owner, spoken", true, { deliver: false, replyIsSpoken: true }, "HTTP 500: upstream failed", 0],
+    ["an outside contact, spoken", false, { deliver: false, replyIsSpoken: true }, CONTACT_FAILURE_TEXT, 1],
+    ["an API caller", false, { deliver: false }, "HTTP 500: upstream failed", 0],
+  ])("gives a failed run's reply as it is for %s", async (_name, senderIsOwner, how, told, cards) => {
+    mocks.persistChatRequestFailureInSessionLane.mockClear();
+    const payloads = [{ text: "HTTP 500: upstream failed", isError: true }];
+    const out = await deliverAgentCommandResult({
+      cfg: { commands: { ownerAllowFrom: ["whatsapp:+15551234567"] } } as PlayerOneConfig,
+      deps: {} as CliDeps,
+      runtime: createRuntime(),
+      opts: { message: "hi", ...how, channel: "whatsapp", to: "+15551234567", senderIsOwner } as never,
+      outboundSession: undefined,
+      sessionEntry: undefined,
+      sessionKey: "agent:main:main",
+      result: { payloads, meta: { durationMs: 1, stopReason: "error" } },
+      payloads,
+    });
+    expect(out.payloads.map((p) => p.text)).toEqual([told]);
+    expect(mocks.persistChatRequestFailureInSessionLane).toHaveBeenCalledTimes(cards);
+    if (cards > 0) {
+      expect(mocks.persistChatRequestFailureInSessionLane).toHaveBeenCalledWith(
+        expect.objectContaining({
+          sessionKey: "agent:main:main",
+          cardOnly: true,
+          rawError: "HTTP 500: upstream failed",
+        }),
+      );
+    }
+  });
+
+  it("applies contact reply handling when an owner session delivers to an outside target", async () => {
+    mocks.persistChatRequestFailureInSessionLane.mockClear();
+    mocks.resolveOutboundTarget.mockReturnValueOnce({ ok: true as const, to: "+15559999999" });
+    const payloads = [{ text: "HTTP 500: upstream failed", isError: true }];
+    const out = await deliverAgentCommandResult({
+      cfg: { commands: { ownerAllowFrom: ["whatsapp:+15551234567"] } } as PlayerOneConfig,
+      deps: {} as CliDeps,
+      runtime: createRuntime(),
+      opts: { message: "hi", deliver: true, channel: "whatsapp", to: "+15559999999", senderIsOwner: true } as never,
+      outboundSession: undefined,
+      sessionEntry: undefined,
+      sessionKey: "agent:main:main",
+      result: { payloads, meta: { durationMs: 1, stopReason: "error" } },
+      payloads,
+    });
+    expect(out.payloads.map((p) => p.text)).toEqual([CONTACT_FAILURE_TEXT]);
+    expect(mocks.persistChatRequestFailureInSessionLane).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        sessionKey: "agent:main:main",
+        cardOnly: true,
+        rawError: "HTTP 500: upstream failed",
+      }),
+    );
+  });
+
+  it.each([
+    ["the owner", true, ["ok", "⚠️ Message failed"]],
+    ["an outside contact", false, ["ok"]],
+  ])("sends an answer with a tool failure beside it as %s reads it", async (_name, senderIsOwner, told) => {
+    const payloads = [{ text: "ok" }, { text: "⚠️ Message failed", isError: true }];
+    const out = await deliverAgentCommandResult({
+      cfg: { commands: { ownerAllowFrom: ["whatsapp:+15551234567"] } } as PlayerOneConfig,
+      deps: {} as CliDeps,
+      runtime: createRuntime(),
+      opts: { message: "hi", deliver: true, channel: "whatsapp", to: "+15551234567", senderIsOwner } as never,
+      outboundSession: undefined,
+      sessionEntry: undefined,
+      result: { payloads, meta: { durationMs: 1 } },
+      payloads,
+    });
+    expect(out.payloads.map((p) => p.text)).toEqual(told);
+  });
+
   describe("repin notice", () => {
     const notice = { oldModel: "t-route/probe", newModel: "openai-codex/gpt-6-sol", reason: "No account.", at: 500 };
     const line = "Switched from t-route/probe to openai-codex/gpt-6-sol: No account.";
@@ -386,10 +469,14 @@ describe("deliverAgentCommandResult", () => {
       mocks.deliverOutboundPayloads.mockImplementation(async () => []);
     });
 
-    async function deliverWith(opts: Record<string, unknown>, sessionEntry: SessionEntry) {
+    async function deliverWith(
+      opts: Record<string, unknown>,
+      sessionEntry: SessionEntry,
+      cfg: PlayerOneConfig = { commands: { ownerAllowFrom: ["whatsapp:+15551234567"] } } as PlayerOneConfig,
+    ) {
       const result = createResult("ok");
       return await deliverAgentCommandResult({
-        cfg: {} as PlayerOneConfig,
+        cfg,
         deps: {} as CliDeps,
         runtime: createRuntime(),
         opts: opts as never,
@@ -408,6 +495,15 @@ describe("deliverAgentCommandResult", () => {
       expect(entry.repinNotice).toEqual(notice);
       const again = await deliverWith({ message: "hi", deliver: false }, entry);
       expect(again.payloads.map((p) => p.text)).toEqual(["ok"]);
+    });
+
+    it("keeps the line off a reply that is read aloud, for the chat's next written one", async () => {
+      const entry = { repinNotice: notice } as SessionEntry;
+      const spoken = await deliverWith({ message: "hi", deliver: false, replyIsSpoken: true }, entry);
+      expect(spoken.payloads.map((p) => p.text)).toEqual(["ok"]);
+      expect(entry.repinNoticeSentAt).toBeUndefined();
+      const written = await deliverWith({ message: "hi", deliver: false }, entry);
+      expect(written.payloads.map((p) => p.text)).toEqual([line, "ok"]);
     });
 
     it("sends the line with a delivered reply, and marks it only after the send", async () => {
@@ -438,6 +534,21 @@ describe("deliverAgentCommandResult", () => {
         entry,
       );
       expect(entry.repinNoticeSentAt).toBeUndefined();
+    });
+
+    it("leaves the line out of an outside contact's reply, and keeps it for the owner's next one", async () => {
+      const entry = { repinNotice: notice } as SessionEntry;
+      const whatsapp = { message: "hi", deliver: true, channel: "whatsapp", to: "+15551234567" };
+      const contact = { ...whatsapp, messageChannel: "whatsapp", senderIsOwner: false };
+      expect((await deliverWith(contact, entry)).payloads.map((p) => p.text)).toEqual(["ok"]);
+      expect(entry.repinNoticeSentAt).toBeUndefined();
+      // Even when senderIsOwner is true, an outside delivery target does not receive the notice.
+      mocks.resolveOutboundTarget.mockReturnValueOnce({ ok: true as const, to: "+15559999999" });
+      expect((await deliverWith({ ...whatsapp, to: "+15559999999" }, entry)).payloads.map((p) => p.text)).toEqual([
+        "ok",
+      ]);
+      expect(entry.repinNoticeSentAt).toBeUndefined();
+      expect((await deliverWith(whatsapp, entry)).payloads.map((p) => p.text)).toEqual([line, "ok"]);
     });
 
     describe("pool fence line", () => {

@@ -1072,7 +1072,7 @@ export const GENERATED_BUNDLED_PLUGIN_METADATA = [
     },
     packageName: "@1p-dev/email",
     packageVersion: "0.1.0",
-    packageDescription: "Email channel plugin for the Player One gateway (IMAP inbound, SMTP outbound).",
+    packageDescription: "Email channel plugin for the Arc gateway (IMAP inbound, SMTP outbound).",
     packageManifest: {
       extensions: ["./index.ts"],
       channel: {
@@ -1082,7 +1082,7 @@ export const GENERATED_BUNDLED_PLUGIN_METADATA = [
         docsPath: "/channels/email",
         docsLabel: "email",
         blurb:
-          "Receive and send email as a first-class Player One channel. IMAP IDLE inbound, SMTP outbound, non-LLM filter pipeline, bounce surfacing to operator inbox.",
+          "Receive and send email as a first-class Arc channel. IMAP IDLE inbound, SMTP outbound, non-LLM filter pipeline, bounce surfacing to operator inbox.",
         order: 95,
       },
       startup: {
@@ -3746,7 +3746,7 @@ export const GENERATED_BUNDLED_PLUGIN_METADATA = [
     },
     packageName: "@1p-dev/synology-chat",
     packageVersion: "2026.3.22",
-    packageDescription: "Synology Chat channel plugin for Player One",
+    packageDescription: "Synology Chat channel plugin for Arc",
     packageManifest: {
       extensions: ["./index.ts"],
       setupEntry: "./setup-entry.ts",
@@ -3756,7 +3756,7 @@ export const GENERATED_BUNDLED_PLUGIN_METADATA = [
         selectionLabel: "Synology Chat (Webhook)",
         docsPath: "/channels/synology-chat",
         docsLabel: "synology-chat",
-        blurb: "Connect your Synology NAS Chat to Player One with full agent capabilities.",
+        blurb: "Connect your Synology NAS Chat to Arc with full agent capabilities.",
         order: 90,
       },
       install: {
@@ -4829,7 +4829,7 @@ export const GENERATED_BUNDLED_PLUGIN_METADATA = [
         },
         responsePoolId: {
           label: "Response Account Pool",
-          help: "The account pool the spoken replies pay from, as the pool of the project this line serves. Unset: the Default Pool.",
+          help: "The account pool this line's calls pay from: replies, listening and speech. Unset: the pool of the project the call's chat is in, which is Default Project for a new caller.",
           advanced: true,
         },
       },

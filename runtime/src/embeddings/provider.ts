@@ -1,5 +1,6 @@
 import { type ProviderAccessUse, rowUse } from "../agents/providers/provider-access.js";
 import { logKindRouteDecision } from "../agents/routing/decision-log.js";
+import { describeKindPoolLack } from "../agents/routing/kind-pool-refusal.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { formatErrorMessage } from "../infra/errors.js";
 import type { RemoteEmbeddingProviderId } from "./catalogue.js";
@@ -7,10 +8,11 @@ import type { GeminiEmbeddingClient, GeminiTaskType } from "./gemini.js";
 import type { EmbeddingInput } from "./inputs.js";
 import { embeddingKindOrder, embeddingRowTarget, offeredDimensions } from "./kind.js";
 import type { MistralEmbeddingClient } from "./mistral.js";
-import { createOllamaEmbeddingProvider, type OllamaEmbeddingClient } from "./ollama.js";
+import { createOllamaEmbeddingProvider, OllamaAccessRefusedError, type OllamaEmbeddingClient } from "./ollama.js";
 import { createRemoteEmbeddingOnConnection, type RemoteEmbeddingCreated } from "./on-connection.js";
 import type { OpenAiEmbeddingClient } from "./openai.js";
 import type { PerplexityEmbeddingClient } from "./perplexity.js";
+import { embeddingModelOff } from "./turned-off.js";
 import { describeEmbeddingUnavailable, type EmbeddingUnavailable } from "./unavailable.js";
 import type { VoyageEmbeddingClient } from "./voyage.js";
 
@@ -72,6 +74,19 @@ function fromRemote(created: RemoteEmbeddingCreated): Attempt {
   return created.ok ? { ok: true, created: created.result } : created;
 }
 
+/** Ollama, or why the operator's switches keep it out: a value, so a list goes on to its next row. */
+async function attemptOllama(options: EmbeddingProviderOptions): Promise<Attempt> {
+  try {
+    const { provider, client } = await createOllamaEmbeddingProvider(options);
+    return { ok: true, created: { provider, ollama: client } };
+  } catch (err) {
+    if (err instanceof OllamaAccessRefusedError) {
+      return { ok: false, unavailable: err.unavailable };
+    }
+    throw err;
+  }
+}
+
 /**
  * The one way to get an embedding provider. A remote provider embeds on its
  * provider's connection, through the provider access seam, and on nothing
@@ -96,8 +111,7 @@ export async function createEmbeddingProvider(options: EmbeddingProviderOptions)
 
   const attempt = async (id: string, using: EmbeddingProviderOptions, use: ProviderAccessUse): Promise<Attempt> => {
     if (id === "ollama") {
-      const { provider, client } = await createOllamaEmbeddingProvider(using);
-      return { ok: true, created: { provider, ollama: client } };
+      return await attemptOllama(using);
     }
     return fromRemote(await createRemoteEmbeddingOnConnection(id, using, use));
   };
@@ -113,11 +127,8 @@ export async function createEmbeddingProvider(options: EmbeddingProviderOptions)
     });
     logKindRouteDecision("embedding", order);
     for (const state of order.routable) {
-      if (state.kept?.drop === "model_ignored") {
-        continue;
-      }
       const target = embeddingRowTarget(state.row);
-      if (!target) {
+      if (!target || embeddingModelOff(target)) {
         continue;
       }
       // A row is a model: its own, not the caller's. A vector length the model does not offer is not asked for.
@@ -136,7 +147,11 @@ export async function createEmbeddingProvider(options: EmbeddingProviderOptions)
         return { ...result.created, requestedProvider };
       }
     }
-    const unavailable: EmbeddingUnavailable = { reason: "no-provider" };
+    const poolRefusal = describeKindPoolLack("embedding", { agentDir: options.agentDir });
+    const unavailable: EmbeddingUnavailable = {
+      reason: "no-provider",
+      ...(poolRefusal ? { message: poolRefusal } : {}),
+    };
     return {
       provider: null,
       requestedProvider,

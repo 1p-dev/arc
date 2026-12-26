@@ -41,13 +41,17 @@ vi.mock("node:fs/promises", async (importOriginal) => {
         // A read that starts while nothing else is in flight opens a new
         // sequential round. A parallel walk opens one round per tree level;
         // a sequential one opens a round per directory.
-        if (walk.inFlight === 0) walk.rounds += 1;
+        if (walk.inFlight === 0) {
+          walk.rounds += 1;
+        }
         walk.inFlight += 1;
       }
       try {
         return await (actual.readdir as (...args: unknown[]) => Promise<unknown>)(target, ...rest);
       } finally {
-        if (counted) walk.inFlight -= 1;
+        if (counted) {
+          walk.inFlight -= 1;
+        }
       }
     },
   };
@@ -140,7 +144,7 @@ describe("workspace skill scan (#678)", () => {
 
     const after = await discoverWorkspaceSkills(workspaceDir);
 
-    expect(after.map((skill) => skill.name).sort()).toEqual(["alpha", "beta"]);
+    expect(after.map((skill) => skill.name).toSorted()).toEqual(["alpha", "beta"]);
   });
 
   it("costs the skills strand no workspace reads on a repeat query", async () => {

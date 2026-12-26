@@ -84,7 +84,7 @@ function plainType(value: unknown): string | undefined {
 }
 
 const OWN_TYPES_NOTE =
-  "A client's own tool types (custom, namespace, tool_search, local_shell and the rest) and the call, output and reasoning items they produce are carried only on the Responses route (/responses) to a model whose provider forwards that wire to its upstream untouched, where they go upstream as sent; some of those providers take only a streaming request (stream: true). For any other model send function tools and messages, or leave them out.";
+  "A client's own tool types (custom, namespace, tool_search, local_shell and the rest) and the call, output and reasoning items they produce are carried only on the Responses route (/responses) to a model whose provider forwards that wire to its upstream untouched, where they go upstream as sent; some of those providers take only a streaming request (stream: true). For any other model send function tools and messages, or leave them out; Chat Completions (/chat/completions) also takes a custom tool for any model.";
 
 /** The refusal for a tool that is not a function tool, on the route that translates (every family but OpenAI's own). */
 export function nonFunctionToolRefusal(index: number, tool: unknown): string {

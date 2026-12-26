@@ -241,7 +241,7 @@ export async function setupSearch(
   await prompter.note(
     [
       ...describeSearchProviderConnection(entry, config),
-      `Player One will use ${entry.label} as your web_search provider.`,
+      `Arc will use ${entry.label} as your web_search provider.`,
       ...(entry.docsUrl ? [`Docs: ${entry.docsUrl}`] : []),
     ].join("\n"),
     "Web search",

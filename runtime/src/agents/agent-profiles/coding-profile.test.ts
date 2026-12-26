@@ -153,6 +153,8 @@ describe("the coding profile, as declared", () => {
       group: "worker",
       deny: [...WEB_INTERFACE_TOOLS, "exec", "teammate"].toSorted(),
       alsoAllow: ["teammate_send"],
+      // The type leaves this one out by itself, so that it was taken away as well is said apart.
+      operatorDeny: ["ui_show"],
     });
   });
 

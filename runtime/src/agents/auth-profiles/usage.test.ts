@@ -503,7 +503,7 @@ describe("formatUsageCooldownMessage", () => {
     });
     expect(message).toBe(
       "2 Claude accounts (D3, D2) hit their usage limits; the first is usable again in about 7 hours (04:00 UTC). " +
-        "Your Claude account (D1) needs reconnecting: its sign-in on this instance was rejected. Reconnect it under Admin → Accounts.",
+        "Your Claude account (D1) needs reconnecting: its sign-in on this instance was rejected. Reconnect it under Admin → Accounts & Pools.",
     );
   });
 
@@ -515,7 +515,7 @@ describe("formatUsageCooldownMessage", () => {
         reconnectNeeded: [{ profileId: "anthropic:default", accountLabel: "D1" }],
       }),
     ).toBe(
-      "Your Claude account (D1) needs reconnecting: its sign-in on this instance was rejected. Reconnect it under Admin → Accounts.",
+      "Your Claude account (D1) needs reconnecting: its sign-in on this instance was rejected. Reconnect it under Admin → Accounts & Pools.",
     );
   });
 });
@@ -553,7 +553,7 @@ describe("listReconnectNeededAccounts", () => {
         reconnectNeeded: [{ profileId: "anthropic:default", accountLabel: "D1", until }],
       }),
     ).toBe(
-      "Your Claude account (D1) still works until 22:22 UTC, but its sign-in on this instance can no longer be refreshed. Reconnect it under Admin → Accounts before then.",
+      "Your Claude account (D1) still works until 22:22 UTC, but its sign-in on this instance can no longer be refreshed. Reconnect it under Admin → Accounts & Pools before then.",
     );
   });
 });

@@ -1,5 +1,6 @@
 import fs from "node:fs/promises";
 import path from "node:path";
+import { imageCallReporter } from "../agents/media-read-usage.js";
 import type { MsgContext } from "../auto-reply/templating.js";
 import { applyTemplate } from "../auto-reply/templating.js";
 import { curatedDispatchModelId, curatedKindDispatchId } from "../catalog/curated-models.js";
@@ -395,6 +396,7 @@ export async function runProviderEntry(params: {
       preferredProfile: entry.preferredProfile,
       ...(params.onPurpose ? { onPurpose: true } : {}),
       ...(params.allowed ? { allowed: true } : {}),
+      onFinishedCall: imageCallReporter({ agentDir: params.agentDir, sessionKey: params.ctx.SessionKey }),
       agentDir: params.agentDir,
       cfg: params.cfg,
     };

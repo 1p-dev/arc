@@ -895,7 +895,13 @@ export function registerControlUiAndPairingSuite(): void {
     const res2 = await connectReq(ws2, { token: deviceToken, deviceIdentityPath });
     expect(res2.ok).toBe(false);
 
+    const ws3 = await openWs(port);
+    const res3 = await connectReq(ws3, { token: "secret", deviceIdentityPath });
+    expect(res3.ok).toBe(false);
+    expect((res3.error?.details as { code?: string } | undefined)?.code).toBe("DEVICE_REVOKED");
+
     ws2.close();
+    ws3.close();
     await server.close();
     if (prevToken === undefined) {
       delete process.env.PLAYER_ONE_GATEWAY_TOKEN;

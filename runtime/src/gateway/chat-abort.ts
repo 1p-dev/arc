@@ -1,4 +1,5 @@
 import { abortLogFields, type AbortReason, makeAbortReason } from "../agents/abort-reason.js";
+import { markHandedOverTurnCut } from "../agents/pi-embedded-runner/handed-over-turns.js";
 import { isAbortRequestText } from "../auto-reply/reply/abort-primitives.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 
@@ -114,6 +115,7 @@ export function abortChatRunById(
   // Pass the structured reason so the embedded runner (which reads
   // signal.reason) and downstream surfaces can recover why we stopped.
   active.controller.abort(makeAbortReason(abortReason));
+  markHandedOverTurnCut(sessionKey, runId);
   log.info(
     `chat run aborted: ${abortLogFields(abortReason, {
       runId,

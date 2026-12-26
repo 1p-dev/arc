@@ -14,7 +14,9 @@ import type { CardRecord, CardState } from "./types.js";
  *
  * The DDL has one owner, this module. The boot-time migration
  * (`migrations/2026-10-07-ui-instances.ts`) and the store's own open both run
- * it; `CREATE ... IF NOT EXISTS` makes the second a no-op.
+ * it; `CREATE ... IF NOT EXISTS` makes the second a no-op. The open runs on
+ * every boot, so an index added here reaches a database that already has the
+ * table, with no schema version to raise.
  *
  * Fail-open like the sibling stores (`agents/providers/store.ts`): a store that
  * cannot be opened reads as empty and refuses writes with a named error. A
@@ -105,6 +107,14 @@ export const UI_INSTANCES_DDL = `
   CREATE INDEX IF NOT EXISTS idx_ui_instances_pending
     ON ${UI_INSTANCES_TABLE}(transcript_path)
     WHERE state = 'pending';
+  -- Asked for each user message of a model call's history (\`hasPressKey\`).
+  CREATE INDEX IF NOT EXISTS idx_ui_instances_press_key
+    ON ${UI_INSTANCES_TABLE}(press_key)
+    WHERE press_key IS NOT NULL;
+  -- Asked on every transcript append (\`inFlightByTranscript\`).
+  CREATE INDEX IF NOT EXISTS idx_ui_instances_in_flight
+    ON ${UI_INSTANCES_TABLE}(transcript_path)
+    WHERE pending_since IS NOT NULL;
 `;
 
 export function ensureUiInstancesTable(db: DatabaseSync): void {
@@ -192,6 +202,11 @@ export type UiInstancesStore = {
   inFlightByTranscript(transcriptPath: string): Array<{ uiId: string; pressKey: string }>;
   /** The row carrying this press landed: the press is no longer in flight. Bookkeeping only, so no change is published. */
   settleInFlight(uiId: string, pressKey: string): boolean;
+  /**
+   * Does this card's press still wait in its chat's queue? Such a press is on its way however long the reply before it
+   * takes, so the time limit on a press (`PENDING_PRESS_TTL_MS`) does not apply to it.
+   */
+  pressWaitsInQueue(uiId: string): boolean;
   /** Every pending press, for the stale-pending sweep. */
   listPending(): Array<{ uiId: string; pressKey: string | null; pendingSince: string | null }>;
   /** Was this client message id a press this store accepted? For the marker neutraliser. */
@@ -202,7 +217,7 @@ export type UiInstancesStore = {
   /**
    * Replace a session's rows with a rebuilt set, in one transaction. A row
    * with a press in flight (accepted at a door, its row not landed, younger
-   * than the TTL) is kept as it is, lock and all, while the rebuilt record
+   * than the TTL or waiting in the chat's queue) is kept as it is, lock and all, while the rebuilt record
    * still shows the card as it was before that press: the transcript has not
    * caught up, and replacing the row would drop the answer lock.
    */
@@ -309,6 +324,8 @@ export function createUiInstancesStore(params: {
    * listener that throws never undoes the move.
    */
   onChange?: (card: CardRecord) => void;
+  /** Whether the chat's queue holds a message under this key. Without it no press counts as waiting there. */
+  isQueued?: (sessionKey: string, pressKey: string) => boolean;
 }): UiInstancesStore {
   const { db, now } = params;
   ensureUiInstancesTable(db);
@@ -391,6 +408,17 @@ export function createUiInstancesStore(params: {
   const get = (uiId: string): CardRecord | null => {
     const row = selectOne.get(uiId) as Row | undefined;
     return row ? rowToRecord(row) : null;
+  };
+
+  const waitsInQueue = (row: Pick<Row, "session_key" | "press_key"> | undefined): boolean => {
+    if (!row?.press_key || !params.isQueued) {
+      return false;
+    }
+    try {
+      return params.isQueued(row.session_key, row.press_key);
+    } catch {
+      return false;
+    }
   };
 
   return {
@@ -476,6 +504,9 @@ export function createUiInstancesStore(params: {
     settleInFlight(uiId, pressKey) {
       return Number(settleInFlightRow.run(uiId, pressKey).changes) === 1;
     },
+    pressWaitsInQueue(uiId) {
+      return waitsInQueue(selectOne.get(uiId) as Row | undefined);
+    },
     listPending() {
       return (
         selectPending.all() as Array<{ ui_id: string; press_key: string | null; pending_since: string | null }>
@@ -511,7 +542,7 @@ export function createUiInstancesStore(params: {
         const inFlight = new Map<string, Row>();
         for (const row of selectSession.all(sessionKey) as Row[]) {
           const since = row.pending_since ? Date.parse(row.pending_since) : Number.NaN;
-          if (row.press_key && Number.isFinite(since) && at - since < PENDING_PRESS_TTL_MS) {
+          if (row.press_key && Number.isFinite(since) && (at - since < PENDING_PRESS_TTL_MS || waitsInQueue(row))) {
             inFlight.set(row.ui_id, row);
           }
         }

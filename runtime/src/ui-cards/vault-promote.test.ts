@@ -778,6 +778,48 @@ describe("the vault's own rules, through the hardened path", () => {
   });
 });
 
+describe("an answer with a secret in a chat that is busy", () => {
+  it("is refused before the lock, stores nothing and drops what was staged, and is taken when sent again", async () => {
+    const { uiId } = await showStripeCard();
+    const send = (ticketId: string, key: string, queue?: "entering") =>
+      runtime.acceptPress({
+        uiResponse: {
+          uiId,
+          round: 1,
+          revision: 1,
+          action: "submit",
+          values: { "answers/account": "acct-placeholder", "__vault/stripe_key": ticketId },
+          idempotencyKey: key,
+        },
+        sessionKey: SESSION,
+        operatorConnection: true,
+        transcriptPath: null,
+        ...(queue ? { queue } : {}),
+      });
+    const grant = await ticketFor(uiId);
+    tickets.stage(grant.ticket, Buffer.from(SECRET), { persist: true });
+    const refused = await send(grant.ticketId, "press-1", "entering");
+    expect(refused).toMatchObject({
+      ok: false,
+      reason: "vault_refused",
+      message:
+        "This chat can't take an answer with a secret right now, so it wasn't sent and your secret wasn't stored. " +
+        "Enter it again and send it when nothing is running or waiting here.",
+      details: { vault: "chat_busy" },
+    });
+    expect(JSON.stringify(refused)).not.toContain(SECRET);
+    expect(runtime.store.get(uiId)?.state).toBe("open");
+    expect(runtime.store.lockInfo(uiId)?.pressKey ?? null).toBeNull();
+    expect(await storedStripeItem()).toBeUndefined();
+    expect(tickets.size.staged).toBe(0);
+
+    const again = await ticketFor(uiId);
+    tickets.stage(again.ticket, Buffer.from(SECRET), { persist: true });
+    expect((await send(again.ticketId, "press-2")).ok).toBe(true);
+    expect(await storedStripeItem()).toBeTruthy();
+  });
+});
+
 // Operator ruling, 2026-10-20 (security review of lane card-secret-block, note 1): a card in a jailed agent's chat or a
 // hosted A2A chat is worded by a stranger, or by an agent a stranger steers, and may not get the operator to save a
 // secret. Both the one-line and the long vault field are VaultFields, so the rule is one for both.

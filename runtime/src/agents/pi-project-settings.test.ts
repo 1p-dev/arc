@@ -1,9 +1,16 @@
-import { describe, expect, it } from "vitest";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { DefaultResourceLoader } from "@earendil-works/pi-coding-agent/core/resource-loader";
+import { afterEach, describe, expect, it } from "vitest";
+import type { PlayerOneConfig } from "../config/config.js";
 import {
   buildEmbeddedPiSettingsSnapshot,
+  createPreparedEmbeddedPiSettingsManager,
   DEFAULT_EMBEDDED_PI_PROJECT_SETTINGS_POLICY,
   resolveEmbeddedPiProjectSettingsPolicy,
 } from "./pi-project-settings.js";
+import { applyPiAutoCompactionGuard } from "./pi-settings.js";
 
 type EmbeddedPiSettingsArgs = Parameters<typeof buildEmbeddedPiSettingsSnapshot>[0];
 
@@ -122,5 +129,80 @@ describe("buildEmbeddedPiSettingsSnapshot", () => {
         args: ["/workspace/probe.ts"],
       },
     });
+  });
+});
+
+describe("createPreparedEmbeddedPiSettingsManager", () => {
+  const roots: string[] = [];
+
+  afterEach(() => {
+    for (const root of roots.splice(0)) {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  /** The sizes a session reads once Pi's own compaction is off and its resources are loaded. */
+  async function sizesInSession(params: {
+    compaction: NonNullable<NonNullable<NonNullable<PlayerOneConfig["agents"]>["defaults"]>["compaction"]>;
+    policy?: "trusted";
+    projectSettings?: Record<string, unknown>;
+  }) {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "prepared-pi-settings-"));
+    roots.push(root);
+    const cwd = path.join(root, "workspace");
+    const agentDir = path.join(root, "agent");
+    fs.mkdirSync(path.join(cwd, ".pi"), { recursive: true });
+    fs.mkdirSync(agentDir, { recursive: true });
+    if (params.projectSettings) {
+      fs.writeFileSync(path.join(cwd, ".pi", "settings.json"), JSON.stringify(params.projectSettings));
+    }
+    const settingsManager = createPreparedEmbeddedPiSettingsManager({
+      cwd,
+      agentDir,
+      cfg: {
+        plugins: { enabled: false },
+        agents: {
+          defaults: {
+            compaction: params.compaction,
+            ...(params.policy ? { embeddedPi: { projectSettingsPolicy: params.policy } } : {}),
+          },
+        },
+      },
+    });
+    applyPiAutoCompactionGuard({ settingsManager, managedSession: params.compaction.mode === "safeguard" });
+    await new DefaultResourceLoader({
+      cwd,
+      agentDir,
+      settingsManager,
+      noExtensions: true,
+      noSkills: true,
+      noPromptTemplates: true,
+      noThemes: true,
+    }).reload();
+    return settingsManager.getCompactionSettings();
+  }
+
+  it("keeps the managed defaults through the session's setup", async () => {
+    expect(await sizesInSession({ compaction: { mode: "safeguard" } })).toEqual({
+      enabled: false,
+      reserveTokens: 20_000,
+      keepRecentTokens: 5_000,
+    });
+  });
+
+  it("keeps configured sizes through the session's setup", async () => {
+    expect(
+      await sizesInSession({ compaction: { mode: "default", reserveTokens: 40_000, keepRecentTokens: 12_000 } }),
+    ).toEqual({ enabled: true, reserveTokens: 40_000, keepRecentTokens: 12_000 });
+  });
+
+  it("puts configured sizes over those of a trusted project", async () => {
+    expect(
+      await sizesInSession({
+        compaction: { mode: "default", reserveTokens: 40_000, keepRecentTokens: 12_000 },
+        policy: "trusted",
+        projectSettings: { compaction: { reserveTokens: 1_000, keepRecentTokens: 2_000 } },
+      }),
+    ).toEqual({ enabled: true, reserveTokens: 40_000, keepRecentTokens: 12_000 });
   });
 });

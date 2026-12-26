@@ -64,6 +64,10 @@ describe("Codex refresh projection", () => {
     }
   });
 
+  function projectedTokens(): unknown {
+    return JSON.parse(fs.readFileSync(path.join(homeDir, ".codex", "auth.json"), "utf8")).tokens;
+  }
+
   it("keeps the rotated canonical token after an old CLI cache, projection, and flush", async () => {
     const profileId = "openai-codex:default";
     fs.writeFileSync(
@@ -92,10 +96,9 @@ describe("Codex refresh projection", () => {
         })
       ).provisioned,
     ).toBe(true);
-    expect(readCodexCliCredentialsCached({ ttlMs: 15 * 60_000 })).toMatchObject({
-      access: "old-access",
-      refresh: "old-refresh",
-    });
+    // The projected file carries no refresh token, so it is never read back as a login of the CLI's own.
+    expect(readCodexCliCredentialsCached({ ttlMs: 15 * 60_000 })).toBeNull();
+    expect(projectedTokens()).toMatchObject({ access_token: "old-access", refresh_token: "" });
 
     const refreshed = await refreshOAuthProfileWithLock({
       profileId,
@@ -121,10 +124,8 @@ describe("Codex refresh projection", () => {
         })
       ).provisioned,
     ).toBe(true);
-    expect(readCodexCliCredentialsCached({ ttlMs: 15 * 60_000 })).toMatchObject({
-      access: "fresh-access",
-      refresh: "fresh-refresh",
-    });
+    expect(readCodexCliCredentialsCached({ ttlMs: 15 * 60_000 })).toBeNull();
+    expect(projectedTokens()).toMatchObject({ access_token: "fresh-access", refresh_token: "" });
 
     flushModelProviderCaches();
     expect(loadAuthProfileStore().profiles[profileId]).toMatchObject({

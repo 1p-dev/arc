@@ -79,6 +79,11 @@ export {
 
 const log = createSubsystemLogger("agents/routing/active-pool");
 
+/** What the operator can do, for the log lines of a chat stopped on settings that could not be read. */
+const INHERITED_POOL_UNREAD_FIX = "start a new chat; if every chat is affected, restart Arc";
+const PROJECT_POOLS_UNREAD_FIX =
+  "restart Arc; if it goes on, choose the pools again on the project's Account pools card";
+
 export type ActivePoolSource = "session_explicit" | "session_inherited" | "agent" | "project" | "default";
 
 export type ResolvedActivePool = {
@@ -256,6 +261,15 @@ export function resolveActivePoolForContext(
 
   const resolvedInputPoolId = normalizePoolRef(params.resolvedPool?.poolId);
   if (resolvedInputPoolId && params.resolvedPool) {
+    if (params.resolvedPool.storeUnavailableFenced) {
+      return {
+        poolId: DEFAULT_ACCOUNT_POOL_ID,
+        pool: emptyDefaultFailClosedPool(),
+        source: params.resolvedPool.source,
+        exists: true,
+        storeUnavailableFenced: true,
+      };
+    }
     return lookupPool(resolvedInputPoolId, params.resolvedPool.source);
   }
 
@@ -291,8 +305,9 @@ export function resolveActivePoolForContext(
       // couldn't be read: no pool at all, not Default, so nothing later (a
       // pinned model, a follow-up, a side run, a new child) can read a real pool
       // by its id and pay from it. Other chats keep the fenced Default below.
+      const fix = choice.inheritedProofUnreadable ? INHERITED_POOL_UNREAD_FIX : PROJECT_POOLS_UNREAD_FIX;
       log.warn(
-        `evt=active-pool-inherited-proof-unread project=${projectId}${choice.error ? ` error=${choice.error}` : ""}`,
+        `evt=active-pool-inherited-proof-unread project=${projectId}${choice.error ? ` error=${choice.error}` : ""} fix=${fix}`,
       );
       return {
         poolId: UNREADABLE_ACTIVE_POOL_ID,
@@ -303,7 +318,9 @@ export function resolveActivePoolForContext(
       };
     }
     if (choice.source === "project") {
-      log.warn(`evt=active-pool-project-unread project=${projectId}${choice.error ? ` error=${choice.error}` : ""}`);
+      log.warn(
+        `evt=active-pool-project-unread project=${projectId}${choice.error ? ` error=${choice.error}` : ""} fix=${PROJECT_POOLS_UNREAD_FIX}`,
+      );
       // An unreadable project database always reads as fenced.
       return {
         poolId: DEFAULT_ACCOUNT_POOL_ID,
@@ -537,6 +554,9 @@ export type CrossPayerCheckDecision =
  * its project/default ownership.
  */
 export function describePoolPayer(pool: Pick<AccountPool, "id" | "name" | "isDefault">): string {
+  if (pool.id === UNREADABLE_ACTIVE_POOL_ID) {
+    return "an account pool that can't be read right now";
+  }
   if (pool.isDefault || pool.id === DEFAULT_ACCOUNT_POOL_ID) {
     return `${DEFAULT_ACCOUNT_POOL_NAME} (instance default accounts)`;
   }
@@ -557,7 +577,13 @@ export function describePoolPayer(pool: Pick<AccountPool, "id" | "name" | "isDef
  */
 export function checkCrossPayerPoolAccess(params: {
   requestedPool: Pick<AccountPool, "id" | "name" | "isDefault">;
-  project?: { id: string; name?: string; allowedPools?: readonly string[]; defaultPoolId?: string } | null;
+  project?: {
+    id: string;
+    name?: string;
+    allowedPools?: readonly string[];
+    allowedPoolsUnreadable?: true;
+    defaultPoolId?: string;
+  } | null;
 }): CrossPayerCheckDecision {
   const requestedPoolId = normalizePoolRef(params.requestedPool.id) ?? params.requestedPool.id;
   const allowedPools = effectiveAllowedPoolsForProject(params.project ?? undefined);

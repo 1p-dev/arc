@@ -60,6 +60,24 @@ export function isPoolListFenced(poolId: string | undefined): boolean {
 }
 
 /**
+ * Whether the install has an account pool besides Default, even an empty one. While `routing.db` can't be trusted, the
+ * saved marker answers (`pool-fence-seen.ts`).
+ */
+export function installHasNamedPool(): boolean {
+  if (isRoutingStoreAvailable()) {
+    try {
+      const handle = openRoutingStoreHandle();
+      if (handle) {
+        return Boolean(handle.stmt("SELECT 1 FROM account_pools WHERE id != ? LIMIT 1").get(DEFAULT_ACCOUNT_POOL_ID));
+      }
+    } catch {
+      // Unreadable: the marker answers.
+    }
+  }
+  return isPoolFenceSeen();
+}
+
+/**
  * Accounts belonging to `poolId` for refusal wording, or `undefined` on an unpooled single-pool install.
  * Mirrors `order.ts`'s pool-fence degrade behavior: hard-fenced pools, unreadable pools, and unavailable
  * `routing.db` after a pool fence was seen fail closed with an empty set so refusal wording never names
@@ -141,7 +159,7 @@ export type AccountPool = {
 /**
  * Input shape for `writeAccountPool`:
  * - `undefined` (omitted): keep stored column byte-for-byte untouched (`NULL` on insert).
- * - `null`: clear stored column to `NULL`.
+ * - `null`: clears `allowedHarnesses` to `NULL`; for `harnessSignInRefs`, stores `[]` when the pool already has a stored list or error, and leaves `NULL` when it never had one.
  * - array equal to the stored column as it reads now: keep stored column byte-for-byte untouched.
  * - any other value: validate strictly and overwrite stored column.
  * Read-only error fields (`allowedHarnessesError`, `harnessSignInRefsError`) are ignored on write.
@@ -366,8 +384,27 @@ function parseStoredPlacement(raw: string | null | undefined): PlacementStrategy
 }
 
 /**
+ * Resolve what a `harnessSignInRefs: null` write stores on a pool, based on its live stored state at write time:
+ * - If the pool already has a stored `harness_sign_in_refs_json` value (set — including `[]` — or unreadable),
+ *   clearing it stores an explicit empty list (`[]`, "no sign-ins allowed") so removing the last sign-in or
+ *   repairing a damaged list never reverts to `NULL` ("never listed") and reopens legacy fixed sign-in access.
+ * - If the pool has never had a stored list (`NULL` / absent), `null` leaves it `NULL` ("never listed").
+ */
+export function resolveClearedHarnessSignInRefs(current: {
+  rawJson?: string | null;
+  refs?: readonly string[];
+  error?: string;
+}): string[] | null {
+  const hasStoredList =
+    (current.rawJson !== undefined && current.rawJson !== null) || current.refs !== undefined || Boolean(current.error);
+  return hasStoredList ? [] : null;
+}
+
+/**
  * Strictly validate and deduplicate an ordered list of machine sign-in account ids at write boundaries.
- * Accepts `undefined` or `null` (clears to none) or an array of canonical `<provider>:<nodeId>[~<home>]` ids.
+ * - `undefined` or `null`: returns `undefined` (write paths resolve `null` through `resolveClearedHarnessSignInRefs` so an already-set or unreadable list becomes `[]` while a never-listed pool stays `NULL`).
+ * - `[]`: explicit empty list ("no sign-ins allowed", distinct from unset).
+ * - non-empty array: canonical `<provider>:<nodeId>[~<home>]` ids.
  * Rejects non-strings, objects/credentials, virtual `:via:` ids, ordinary accounts, invalid node ids, and invalid homes.
  */
 export function normalizeAccountPoolHarnessSignInRefs(value: unknown): string[] | undefined {
@@ -391,7 +428,7 @@ export function normalizeAccountPoolHarnessSignInRefs(value: unknown): string[] 
       out.push(parsed.profileId);
     }
   }
-  return out.length > 0 ? out : undefined;
+  return out;
 }
 
 /**
@@ -484,7 +521,7 @@ function parseStoredHarnessSignInRefs(raw: string | null | undefined): {
       error: `Stored harnessSignInRefs contains ${invalidCount} invalid reference(s): ${invalidSamples.join(", ")}${more}.`,
     };
   }
-  return refs.length > 0 ? { refs } : {};
+  return { refs };
 }
 
 function parseStoredAllowedHarnesses(raw: string | null | undefined): {
@@ -691,7 +728,7 @@ function strictParseHarnessSignInRefsForRevision(
   if (parsed.error) {
     return { ok: false };
   }
-  return { ok: true, value: parsed.refs && parsed.refs.length > 0 ? parsed.refs : null };
+  return { ok: true, value: parsed.refs !== undefined ? parsed.refs : null };
 }
 
 function strictParseAllowedHarnessesForRevision(
@@ -796,8 +833,7 @@ export function computeAccountPoolRevision(pool: AccountPool): string | null {
   }
   const normalizedDisabled = normalizeAccountPoolDisabledKinds(pool.disabledKinds);
   const disabledKinds = normalizedDisabled ? (Object.keys(normalizedDisabled) as RoutingKind[]).toSorted() : null;
-  const harnessSignInRefs =
-    pool.harnessSignInRefs && pool.harnessSignInRefs.length > 0 ? [...pool.harnessSignInRefs] : null;
+  const harnessSignInRefs = pool.harnessSignInRefs !== undefined ? [...pool.harnessSignInRefs] : null;
   const allowedHarnesses = policy.mode === "restricted" ? [...policy.harnesses].toSorted() : null;
   return hashCanonicalAccountPool({
     v: 1,
@@ -831,8 +867,7 @@ export function matchesAccountPoolExpected(
     return { ok: true };
   }
   if (expected.kind === "harness-sign-ins") {
-    const liveRefs =
-      live.pool?.harnessSignInRefs && live.pool.harnessSignInRefs.length > 0 ? live.pool.harnessSignInRefs : null;
+    const liveRefs = live.pool?.harnessSignInRefs !== undefined ? live.pool.harnessSignInRefs : null;
     const expectedRefs = expected.harnessSignInRefs ?? null;
     const liveInvalid = Boolean(live.pool?.harnessSignInRefsError);
     const expectedInvalid = Boolean(expected.invalid);
@@ -1014,6 +1049,31 @@ export function listAccountPools(): AccountPool[] {
   return selectAccountPoolRows().map(rowToAccountPool);
 }
 
+/** A pool whose stored account list can't be read, so which accounts it holds is unknown. */
+export class AccountPoolListUnreadableError extends Error {
+  readonly poolName: string;
+  constructor(poolId: string, poolName: string) {
+    super(`stored account list of pool ${poolId} is unreadable`);
+    this.name = "AccountPoolListUnreadableError";
+    this.poolName = poolName;
+  }
+}
+
+/** Every pool's accounts, for a change that removes some: throws where `listAccountPools` would read an empty list. */
+export function listAccountPoolOrdersStrict(): Array<Pick<AccountPool, "id" | "name" | "isDefault" | "accountOrder">> {
+  if (!openRoutingStoreHandle()) {
+    throw new Error("routing store unavailable");
+  }
+  return selectAccountPoolRows().map((row) => {
+    const order = strictParseAccountOrderForRevision(row.account_order_json);
+    if (!order.ok) {
+      throw new AccountPoolListUnreadableError(row.id, row.name.trim() || row.id);
+    }
+    const { id, name, isDefault } = rowToAccountPool(row);
+    return { id, name, isDefault, accountOrder: order.value };
+  });
+}
+
 /** Point-read one account pool by ID along with its canonical revision. Undefined when absent or store unavailable. */
 export function readAccountPoolWithRevision(id: string): AccountPoolWithRevision | undefined {
   const row = selectAccountPoolRow(id);
@@ -1024,6 +1084,16 @@ export function readAccountPoolWithRevision(id: string): AccountPoolWithRevision
 export function readAccountPool(id: string): AccountPool | undefined {
   const row = selectAccountPoolRow(id);
   return row ? rowToAccountPool(row) : undefined;
+}
+
+/** Whether a pool's stored account list can't be read. `readAccountPool` then gives the pool no accounts. */
+export function isAccountPoolListUnreadable(id: string): boolean {
+  try {
+    const row = selectAccountPoolRow(id);
+    return row !== undefined && !strictParseAccountOrderForRevision(row.account_order_json).ok;
+  } catch {
+    return true;
+  }
 }
 
 /** Point-read the built-in Default Pool. */
@@ -1050,7 +1120,7 @@ function sameStringList(incoming: unknown, stored: readonly string[] | undefined
  *
  * Preservation semantics for `harnessSignInRefs` and `allowedHarnesses` (checked inside the write transaction):
  * - `undefined` (omitted): leaves the stored column byte-for-byte untouched (`NULL` on insert).
- * - `null`: clears the stored column to `NULL`.
+ * - `null`: clears `allowedHarnesses` to `NULL`; for `harnessSignInRefs`, stores `[]` when a stored list or error already exists, and leaves `NULL` when never listed.
  * - array equal to the stored column as it currently reads: leaves the raw stored column byte-for-byte untouched
  *   (so spreading a read `AccountPool` never rewrites or fails on unloaded providers or unreadable values),
  *   unless `opts.repair` is true and the stored column currently has a read error (explicit repair paths).
@@ -1147,7 +1217,12 @@ export function writeAccountPool(
     if (pool.harnessSignInRefs === undefined) {
       persistedHarnessSignInRefsJson = existing?.harness_sign_in_refs_json ?? null;
     } else if (pool.harnessSignInRefs === null) {
-      persistedHarnessSignInRefsJson = null;
+      const cleared = resolveClearedHarnessSignInRefs({
+        rawJson: existing?.harness_sign_in_refs_json,
+        refs: existingHarnessSignInRefs?.refs,
+        error: existingHarnessSignInRefs?.error,
+      });
+      persistedHarnessSignInRefsJson = cleared !== null ? JSON.stringify(cleared) : null;
     } else if (
       existing !== undefined &&
       !(opts?.repair && existingHarnessSignInRefs?.error) &&
@@ -1156,7 +1231,8 @@ export function writeAccountPool(
       persistedHarnessSignInRefsJson = existing.harness_sign_in_refs_json ?? null;
     } else {
       const nextHarnessSignInRefs = normalizeAccountPoolHarnessSignInRefs(pool.harnessSignInRefs);
-      persistedHarnessSignInRefsJson = nextHarnessSignInRefs ? JSON.stringify(nextHarnessSignInRefs) : null;
+      persistedHarnessSignInRefsJson =
+        nextHarnessSignInRefs !== undefined ? JSON.stringify(nextHarnessSignInRefs) : null;
     }
 
     const existingAllowedHarnesses =

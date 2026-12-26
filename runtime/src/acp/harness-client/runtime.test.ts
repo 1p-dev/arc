@@ -774,7 +774,10 @@ describe("Arc's ACP client as the arc backend", () => {
       type: "status",
       notice: { kind: "usage-limit", reached: true, failure: true, resetsAt: 1795400000000, limit: "five_hour" },
     });
-    expect(hit.at(-1)).toMatchObject({ type: "error" });
+    expect(hit.at(-1)).toMatchObject({
+      type: "error",
+      limitText: "Claude Code reached its usage limit; it resets at 2026-11-23T02:13:20.000Z.",
+    });
   });
 
   it("sets a model by the harness's own option and reports it, and types a refused mode as an unsupported control", async () => {
@@ -1702,6 +1705,43 @@ describe("Codex per-session CODEX_HOME for >32 KiB hand-overs (local gateway)", 
     expect(fs.existsSync(homeB)).toBe(true);
     await runtime.close({ handle: handleB, reason: "test" });
     expect(fs.existsSync(homeB)).toBe(false);
+  });
+
+  it("keeps the per-session CODEX_HOME when only the processes end, and resumes the conversation in it", async () => {
+    const launches: AcpLaunch[] = [];
+    const local = new LocalProcessTransport();
+    runtime = new ArcHarnessRuntime({
+      definitionOf: (agent) => (agent === "codex" ? withFakeCommand(CODEX_HARNESS, "--strict-resume") : undefined),
+      transport: {
+        open: async (launch) => {
+          launches.push(launch);
+          return await local.open(launch);
+        },
+      },
+      sharedProcessCwd: () => dir,
+    });
+    const handle = await ensureOpen({
+      sessionKey: "agent:codex:acp:local-large-kept",
+      agent: "codex",
+      mode: "persistent",
+      cwd: dir,
+      systemPrompt: `KEPT_${"k".repeat(32 * 1024 + 64)}`,
+    });
+    await turn(handle, "first");
+    const home = launches[0]?.env.CODEX_HOME ?? "";
+    const conversation = path.join(home, "conversation.jsonl");
+    fs.writeFileSync(conversation, "kept");
+
+    expect(await runtime.endProcesses({ handle, reason: "turn-init-failed" })).toBe(true);
+    expect(fs.readFileSync(conversation, "utf8")).toBe("kept");
+    await turn(handle, "second");
+    expect(launches.at(-1)?.env.CODEX_HOME).toBe(home);
+    expect(launches).toHaveLength(2);
+    expect(logged("session/resume")).toHaveLength(1);
+    expect(fs.readFileSync(conversation, "utf8")).toBe("kept");
+
+    await runtime.close({ handle, reason: "test" });
+    expect(fs.existsSync(home)).toBe(false);
   });
 
   it("removes the local per-session CODEX_HOME immediately when a fresh large-hand-over start dies", async () => {

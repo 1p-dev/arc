@@ -6,6 +6,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import WebSocket, { WebSocketServer } from "ws";
 import { textFromUnknown } from "../shared/unknown-text.js";
+import { browserStopKey, isBrowserStopUnderWay } from "./browser-stops.js";
 import type { BrowserTab } from "./client.js";
 import {
   __testing,
@@ -16,7 +17,7 @@ import {
   startBrowserLogin,
   startBrowserObserve,
 } from "./human-login.js";
-import { stopVisualBrowserBackend } from "./visual-browser-registry.js";
+import { hasVisualBrowserBackend, stopVisualBrowserBackend } from "./visual-browser-registry.js";
 
 const browserStart = vi.fn(async () => {});
 const browserStop = vi.fn(async () => {});
@@ -391,6 +392,39 @@ describe("human browser login", () => {
       viewOnly: true,
       profile: "client-one",
     });
+  });
+
+  it("keeps the profile to itself from the stop until the window is registered, and again while it closes", async () => {
+    const held = () => isBrowserStopUnderWay(browserStopKey({ name: "client-one", cdpUrl: "http://127.0.0.1:18801" }));
+    const seen: Array<[string, boolean]> = [];
+    const note = (step: string) => void seen.push([step, held()]);
+    browserStop.mockImplementationOnce(async () => {
+      await Promise.resolve();
+      note("stop");
+    });
+    const start = startBackend.getMockImplementation()!;
+    startBackend.mockImplementationOnce(async () => {
+      note("window starting");
+      return await start();
+    });
+    browserStart.mockImplementationOnce(async () => {
+      // The hold ends a moment after the window is registered; this call would wait for it.
+      await expect.poll(held).toBe(false);
+      note(hasVisualBrowserBackend("client-one") ? "window registered" : "no window");
+    });
+    await startBrowserLogin({ profile: "client-one" });
+    backendStop.mockImplementationOnce(async () => {
+      await Promise.resolve();
+      note("window closing");
+    });
+    await finishBrowserLogin({ profile: "client-one", resumeAutomation: false });
+
+    expect(seen).toEqual([
+      ["stop", true],
+      ["window starting", true],
+      ["window registered", false],
+      ["window closing", true],
+    ]);
   });
 
   it("returns the same live handoff when start is repeated", async () => {

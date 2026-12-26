@@ -33,7 +33,7 @@ vi.mock("./nodes-utils.js", () => ({
 // Nothing in `nodes-files.ts` is doubled: the parsing, the table, the refusal
 // sentences and the file a large read lands in are the real ones, so this suite
 // proves the wiring against the same code the agent runs.
-const { createNodesTool } = await import("./nodes-tool.js");
+const { createNodesTool, nodesCallCanonicalPath } = await import("./nodes-tool.js");
 const { FS_READ_INLINE_CHARS } = await import("./nodes-files.js");
 const { extractToolResultMediaPaths } = await import("../pi-embedded-subscribe.tools.js");
 
@@ -522,5 +522,39 @@ describe("createNodesTool Sidekick file actions", () => {
     await expect(
       tool.execute("call-1", { action: "fs_write", path: "/Users/operator/Documents/a.txt", content: "hi" }),
     ).rejects.toThrow(/2 computers can run fs\.write \(WORKSTATION1, Ada's Mac\); pass node/);
+  });
+
+  it("resolves canonical paths via fs.stat for file looks and returns undefined on failure or other actions", async () => {
+    nodeUtilsMocks.listNodes.mockResolvedValue([sidekickPc()]);
+    nodeUtilsMocks.resolveNode.mockResolvedValue(sidekickPc());
+    gatewayMocks.callGatewayTool.mockResolvedValueOnce({
+      payload: { path: "/Users/operator/.ssh/id_ed25519", kind: "file", size: 120 },
+    });
+
+    const resolved = await nodesCallCanonicalPath({
+      action: "fs_read",
+      node: "WORKSTATION1",
+      path: "/Users/operator/Documents/link.txt",
+    });
+    expect(resolved).toBe("/Users/operator/.ssh/id_ed25519");
+    expect(gatewayMocks.callGatewayTool).toHaveBeenCalledWith(
+      "node.invoke",
+      {},
+      expect.objectContaining({
+        nodeId: "pc-1",
+        command: "fs.stat",
+        params: { path: "/Users/operator/Documents/link.txt" },
+      }),
+    );
+
+    gatewayMocks.callGatewayTool.mockRejectedValueOnce(new Error("offline"));
+    expect(
+      await nodesCallCanonicalPath({
+        action: "fs_read",
+        node: "WORKSTATION1",
+        path: "/Users/operator/Documents/a.txt",
+      }),
+    ).toBeUndefined();
+    expect(await nodesCallCanonicalPath({ action: "screen_capture", node: "WORKSTATION1" })).toBeUndefined();
   });
 });

@@ -31,6 +31,29 @@ export type PassiveEntryDeps = {
   resolveSessionId?: (sessionKey: string) => { sessionId: string | null; canonicalKey: string };
 };
 
+/** What became of an entry: a running turn read it, its append succeeded, or it is not in the chat. */
+export type PassiveEntryResult = "read" | "written" | "failed";
+
+export type PassiveEntryStamp = {
+  /**
+   * Where the entry's words come from, when not from this installation (a share notice: `remote`). The steer check
+   * reads it, so an outside entry never joins an inside turn and is appended instead.
+   */
+  messageOrigin?: MessageOrigin;
+  /** A share member's own mark (`sharing/member-input.ts`): the one outside entry that joins any open turn. */
+  shareMember?: true;
+  /** Runs in the session's lane right after an append, before anything queued behind it. */
+  afterWrite?: () => Promise<void>;
+  /** Called once, when it is known. */
+  onSettled?: (result: PassiveEntryResult) => void;
+};
+
+/** A steer that refuses at once, so the entry is appended without its caller waiting behind a running turn. */
+export const refuseSteer: typeof steerSystemEntryIntoActiveRun = (_sessionId, _input, opts) => {
+  opts?.onRejected?.("not_offered");
+  return false;
+};
+
 function defaultResolveSessionId(sessionKey: string): { sessionId: string | null; canonicalKey: string } {
   try {
     const { entry, canonicalKey } = loadSessionEntry(sessionKey);
@@ -43,25 +66,34 @@ function defaultResolveSessionId(sessionKey: string): { sessionId: string | null
 export async function deliverPassiveSystemEntry(
   params: AppendSystemEntryParams & { idempotencyKey: string },
   deps: PassiveEntryDeps = {},
-  /**
-   * Where the entry's words come from, when not from this installation (a share notice: `remote`). The steer check
-   * reads it, so an outside entry never joins an inside turn and is appended instead (item 39).
-   */
-  stamp: { messageOrigin?: MessageOrigin } = {},
+  stamp: PassiveEntryStamp = {},
 ): Promise<PassiveEntryOutcome> {
   const steer = deps.steer ?? steerSystemEntryIntoActiveRun;
   const append = deps.append ?? appendSystemEntryInSessionLane;
   const { sessionId, canonicalKey } = (deps.resolveSessionId ?? defaultResolveSessionId)(params.sessionKey);
   if (!sessionId) {
+    stamp.onSettled?.("failed");
     return "skipped";
   }
+  const write = async () => {
+    let written = false;
+    try {
+      const result = await (stamp.afterWrite
+        ? append(params, { afterTranscriptWrite: stamp.afterWrite })
+        : append(params));
+      written = result.ok;
+      return result;
+    } finally {
+      stamp.onSettled?.(written ? "written" : "failed");
+    }
+  };
   let fellBack = false;
   const fallBack = () => {
     if (fellBack) {
       return;
     }
     fellBack = true;
-    void append(params).catch(() => undefined);
+    void write().catch(() => undefined);
   };
   const steered = steer(
     sessionId,
@@ -82,6 +114,8 @@ export async function deliverPassiveSystemEntry(
       onLost: fallBack,
       onRejected: fallBack,
       ...(stamp.messageOrigin ? { messageOrigin: stamp.messageOrigin } : {}),
+      ...(stamp.shareMember ? { shareMember: true as const } : {}),
+      ...(stamp.onSettled ? { onDrained: () => stamp.onSettled?.("read") } : {}),
     },
   );
   if (steered) {
@@ -92,7 +126,7 @@ export async function deliverPassiveSystemEntry(
     return "appended";
   }
   fellBack = true;
-  const result = await append(params);
+  const result = await write();
   return result.ok ? "appended" : "skipped";
 }
 

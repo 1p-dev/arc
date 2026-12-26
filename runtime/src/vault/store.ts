@@ -15,6 +15,7 @@ import {
   type EncryptedVaultRecord,
   type VaultRecordContext,
 } from "./crypto.js";
+import { parseFlowWebhookPrincipalId } from "./flow-webhook-principal.js";
 import type { VaultKeyProvider } from "./key-provider.js";
 import { isPlatformManagedVaultItem } from "./managed-items.js";
 import { vaultItemExposureOf } from "./provenance.js";
@@ -1715,12 +1716,125 @@ export class VaultStore {
     return rows.map((row) => this.#grantFromRow(row));
   }
 
+  /** Every grant to principals of one type, across items, oldest first. */
+  listGrantsForPrincipalType(principalType: string): VaultGrant[] {
+    const rows = this.#db
+      .prepare("SELECT * FROM vault_grants WHERE principal_type = ? ORDER BY created_at, id")
+      .all(principalType) as GrantRow[];
+    return rows.map((row) => this.#grantFromRow(row));
+  }
+
   /** Every grant to one principal, across items, oldest first. */
   listGrantsForPrincipal(principalType: string, principalId: string): VaultGrant[] {
     const rows = this.#db
       .prepare("SELECT * FROM vault_grants WHERE principal_type = ? AND principal_id = ? ORDER BY created_at, id")
       .all(principalType, principalId) as GrantRow[];
     return rows.map((row) => this.#grantFromRow(row));
+  }
+
+  /**
+   * Remove grants, revoke active use bindings, and cancel pending access requests
+   * belonging to a flow principal (or all flows in a workspace when `flowName` is omitted).
+   */
+  forgetFlowPrincipals(input: { workspaceId: string; flowName?: string; actor?: VaultActorRef }): {
+    grantsRemoved: number;
+    bindingsRevoked: number;
+    requestsCancelled: number;
+    touchedItemIds: string[];
+  } {
+    const workspaceId = input.workspaceId.trim();
+    if (!workspaceId) {
+      return { grantsRemoved: 0, bindingsRevoked: 0, requestsCancelled: 0, touchedItemIds: [] };
+    }
+    const flowName = input.flowName?.trim() || undefined;
+    const flowPrefix = `flow:${workspaceId}:`;
+    const exactFlowPrincipal = flowName ? `${flowPrefix}${flowName}` : undefined;
+    const matchesFlowAgent = (principalId: string | undefined): boolean =>
+      Boolean(
+        principalId && (exactFlowPrincipal ? principalId === exactFlowPrincipal : principalId.startsWith(flowPrefix)),
+      );
+    const matchesFlowWebhook = (principalId: string | undefined): boolean => {
+      const parsed = parseFlowWebhookPrincipalId(principalId);
+      return (
+        parsed !== null &&
+        parsed.workspaceId === workspaceId &&
+        (flowName === undefined || parsed.flowName === flowName)
+      );
+    };
+    const actor: VaultActorRef = input.actor ?? {
+      principalType: "operator",
+      principalId: flowName ? "flow-removal" : "workspace-removal",
+    };
+
+    const touchedItemIds = new Set<string>();
+    let grantsRemoved = 0;
+    const agentGrants = exactFlowPrincipal
+      ? this.listGrantsForPrincipal("agent", exactFlowPrincipal)
+      : (
+          this.#db
+            .prepare("SELECT * FROM vault_grants WHERE principal_type = 'agent' ORDER BY created_at, id")
+            .all() as GrantRow[]
+        )
+          .map((row) => this.#grantFromRow(row))
+          .filter((grant) => matchesFlowAgent(grant.principalId));
+    const webhookGrants = (
+      this.#db
+        .prepare("SELECT * FROM vault_grants WHERE principal_type = 'integration' ORDER BY created_at, id")
+        .all() as GrantRow[]
+    )
+      .map((row) => this.#grantFromRow(row))
+      .filter((grant) => matchesFlowWebhook(grant.principalId));
+
+    for (const grant of [...agentGrants, ...webhookGrants]) {
+      if (this.removeGrant(grant.id, actor)) {
+        grantsRemoved += 1;
+        touchedItemIds.add(grant.itemId);
+      }
+    }
+
+    let bindingsRevoked = 0;
+    for (const binding of this.listUseBindings({ activeOnly: true })) {
+      const matched =
+        (binding.principalType === "agent" && matchesFlowAgent(binding.principalId)) ||
+        (binding.principalType === "integration" && matchesFlowWebhook(binding.principalId)) ||
+        matchesFlowAgent(binding.consumer);
+      if (!matched) {
+        continue;
+      }
+      const revoked = this.revokeUseBinding(binding.id);
+      if (revoked?.revokedAt !== undefined) {
+        bindingsRevoked += 1;
+        touchedItemIds.add(binding.itemId);
+      }
+    }
+
+    let requestsCancelled = 0;
+    const reason = flowName ? "Flow removed" : "Workspace removed";
+    for (const request of this.listAccessRequests({ status: "pending" })) {
+      const matched =
+        (request.target.principalType === "agent" && matchesFlowAgent(request.target.principalId)) ||
+        (request.target.principalType === "integration" && matchesFlowWebhook(request.target.principalId));
+      if (!matched) {
+        continue;
+      }
+      const decided = this.decideAccessRequest({
+        id: request.id,
+        status: "cancelled",
+        decidedBy: actor,
+        decisionReason: reason,
+      });
+      if (decided?.status === "cancelled") {
+        requestsCancelled += 1;
+        touchedItemIds.add(request.itemId);
+      }
+    }
+
+    return {
+      grantsRemoved,
+      bindingsRevoked,
+      requestsCancelled,
+      touchedItemIds: [...touchedItemIds],
+    };
   }
 
   removeGrant(id: string, actor?: VaultActorRef): boolean {

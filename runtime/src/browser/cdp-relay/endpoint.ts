@@ -171,6 +171,8 @@ type CdpRelayClient = {
   readonly socket: WebSocket;
   /** Id to the session its answer goes back under. */
   readonly outstanding: Map<number, string | undefined>;
+  /** Another client was connected to this attachment before it. */
+  readonly followsAnother: boolean;
 };
 
 /**
@@ -201,6 +203,7 @@ export async function startCdpRelayEndpoint(opts: StartCdpRelayEndpointOptions):
   };
 
   let client: CdpRelayClient | null = null;
+  let hadClient = false;
   let closed = false;
   let closedReason: string | null = null;
   let repliesDelivered = 0;
@@ -340,6 +343,31 @@ export async function startCdpRelayEndpoint(opts: StartCdpRelayEndpointOptions):
     void finish(reason, false);
   };
 
+  /**
+   * `Runtime.enable` on the attached tab, for a client that is not the
+   * attachment's first.
+   *
+   * The browser lists the page's script contexts when `Runtime` goes from off
+   * to on. The attachment is one session for as long as it lasts, so it is
+   * still on from the client before, and turning it on again lists nothing:
+   * Playwright connects and then waits for a context to run in. A browser with
+   * a socket of its own gives each client a fresh session, so only the relay
+   * has to do this. A protocol error to the "off" does not matter. A refusal,
+   * or a browser that has gone, is the answer to the "on" as well.
+   */
+  const enableRuntimeAfresh = async (from: CdpRelayClient, enable: CdpClientFrame): Promise<CdpServerFrame> => {
+    const { params: _params, ...addressed } = enable;
+    await transport.send({ ...addressed, method: "Runtime.disable" }).catch((err: unknown) => {
+      if (err instanceof CdpRelayNodeError && (isSidekickRefusalCode(err.code) || err.code === "NOT_CONNECTED")) {
+        throw err;
+      }
+    });
+    if (closed || !from.outstanding.has(enable.id)) {
+      throw new Error("the client disconnected");
+    }
+    return await transport.send(enable);
+  };
+
   const forwardToNode = (from: CdpRelayClient, frame: CdpClientFrame, sessionId: string | undefined): void => {
     const rewritten = rewriteFrameForAttachment(frame, shimState);
     const outbound: CdpClientFrame = {
@@ -352,8 +380,14 @@ export async function startCdpRelayEndpoint(opts: StartCdpRelayEndpointOptions):
     // No await before this call: `node.invoke` writes to the node's socket as
     // it is called, so issuing invokes in the order Playwright sent them is
     // what keeps the browser seeing them in that order. Anything awaited here
-    // would let two commands swap places.
-    transport.send(outbound).then(
+    // would let two commands swap places. `enableRuntimeAfresh` sends its "off"
+    // in that order too, and only its "on" waits. The tab's own session only: a
+    // child session is new to this client, so it has nothing to turn off, and it
+    // may be paused until the command after this one.
+    const startsOver =
+      from.followsAnother && outbound.method === "Runtime.enable" && outbound.sessionId === attach.sessionId;
+    const answer = startsOver ? enableRuntimeAfresh(from, outbound) : transport.send(outbound);
+    answer.then(
       (reply) => {
         // Not waited on any more: the relay closed and settled it, or the
         // connection that sent it has gone and the answer is nobody's.
@@ -521,8 +555,9 @@ export async function startCdpRelayEndpoint(opts: StartCdpRelayEndpointOptions):
       return;
     }
     wss.handleUpgrade(req, socket, head, (ws) => {
-      const connection: CdpRelayClient = { socket: ws, outstanding: new Map() };
+      const connection: CdpRelayClient = { socket: ws, outstanding: new Map(), followsAnother: hadClient };
       client = connection;
+      hadClient = true;
       // A reconnecting client has never been told about the tab.
       shimState.announced = false;
       log.info(`evt=cdp-relay.client_connected node=${transport.label} target=${attach.targetId}`);

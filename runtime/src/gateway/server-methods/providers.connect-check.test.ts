@@ -10,6 +10,7 @@ import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getKnownProvider } from "../../agents/providers/known-providers.js";
 import { closeProvidersStore, setProvidersDbPathForTests } from "../../agents/providers/store.js";
+import { authProfileKeyUnchecked } from "../../canon/account-key-check.js";
 import type { GatewayClient } from "./types.js";
 
 const vault = vi.hoisted(() => ({
@@ -42,7 +43,13 @@ vi.mock("../../agents/providers/connect-checks.js", async (importOriginal) => ({
 }));
 vi.mock("../../agents/providers/events.js", () => ({ emitCatalogChanged: vi.fn() }));
 
+const { upsertAuthProfileWithLock } = await import("../../agents/auth-profiles.js");
 const { providersHandlers } = await import("./providers.js");
+
+/** Whether the account just stored says that its key was linked without a check. */
+function storedAsUnchecked(): boolean {
+  return authProfileKeyUnchecked(vi.mocked(upsertAuthProfileWithLock).mock.calls.at(-1)?.[0].credential);
+}
 
 const operatorUi = {
   connect: {
@@ -92,6 +99,7 @@ describe("providers.connect runs a provider's own key check, asked by provider i
       apiKey: "acme-plaintext-key", // secret-scan-ok: test fixture
       baseUrl: "https://acme.example/v1",
     });
+    expect(storedAsUnchecked()).toBe(false);
   });
 
   it("asks by the normalised id, and proves a key at the provider's own endpoint when the write names none", async () => {
@@ -113,5 +121,6 @@ describe("providers.connect runs a provider's own key check, asked by provider i
     expect(vault.link).toHaveBeenCalledTimes(1);
     expect(vault.validateAndLink).not.toHaveBeenCalled();
     expect(providerChecks.acme).not.toHaveBeenCalled();
+    expect(storedAsUnchecked()).toBe(true);
   });
 });

@@ -2,7 +2,11 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { projectForPeer } from "../a2a/projection/public.js";
 import { holdHarnessSessionSecret } from "../acp/harness-client/session-secrets.js";
+import { curatedRowsForProvider } from "../catalog/curated-models.js";
+import { SessionStore } from "../config/sessions.js";
+import type { SessionEntry } from "../config/sessions/types.js";
 import type { HarnessTurnUsage } from "../sessions/harness-turn-usage.js";
 import { createAcpTurnTranscriptWriter } from "./acp-turn-writer.js";
 
@@ -351,5 +355,167 @@ describe("a message steered into a running turn, on disk", () => {
     expect(transcript).not.toContain(syntheticSlug);
     expect(transcript).not.toContain(syntheticUrl);
     expect(transcript).toContain("2026-11-30T14:00:00.000Z");
+  });
+});
+
+/** A routing rule's model the chat did not start on is told once, before the chat's first reply. */
+describe("the line about a routing rule's model that isn't used, on disk", () => {
+  const KEY = "agent:claude:acp:w1";
+  const [own, ruled] = curatedRowsForProvider("anthropic");
+  const ignoredRuleModel = {
+    harness: "claude" as const,
+    model: `anthropic/${ruled.id}`,
+    agentModel: `anthropic/${own.id}`,
+  };
+
+  async function startChat(row: Partial<SessionEntry> = {}) {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "acp-turn-writer-rule-"));
+    dirs.push(dir);
+    const storePath = path.join(dir, "sessions.json");
+    await SessionStore.replace(storePath, KEY, { sessionId: "s1", updatedAt: 1, ignoredRuleModel, ...row });
+    const turn = async (runId: string, model = own.id) => {
+      const writer = createAcpTurnTranscriptWriter({
+        runId,
+        live: false,
+        sessionId: "s1",
+        sessionKey: KEY,
+        sessionEntry: SessionStore.get(storePath, KEY),
+        storePath,
+        sessionAgentId: "claude",
+        sessionCwd: dir,
+        userText: "Hello.",
+        clientMessageId: `${runId}-cmid`,
+        secretValues: async () => [],
+        turnUsage: () => undefined,
+        turnModel: async () => ({ provider: "anthropic", model }),
+      });
+      await writer.start();
+      writer.onEvent({ type: "text_delta", text: "Hi.", stream: "output" });
+      await writer.settle({ interrupted: false });
+      return writer.finalText();
+    };
+    const rows = async () => {
+      const files = (await fs.readdir(dir, { recursive: true })).filter((name) => String(name).endsWith(".jsonl"));
+      return (await Promise.all(files.map((name) => fs.readFile(path.join(dir, String(name)), "utf8"))))
+        .join("\n")
+        .split("\n")
+        .filter(Boolean)
+        .map((line) => JSON.parse(line) as { type?: string; message?: Record<string, unknown> })
+        .filter((entry) => entry.type === "message")
+        .map((entry) => entry.message as Record<string, unknown>);
+    };
+    const lines = async () =>
+      (await rows()).filter((row) => (row.playerOneSystem as { type?: string } | undefined)?.type === "harness-model");
+    return { storePath, turn, rows, lines };
+  }
+
+  it("stands between the first message and its reply, once, and leaves the row", async () => {
+    const chat = await startChat();
+    await chat.turn("run-1");
+    await chat.turn("run-2");
+    const rows = await chat.rows();
+    expect(rows.map((row) => (row.playerOneSystem ? "line" : row.role))).toEqual([
+      "user",
+      "line",
+      "assistant",
+      "user",
+      "assistant",
+    ]);
+    expect(rows[1]?.content).toContain(`Claude Code is answering with ${own.name}, this agent's own model.`);
+    expect(rows[1]?.content).toContain(`A routing rule names ${ruled.name}`);
+    // It is Arc's line, never the person's message.
+    expect(rows[1]).not.toHaveProperty("clientMessageId");
+    expect(SessionStore.get(chat.storePath, KEY)?.ignoredRuleModel).toBeUndefined();
+  });
+
+  it("is no part of the reply a channel is sent, and never crosses to a peer", async () => {
+    const chat = await startChat();
+    expect(await chat.turn("run-1")).toBe("Hi.");
+    const [line] = await chat.lines();
+    expect(line).toBeDefined();
+    expect(projectForPeer({ kind: "transcript_message", message: line } as never)).toBeNull();
+    expect(projectForPeer({ kind: "system_entry", entryType: "harness-model" } as never)).toBeNull();
+  });
+
+  it("is not written when the rule's model answers, or when a model was picked for the chat", async () => {
+    const same = await startChat();
+    await same.turn("run-1", ruled.id);
+    expect(await same.lines()).toEqual([]);
+
+    const picked = await startChat({ acp: { agent: "claude", modelPinned: true } as SessionEntry["acp"] });
+    await picked.turn("run-1");
+    expect(await picked.lines()).toEqual([]);
+  });
+});
+
+/** The harness kept its own default model: the chat keeps the line, whether the turn then answers or fails. */
+describe("the line about a model the harness did not take, on disk", () => {
+  const KEY = "agent:claude:acp:w1";
+  const LINE = "Harness X doesn't offer Model A, this agent's default model; used its own default, Model B.";
+
+  async function chat() {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "acp-turn-writer-model-"));
+    dirs.push(dir);
+    const storePath = path.join(dir, "sessions.json");
+    await SessionStore.replace(storePath, KEY, { sessionId: "s1", updatedAt: 1 });
+    const turn = async (runId: string, opts: { line?: string; fails?: boolean } = {}) => {
+      const writer = createAcpTurnTranscriptWriter({
+        runId,
+        live: false,
+        sessionId: "s1",
+        sessionKey: KEY,
+        sessionEntry: SessionStore.get(storePath, KEY),
+        storePath,
+        sessionAgentId: "claude",
+        sessionCwd: dir,
+        userText: "Hello.",
+        clientMessageId: `${runId}-cmid`,
+        secretValues: async () => [],
+        turnUsage: () => undefined,
+      });
+      await writer.start();
+      writer.onEvent({ type: "status", text: opts.line ?? LINE, modelNotice: true });
+      if (!opts.fails) {
+        writer.onEvent({ type: "text_delta", text: "Hi.", stream: "output" });
+      }
+      await writer.settle({ interrupted: opts.fails === true, failed: opts.fails === true });
+      return writer.finalText();
+    };
+    const rows = async () => {
+      const files = (await fs.readdir(dir, { recursive: true })).filter((name) => String(name).endsWith(".jsonl"));
+      const texts = await Promise.all(files.map((name) => fs.readFile(path.join(dir, String(name)), "utf8")));
+      return texts
+        .join("\n")
+        .split("\n")
+        .filter(Boolean)
+        .map((line) => JSON.parse(line) as { type?: string; message?: Record<string, unknown> })
+        .flatMap((entry) => (entry.type === "message" && entry.message ? [entry.message] : []));
+    };
+    const kinds = async () => (await rows()).map((row) => (row.playerOneSystem ? "line" : row.role));
+    return { turn, rows, kinds };
+  }
+
+  it("stands before the reply, is Arc's own, and is not said again by a later turn", async () => {
+    const { turn, rows, kinds } = await chat();
+    expect(await turn("run-1")).toBe("Hi.");
+    await turn("run-2");
+    expect(await kinds()).toEqual(["user", "line", "assistant", "user", "assistant"]);
+    const line = (await rows())[1];
+    expect(line?.content).toContain(LINE);
+    expect(line?.playerOneSystem).toMatchObject({ type: "harness-model", data: { source: "model-not-used" } });
+    expect(line).not.toHaveProperty("clientMessageId");
+  });
+
+  it("is kept when the turn fails with no reply", async () => {
+    const { turn, kinds } = await chat();
+    await turn("run-1", { fails: true });
+    expect(await kinds()).toEqual(["user", "line"]);
+  });
+
+  it("is written again when it says something else", async () => {
+    const { turn, kinds } = await chat();
+    await turn("run-1");
+    await turn("run-2", { line: LINE.replace("Model B", "Model C") });
+    expect(await kinds()).toEqual(["user", "line", "assistant", "user", "line", "assistant"]);
   });
 });

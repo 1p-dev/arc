@@ -12,11 +12,16 @@
  * Confirm-token boundary (D8 — never a question to the person):
  *   - Operator-started turns switching to a mode with a reachable Urgent channel
  *     succeed in one call with zero confirm and zero question.
- *   - Non-operator turns (contact/hook/cron/api/remote/unreadable) OR switches/active-mode
- *     edits that leave Urgent with nowhere to go require a bound one-time confirm token
- *     and one-line reason (`agents/confirm/facts-confirm.ts`).
+ *   - Non-operator turns (contact/hook/cron/api/remote/unreadable), turns another agent's
+ *     message started, OR switches/ends/active-mode edits that leave Urgent with nowhere to
+ *     go require a bound one-time confirm token and one-line reason
+ *     (`agents/confirm/facts-confirm.ts`).
+ *   - The operator's own words work in one call, also when their message, or their answer
+ *     to a question card, reaches a turn another agent's message started
+ *     (`operatorJoinedRun`). It counts for that turn only.
  */
 
+import { operatorJoinedRun } from "../../../channels/operator/operator-answer-run-gate.js";
 import { loadConfig } from "../../../config/config.js";
 import { isPrimaryOperatorContactId } from "../../../flowdown/runtime/contacts.js";
 import {
@@ -29,6 +34,7 @@ import {
   listContactModes,
   listModeCardRowsForContact,
   MODE_NAME_MAX_LENGTH,
+  readModeAfterEnd,
   resolveModeContactId,
   switchContactMode,
   updateContactMode,
@@ -278,7 +284,10 @@ export function createNotificationModesTool(options: NotificationModesToolOption
           });
         }
 
-        const isOperatorTurn = turnIsInside(turn);
+        const isOperatorTurn = turnIsInside(turn) && (!turn.fromOtherAgent || operatorJoinedRun(runId));
+        const notOperatorWhy = turnIsInside(turn)
+          ? "another agent's message started this turn"
+          : `this turn was not started by the operator (origin: ${turn.origin})`;
         const setBy = buildAgentActor(agentId);
         const confirmState = toolCallConfirmOf(TOOL_NAME, params);
         const confirmSessionKey = sessionKey || `agent:${agentId}:session`;
@@ -328,7 +337,7 @@ export function createNotificationModesTool(options: NotificationModesToolOption
           if (!isOperatorTurn || urgentGoesNowhere) {
             const reasons: string[] = [];
             if (!isOperatorTurn) {
-              reasons.push(`this turn was not started by the operator (origin: ${turn.origin})`);
+              reasons.push(notOperatorWhy);
             }
             if (urgentGoesNowhere) {
               reasons.push("Urgent notifications would have no reachable channel");
@@ -395,21 +404,35 @@ export function createNotificationModesTool(options: NotificationModesToolOption
         }
 
         if (action === "end") {
+          const next = readModeAfterEnd(contactId, nowMs);
+          const nextWarnings = next ? evaluateModeWarnings(next.routing, listModeCardRowsForContact(contactId)) : [];
+          const urgentGoesNowhere = nextWarnings.some((w) => w.code === "urgent_goes_nowhere");
           let recordConfirmed: (() => void) | undefined;
-          if (!isOperatorTurn) {
+          if (next !== undefined && (!isOperatorTurn || urgentGoesNowhere)) {
+            const reasons = [
+              ...(isOperatorTurn ? [] : [notOperatorWhy]),
+              ...(urgentGoesNowhere ? ["Urgent notifications would have no reachable channel"] : []),
+            ];
             const verdict = factsConfirm(
               {
                 kind: "notifications:mode-end",
                 confirm: confirmState,
                 sessionKey: confirmSessionKey,
                 runId: runId || "no-run",
-                fingerprint: JSON.stringify({ contactId, isOperatorTurn, origin: turn.origin }),
-                facts: `end the active timed notification mode while this turn was not started by the operator (origin: ${turn.origin})`,
-                summary: `end the active notification mode on a non-operator turn (${turn.origin})`,
+                fingerprint: JSON.stringify({
+                  contactId,
+                  target: next?.id,
+                  urgentGoesNowhere,
+                  isOperatorTurn,
+                  origin: turn.origin,
+                }),
+                facts: `end the active notification mode while ${reasons.join(" and ")}`,
+                summary: `end the active notification mode (${reasons.join("; ")})`,
                 intent: "end the active mode",
                 why: "you are ending the notification mode",
-                factsChanged: "the turn origin changed since the token was issued",
-                data: { contactId, origin: turn.origin },
+                factsChanged:
+                  "the turn origin, the mode it returns to or its Urgent channels changed since the token was issued",
+                data: { contactId, returnsTo: next?.id ?? null, urgentGoesNowhere, origin: turn.origin },
               },
               nowMs,
             );
@@ -459,7 +482,7 @@ export function createNotificationModesTool(options: NotificationModesToolOption
           if (!isOperatorTurn || (isActiveMode && urgentGoesNowhere)) {
             const reasons: string[] = [];
             if (!isOperatorTurn) {
-              reasons.push(`this turn was not started by the operator (origin: ${turn.origin})`);
+              reasons.push(notOperatorWhy);
             }
             if (isActiveMode && urgentGoesNowhere) {
               reasons.push("this is the active mode and Urgent notifications would have no reachable channel");
@@ -538,8 +561,8 @@ export function createNotificationModesTool(options: NotificationModesToolOption
                 sessionKey: confirmSessionKey,
                 runId: runId || "no-run",
                 fingerprint: JSON.stringify({ contactId, modeId, origin: turn.origin }),
-                facts: `delete notification mode "${modeId}" while this turn was not started by the operator (origin: ${turn.origin})`,
-                summary: `delete notification mode "${modeId}" on a non-operator turn (${turn.origin})`,
+                facts: `delete notification mode "${modeId}" while ${notOperatorWhy}`,
+                summary: `delete notification mode "${modeId}" (${notOperatorWhy})`,
                 intent: "delete this notification mode",
                 why: "you are deleting this notification mode",
                 factsChanged: "the turn origin changed since the token was issued",

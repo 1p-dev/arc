@@ -22,7 +22,13 @@ const appClient = {
     client: { id: "player-one-app", mode: "app", displayName: "Spoofed", version: "1", platform: "web" },
   },
   internal: {
-    app: { source: "arc" as const, name: "arc-live", title: "Live arc", credential: `appcred_${"a".repeat(32)}` }, // secret-scan-ok -- a test mark, not a value
+    app: {
+      source: "arc" as const,
+      name: "arc-live",
+      title: "Live arc",
+      mintedByOwner: true,
+      credential: `appcred_${"a".repeat(32)}`, // secret-scan-ok -- a test mark, not a value
+    },
   },
 };
 
@@ -75,7 +81,7 @@ describe("an operator request an app answers or cancels", () => {
       reason: "cancelled by the operator from the Live arc app",
       via: "arc-app",
       from: { senderId: "app:arc:arc-live", displayName: "Live arc" },
-      cancelOrigin: "api",
+      cancelledAsOperator: true,
     });
   });
 
@@ -92,6 +98,32 @@ describe("an operator request an app answers or cancels", () => {
     registry.explain.mockClear();
     const spoofed = await call("operator.explainRequest", { requestId: "r-3", via: "telegram" });
     expect(spoofed).toHaveBeenCalledWith(false, expect.objectContaining({ error: "invalid_params" }));
+    expect(registry.explain).not.toHaveBeenCalled();
+  });
+
+  it("refuses an app minted by a non-owner device on answer, cancel, and explain", async () => {
+    const nonOwnerApp = {
+      ...appClient,
+      internal: { app: { ...appClient.internal.app, mintedByOwner: false } },
+    };
+    for (const [method, params] of [
+      ["operator.respondToRequest", { requestId: "r-1", answer: "yes" }],
+      ["operator.cancelRequest", { requestId: "r-2" }],
+      ["operator.explainRequest", { requestId: "r-3" }],
+    ] as const) {
+      const respond = vi.fn();
+      await operatorHandlers[method]({
+        params,
+        respond,
+        client: nonOwnerApp as never,
+        req: {} as never,
+        context: {} as never,
+        isWebchatConnect: () => false,
+      });
+      expect(respond, method).toHaveBeenCalledWith(false, expect.objectContaining({ error: "operator_only" }));
+    }
+    expect(registry.respond).not.toHaveBeenCalled();
+    expect(registry.cancel).not.toHaveBeenCalled();
     expect(registry.explain).not.toHaveBeenCalled();
   });
 });

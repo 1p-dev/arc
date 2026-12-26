@@ -1258,7 +1258,7 @@ function registerCandidates(options: PluginLoadOptions, build: RegistryBuild): v
           level: "warn",
           pluginId: record.id,
           source: record.source,
-          message: `bundle capability detected but not wired into Player One yet: ${capability}`,
+          message: `bundle capability detected but not wired into Arc yet: ${capability}`,
         });
       }
       if (

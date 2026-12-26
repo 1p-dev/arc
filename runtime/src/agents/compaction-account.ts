@@ -5,16 +5,78 @@ import { createSubsystemLogger } from "../logging/subsystem.js";
 import { resolveSessionAccount } from "../sessions/session-account.js";
 import { ensureAuthProfileStore } from "./auth-profiles.js";
 import { agentsMayUseAccount } from "./auth-profiles/agent-use.js";
+import { withoutAgentNamedAccount } from "./auth-profiles/drop-agent-named-account.js";
+import { pinnedAccountMissingExtension } from "./auth-profiles/extension-ready.js";
+import { operatorRouterPick } from "./auth-profiles/operator-router-pick.js";
 import { resolveAuthProfileOrder } from "./auth-profiles/order.js";
+import { pickedAccountUnableToServe } from "./auth-profiles/picked-account-extension-failure.js";
+import { pickedAccountToHold } from "./auth-profiles/picked-account-hold.js";
 import { planOwnStopMatcher } from "./auth-profiles/plan-own-stop.js";
 import { listProfilesForProvider } from "./auth-profiles/profiles.js";
+import { staysOnAccountAtLimit } from "./auth-profiles/stays-at-limit.js";
+import type { AuthProfileStore } from "./auth-profiles/types.js";
 import { isProfileInCooldown } from "./auth-profiles/usage.js";
+import { isVirtualAccountCredential } from "./auth-profiles/virtual-account-fields.js";
 import { fixtureProviderPassesPoolFence } from "./fixture-pool-fence.js";
 import { isHardPoolFenceId } from "./routing/pools-store.js";
+import { removedDirectSessionPin } from "./routing/removed-account-refusal.js";
 
 const log = createSubsystemLogger("agents/compaction-account");
 
-export type CompactionAccountDecision = { profileId?: string } | { skip: "account_unavailable" };
+export type CompactionAccountDecision =
+  | {
+      profileId?: string;
+      /** The operator's router pick answers through the router's own connection (`CompactEmbeddedPiSessionParams`). */
+      operatorPickedModel?: true;
+      /** The operator's router pick is served by the router's synced accounts: the provider they belong to, and them. */
+      provider?: string;
+      allowedProfileIds?: readonly string[];
+    }
+  | { skip: "account_unavailable" };
+
+/**
+ * The account for a chat on a `<router>/<model>` the operator picked, as its turns choose it: a synced account that
+ * serves the model, the one the chat is on first, else the router's own connection. With neither it is a skip, as the
+ * turn is refused. It is a skip too while the account the chat is on is at a limit that its provider allows no move from
+ * (`stays-at-limit.ts`). Undefined for any other chat.
+ */
+function routerPickAccount(
+  entry: SessionEntry,
+  store: AuthProfileStore,
+  params: Omit<Parameters<typeof operatorRouterPick>[1], "store"> & { personsOwnChat: boolean },
+): CompactionAccountDecision | undefined {
+  const pick = operatorRouterPick(entry, { ...params, store });
+  if (!pick) {
+    return undefined;
+  }
+  if (pick.by === "none") {
+    return { skip: "account_unavailable" };
+  }
+  const mayUse = (id: string) => params.personsOwnChat || agentsMayUseAccount(store, id);
+  if (pick.by === "connection") {
+    // The connection can reach every account synced from it, so each of them has to allow the call.
+    const behind = Object.entries(store.profiles).filter(
+      ([, account]) => isVirtualAccountCredential(account) && account.via.connectionProfileId === pick.profileId,
+    );
+    return behind.every(([id]) => mayUse(id)) && !isProfileInCooldown(store, pick.profileId)
+      ? { profileId: pick.profileId, operatorPickedModel: true }
+      : { skip: "account_unavailable" };
+  }
+  const allowed = pick.profileIds.filter(mayUse);
+  const ready = allowed.filter((id) => !isProfileInCooldown(store, id));
+  const current = resolveSessionAccount(entry, pick.provider)?.profileId;
+  if (
+    current &&
+    allowed.includes(current) &&
+    staysOnAccountAtLimit({ store, profileId: current, provider: pick.provider, modelId: params.modelId })
+  ) {
+    return { skip: "account_unavailable" };
+  }
+  const profileId = current && ready.includes(current) ? current : ready[0];
+  return profileId
+    ? { profileId, provider: pick.provider, allowedProfileIds: allowed }
+    : { skip: "account_unavailable" };
+}
 
 /**
  * The account the separate compactor runs on (`chat.compact` and `/compact`): the session's own
@@ -48,6 +110,8 @@ export function resolveCompactionAccount(params: {
    * the "Let my agents use it" switch (fail-closed).
    */
   personsOwnChat?: boolean;
+  /** The account a person picked for the chat (`sessionPickedAccountId`): a thread's row doesn't hold its parent's. */
+  pickedAccountId?: string;
   /** Active account pool ID (D-1203) to fence manual compaction strictly to the chat's pool. */
   poolId?: string;
   /**
@@ -62,7 +126,55 @@ export function resolveCompactionAccount(params: {
   const activePoolId = params.poolId?.trim() || undefined;
   // A fixture provider is passed over by the pool's fence (`fixture-pool-fence.ts`), as it is unfenced.
   const hasHardPoolFence = isHardPoolFenceId(activePoolId) && !fixtureProviderPassesPoolFence(provider, params.cfg);
-  const account = resolveSessionAccount(params.entry, provider);
+  let held: string | undefined;
+  let entry = params.entry;
+  let routerPick: CompactionAccountDecision | undefined;
+  try {
+    const pinStore = ensureAuthProfileStore(params.agentDir);
+    // As the chat's next turn reads it: an account no person named is not the chat's when only a person may pick it.
+    entry = withoutAgentNamedAccount(params.entry, () => pinStore, {
+      cfg: params.cfg,
+      ...(modelId ? { modelId } : {}),
+      ...(activePoolId ? { poolId: activePoolId } : {}),
+      ...(params.turnContext ? { turnContext: params.turnContext } : {}),
+    });
+    if (
+      removedDirectSessionPin(entry, (id) => Boolean(pinStore.profiles[id])) ||
+      pinnedAccountMissingExtension(entry, pinStore) ||
+      (provider &&
+        pickedAccountUnableToServe({
+          store: pinStore,
+          pickedAccountId: params.pickedAccountId,
+          provider,
+          model: modelId ?? "",
+          ...(activePoolId ? { poolId: activePoolId } : {}),
+          config: params.cfg,
+        }))
+    ) {
+      return { skip: "account_unavailable" };
+    }
+    held = pickedAccountToHold(entry, pinStore, provider, activePoolId, {
+      cfg: params.cfg,
+      modelId,
+      ...(params.turnContext ? { turnContext: params.turnContext } : {}),
+    });
+    routerPick = held
+      ? undefined
+      : routerPickAccount(entry, pinStore, {
+          cfg: params.cfg,
+          provider,
+          modelId,
+          personsOwnChat,
+          ...(activePoolId ? { poolId: activePoolId } : {}),
+          ...(params.turnContext ? { turnContext: params.turnContext } : {}),
+        });
+  } catch {
+    // Store-read errors fail closed below.
+  }
+  if (routerPick) {
+    return routerPick;
+  }
+  const account = held ? { profileId: held, source: "override-user" as const } : resolveSessionAccount(entry, provider);
 
   if (!account) {
     if (personsOwnChat && !hasHardPoolFence) {
@@ -123,7 +235,7 @@ export function resolveCompactionAccount(params: {
         isPastPlanStop: planOwnStopMatcher({ store, provider, cfg: params.cfg }),
       });
       const inOrder = order.includes(account.profileId);
-      if (personsOwnChat) {
+      if (personsOwnChat && (inOrder || !held)) {
         if (inOrder) {
           return { profileId: account.profileId };
         }

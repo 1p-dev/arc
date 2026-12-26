@@ -51,6 +51,9 @@ import type { MSTeamsTurnContext } from "../sdk-types.js";
 import { recordMSTeamsSentMessage, wasMSTeamsMessageSent } from "../sent-message-cache.js";
 import { resolveMSTeamsInboundMedia } from "./inbound-media.js";
 
+/** Core's sentence for a reply that failed (`canon/contact-failure.ts`); the reason is in the log. */
+const REPLY_FAILED_TEXT = "Sorry, I can't answer right now. Please try again later.";
+
 export function createMSTeamsMessageHandler(deps: MSTeamsMessageHandlerDeps) {
   const { cfg, runtime, appId, adapter, tokenProvider, textLimit, mediaMaxBytes, conversationStore, pollStore, log } =
     deps;
@@ -609,7 +612,7 @@ export function createMSTeamsMessageHandler(deps: MSTeamsMessageHandlerDeps) {
       log.error("dispatch failed", { error: String(err) });
       runtime.error?.(`msteams dispatch failed: ${String(err)}`);
       try {
-        await context.sendActivity(`⚠️ Agent failed: ${err instanceof Error ? err.message : String(err)}`);
+        await context.sendActivity(REPLY_FAILED_TEXT);
       } catch {
         // Best effort.
       }

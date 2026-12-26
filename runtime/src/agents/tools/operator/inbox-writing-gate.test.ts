@@ -340,8 +340,8 @@ describe("inbox-writing skill gate on questions", () => {
     const staleLoad = await call(tool, { action: "ask", question: "After compaction?" });
     expect(staleLoad).toMatchObject({ ok: false, error: "confirm_required" });
 
-    // A cleared hydration record (mid-run forgetHydratedRecord) does NOT pass.
-    row = { loadedSkills: [], compactionCount: 3 };
+    // An emptied hydration record (mid-run forgetHydratedRecord) does NOT pass.
+    row = { loadedSkills: [], compactionCount: 3, hydrated: { compactionCount: 4, skills: {}, notes: {} } };
     const clearedLoad = await call(tool, { action: "inform", question: "Cleared mid-run" });
     expect(clearedLoad).toMatchObject({ ok: false, error: "confirm_required" });
 
@@ -485,6 +485,26 @@ describe("inbox-writing skill gate on questions", () => {
       // Compaction clears hydrated -> gate asks again.
       await forgetHydratedRecord(sessionKey, { agentId: "main", storePath });
       expect(await call(tool, { action: "ask", question: "After compaction?" })).toMatchObject({
+        ok: false,
+        error: "confirm_required",
+      });
+
+      // A load after a compaction inside the run still passes once the run's end counts that compaction.
+      await recordHydrated(
+        { agentId: "main", sessionKey },
+        { skills: { [INBOX_WRITING_SKILL_NAME]: "digest-1" } },
+        { storePath },
+      );
+      await SessionStore.mutate(
+        storePath,
+        sessionKey,
+        (existing) => ({ ...existing, compactionCount: 1 }) as SessionEntry,
+      );
+      expect(await call(tool, { action: "ask", question: "After the run ended?" })).toMatchObject({ ok: true });
+
+      // The next compaction asks again.
+      await forgetHydratedRecord(sessionKey, { agentId: "main", storePath });
+      expect(await call(tool, { action: "ask", question: "After the next compaction?" })).toMatchObject({
         ok: false,
         error: "confirm_required",
       });

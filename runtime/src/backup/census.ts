@@ -287,6 +287,18 @@ export const CENSUS: readonly CensusEntry[] = [
   pathOwner(
     "leave",
     "state",
+    "compactions-refused-at-restart.json",
+    "Compactions the last stop refused, asked for again after the next start.",
+  ),
+  pathOwner(
+    "leave",
+    "state",
+    "compactions-refused-at-restart.json.*",
+    "The temp file of a save of the compactions a stop refused.",
+  ),
+  pathOwner(
+    "leave",
+    "state",
     "permission-requests-pending.json",
     "In-flight permission approval cards awaiting an operator answer.",
   ),
@@ -786,6 +798,7 @@ export const CENSUS: readonly CensusEntry[] = [
     "Who may wake each share chat (Always) and what waits there.",
   ),
   table("1p.db", "share_chat_budget", { owner: "leave" }, "Per-chat remote wake counters, a running budget."),
+  table("1p.db", "share_messages_kept", { owner: "leave" }, "Members' words on their way into a chat, in flight."),
   // The share kinds' own tables (schema 58, the fold of public links and chat
   // invites): domain-bound like the share rows they hang off.
   table("1p.db", "share_agent_links", { owner: "instance" }, "Public links' terms and counters; domain-bound."),
@@ -1008,6 +1021,12 @@ export const CENSUS: readonly CensusEntry[] = [
     "contact_active_modes",
     { owner: "instance" },
     "Active notification mode and optional expiry per contact.",
+  ),
+  table(
+    "orchestration.db",
+    "contact_trust",
+    { owner: "leave" },
+    "Which contacts the operator trusts to write to a chat of theirs: turned on again by the operator on each install.",
   ),
   table("orchestration.db", "agent_tags", { owner: "instance" }, "Agent tags."),
   table("orchestration.db", "tag_order", { owner: "instance" }, "Tag order."),

@@ -34,6 +34,7 @@ import { notifyNodeProcessStreamSlotIdle, type NodeProcessStreamHolder } from ".
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { parseAgentSessionKey } from "../../routing/session-key.js";
 import { hasHarnessKeyFileSink } from "../../vault/harness-key-files-remote.js";
+import type { OwnSignInRestart } from "../control-plane/own-sign-in-restart.js";
 import { type HarnessNudgeDeliver, HarnessNudges } from "../harness-nudge/engine.js";
 import { tellLeadOfRefusedPermission } from "../harness-permission-refused-notice.js";
 import { currentHarnessSeatGeneration, resolveAgentHarnessSeat } from "../harness-seat.js";
@@ -134,6 +135,11 @@ export type LiveSessionDeps = {
    * (`gateway/harness-pool/reporting.ts`); both off, the default, when absent.
    */
   reporting?: (harness: HarnessDefinition["id"]) => { reporting: boolean; connectors: boolean };
+  /**
+   * Throws when a harness on its own sign-in may not start a process on the session's computer now
+   * (`acp/control-plane/own-sign-in-restart.ts`); every start of one asks it. Nothing is asked when absent.
+   */
+  checkOwnSignIn?: (restart: OwnSignInRestart) => Promise<void>;
   /** Clock for idle tracking and process-ended notices; `Date.now` when absent. */
   now?: () => number;
   /** Acquires or renews the session's configured machine seat right before spawning a process. */
@@ -697,6 +703,7 @@ export class HarnessLiveSession {
     const seatGen = currentHarnessSeatGeneration(this.plan.sessionKey) ?? this.opened?.seatGeneration;
     this.ownTurns.end("closed");
     this.subagents.closed();
+    this.contextFill.closed();
     this.releaseOnClose();
     await this.computerSide?.release("closed");
     const pending = this.pending;
@@ -832,6 +839,7 @@ export class HarnessLiveSession {
     if (live) {
       return live.keyFiles ?? null;
     }
+    await this.checkOwnSignIn();
     const { prepared, connection } = await this.connectPrepared(await this.prepare());
     this.pending = { connection, poolKey: prepared.poolKey };
     this.joinConnection(connection);
@@ -852,6 +860,7 @@ export class HarnessLiveSession {
     if (this.opened?.connection.alive || this.pending?.connection.alive) {
       return null;
     }
+    await this.checkOwnSignIn();
     const openedConnId = this.computerSide.connectionId();
     const first = await this.prepare();
     await this.installPrepared(first);
@@ -976,10 +985,41 @@ export class HarnessLiveSession {
     return `Arc: your key files on this computer: ${files.map(([name, file]) => `${name} is ${file}`).join("; ")}. Read a key from its file; never print it.`;
   }
 
+  /**
+   * Asks whether its own sign-in may be used now, before anything of it runs on its computer. Refused, a process opened
+   * a moment ago for its keys ends too.
+   */
+  private async checkOwnSignIn(): Promise<void> {
+    const { sessionKey, definition, computer } = this.plan;
+    if (!computer || definition.transportMode !== "machine-signed-in") {
+      return;
+    }
+    try {
+      await this.deps.checkOwnSignIn?.({ sessionKey, harness: definition.id, computer, prompted: this.prompted });
+    } catch (error) {
+      const pending = this.pending;
+      this.pending = undefined;
+      if (pending) {
+        this.leaveConnection(pending.connection, { streamEnded: !pending.poolKey });
+        this.deps.release(pending.connection, pending.poolKey);
+        if (!pending.poolKey) {
+          await pending.connection.stop().catch(() => {});
+        }
+      }
+      throw error;
+    }
+  }
+
   private async reopen(why: string, signal?: AbortSignal): Promise<void> {
     const previous = this.opened;
     // Only a session that has been prompted is resumed: an adapter keeps no session it was never prompted in.
     const resume = this.sessionId !== "" && this.prompted;
+    try {
+      // Before its process is stopped, so one that may not start again is left as it is.
+      await this.checkOwnSignIn();
+    } catch (error) {
+      throw resume ? resumeHeldError(error) : error;
+    }
     if (previous) {
       // A session of its own starts again with the new facts; a shared adapter keeps running for the others.
       if (harnessNeedsOwnProcess(this.plan.definition)) {
@@ -1025,7 +1065,7 @@ export class HarnessLiveSession {
       }
     }
     try {
-      await this.openOnConnection({ resume, signal });
+      await this.openOnConnection({ resume, signal, signInChecked: true });
     } catch (error) {
       if (!resume) {
         throw error;
@@ -1056,7 +1096,11 @@ export class HarnessLiveSession {
     });
   }
 
-  private async openOnConnection(params: { resume: boolean; signal?: AbortSignal }): Promise<void> {
+  private async openOnConnection(params: {
+    resume: boolean;
+    signal?: AbortSignal;
+    signInChecked?: true;
+  }): Promise<void> {
     this.opening = true;
     try {
       await this.openOnConnectionNow(params);
@@ -1065,8 +1109,15 @@ export class HarnessLiveSession {
     }
   }
 
-  private async openOnConnectionNow(params: { resume: boolean; signal?: AbortSignal }): Promise<void> {
+  private async openOnConnectionNow(params: {
+    resume: boolean;
+    signal?: AbortSignal;
+    signInChecked?: true;
+  }): Promise<void> {
     this.doneIdleSince = undefined;
+    if (!params.signInChecked) {
+      await this.checkOwnSignIn();
+    }
     if (
       this.pending?.openedConnId !== undefined &&
       this.computerSide &&
@@ -1123,6 +1174,8 @@ export class HarnessLiveSession {
     let prepared: PreparedHarnessOpen;
     let connection: HarnessConnection;
     try {
+      // Again with the seat held: it may have waited for one, and the sign-in may have been taken out meanwhile.
+      await this.checkOwnSignIn();
       ({ prepared, connection } = await this.connectPrepared(first, undefined, params.signal));
     } catch (error) {
       if (!this.opened) {

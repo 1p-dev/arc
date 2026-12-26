@@ -75,6 +75,7 @@ import {
   checkOpenWaitsAtRunEnd,
   storeLiveness,
   TASK_APPEAR_GRACE_MS,
+  wakeableLiveness,
   type OpenWaitCheckDeps,
 } from "./open-wait-check.js";
 
@@ -269,6 +270,41 @@ describe("a wait's liveness", () => {
     expect(storeLiveness(WORKER, named, T0)).toEqual({ alive: true });
     await write(deps, { status: "completed", taskId: "roll-26b" }, LEAD);
     expect(storeLiveness(WORKER, named, T0)).toMatchObject({ why: "ended" });
+  });
+});
+
+describe("a wait whose one wake has been used", () => {
+  const named = (waitsOn: OpenWait["waitsOn"]): OpenWait => ({ ...wait({ entryId: 7 }), waitsOn });
+  const ON_SESSION = { kind: "session", ref: "agent:ops:main" } as const;
+
+  it.each([
+    ["processed", { alive: false, why: "woken" }],
+    ["dropped", { alive: false, why: "woken" }],
+    ["queued", { alive: true }],
+    [undefined, { alive: true }],
+  ] as const)("on a session that is still there, with the wake %s", (outcome, expected) => {
+    const outcomeOf = vi.fn(() => outcome);
+    const liveness = () => ({ alive: true }) as const;
+    expect(wakeableLiveness(WORKER, named(ON_SESSION), T0, { liveness, outcomeOf })).toEqual(expected);
+    expect(outcomeOf).toHaveBeenCalledWith(WORKER, "wait-ended:7");
+  });
+
+  it("keeps the reason of a wait that is stale anyway, and asks nothing for a lock", () => {
+    const outcomeOf = vi.fn(() => "processed" as const);
+    const gone = () => ({ alive: false, why: "missing" }) as const;
+    expect(wakeableLiveness(WORKER, named(ON_SESSION), T0, { liveness: gone, outcomeOf })).toEqual({
+      alive: false,
+      why: "missing",
+    });
+    const alive = () => ({ alive: true }) as const;
+    const lock = named({ kind: "lock", ref: "deploy" });
+    expect(wakeableLiveness(WORKER, lock, T0, { liveness: alive, outcomeOf })).toEqual({ alive: true });
+    expect(outcomeOf).not.toHaveBeenCalled();
+  });
+
+  it("says so in the turn it gives", () => {
+    const text = buildOpenWaitText([wait({ waitsOn: ON_SESSION, liveness: { alive: false, why: "woken" } })]);
+    expect(text).toContain('the one wake for what it waits on (session "agent:ops:main") has been used');
   });
 });
 
@@ -606,6 +642,56 @@ describe("the check at a run's end", () => {
     );
     expect(seenStartedAt).toBe(T0 - 30_000);
     expect(result).toEqual({ tell: [], escalate: [] });
+  });
+
+  it("marks open-wait notices as without owner authority when the writer is a harness, and leaves ordinary sessions unmarked", async () => {
+    const harnessKey = "agent:agy-pc:acp:w1";
+    const harnessAcpMeta = {
+      backend: "acpx",
+      agent: "codex",
+      runtimeSessionName: "harness-test",
+      mode: "persistent" as const,
+      state: "idle" as const,
+      lastActivityAt: T0,
+    };
+    const cases: Array<{ label: string; sessionKey: string; row: SessionEndRow; withheld: boolean }> = [
+      { label: "ordinary worker", sessionKey: WORKER, row: WORKER_ROW, withheld: false },
+      { label: "acp key harness", sessionKey: harnessKey, row: WORKER_ROW, withheld: true },
+      { label: "row-acp harness", sessionKey: WORKER, row: { ...WORKER_ROW, acp: harnessAcpMeta }, withheld: true },
+    ];
+    for (const c of cases) {
+      const baseDeps = useMemoryJournal(() => T0 - 60_000);
+      const journal: JournalServiceDeps = {
+        ...baseDeps,
+        identify: (key) =>
+          key === harnessKey
+            ? {
+                sessionKey: harnessKey,
+                who: "harness-one",
+                managerKey: LEAD,
+                rootKey: ARC.main.sessionKey,
+                role: "worker",
+                teams: ["team-build"],
+                arc: ARC.main.sessionKey,
+                project: ARC.worker1.project,
+              }
+            : baseDeps.identify(key),
+      };
+      await write(journal, { taskId: `task-${c.label.replace(/\s+/g, "-")}` }, c.sessionKey);
+      const { deps, delivered, setNow } = checker();
+
+      await checkOpenWaitsAtRunEnd({ sessionKey: c.sessionKey, row: c.row, runStartedAt: T0 - 1 }, deps);
+      setNow(T0 + 60_000);
+      await checkOpenWaitsAtRunEnd({ sessionKey: c.sessionKey, row: c.row, runStartedAt: T0 + 1 }, deps);
+
+      expect(delivered).toHaveLength(2);
+      expect(inputOf(delivered[0]).data.to).toBe("self");
+      expect(inputOf(delivered[1]).data.to).toBe("manager");
+      expect(inputOf(delivered[0]).data.ownerAuthorityWithheld).toBe(c.withheld ? true : undefined);
+      expect(inputOf(delivered[1]).data.ownerAuthorityWithheld).toBe(c.withheld ? true : undefined);
+      stores.db?.close();
+      stores.db = null;
+    }
   });
 });
 

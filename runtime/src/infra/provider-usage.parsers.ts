@@ -1,5 +1,11 @@
+import { parseCodexLimitResetCount } from "./provider-usage.limit-resets.js";
 import { clampPercent, PROVIDER_LABELS } from "./provider-usage.shared.js";
-import type { ProviderUsageExtraUsage, ProviderUsageLimitReached, UsageWindow } from "./provider-usage.types.js";
+import type {
+  ProviderLimitResets,
+  ProviderUsageExtraUsage,
+  ProviderUsageLimitReached,
+  UsageWindow,
+} from "./provider-usage.types.js";
 
 /**
  * Pure vendor usage payload parsers shared by direct provider extensions (`extensions/anthropic`,
@@ -17,6 +23,8 @@ export type ParsedCodexUsagePayload = {
   plan?: string;
   extraUsage?: ProviderUsageExtraUsage;
   limitsReached?: ProviderUsageLimitReached[];
+  /** Only the count: the list is a second read (`addCodexResetDetails`). */
+  limitResets?: ProviderLimitResets;
 };
 
 type ClaudeUsageWindowResponse = { utilization?: number; resets_at?: string | number };
@@ -283,6 +291,7 @@ type CodexUsageResponse = {
   plan_type?: string;
   credits?: CodexCreditsResponse | null;
   extra_usage?: unknown;
+  rate_limit_reset_credits?: unknown;
 };
 
 const WEEKLY_RESET_GAP_SECONDS = 3 * 24 * 60 * 60;
@@ -446,7 +455,7 @@ function buildCodexExtraUsage(data: CodexUsageResponse): ProviderUsageExtraUsage
   };
 }
 
-/** Parse a Codex `/backend-api/wham/usage` JSON payload into windows, plan, extraUsage, and limitsReached. */
+/** Parse a Codex `/backend-api/wham/usage` JSON payload into windows, plan, extraUsage, limitsReached and reset count. */
 export function parseCodexUsagePayload(payload: unknown, now = Date.now()): ParsedCodexUsagePayload {
   if (!isRecord(payload)) {
     return { windows: [] };
@@ -474,11 +483,13 @@ export function parseCodexUsagePayload(payload: unknown, now = Date.now()): Pars
     plan = plan ? `${plan} ($${balance.toFixed(2)})` : `$${balance.toFixed(2)}`;
   }
   const extraUsage = buildCodexExtraUsage(data);
+  const limitResets = parseCodexLimitResetCount(data.rate_limit_reset_credits, now);
 
   return {
     windows,
     ...(plan !== undefined ? { plan } : {}),
     ...(extraUsage ? { extraUsage } : {}),
     ...(limitsReached.length > 0 ? { limitsReached } : {}),
+    ...(limitResets ? { limitResets } : {}),
   };
 }

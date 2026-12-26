@@ -66,7 +66,7 @@ by the operator at creation or update, and today no platform mechanism grants it
 | Catalogue mechanics (the Forge pane, steer verbs, template search) | `forge` |
 | Build a trusted worker or coordinator | `agent-create` + `agent-create-worker` + `agent-manage-worker` |
 | Build a sandboxed agent | `agent-create` + `agent-create-sandboxed` + `agent-manage-sandboxed` |
-| Change a trusted agent after creation | `agent-manage-worker` |
+| Change a trusted agent after creation, its type (worker or coding) included | `agent-manage-worker` |
 | Change a sandboxed agent after creation | `agent-manage-sandboxed` |
 | Memory: create + hydrate | `agent-memory-setup` |
 | Prove it works before handover | `agent-verify` |

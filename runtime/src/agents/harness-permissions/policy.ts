@@ -16,6 +16,9 @@ import { getAgentHarness } from "../agent-harness/store.js";
 const ACP_DISABLED_MESSAGE = "ACP is disabled by policy (`acp.enabled=false`).";
 const ACP_DISPATCH_DISABLED_MESSAGE = "ACP dispatch is disabled by policy (`acp.dispatch.enabled=false`).";
 
+/** The setting that lists the allowed harnesses, for text that tells a person where to change it. */
+export const ALLOWED_HARNESSES_SETTING = "acp.allowedAgents";
+
 export type AcpDispatchPolicyState = "enabled" | "acp_disabled" | "dispatch_disabled";
 
 export function isAcpEnabledByPolicy(cfg: PlayerOneConfig): boolean {

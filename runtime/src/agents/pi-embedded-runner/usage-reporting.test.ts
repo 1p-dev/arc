@@ -183,6 +183,7 @@ describe("runEmbeddedPiAgent usage reporting", () => {
       timedOut: false,
       sessionIdUsed: "test-session",
       assistantTexts: [],
+      toolMetas: [],
       lastAssistant: {
         role: "assistant",
         provider: "anthropic",
@@ -244,6 +245,7 @@ describe("runEmbeddedPiAgent usage reporting", () => {
       timedOut: false,
       sessionIdUsed: "test-session",
       assistantTexts: [],
+      toolMetas: [],
       lastAssistant: {
         role: "assistant",
         provider: "anthropic",

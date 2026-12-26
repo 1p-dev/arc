@@ -4,7 +4,7 @@ import type { PlayerOneMigration } from "./types.js";
 /**
  * The `ui_instances` table for UI cards (private-repo/1p/plans/ui-cards/, seam S2).
  *
- * Schema work only: one additive table and two indexes, created
+ * Schema work only: one additive table and its indexes, created
  * `IF NOT EXISTS`, no data. The DDL's one owner is `ui-cards/store.ts`; this
  * migration puts the table in place at boot so the first card after an
  * upgrade does not pay the DDL inside a tool call, and the store's own open

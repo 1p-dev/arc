@@ -6,6 +6,7 @@ import { loadConfig } from "../config/config.js";
 import { mergeSessionEntry, updateSessionStoreKeys } from "../config/sessions.js";
 import { isEngramAgentId } from "../engram/runtime-policy.js";
 import { callGateway } from "../gateway/call.js";
+import { applyOperatorSessionPatch } from "../gateway/operator-session-patch.js";
 import { isSessionExistsRefusal } from "../gateway/session-create-only.js";
 import { loadSessionEntry, pruneLegacyStoreKeys, resolveGatewaySessionStoreTarget } from "../gateway/session-utils.js";
 import { checkGovernor, getResourceGovernorStatus } from "../infra/resource-governor.js";
@@ -35,6 +36,7 @@ import { splitTrailingAuthProfile } from "./model-ref-profile.js";
 import { childStartBlockedByUnconfirmedPool, resolveInheritedPoolIdToStore } from "./routing/active-pool.js";
 import { isKnownRole } from "./routing/roles.js";
 import { rowPoolInheritedFromOperator } from "./routing/session-pool-rule.js";
+import { starterPoolRow } from "./routing/starter-pool-row.js";
 import { resolveSandboxRuntimeStatus } from "./sandbox/runtime-status.js";
 import { isAuthorizedSessionAgent } from "./session-agent-authority.js";
 import { modelRefusalFromResolverError, resolveSessionModelChoice } from "./session-model-authority.js";
@@ -172,6 +174,11 @@ export type SpawnSubagentContext = {
    * Absent, a spawn that names `compaction` is refused.
    */
   compactionTurn?: InsideTurnCaller;
+  /**
+   * The operator typed the model of this start themselves (`/subagents spawn ... --model`), so it is their pick, the
+   * account named with it included. Set by that command alone, never from a tool's arguments.
+   */
+  modelNamedByOperator?: true;
 };
 
 export const SUBAGENT_SPAWN_ACCEPTED_NOTE =
@@ -812,13 +819,57 @@ export async function spawnSubagentDirect(
   }
   const thinkingOverride = spawnChoice.effort;
 
+  const patchChildSessionAsOperator = async (patch: {
+    model?: string;
+    thinkingLevel?: string | null;
+    accountPinSource?: "spawn";
+  }): Promise<{ error: string; sessionExists: boolean; modelNotInPool?: true } | undefined> => {
+    try {
+      const applied = await applyOperatorSessionPatch({
+        key: childSessionKey,
+        patch,
+        cfg,
+      });
+      if (!applied.ok) {
+        const message = applied.error.message;
+        return {
+          error:
+            typeof patch.model === "string" && /^(invalid model|model not allowed)/.test(message)
+              ? modelRefusalFromResolverError(message, patch.model).message
+              : message,
+          sessionExists: false,
+        };
+      }
+      const refused = applied.modelRefused;
+      if (refused) {
+        return {
+          error: refused.message ?? `The gateway refused the model ${refused.candidate ?? ""}`.trim(),
+          sessionExists: false,
+          ...(refused.kind === "MODEL_NOT_IN_POOL" ? { modelNotInPool: true as const } : {}),
+        };
+      }
+      return undefined;
+    } catch (err) {
+      const message = err instanceof Error ? err.message : typeof err === "string" ? err : "error";
+      return {
+        error:
+          typeof patch.model === "string" && /^(invalid model|model not allowed)/.test(message)
+            ? modelRefusalFromResolverError(message, patch.model).message
+            : message,
+        sessionExists: false,
+      };
+    }
+  };
+
   // `sessionExists` marks the create-only refusal: the key already had a
   // row, so it is not this call's to clean up.
   const patchChildSession = async (
     patch: Record<string, unknown>,
-  ): Promise<{ error: string; sessionExists: boolean } | undefined> => {
+  ): Promise<{ error: string; sessionExists: boolean; modelNotInPool?: true } | undefined> => {
     try {
-      const payload = await callGateway<{ modelRefused?: { message?: string; candidate?: string } } | undefined>({
+      const payload = await callGateway<
+        { modelRefused?: { kind?: string; message?: string; candidate?: string } } | undefined
+      >({
         method: "sessions.patch",
         params: { key: childSessionKey, ...patch },
         timeoutMs: 10_000,
@@ -833,6 +884,7 @@ export async function spawnSubagentDirect(
         return {
           error: refused.message ?? `The gateway refused the model ${refused.candidate ?? ""}`.trim(),
           sessionExists: false,
+          ...(refused.kind === "MODEL_NOT_IN_POOL" ? { modelNotInPool: true as const } : {}),
         };
       }
       return undefined;
@@ -852,9 +904,10 @@ export async function spawnSubagentDirect(
 
   // A parent whose inherited pool can't be confirmed (its own starting chat
   // couldn't be read) passes on no pool: the start is refused, never moved.
+  const poolRow = starterPoolRow({ sessionKey: requesterInternalKey, row: requesterEntry });
   if (
     childStartBlockedByUnconfirmedPool(
-      requesterEntry,
+      poolRow,
       (() => {
         try {
           return getSessionProjectId(requesterInternalKey)?.trim();
@@ -878,10 +931,10 @@ export async function spawnSubagentDirect(
     }
   })();
   const inheritedPoolId = resolveInheritedPoolIdToStore({
-    parentSessionPoolId: requesterEntry?.poolId,
-    parentSessionPoolAssignedBy: requesterEntry?.poolAssignedBy,
-    parentSessionPoolInheritedFromOperator: rowPoolInheritedFromOperator(requesterEntry) ? (true as const) : undefined,
-    parentSessionPoolCoversChildren: requesterEntry?.poolCoversChildren,
+    parentSessionPoolId: poolRow?.poolId,
+    parentSessionPoolAssignedBy: poolRow?.poolAssignedBy,
+    parentSessionPoolInheritedFromOperator: rowPoolInheritedFromOperator(poolRow) ? (true as const) : undefined,
+    parentSessionPoolCoversChildren: poolRow?.poolCoversChildren,
     parentAgentId: requesterAgentId,
     parentProjectId: requesterProjectId,
     // The child is filed in its requester's project below.
@@ -1006,8 +1059,16 @@ export async function spawnSubagentDirect(
     };
   }
 
+  // A CONFIGURED default this child's account pool can't run never stops the start: nobody picked it for this child, so
+  // the child runs on its route, as it did when the pin was written and then passed over on every turn.
+  let childModel = resolvedModel;
   if (resolvedModel || thinkingOverride !== undefined) {
-    const modelPatch: Record<string, unknown> = {};
+    const modelPatch: {
+      model?: string;
+      thinkingLevel?: string | null;
+      initiatedBy?: "agent";
+      accountPinSource?: "spawn";
+    } = {};
     if (resolvedModel) {
       modelPatch.model = resolvedModel;
       // Say WHO chose, because the one pin writer decides how strict to be from
@@ -1020,7 +1081,7 @@ export async function spawnSubagentDirect(
       //
       // Patched AFTER lineage + inherited pool so pool-scoped availability and
       // cooldown checks evaluate against the pool this child will actually run in.
-      if (spawnChoice.source === "spawn") {
+      if (spawnChoice.source === "spawn" && ctx.modelNamedByOperator !== true) {
         modelPatch.initiatedBy = "agent";
       }
       // An account the model names was inherited from this spawn, not picked in the child: the row stores it as a
@@ -1032,8 +1093,17 @@ export async function spawnSubagentDirect(
     if (thinkingOverride !== undefined) {
       modelPatch.thinkingLevel = thinkingOverride === "off" ? null : thinkingOverride;
     }
-    const modelPatchError = await patchChildSession(modelPatch);
-    if (modelPatchError) {
+    const modelPatchError =
+      resolvedModel && modelPatch.initiatedBy === undefined
+        ? await patchChildSessionAsOperator({
+            model: modelPatch.model,
+            ...(modelPatch.thinkingLevel !== undefined ? { thinkingLevel: modelPatch.thinkingLevel } : {}),
+            ...(modelPatch.accountPinSource ? { accountPinSource: modelPatch.accountPinSource } : {}),
+          })
+        : await patchChildSession(modelPatch);
+    if (modelPatchError?.modelNotInPool && spawnChoice.source !== "spawn") {
+      childModel = undefined;
+    } else if (modelPatchError) {
       await cleanupFailedSpawnBeforeAgentStart({
         childSessionKey,
         deleteTranscript: true,
@@ -1046,11 +1116,11 @@ export async function spawnSubagentDirect(
       };
     }
   }
-  if (resolvedModel) {
+  if (childModel) {
     const runtimeModelPersistError = await persistInitialChildSessionRuntimeModel({
       cfg,
       childSessionKey,
-      resolvedModel,
+      resolvedModel: childModel,
     });
     if (runtimeModelPersistError) {
       await cleanupFailedSpawnBeforeAgentStart({
@@ -1314,7 +1384,7 @@ export async function spawnSubagentDirect(
       task,
       cleanup,
       label: label || undefined,
-      model: resolvedModel,
+      model: childModel,
       workspaceDir: spawnedMetadata.workspaceDir,
       runTimeoutSeconds,
       expectsCompletionMessage,

@@ -11,15 +11,24 @@
 import { readSessionProjectId } from "../../projects/pool-read.js";
 import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
 import { INTERNAL_MESSAGE_CHANNEL } from "../../utils/message-channel.js";
+import { lookupMigratedProfile } from "./migration-redirects.js";
 import { deriveRoutingContextFromSessionKey, type RoutingContext } from "./providers.js";
 import { sessionRowRoutingPoolInput, type SessionRowPoolFields } from "./session-pool-rule.js";
+
+/** The account a session's row holds, picked or placed, as its route reads it (`RoutingContext.chatAccount`). */
+export function sessionRowAccountInput(row: { authProfileOverride?: string } | null | undefined): {
+  chatAccount?: string;
+} {
+  const held = row?.authProfileOverride?.trim();
+  return held ? { chatAccount: lookupMigratedProfile(held) ?? held } : {};
+}
 
 export function chatRoutingContext(params: {
   sessionKey: string;
   /** The agent the caller names; the session key's agent otherwise. */
   agentId?: string;
   /** The chat's stored row, when it exists yet. */
-  entry?: { subagentRoutingScope?: string } & SessionRowPoolFields;
+  entry?: { subagentRoutingScope?: string; authProfileOverride?: string } & SessionRowPoolFields;
   /** Explicit project ID override when already resolved by the caller. */
   projectId?: string;
 }): RoutingContext {
@@ -33,6 +42,7 @@ export function chatRoutingContext(params: {
     ...deriveRoutingContextFromSessionKey(sessionKey),
     ...(scope ? { scope } : {}),
     ...sessionRowRoutingPoolInput(params.entry),
+    ...sessionRowAccountInput(params.entry),
     ...(projectId ? { projectId } : {}),
   };
 }

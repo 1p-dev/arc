@@ -56,7 +56,7 @@ vi.mock("../../sessions/session-origin.js", async (importOriginal) => ({
   readSessionNoticeOrigin: () => "operator",
 }));
 
-const { harnessTargetRefusal } = await import("./drive.js");
+const { harnessDriverStamp, harnessTargetRefusal } = await import("./drive.js");
 const { turnProvenanceStamp } = await import("../../sessions/message-origin.js");
 
 const HARNESS = "agent:claude:acp:11111111-1111-4111-8111-111111111111";
@@ -375,5 +375,17 @@ describe("structured refusal logging on harnessTargetRefusal", () => {
       }),
     ).toBeUndefined();
     expect(sendRefusalLogs()).toEqual([]);
+  });
+});
+
+describe("harnessDriverStamp", () => {
+  it("stamps driverSessionKey for ACP keys and ordinary-form harness rows, and omits it for native chats", () => {
+    const ordinaryHarness = "agent:main:chat:harness-1";
+    const ordinaryNative = "agent:main:chat:native-1";
+    hosted.acpRows.add(ordinaryHarness);
+
+    expect(harnessDriverStamp(SENDER, HARNESS, cfg)).toEqual({ driverSessionKey: SENDER });
+    expect(harnessDriverStamp(SENDER, ordinaryHarness, cfg)).toEqual({ driverSessionKey: SENDER });
+    expect(harnessDriverStamp(SENDER, ordinaryNative, cfg)).toEqual({});
   });
 });

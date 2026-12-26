@@ -10,7 +10,8 @@
  * One writer: this module (`recordAppSiteWideConfirm`, `clearAppSiteWideConfirm`). `ui.prefs.set` refuses
  * `apps.siteWide` (`RESERVED_UI_PREFS_KEYS`). Confirmation is recorded only from the operator's own paired-device RPC
  * (`apps.siteWide.confirm`, `site-wide-rpc.ts`) or after the operator explicitly answers "yes" on a take-on approval
- * card (`agents/tools/apps-site-wide-card.ts`). Cleared when the app is removed (`apps/service.ts`).
+ * card (`agents/tools/apps-site-wide-card.ts`). Cleared when the app is removed (`apps/service.ts`). Both are announced
+ * as `apps.changed`, here and by the service's remove.
  */
 
 import type { DatabaseSync } from "node:sqlite";
@@ -154,6 +155,7 @@ export function recordAppSiteWideConfirm(
       return { v: 1, confirmed: Object.fromEntries(entries) } satisfies AppSiteWideState;
     },
     db,
+    { emit: false },
   );
   const log = deps.log ?? appsLog();
   log.info({ evt: APP_SITE_WIDE_CONFIRMED_EVT, app: appKey, confirmedBy: deviceId });
@@ -178,6 +180,7 @@ export function clearAppSiteWideConfirm(ref: AppRef, deps: { db?: DatabaseSync }
       return { v: 1, confirmed: rest } satisfies AppSiteWideState;
     },
     db,
+    { emit: false },
   );
   return removed;
 }

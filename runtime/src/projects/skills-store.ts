@@ -5,6 +5,7 @@ import path from "node:path";
 import { parseFrontmatter } from "../agents/skills/frontmatter.js";
 import { resolveStateDir } from "../config/paths.js";
 import { writeTextAtomic } from "../infra/json-files.js";
+import { decodeUtf8ForEdit } from "../infra/utf8-text-edit.js";
 import { getPlayerOneDb } from "../player-one-db/database.js";
 import { KeyedAsyncQueue } from "../plugin-sdk/keyed-async-queue.js";
 import { isPathInside } from "../security/scan-paths.js";
@@ -451,7 +452,7 @@ async function renameProjectSkillBundle(
     return false;
   }
   const skillFilePath = path.join(directoryPath, "SKILL.md");
-  const content = await fs.readFile(skillFilePath, "utf8");
+  const content = decodeUtf8ForEdit(await fs.readFile(skillFilePath), `${previousName}/SKILL.md`);
   await writeTextAtomic(skillFilePath, replaceDeclaredSkillName(content, previousName, nextName), { mode: 0o600 });
   return true;
 }
@@ -1134,7 +1135,7 @@ export async function appendProjectSkillNote(
         }
         throw error;
       });
-      const existing = existingContent?.toString("utf8") ?? null;
+      const existing = existingContent ? decodeUtf8ForEdit(existingContent, `${ref.name}/NOTES.md`) : null;
       if (isDuplicateProjectSkillLesson(entry, existing)) {
         return { written: false, reason: "duplicate_lesson_recent" };
       }
@@ -1231,7 +1232,7 @@ export async function appendProjectSkillOverlayNote(
       }
       throw error;
     });
-    const existing = existingContent?.toString("utf8") ?? null;
+    const existing = existingContent ? decodeUtf8ForEdit(existingContent, `${ref.name}/NOTES.md`) : null;
     if (isDuplicateProjectSkillLesson(entry, existing)) {
       return { written: false, reason: "duplicate_lesson_recent" };
     }

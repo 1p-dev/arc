@@ -14,6 +14,8 @@
  * registrar.
  */
 
+import { MCP_CHANNEL_ID } from "../../../canon/channel-ids.js";
+import { sanitizeAnswerPersonForModel } from "../../../channels/operator/answer-person.js";
 import { recommendationTooLong } from "../../../channels/operator/choices.js";
 import {
   askOperator,
@@ -32,6 +34,7 @@ import {
   checkOperatorTextWorkspaceLinksAccess,
   type WorkspaceLinkAccessChecker,
 } from "../../../workspaces/card-workspace-links.js";
+import { operatorJoinsRun } from "../../turn-origin.js";
 import { RECOMMENDATION_DESCRIPTION, RECOMMENDATION_TOO_LONG } from "./questions.js";
 
 const OperatorAskInput = {
@@ -89,6 +92,7 @@ export function createOperatorAskTool(
   sessionKey?: string,
   caller?: WorkspaceCallerContext,
   checkWorkspaceLink?: WorkspaceLinkAccessChecker,
+  runId?: string,
 ) {
   return {
     name: "operator_ask",
@@ -133,6 +137,7 @@ export function createOperatorAskTool(
         return ok({ ok: false, error: "workspace_access_denied", code: wsCheck.code, message: wsCheck.message });
       }
 
+      const operatorJoined = operatorJoinsRun(runId);
       const hold = input.hold === true;
       const { requestId, token, notifiedChannels, failedChannels, heldUntil } = await askOperator({
         question: input.question,
@@ -164,12 +169,17 @@ export function createOperatorAskTool(
 
       const settled = (current: OperatorRequest | null) => {
         if (current?.status === "answered") {
+          const answeredBy =
+            current.answeredVia === MCP_CHANNEL_ID
+              ? undefined
+              : sanitizeAnswerPersonForModel(current.answeredFrom?.person?.name);
           return ok({
             requestId,
             token,
             status: "answered",
             answer: current.answer,
             answeredVia: current.answeredVia,
+            ...(answeredBy ? { answeredBy } : {}),
             notifiedChannels,
             failedChannels,
           });
@@ -207,7 +217,10 @@ export function createOperatorAskTool(
           await sleep(POLL_INTERVAL_MS);
         }
       } finally {
-        endOperatorInlineWait(requestId);
+        // The answer this call returns is the operator's word in the turn that asked, when they gave it themselves.
+        if (endOperatorInlineWait(requestId)) {
+          operatorJoined();
+        }
       }
       // Once more, now the wait has ended: an answer recorded after the last
       // poll but before the wait ended was not delivered to the chat, so this

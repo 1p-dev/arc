@@ -28,7 +28,9 @@ export function isFailedRestartResume(params: {
   }
   return (
     isAcpSessionKey(params.sessionKey) ||
-    (params.classified.type === "api-error" && !params.classified.data.modelFailure)
+    (params.classified.type === "api-error" &&
+      !params.classified.data.modelFailure &&
+      !params.classified.data.startRefused)
   );
 }
 

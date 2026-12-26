@@ -11,6 +11,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createProjectPoolFixture } from "../../../test/helpers/project-pools.js";
 
 const loadConfig = vi.hoisted(() => vi.fn());
 const completeSimpleText = vi.hoisted(() => vi.fn());
@@ -40,6 +41,8 @@ import { writeAccountPool } from "../../agents/routing/pools-store.js";
 import { flushRouterCaches } from "../../agents/routing/router.js";
 import { setModelSwitch, setRoutingDbPathForTests, writeRoutingTable } from "../../agents/routing/store.js";
 import { currentTurnUseScope } from "../../agents/turn-use-scope.js";
+import { getPlayerOneDb } from "../../player-one-db/database.js";
+import { setSessionProjectId } from "../../projects/store.js";
 import { MIN_WORDS_BEFORE_TITLE } from "./conversation.js";
 import { readAutoTitleStateForTest, resetAutoTitleStateForTest, scheduleAutoTitle } from "./titler.js";
 
@@ -193,6 +196,27 @@ describe("scheduleAutoTitle", () => {
       modelRef: { provider: "player-one-dev-fake", model: "echo-32k" },
       profileId: "player-one-dev-fake:me",
     });
+  });
+
+  it("names no account when the chat's is another provider's, as after a fallback answered", async () => {
+    connectDevFake();
+    readAutoTitleSessionRow.mockReturnValue({
+      agentId: "main",
+      transcriptPath: "/state/x.jsonl",
+      title: null,
+      titleSource: null,
+      modelProvider: "player-one-dev-fake",
+      model: "echo-32k",
+      authProfileOverride: "anthropic:work",
+    });
+
+    scheduleAutoTitle({ sessionKey: CHAT });
+    await flush();
+
+    expect(completeSimpleText.mock.calls[0][0]).toMatchObject({
+      modelRef: { provider: "player-one-dev-fake", model: "echo-32k" },
+    });
+    expect(completeSimpleText.mock.calls[0][0]).not.toHaveProperty("profileId");
   });
 
   it("follows the chat to the account it moved to at a limit (A-1125-18)", async () => {
@@ -517,6 +541,45 @@ describe("scheduleAutoTitle", () => {
       profileId: "player-one-dev-fake:backup",
       allowedProfileIds: ["player-one-dev-fake:backup"],
     });
+  });
+
+  it("makes no title when the project's allowed pools cannot be read, and counts the attempt", async () => {
+    const pools = createProjectPoolFixture();
+    pools.setUp();
+    try {
+      setSessionProjectId(CHAT, pools.pooledProjectId);
+      getPlayerOneDb()
+        .prepare("UPDATE projects SET allowed_pools_json = ? WHERE id = ?")
+        .run("[", pools.pooledProjectId);
+      flushRouterCaches();
+
+      scheduleAutoTitle({ sessionKey: CHAT });
+      await flush();
+
+      expect(completeSimpleText).not.toHaveBeenCalled();
+      expect(setAuthoritativeSessionTitle).not.toHaveBeenCalled();
+      expect(readAutoTitleStateForTest().sessions.get(CHAT)).toMatchObject({ attempts: 1, settled: false });
+    } finally {
+      pools.tearDown();
+    }
+  });
+
+  it("makes no title when the chat's project cannot be read", async () => {
+    const pools = createProjectPoolFixture();
+    pools.setUp();
+    try {
+      setSessionProjectId(CHAT, pools.pooledProjectId);
+      getPlayerOneDb().exec("DROP TABLE session_projects");
+      flushRouterCaches();
+
+      scheduleAutoTitle({ sessionKey: CHAT });
+      await flush();
+
+      expect(completeSimpleText).not.toHaveBeenCalled();
+      expect(readAutoTitleStateForTest().sessions.get(CHAT)).toMatchObject({ attempts: 1, settled: false });
+    } finally {
+      pools.tearDown();
+    }
   });
 
   it("threads the chat's poolId into auto-title completion and fails closed on a missing named pool", async () => {

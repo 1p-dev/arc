@@ -22,7 +22,7 @@ import { CliMirrorInput } from "./registry/tool-schemas.js";
  * OpenAI-compatible CLI finds the gateway through the OPENAI_BASE_URL and
  * OPENAI_API_KEY the child is given (a short-lived chat-completions capability).
  *
- * The child runs as the current agent's runtime identity. Vault-native
+ * The child runs as the gateway user. Vault-native
  * installations use a clean allowlisted environment; legacy installations
  * retain their previous environment until their consumers are converted.
  * The UI renders cli_mirror output in the carbon console panel.
@@ -283,7 +283,7 @@ export function createCliMirrorTool(context: CliMirrorContext) {
     name: "cli_mirror",
     label: "CLI Mirror",
     description:
-      "Run a workspace CLI command and/or tail a workspace file, mirroring output into this session as it is produced. The workspace is this chat's project workspace when the chat belongs to a project, otherwise this agent's own. The command runs under this agent's isolated runtime identity. Vault-native installations use a clean environment; legacy installations retain their compatibility environment until conversion. Returns captured output and exit code when done.",
+      "Run a workspace CLI command and/or tail a workspace file, mirroring output into this session as it is produced. The workspace is this chat's project workspace when the chat belongs to a project, otherwise this agent's own. The command runs as the gateway user, starting in the workspace. Vault-native installations use a clean environment; legacy installations retain their compatibility environment until conversion. Returns captured output and exit code when done.",
     parameters: CliMirrorInput,
     async execute(
       _id: string,

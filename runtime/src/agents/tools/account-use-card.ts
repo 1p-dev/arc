@@ -32,8 +32,13 @@ export type TurnOnWrite =
 export type TurnOnAsk<Target extends { profileId: string }> = {
   /** The switch's label as Accounts shows it ("Use in Arc", "Let my agents use it"). */
   label: string;
-  /** The account as the operator knows it. */
+  /** The account as the operator knows it: what the card shows. */
   accountName: string;
+  /**
+   * The account as the asking agent may read it, in the tool's answer and the note sent to its chat after the
+   * operator answers: a sandboxed caller's stand-in (`sandboxed-profile-ids.ts`). `accountName` when left out.
+   */
+  agentAccountName?: string;
   /** The provider's warning, with its "Last checked" date when it has one, as the card quotes it. */
   warning?: string;
   sessionKey: string;
@@ -83,7 +88,8 @@ export async function askOperatorToTurnOn<Target extends { profileId: string }>(
       message: `"${ask.label}" was not turned on: this call has no chat to ask the operator in. Nothing was changed.`,
     };
   }
-  const what = `"${ask.label}" for ${ask.accountName}`;
+  // What the agent reads (the answer, the note after the card): never more about the account than it may know.
+  const what = `"${ask.label}" for ${ask.agentAccountName ?? ask.accountName}`;
   const onAnswer = async (answer: "yes" | "no" | "expired"): Promise<TakeOnCardAnswerNote> => {
     if (answer === "yes") {
       const written = await ask.write({
@@ -100,7 +106,7 @@ export async function askOperatorToTurnOn<Target extends { profileId: string }>(
         };
       }
       return {
-        event: "denied",
+        event: "failed",
         text:
           written.error === "changed" && "what" in written
             ? `The operator said yes on the card, but ${what} changed since you asked (${CHANGED_WORDS[written.what]}), so it was not written. Nothing was changed. Check it with action=list before asking again.`
@@ -117,8 +123,12 @@ export async function askOperatorToTurnOn<Target extends { profileId: string }>(
   const raised = await raiseTakeOnCardPending(
     {
       line: turnOnCardLine(ask),
+      ...(ask.agentAccountName !== undefined
+        ? { agentLine: turnOnCardLine({ ...ask, accountName: ask.agentAccountName }) }
+        : {}),
       turn: ask.operatorDeviceTurn ?? { sessionKey, agentId: ask.agentId, ...(ask.runId ? { runId: ask.runId } : {}) },
       agentId: ask.agentId,
+      operatorOnly: true,
     },
     onAnswer,
     card,

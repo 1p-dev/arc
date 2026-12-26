@@ -124,8 +124,21 @@ function appClient() {
   };
 }
 
-/** The person's own page, with write and no admin, for the control. */
+/** The person's own page, with admin scope, for the control. */
 function pageClient() {
+  return {
+    connect: {
+      minProtocol: 3,
+      maxProtocol: 3,
+      role: "operator",
+      scopes: ["operator.admin", "operator.read", "operator.write"],
+      client: { id: "player-one-control-ui", mode: "ui", version: "1", platform: "web" },
+    },
+    connId: "page-conn",
+  };
+}
+
+function writeOnlyDeviceClient() {
   return {
     connect: {
       minProtocol: 3,
@@ -134,7 +147,7 @@ function pageClient() {
       scopes: ["operator.read", "operator.write"],
       client: { id: "player-one-control-ui", mode: "ui", version: "1", platform: "web" },
     },
-    connId: "page-conn",
+    connId: "write-only-conn",
   };
 }
 
@@ -239,6 +252,29 @@ describe("an Arc app's queued message", () => {
     const run = await dispatchQueuedRow(queued[0] ?? {});
     expect(run.senderIsOwner).toBe(true);
     expect(run.ownerAuthoritySource).toBe("session-stamp");
+  });
+
+  it("keeps a write-only device's queued message non-owner and stamped api on an owner-stamped chat", async () => {
+    await append(
+      {
+        sessionKey: SESSION,
+        message: "queued from write-only device",
+        startTurn: true,
+        idempotencyKey: "write-only-1",
+        extraSystemPrompt: "caller note",
+      },
+      writeOnlyDeviceClient(),
+    );
+    const row = queued[0] ?? {};
+    expect((row.input as { inputProvenance?: unknown } | undefined)?.inputProvenance).toEqual({
+      kind: "external_user",
+      sourceChannel: "webchat",
+      origin: "api",
+    });
+    expect((row.input as { extraSystemPrompt?: unknown } | undefined)?.extraSystemPrompt).toBeUndefined();
+    const run = await dispatchQueuedRow(row);
+    expect(run.senderIsOwner).toBe(false);
+    expect(run.ownerAuthoritySource).toBe("none");
   });
 
   it("passes a system prompt or session overrides through the agent method, and is refused its own provenance", async () => {

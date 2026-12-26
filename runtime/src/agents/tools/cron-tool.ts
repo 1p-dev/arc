@@ -15,6 +15,8 @@ import { isSystemEntryKeptInMemory, isTypedSystemEntry, systemEntryLabel } from 
 import { extractTextFromChatContent } from "../../shared/chat-content.js";
 import { isRecord, truncateUtf16Safe } from "../../utils.js";
 import { resolveSessionAgentId } from "../agent-scope.js";
+import { toolCallConfirmOf } from "../confirm/call.js";
+import { programModelConfirm, programModelJobChanges } from "../confirm/program-model.js";
 import { jobTargetRefusal } from "../harness-permissions/index.js";
 import { resolveAgentNotRoutableRefRefusal, spendAgentNotRoutableRefGrant } from "../model-pin-approval.js";
 import { optionalStringEnum, stringEnum } from "../schema/typebox.js";
@@ -118,6 +120,8 @@ const CronToolSchema = Type.Object(
     contextMessages: Type.Optional(Type.Number({ minimum: 0, maximum: REMINDER_CONTEXT_MESSAGES_MAX })),
     project_id: Type.Optional(Type.String()),
     projectId: Type.Optional(Type.String()),
+    confirm: Type.Optional(Type.String({ description: "A confirm token, when the tool asks for one." })),
+    reason: Type.Optional(Type.String({ description: "With confirm: one line on why." })),
     // Filter + pagination for list/runs (forwarded to the matching runtime RPC).
     limit: Type.Optional(Type.Number()),
     offset: Type.Optional(Type.Number()),
@@ -435,6 +439,14 @@ export function createCronTool(opts?: CronToolOptions, deps?: CronToolDeps): Any
     execute: async (_toolCallId, args) => {
       const params = args as Record<string, unknown>;
       const action = readStringParam(params, "action", { required: true });
+      // Read before the recovery steps below reshape the call.
+      const confirm = toolCallConfirmOf("cron", params);
+      const confirmProgramModels = (payload: unknown) =>
+        programModelConfirm(programModelJobChanges(payload, loadConfig()), {
+          confirm,
+          sessionKey: opts?.agentSessionKey,
+          runId: opts?.operatorDeviceTurn?.runId,
+        });
       const gatewayOpts: GatewayCallOptions = {
         ...readGatewayCallOptions(params),
         timeoutMs:
@@ -666,12 +678,16 @@ export function createCronTool(opts?: CronToolOptions, deps?: CronToolDeps): Any
           // timer's does (`agents/turn-origin.ts`); an origin the job names is
           // replaced by that one, or dropped when the turn has none.
           if (isRecord(job) && isRecord(job.payload)) {
-            const { origin: _named, ...payload } = job.payload;
+            const { origin: _named, ownerAuthorityWithheld: _namedWithheld, ...payload } = job.payload;
             const settingTurn = settingTurnOf(opts);
             // The operator's origin only from a turn positively inside: one whose origin only its chat's door gave, or
             // whose records would not read, records none, so the job runs outside (`originToRecord`, T-inside-rule).
             const settingOrigin = originToRecord(settingTurn);
-            job.payload = settingOrigin ? { ...payload, origin: settingOrigin } : payload;
+            job.payload = {
+              ...payload,
+              ...(settingOrigin ? { origin: settingOrigin } : {}),
+              ...(settingTurn?.ownerAuthorityWithheld ? { ownerAuthorityWithheld: true } : {}),
+            };
             // And the jobs that turn descends from, with their maker stamps: a job a scheduled turn makes is that
             // turn's work too, and its runs carry them (`cron/scheduled-lineage.ts`). Never the model's: what the
             // job named is dropped.
@@ -689,7 +705,12 @@ export function createCronTool(opts?: CronToolOptions, deps?: CronToolDeps): Any
           if (jobModelRefusal) {
             throw new Error(jobModelRefusal.message);
           }
+          const verdict = confirmProgramModels(isRecord(job) ? job.payload : undefined);
+          if (verdict && !verdict.ok) {
+            return jsonResult({ status: verdict.error, error: verdict.error, message: verdict.message });
+          }
           const created = await callGateway("cron.add", gatewayOpts, job);
+          verdict?.recordConfirmed();
           spendAgentNotRoutableRefGrant(
             isRecord(job) && isRecord(job.payload) ? job.payload.model : undefined,
             loadConfig(),
@@ -762,6 +783,10 @@ export function createCronTool(opts?: CronToolOptions, deps?: CronToolDeps): Any
           if (patchModelRefusal) {
             throw new Error(patchModelRefusal.message);
           }
+          const verdict = confirmProgramModels(isRecord(patch) ? patch.payload : undefined);
+          if (verdict && !verdict.ok) {
+            return jsonResult({ status: verdict.error, error: verdict.error, message: verdict.message });
+          }
           // The session making the change, which becomes the maker of a job it reshapes (`agents/harness-permissions/job-maker.ts`).
           const { mainKey: updateMainKey, alias: updateAlias } = resolveMainSessionAlias(loadConfig());
           const editorSessionKey = opts?.agentSessionKey
@@ -775,6 +800,7 @@ export function createCronTool(opts?: CronToolOptions, deps?: CronToolDeps): Any
             ...(editorSessionKey ? { makerSessionKey: editorSessionKey } : {}),
             ...parentLineageOf(settingTurnOf(opts)),
           });
+          verdict?.recordConfirmed();
           spendAgentNotRoutableRefGrant(
             isRecord(patch) && isRecord(patch.payload) ? patch.payload.model : undefined,
             loadConfig(),

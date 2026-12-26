@@ -16,7 +16,14 @@ import {
 import { noModelToRunOnFailure } from "../../agents/no-model-failure.js";
 import type { ModelDecidedBy } from "../../agents/routing/decision-log.js";
 import { deriveRoutingContextFromSessionKey, type RoutingContext } from "../../agents/routing/providers.js";
-import { formatRoutePrimaryEntry, resolveRoute, type ResolvedRoute } from "../../agents/routing/router.js";
+import {
+  formatRoutePrimaryEntry,
+  resolveAutoPickedModel,
+  routeOfAutoPin,
+  resolveNamedModel,
+  resolveRoute,
+  type ResolvedRoute,
+} from "../../agents/routing/router.js";
 import {
   resolveNamedEffortChoice,
   resolveSessionModelChoice,
@@ -26,7 +33,8 @@ import {
 import { normalizeThinkLevel, type ThinkLevel } from "../../auto-reply/thinking.shared.js";
 import { curatedSuccessor } from "../../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../../config/config.js";
-import type { SessionPoolAssignedBy } from "../../config/sessions/types.js";
+import type { SessionEntry, SessionPoolAssignedBy } from "../../config/sessions/types.js";
+import { autoPinOrigin } from "../../sessions/auto-model-pin.js";
 import type { CronJob } from "../types.js";
 
 type CronSessionModelOverrides = {
@@ -36,6 +44,9 @@ type CronSessionModelOverrides = {
   authProfileOverrideSource?: "auto" | "user";
   /** The session's pinned effort level, read as the other half of its pin. */
   thinkingLevel?: string;
+  /** Who made the pin, and how Auto came to it when it did (`autoPinOrigin`). */
+  modelInitiatedBy?: SessionEntry["modelInitiatedBy"];
+  autoModelChoice?: SessionEntry["autoModelChoice"];
 };
 
 export type ResolveCronModelSelectionParams = {
@@ -80,6 +91,13 @@ export type ResolveCronModelSelectionResult =
       route?: ResolvedRoute;
       /** Which tier chose the model, for the run's decision line (agents/routing/decision-log.ts). */
       decidedBy: CronModelDecidedBy;
+      /**
+       * For a model the job names as a catalogue name (`opus`): its provider's next model, once this one is refused
+       * (`resolveNamedModel`). Absent for an exact model, which is the job's own choice, and for the route's.
+       */
+      nextAfterRefusal?: () => ModelRef | undefined;
+      /** The route of the rule Auto chose the chat's pin from (`routeOfAutoPin`): the job's fallbacks follow it. */
+      autoPinRoute?: ResolvedRoute;
     }
   | {
       ok: false;
@@ -118,8 +136,9 @@ export function cronTierDecidedBy(source: string, runsInChat: boolean): CronMode
 export function cronFallbacks(selection: {
   decidedBy: CronModelDecidedBy;
   route?: ResolvedRoute;
+  autoPinRoute?: ResolvedRoute;
 }): string[] | undefined {
-  const route = selection.route;
+  const route = selection.autoPinRoute ?? selection.route;
   if (!route) {
     return undefined;
   }
@@ -153,6 +172,8 @@ export function cronRoutingContext(params: {
   sessionPoolInheritedFromOperator?: true;
   sessionPoolProofUnreadable?: true;
   projectId?: string;
+  /** The account the chat the job runs in is on. */
+  chatAccount?: string;
 }): RoutingContext {
   const poolId = params.poolId?.trim();
   const projectId = params.projectId?.trim();
@@ -165,6 +186,7 @@ export function cronRoutingContext(params: {
     ...(poolId && params.sessionPoolInheritedFromOperator ? { sessionPoolInheritedFromOperator: true as const } : {}),
     ...(poolId && params.sessionPoolProofUnreadable ? { sessionPoolProofUnreadable: true as const } : {}),
     ...(projectId ? { projectId } : {}),
+    ...(params.chatAccount ? { chatAccount: params.chatAccount } : {}),
   };
 }
 
@@ -327,6 +349,7 @@ export async function resolveCronModelSelection(
     model: string,
     decidedBy: CronModelDecidedBy,
     profileId?: string,
+    nextAfterRefusal?: () => ModelRef | undefined,
   ): ResolveCronModelSelectionResult => ({
     ok: true,
     provider,
@@ -335,7 +358,37 @@ export async function resolveCronModelSelection(
     route,
     decidedBy,
     ...(effort ? { effort } : {}),
+    ...(nextAfterRefusal ? { nextAfterRefusal } : {}),
   });
+  /** `selected` for a model written as `raw`: a name such as `opus` stays with its provider when it is refused. */
+  const selectedAs = (
+    raw: string,
+    ref: ModelRef,
+    decidedBy: CronModelDecidedBy,
+    profileId?: string,
+    autoPin = false,
+  ): ResolveCronModelSelectionResult => {
+    const scope = { cfg: params.cfgWithAgentDefaults, poolId: route.poolId, ref };
+    // The job is on the pin of the chat it was aimed at, and Auto made that pin: what holds for the chat holds for it.
+    const origin = autoPin ? autoPinOrigin(params.sessionEntry) : undefined;
+    const moving = origin
+      ? resolveAutoPickedModel({ ...scope, context: params.routingContext, origin })
+      : resolveNamedModel({
+          ...scope,
+          name: raw,
+          ...(profileId ? { profileId } : { chatAccount: params.routingContext.chatAccount }),
+        });
+    const serving = moving?.ref ?? ref;
+    const autoPinRoute = routeOfAutoPin({
+      cfg: params.cfgWithAgentDefaults,
+      context: params.routingContext,
+      origin,
+    });
+    return {
+      ...selected(serving.provider, serving.model, decidedBy, profileId, moving?.next),
+      ...(autoPinRoute ? { autoPinRoute } : {}),
+    };
+  };
 
   const ladder = resolveSessionModelLadder(authority);
 
@@ -358,7 +411,7 @@ export async function resolveCronModelSelection(
         defaultModel,
       });
       if (status.allowed) {
-        return selected(hooksGmailModelRef.provider, hooksGmailModelRef.model, "job-pin", gmailProfileId);
+        return selectedAs(params.cfg.hooks?.gmail?.model ?? "", hooksGmailModelRef, "job-pin", gmailProfileId);
       }
     }
   }
@@ -439,22 +492,26 @@ export async function resolveCronModelSelection(
         };
       }
     }
-    return selected(
-      resolved.ref.provider,
-      resolved.ref.model,
+    return selectedAs(
+      candidate.model,
+      resolved.ref,
       cronTierDecidedBy(candidate.source, params.runsInChat === true),
       candidateProfileId,
+      candidate.source === "session-pin",
     );
   }
 
   if (!resolvedDefault) {
-    if (route.source === "none" && route.poolRefused) {
+    if (route.source === "none" && (route.poolRefused || route.removedAccountRefused)) {
       return { ok: false, error: route.reason };
     }
     // Nothing names a model: no route (no provider connected), no job model,
     // no pin. The fire refuses before dispatch, with the terminal failure's
     // auth arm every other turn path gives; it never picks a model.
-    return { ok: false, error: formatTerminalModelFailureForUser(noModelToRunOnFailure(params.cfgWithAgentDefaults)) };
+    return {
+      ok: false,
+      error: formatTerminalModelFailureForUser(noModelToRunOnFailure(params.cfgWithAgentDefaults, route)),
+    };
   }
   return selected(resolvedDefault.provider, resolvedDefault.model, "route", route.primaryProfileId);
 }

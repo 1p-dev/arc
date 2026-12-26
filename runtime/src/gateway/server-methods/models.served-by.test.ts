@@ -22,6 +22,7 @@ type ListedRow = {
   provider: string;
   id: string;
   billing?: string;
+  allowAccounts?: Array<{ id: string; label: string; setAt?: string }>;
   off?: boolean;
   servedBy?: { profileId: string; label: string; billing: string };
   servingRefusal?: { code: string; message: string; placedLabel?: string; keptOutLabel?: string };
@@ -98,6 +99,37 @@ async function getModel(
   } as unknown as Parameters<(typeof modelsHandlers)["models.get"]>[0]);
   return model;
 }
+
+describe("models.list names the accounts allowing a model that bills covers", () => {
+  it("the one that is on, though the row shows how another account bills, and none for a model that waits for no yes", async () => {
+    upsertProvider({ id: "my-router", type: "custom", enabled: true, discovery: false }, "operator");
+    const [other, on] = ["my-router:a-other", "my-router:b-on"];
+    const key = (displayName: string) =>
+      ({ type: "api_key", provider: "my-router", key: "fixture-router", metadata: { displayName } }) as const; // secret-scan-ok
+    const flat = { default: { mode: "flat_rate", by: "operator", at: AT } } as const;
+    saveAuthProfileStore({
+      version: 1,
+      accountYesSince: Date.now() - HOUR,
+      profiles: { [other]: key("Travel router"), [on]: key("Studio router") },
+      order: { "my-router": [other, on] },
+      accountPlace: { [other]: "not_routable", [on]: "routable" },
+      accountYes: { [on]: { chat: { by: "operator", at: 1, via: "page", phrase: "in_your_plan" } } },
+      ownerBilling: {
+        [other]: flat,
+        [on]: { ...flat, models: { paid: { mode: "pay_per_use", by: "operator", at: AT } } },
+      },
+    });
+
+    const rows = await listModels([
+      { id: "paid", name: "Paid", provider: "my-router" },
+      { id: "flat", name: "Flat", provider: "my-router" },
+    ]);
+    expect(rows.find((row) => row.id === "paid")?.allowAccounts).toEqual([
+      { id: on, label: "Studio router", setAt: AT },
+    ]);
+    expect(rows.find((row) => row.id === "flat")).not.toHaveProperty("allowAccounts");
+  });
+});
 
 describe("T-1207: models.list and models.get name the serving account from the #1049 decider", () => {
   const GROK_CATALOG: ModelCatalogEntry[] = [{ id: "grok-4.7", name: "Grok 4.7", provider: "xai" }];

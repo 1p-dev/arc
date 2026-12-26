@@ -70,8 +70,11 @@ function walk(dir: string, out: string[] = []): string[] {
   }
   for (const entry of entries) {
     const full = path.join(dir, entry.name);
-    if (entry.isDirectory()) walk(full, out);
-    else if (entry.isFile() && entry.name === "SKILL.md") out.push(full);
+    if (entry.isDirectory()) {
+      walk(full, out);
+    } else if (entry.isFile() && entry.name === "SKILL.md") {
+      out.push(full);
+    }
   }
   return out;
 }
@@ -156,9 +159,15 @@ describe("the front matter of the skills we ship", () => {
     const unresolved: string[] = [];
     for (const file of files) {
       const frontmatter = parseFrontmatter(file.content);
-      if (frontmatter.metadata === undefined) continue;
-      if (METADATA_BLOCK_NOT_OURS.has(file.rel)) continue;
-      if (!resolvePlayerOneManifestBlock({ frontmatter })) unresolved.push(file.rel);
+      if (frontmatter.metadata === undefined) {
+        continue;
+      }
+      if (METADATA_BLOCK_NOT_OURS.has(file.rel)) {
+        continue;
+      }
+      if (!resolvePlayerOneManifestBlock({ frontmatter })) {
+        unresolved.push(file.rel);
+      }
     }
     expect(unresolved).toEqual([]);
   });
@@ -168,9 +177,13 @@ describe("the front matter of the skills we ship", () => {
     const unread: string[] = [];
     for (const file of files) {
       const block = resolvePlayerOneManifestBlock({ frontmatter: parseFrontmatter(file.content) });
-      if (!block) continue;
+      if (!block) {
+        continue;
+      }
       for (const key of Object.keys(block)) {
-        if (READ_METADATA_KEYS.has(key)) continue;
+        if (READ_METADATA_KEYS.has(key)) {
+          continue;
+        }
         if (INERT_METADATA_KEYS.has(key)) {
           inertCounts.set(key, (inertCounts.get(key) ?? 0) + 1);
           continue;

@@ -139,11 +139,26 @@ vi.mock("../agents/model-catalog.js", async () => ({
 
 // Spread the actual module: a wholesale factory drops every export it does not
 // list, and this one hid markAuthProfileFailure from anything sharing the graph.
-vi.mock("../agents/auth-profiles.js", async () => ({
-  ...(await vi.importActual("../agents/auth-profiles.js")),
-  ensureAuthProfileStore: () => ({ profiles: {} }),
-  resolveAuthProfileDisplayLabel: () => undefined,
-  resolveAuthProfileOrder: () => [],
+// Steerable per test: an empty store unless a test names accounts; the stand-in reader sees the same store.
+// `realLabel` lets a test read the label through the real display function (the account's email included).
+const authStoreMock = vi.hoisted(() => ({ profiles: {} as Record<string, unknown>, realLabel: false }));
+vi.mock("../agents/auth-profiles.js", async () => {
+  const actual = await vi.importActual<typeof import("../agents/auth-profiles.js")>("../agents/auth-profiles.js");
+  return {
+    ...actual,
+    ensureAuthProfileStore: () => ({ profiles: authStoreMock.profiles }),
+    resolveAuthProfileDisplayLabel: (params: Parameters<typeof actual.resolveAuthProfileDisplayLabel>[0]) =>
+      authStoreMock.realLabel
+        ? actual.resolveAuthProfileDisplayLabel(params)
+        : Object.keys(authStoreMock.profiles).length > 0
+          ? params.profileId
+          : undefined,
+    resolveAuthProfileOrder: () => [],
+  };
+});
+vi.mock("./auth-profiles/store.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./auth-profiles/store.js")>()),
+  loadAuthProfileStore: () => ({ version: 1, profiles: authStoreMock.profiles }),
 }));
 
 vi.mock("../agents/model-auth.js", async () => ({
@@ -779,5 +794,73 @@ describe("session_status: the time it reports", () => {
     ]);
     expect(await statusTextFor("agent:main:main", connected)).toContain("Week 75% left ⏱Jan 13");
     expect(await statusTextFor("agent:jailbot:main", connected)).toContain("Week 75% left ⏱Jan 12");
+  });
+});
+
+describe("session_status for a sandboxed caller", () => {
+  const UUID_ID = "anthropic:5eed0001-7e57-4a11-8b0b-c0ffee000001";
+
+  it("leaves out an account id that may name the person, and shows the owner the real id", async () => {
+    authStoreMock.profiles = { [UUID_ID]: { type: "oauth", provider: "anthropic" } };
+    try {
+      const store = {
+        "agent:main:main": {
+          sessionId: "s-main",
+          updatedAt: 10,
+          providerOverride: "anthropic",
+          modelOverride: "claude-sonnet-4-6",
+          authProfileOverride: UUID_ID,
+        },
+      };
+      resetSessionStore(store);
+      const plain = JSON.stringify(await getSessionStatusTool("agent:main:main").execute("call-a", {}));
+      expect(plain).toContain(UUID_ID);
+
+      resetSessionStore(store);
+      installSandboxedSessionStatusConfig();
+      mockSpawnedSessionList(() => []);
+      const sandboxed = JSON.stringify(
+        await getSessionStatusTool("agent:main:main", { sandboxed: true }).execute("call-b", {}),
+      );
+      expect(sandboxed).not.toContain("5eed0001");
+      expect(sandboxed).toContain("Account: shown in the web chat");
+    } finally {
+      authStoreMock.profiles = {};
+    }
+  });
+
+  it("shows a sandboxed caller no account email from the real label, and the owner the label as before", async () => {
+    authStoreMock.profiles = {
+      [UUID_ID]: { type: "oauth", provider: "anthropic", email: "alex@example.com" }, // pii-ok: fake address
+    };
+    authStoreMock.realLabel = true;
+    try {
+      const store = {
+        "agent:main:main": {
+          sessionId: "s-main",
+          updatedAt: 10,
+          providerOverride: "anthropic",
+          modelOverride: "claude-sonnet-4-6",
+          authProfileOverride: UUID_ID,
+        },
+      };
+      resetSessionStore(store);
+      const plain = JSON.stringify(await getSessionStatusTool("agent:main:main").execute("call-a", {}));
+      expect(plain).toContain(`${UUID_ID} (alex@example.com)`); // pii-ok: fake address
+
+      resetSessionStore(store);
+      installSandboxedSessionStatusConfig();
+      mockSpawnedSessionList(() => []);
+      const sandboxed = JSON.stringify(
+        await getSessionStatusTool("agent:main:main", { sandboxed: true }).execute("call-b", {}),
+      );
+      for (const secret of ["alex", "example.com", "5eed0001"]) {
+        expect(sandboxed).not.toContain(secret);
+      }
+      expect(sandboxed).toContain("Account: shown in the web chat");
+    } finally {
+      authStoreMock.profiles = {};
+      authStoreMock.realLabel = false;
+    }
   });
 });

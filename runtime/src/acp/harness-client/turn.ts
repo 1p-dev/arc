@@ -11,20 +11,21 @@
 import { harnessSignIn } from "../../agents/harnesses/sign-in.js";
 import type { HarnessDefinition } from "../../canon/harnesses/index.js";
 import {
+  claudeSignInRefusalMessage,
   failedTurnProxyCallMessage,
   harnessTurnEndpointCalls,
   type HarnessTurnEndpointCalls,
 } from "../../commands/acp-turn-endpoint-usage.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import type { HarnessTurnUsage } from "../../sessions/harness-turn-usage.js";
-import type { AcpRuntimeEvent, AcpSteerOutcome } from "../runtime/types.js";
+import type { AcpHarnessNotice, AcpRuntimeEvent, AcpSteerOutcome } from "../runtime/types.js";
 import { isSessionGoneError } from "./connection.js";
 import { harnessUpdateEvent } from "./events.js";
 import type { HarnessLiveSession } from "./live-session.js";
 import { harnessNoticeText, readHarnessFailureNotice, readHarnessUpdateNotice } from "./notices.js";
 import { withoutHarnessSessionSecrets } from "./session-facts.js";
 import { usesSessionPromptSteering } from "./steering.js";
-import { describeHarnessFailure, harnessFailureEndpoint } from "./turn-failure.js";
+import { describeHarnessFailure, harnessFailureEndpoint, harnessUsageNoticeOf } from "./turn-failure.js";
 
 const log = createSubsystemLogger("harness-client");
 
@@ -121,6 +122,8 @@ export async function* runHarnessTurn(params: {
   cancelGraceMs?: number;
   /** The prompt failed (not stopped): its error as the adapter gave it, for a reader of its record. Never throws. */
   onFailure?: (error: unknown) => void;
+  /** Whether that error is the limit of the session's own sign-in, and when it lifts, where the error says so. */
+  limitOf?: (error: unknown) => { resetsAt?: number } | undefined;
   /** Clock override for tests. */
   now?: () => number;
   /** Endpoint proxy-call outcome reader for the active turn; defaults to `harnessTurnEndpointCalls`. */
@@ -158,6 +161,14 @@ export async function* runHarnessTurn(params: {
     current.resolve(outcome);
   };
 
+  const endpointCalls = () => {
+    const readCalls = params.readEndpointCalls ?? harnessTurnEndpointCalls;
+    return readCalls({ sessionKey: session.plan.sessionKey, sinceMs: turnStartedAt });
+  };
+  // Anthropic's refusal of another app on a Claude sign-in, said in Arc's own words however the harness puts it.
+  const claudeRefusal = () =>
+    definition.id === "claude" ? undefined : claudeSignInRefusalMessage(endpointCalls(), lastOutputAt);
+
   const finishWithAnswer = (answer: PromptAnswer | undefined) => {
     const stopReason = typeof answer?.stopReason === "string" ? answer.stopReason : undefined;
     if (!stopped && stopReason !== "cancelled") {
@@ -166,11 +177,7 @@ export async function* runHarnessTurn(params: {
         finishWithError(new Error(terminalError));
         return;
       }
-      const readCalls = params.readEndpointCalls ?? harnessTurnEndpointCalls;
-      const proxyFailure = failedTurnProxyCallMessage(
-        readCalls({ sessionKey: session.plan.sessionKey, sinceMs: turnStartedAt }),
-        lastOutputAt,
-      );
+      const proxyFailure = failedTurnProxyCallMessage(endpointCalls(), lastOutputAt);
       if (proxyFailure) {
         finishWithError(new Error(proxyFailure));
         return;
@@ -184,6 +191,19 @@ export async function* runHarnessTurn(params: {
       ...(stopReason ? { stopReason } : {}),
       ...(usage ? { usage } : {}),
     });
+  };
+
+  /** The limit a failure is, in Arc's words or the harness's own usage notice; none for any other failure. */
+  const limitTextOf = (error: unknown, notice: AcpHarnessNotice | undefined): string | undefined => {
+    let ownLimit: { resetsAt?: number } | undefined;
+    try {
+      ownLimit = notice ? undefined : params.limitOf?.(error);
+    } catch {
+      // A reader of the failure never changes how the turn ends.
+    }
+    const reached = notice ?? (ownLimit ? { kind: "usage-limit" as const, reached: true, ...ownLimit } : undefined);
+    const text = reached ? harnessNoticeText(definition.displayName, reached) : harnessUsageNoticeOf(error);
+    return text ? withoutHarnessSessionSecrets(session.plan.sessionKey, text) : undefined;
   };
 
   const finishWithError = (error: unknown) => {
@@ -200,6 +220,7 @@ export async function* runHarnessTurn(params: {
     if (!stopped && isSessionGoneError(error)) {
       session.markGone();
     }
+    const refusal = stopped ? undefined : claudeRefusal();
     // A failure the harness named as a limit is that limit's entry, read from its record, not its words.
     const notice = stopped ? undefined : readHarnessFailureNotice(error, definition.acp.notices);
     if (notice) {
@@ -209,19 +230,21 @@ export async function* runHarnessTurn(params: {
         notice,
       });
     }
+    const limitText = stopped ? undefined : limitTextOf(error, notice);
     events.finish(
       stopped
         ? { type: "done", stopReason: "cancelled" }
         : {
             type: "error",
             code: "ACP_TURN_FAILED",
+            ...(limitText ? { limitText } : {}),
             // An adapter's answer may quote what it was sent: the session's own secrets are taken out first.
             message: withoutHarnessSessionSecrets(
               session.plan.sessionKey,
               describeHarnessFailure({
                 harness: definition.id,
                 command: definition.acp.command,
-                error,
+                error: refusal ? new Error(refusal) : error,
                 endpoint: harnessFailureEndpoint(session.plan.sessionKey),
               }),
             ),
@@ -306,6 +329,9 @@ export async function* runHarnessTurn(params: {
     return await done;
   };
 
+  if (params.signal?.aborted) {
+    return;
+  }
   const stop = () => {
     if (stopped) {
       return;
@@ -353,11 +379,7 @@ export async function* runHarnessTurn(params: {
     },
     ...(usesSessionPromptSteering(definition) ? { steerPrompt } : {}),
   });
-  if (params.signal?.aborted) {
-    stop();
-  } else {
-    params.signal?.addEventListener("abort", stop, { once: true });
-  }
+  params.signal?.addEventListener("abort", stop, { once: true });
   watchPrompt(activePromptId, session.request<PromptAnswer>("session/prompt", { prompt: [...params.prompt] }));
   try {
     yield* events.drain();

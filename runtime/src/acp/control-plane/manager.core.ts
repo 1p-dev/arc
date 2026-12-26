@@ -1,5 +1,6 @@
 import { makeAbortReason } from "../../agents/abort-reason.js";
 import { readHarnessAgentState } from "../../agents/agent-harness/execution-kind.js";
+import { personNamedModelAccount } from "../../agents/agent-harness/model-account-source.js";
 import {
   hasOrdinaryHarnessComputerConsent,
   ordinaryHarnessNeedsComputerReach,
@@ -7,6 +8,10 @@ import {
 import { getAgentHarness } from "../../agents/agent-harness/store.js";
 import { resolveSessionAgentIds } from "../../agents/agent-scope.js";
 import { checkDiskSafeguardAdmission } from "../../agents/disk-safeguard.js";
+import { harnessSavedModelRef } from "../../agents/harness-chat-model/own-chat-models.js";
+import { machineSignInAnchorEmail } from "../../agents/harnesses/machine-sign-in-account.js";
+import { splitTrailingAuthProfile } from "../../agents/model-ref-profile.js";
+import { haltedRowRule } from "../../agents/session-input/halted-row.js";
 import type { SessionInputStreamGate } from "../../agents/session-input/types.js";
 import { resolveAgentTimeoutMs } from "../../agents/timeout.js";
 import {
@@ -17,10 +22,9 @@ import {
   harnessUsesOwnProcess,
   isHarnessId,
 } from "../../canon/harnesses/index.js";
-import { harnessModelIdFor } from "../../catalog/curated-models.js";
 import { loadConfig, type PlayerOneConfig } from "../../config/config.js";
 import { SessionStore } from "../../config/sessions.js";
-import type { SessionTarget } from "../../config/sessions/types.js";
+import type { HarnessChosenBy, SessionTarget } from "../../config/sessions/types.js";
 import { logVerbose } from "../../globals.js";
 import { formatErrorMessage } from "../../infra/errors.js";
 import { isSidekickStreamLimitError, NodeProcessStreamError } from "../../infra/node-process-stream-call.js";
@@ -61,6 +65,7 @@ import {
   setHarnessSessionStreamWaiting,
 } from "../harness-seat.js";
 import { buildHarnessWait, carryHarnessWait } from "../harness-wait.js";
+import { carryModelAccount, modelAccountRecordOf } from "../model-account-record.js";
 import { requireAcpBackendWhenReady } from "../runtime/backend-startup.js";
 import { AcpRuntimeError, toAcpRuntimeError, withAcpRuntimeErrorBoundary } from "../runtime/errors.js";
 import { getAcpRuntimeBackend, type AcpRuntimeBackend } from "../runtime/registry.js";
@@ -77,7 +82,11 @@ import {
   resolveSessionIdentityFromMeta,
   resolveSessionIdentityReconcile,
 } from "../runtime/session-identity.js";
-import { type AcpSessionModelPin, resolveSessionStorePathForAcp } from "../runtime/session-meta.js";
+import {
+  type AcpSessionModelPin,
+  type PickedSessionPool,
+  resolveSessionStorePathForAcp,
+} from "../runtime/session-meta.js";
 import type {
   AcpRuntime,
   AcpRuntimeCapabilities,
@@ -86,6 +95,7 @@ import type {
   AcpRuntimeStatus,
   AcpSteerOutcome,
 } from "../runtime/types.js";
+import { type AbsentComputer, decideAbsentComputerWait } from "./absent-computer-wait.js";
 import { routeHarnessSession } from "./harness-endpoint.js";
 import {
   connectHarnessSessionMcp,
@@ -111,7 +121,11 @@ import {
 } from "./manager.hand-over-meta.js";
 import { reconcileManagerRuntimeSessionIdentifiers } from "./manager.identity-reconcile.js";
 import { metaWithOpenedSession } from "./manager.opened-session.js";
-import { applyManagerRuntimeControls, resolveManagerRuntimeCapabilities } from "./manager.runtime-controls.js";
+import {
+  applyManagerRuntimeControls,
+  harnessSessionModelId,
+  resolveManagerRuntimeCapabilities,
+} from "./manager.runtime-controls.js";
 import {
   type AcpCloseSessionInput,
   type AcpCloseSessionResult,
@@ -152,6 +166,7 @@ import {
   operatorPromptPendingAfterTurn,
   operatorPromptPendingField,
 } from "./operator-prompt.js";
+import { startedAsOf } from "./own-sign-in-restart.js";
 import { CachedRuntimeState, RuntimeCache } from "./runtime-cache.js";
 import {
   inferRuntimeOptionPatchFromConfigOption,
@@ -165,8 +180,16 @@ import {
   validateRuntimeOptionPatch,
 } from "./runtime-options.js";
 import { SessionActorQueue } from "./session-actor-queue.js";
+import { TurnMessages } from "./turn-messages.js";
 
 const log = createSubsystemLogger("acp");
+
+type SyncComputerParams = {
+  cfg: PlayerOneConfig;
+  sessionKey: string;
+  entry?: SessionEntry;
+  meta?: SessionAcpMeta;
+};
 
 type ManagerHandOverModule = typeof import("./manager.hand-over.js");
 type HarnessEffortsRuntimeModule = typeof import("./harness-efforts.runtime.js");
@@ -242,6 +265,13 @@ export class AcpSessionManager {
   /** Abort controllers for turns currently queued waiting on a machine seat before opening their process. */
   private readonly seatWaitAbortBySession = new Map<string, AbortController>();
   private readonly workEndsBySession = new Map<string, number>();
+  /** In-flight ordinary-agent unsandboxed paired-computer initializations, tracked before runtimeCache is populated. */
+  private readonly pendingOrdinaryComputerInitBySession = new Map<
+    string,
+    { sessionKey: string; agentId: string; harness: HarnessId; nodeId: string; computerName: string }
+  >();
+  /** The messages waiting to join each session's turn, and whether that turn is still being set up. */
+  private readonly turnMessages = new TurnMessages();
 
   cancelActiveNonMainTurns(params: { cfg: PlayerOneConfig; defaultAgentId?: string }): number {
     const defaultAgentId = params.defaultAgentId ?? resolveSessionAgentIds({ config: params.cfg }).defaultAgentId;
@@ -285,30 +315,67 @@ export class AcpSessionManager {
    */
   async endHarnessAgentSessions(params: { agentId: string; reason: string }): Promise<number> {
     const agentId = params.agentId.trim().toLowerCase();
-    let ended = 0;
+    const matched = new Map<string, { sessionKey: string; hadActiveOrWait: boolean }>();
     for (const { actorKey, state } of this.runtimeCache.snapshot()) {
-      if (parseAgentSessionKey(state.handle.sessionKey)?.agentId?.toLowerCase() !== agentId) {
-        continue;
+      if (parseAgentSessionKey(state.handle.sessionKey)?.agentId?.toLowerCase() === agentId) {
+        matched.set(actorKey, { sessionKey: state.handle.sessionKey, hadActiveOrWait: false });
       }
-      this.activeTurnBySession
-        .get(actorKey)
-        ?.abortController.abort(makeAbortReason("manager_stop", "its settings were tightened"));
+    }
+    for (const [actorKey, activeTurn] of this.activeTurnBySession.entries()) {
+      if (parseAgentSessionKey(activeTurn.handle.sessionKey)?.agentId?.toLowerCase() === agentId) {
+        matched.set(actorKey, { sessionKey: activeTurn.handle.sessionKey, hadActiveOrWait: true });
+      }
+    }
+    for (const actorKey of this.seatWaitAbortBySession.keys()) {
+      if (parseAgentSessionKey(actorKey)?.agentId?.toLowerCase() === agentId) {
+        const existing = matched.get(actorKey);
+        matched.set(actorKey, {
+          sessionKey: existing?.sessionKey ?? actorKey,
+          hadActiveOrWait: true,
+        });
+      }
+    }
+    let ended = 0;
+    for (const [actorKey, { sessionKey, hadActiveOrWait }] of matched.entries()) {
+      this.workEndsBySession.set(actorKey, this.workEndCount(actorKey) + 1);
+      this.endHarnessSessionCredentials(sessionKey, params.reason);
+      this.endHarnessEndpointKey(sessionKey, "session-gone");
+      const seatWaitAbort = this.seatWaitAbortBySession.get(actorKey);
+      if (seatWaitAbort && !seatWaitAbort.signal.aborted) {
+        seatWaitAbort.abort(makeAbortReason("manager_stop", "its settings were tightened"));
+      }
+      const activeTurn = this.activeTurnBySession.get(actorKey);
+      if (activeTurn && !activeTurn.abortController.signal.aborted) {
+        if (activeTurn.cancelState) {
+          activeTurn.cancelState.cancelled = true;
+        }
+        activeTurn.abortController.abort(makeAbortReason("manager_stop", "its settings were tightened"));
+      }
+      let closed = false;
       await this.actorQueue.run(actorKey, async () => {
         const cached = this.runtimeCache.peek(actorKey);
-        if (!cached) {
-          return;
-        }
         this.runtimeCache.clear(actorKey);
-        this.endHarnessSessionCredentials(cached.handle.sessionKey, params.reason);
-        try {
-          await cached.runtime.close({ handle: cached.handle, reason: params.reason });
-        } catch (error) {
-          logVerbose(`acp-manager: close after a tightening failed for ${cached.handle.sessionKey}: ${String(error)}`);
-        } finally {
-          this.endHarnessEndpointKey(cached.handle.sessionKey);
+        const targetKey = cached?.handle.sessionKey ?? sessionKey;
+        this.endHarnessSessionCredentials(targetKey, params.reason);
+        if (cached) {
+          try {
+            await cached.runtime.close({ handle: cached.handle, reason: params.reason });
+          } catch (error) {
+            logVerbose(
+              `acp-manager: close after a tightening failed for ${cached.handle.sessionKey}: ${String(error)}`,
+            );
+          } finally {
+            this.endHarnessEndpointKey(cached.handle.sessionKey, "session-gone");
+          }
+          closed = true;
+        } else {
+          this.endHarnessEndpointKey(sessionKey, "session-gone");
         }
-        ended += 1;
+        await releaseHarnessSeat({ sessionKey: targetKey, why: params.reason });
       });
+      if (closed || hadActiveOrWait) {
+        ended += 1;
+      }
     }
     if (ended > 0) {
       log.info(`evt=harness-agent-sessions-ended agent=${agentId} reason=${params.reason} sessions=${ended}`);
@@ -318,7 +385,7 @@ export class AcpSessionManager {
 
   private resolveOrdinarySidekickConsentTarget(params: {
     sessionKey: string;
-    handle: AcpRuntimeHandle;
+    handle?: AcpRuntimeHandle;
     entry?: SessionEntry;
     cfg?: PlayerOneConfig;
   }): { agentId: string; harness: HarnessId; nodeId: string; computerName: string } | null {
@@ -334,7 +401,10 @@ export class AcpSessionManager {
       params.entry ??
       (() => {
         try {
-          return this.deps.readSessionEntry({ cfg: params.cfg ?? loadConfig(), sessionKey: params.sessionKey })?.entry;
+          return this.deps.readSessionEntry({
+            cfg: params.cfg ?? loadConfig(),
+            sessionKey: params.sessionKey,
+          })?.entry;
         } catch {
           return undefined;
         }
@@ -354,7 +424,7 @@ export class AcpSessionManager {
         computerName: storedTarget.target.place.name,
       };
     }
-    const decoded = decodeHarnessHandle(params.handle.runtimeSessionName);
+    const decoded = params.handle ? decodeHarnessHandle(params.handle.runtimeSessionName) : undefined;
     if (decoded?.computer && isHarnessId(decoded.agent) && ordinaryHarnessNeedsComputerReach(decoded.agent)) {
       return {
         agentId,
@@ -367,10 +437,12 @@ export class AcpSessionManager {
   }
 
   /**
-   * Ends live sessions of ordinary trusted agents running unsandboxed harnesses
-   * on a paired computer whose consent was revoked or whose computer was
-   * unpaired/removed. Aborts any active turn, revokes MCP credentials, and
-   * closes the runtime handle. Folder-sandboxed harnesses (such as Claude Code)
+   * Ends live and in-flight sessions of ordinary trusted agents running
+   * unsandboxed harnesses on a paired computer whose consent was revoked or
+   * whose computer was unpaired/removed. Immediately increments
+   * `workEndsBySession`, revokes MCP credentials and endpoint keys, aborts any
+   * pending seat/stream wait or active turn, closes the runtime handle, and
+   * releases any held seat. Folder-sandboxed harnesses (such as Claude Code)
    * are left untouched. Answers how many sessions were ended. Never throws.
    */
   async endOrdinaryHarnessSessionsOnComputer(params: {
@@ -380,42 +452,101 @@ export class AcpSessionManager {
   }): Promise<number> {
     const filterAgentId = params.agentId?.trim() ? normalizeAgentId(params.agentId) : undefined;
     const filterNodeId = params.nodeId?.trim() || undefined;
-    let ended = 0;
+    const matchesTarget = (target: { agentId: string; nodeId: string } | null): boolean => {
+      if (!target) {
+        return false;
+      }
+      if (filterAgentId && target.agentId !== filterAgentId) {
+        return false;
+      }
+      if (filterNodeId && target.nodeId !== filterNodeId) {
+        return false;
+      }
+      return true;
+    };
+
+    const matched = new Map<string, { sessionKey: string; hadActiveOrPending: boolean }>();
     for (const { actorKey, state } of this.runtimeCache.snapshot()) {
       const target = this.resolveOrdinarySidekickConsentTarget({
         sessionKey: state.handle.sessionKey,
         handle: state.handle,
       });
-      if (!target) {
+      if (matchesTarget(target)) {
+        matched.set(actorKey, { sessionKey: state.handle.sessionKey, hadActiveOrPending: false });
+      }
+    }
+    for (const [actorKey, pending] of this.pendingOrdinaryComputerInitBySession.entries()) {
+      if (matchesTarget(pending)) {
+        matched.set(actorKey, { sessionKey: pending.sessionKey, hadActiveOrPending: true });
+      }
+    }
+    for (const [actorKey, activeTurn] of this.activeTurnBySession.entries()) {
+      const existing = matched.get(actorKey);
+      if (existing) {
+        existing.hadActiveOrPending = true;
         continue;
       }
-      if (filterAgentId && target.agentId !== filterAgentId) {
+      const target = this.resolveOrdinarySidekickConsentTarget({
+        sessionKey: activeTurn.handle.sessionKey,
+        handle: activeTurn.handle,
+      });
+      if (matchesTarget(target)) {
+        matched.set(actorKey, { sessionKey: activeTurn.handle.sessionKey, hadActiveOrPending: true });
+      }
+    }
+    for (const actorKey of this.seatWaitAbortBySession.keys()) {
+      const existing = matched.get(actorKey);
+      if (existing) {
+        existing.hadActiveOrPending = true;
         continue;
       }
-      if (filterNodeId && target.nodeId !== filterNodeId) {
-        continue;
+      const target = this.resolveOrdinarySidekickConsentTarget({ sessionKey: actorKey });
+      if (matchesTarget(target)) {
+        matched.set(actorKey, { sessionKey: actorKey, hadActiveOrPending: true });
       }
-      this.activeTurnBySession
-        .get(actorKey)
-        ?.abortController.abort(makeAbortReason("manager_stop", "its paired computer approval was revoked"));
+    }
+
+    let ended = 0;
+    for (const [actorKey, { sessionKey, hadActiveOrPending }] of matched.entries()) {
+      this.workEndsBySession.set(actorKey, this.workEndCount(actorKey) + 1);
+      this.endHarnessSessionCredentials(sessionKey, params.reason);
+      this.endHarnessEndpointKey(sessionKey, "session-gone");
+      const seatWaitAbort = this.seatWaitAbortBySession.get(actorKey);
+      if (seatWaitAbort && !seatWaitAbort.signal.aborted) {
+        seatWaitAbort.abort(makeAbortReason("manager_stop", "its paired computer approval was revoked"));
+      }
+      const activeTurn = this.activeTurnBySession.get(actorKey);
+      if (activeTurn && !activeTurn.abortController.signal.aborted) {
+        if (activeTurn.cancelState) {
+          activeTurn.cancelState.cancelled = true;
+        }
+        activeTurn.abortController.abort(makeAbortReason("manager_stop", "its paired computer approval was revoked"));
+      }
+      let closed = false;
       await this.actorQueue.run(actorKey, async () => {
         const cached = this.runtimeCache.peek(actorKey);
-        if (!cached) {
-          return;
-        }
         this.runtimeCache.clear(actorKey);
-        this.endHarnessSessionCredentials(cached.handle.sessionKey, params.reason);
-        try {
-          await cached.runtime.close({ handle: cached.handle, reason: params.reason });
-        } catch (error) {
-          logVerbose(
-            `acp-manager: close after computer consent revocation failed for ${cached.handle.sessionKey}: ${String(error)}`,
-          );
-        } finally {
-          this.endHarnessEndpointKey(cached.handle.sessionKey);
+        const targetKey = cached?.handle.sessionKey ?? sessionKey;
+        this.endHarnessSessionCredentials(targetKey, params.reason);
+        if (cached) {
+          try {
+            await cached.runtime.close({ handle: cached.handle, reason: params.reason });
+          } catch (error) {
+            logVerbose(
+              `acp-manager: close after computer consent revocation failed for ${cached.handle.sessionKey}: ${String(error)}`,
+            );
+          } finally {
+            this.endHarnessEndpointKey(cached.handle.sessionKey, "session-gone");
+          }
+          closed = true;
+        } else {
+          this.endHarnessEndpointKey(sessionKey, "session-gone");
         }
-        ended += 1;
+        await releaseHarnessSeat({ sessionKey: targetKey, why: params.reason });
       });
+      if (closed || hadActiveOrPending) {
+        ended += 1;
+      }
     }
     if (ended > 0) {
       log.info(
@@ -622,6 +753,11 @@ export class AcpSessionManager {
     return activeTurn !== undefined && !activeTurn.abortController.signal.aborted;
   }
 
+  /** Whether a turn holds the session whose prompt has not gone to the harness yet: it takes messages once it has. */
+  isSettingUpTurn(sessionKey: string): boolean {
+    return this.turnMessages.isSettingUp(normalizeActorKey(sessionKey));
+  }
+
   /** Whether the session's running turn can take a steered message: its harness offers steering. */
   runningTurnOffersSteering(sessionKey: string): boolean {
     const activeTurn = this.activeTurnBySession.get(normalizeActorKey(sessionKey));
@@ -804,9 +940,9 @@ export class AcpSessionManager {
         ),
       };
     }
-    if (target.status === "valid" && target.target.kind !== "harness") {
+    if (target.status === "valid" && target.target.kind === "native") {
       return {
-        kind: "stale",
+        kind: "native",
         sessionKey,
         error: new AcpRuntimeError(
           "ACP_SESSION_INIT_FAILED",
@@ -1103,6 +1239,13 @@ export class AcpSessionManager {
       // a harness reads its endpoint settings as its session starts.
       this.connectPlayerOneMcp({ cfg: input.cfg, sessionKey, agent, runtime });
       const initialEntry = this.deps.readSessionEntry({ cfg: input.cfg, sessionKey })?.entry;
+      const modelAccount = this.decideModelAccount({
+        cfg: input.cfg,
+        sessionKey,
+        entry: initialEntry,
+        model: initialRuntimeOptions.model,
+        ...(input.pinModel ? { startPick: input.modelInitiatedBy ? ("other" as const) : ("person" as const) } : {}),
+      });
       try {
         await this.routeHarnessEndpoint({
           cfg: input.cfg,
@@ -1112,7 +1255,10 @@ export class AcpSessionManager {
           entry: initialEntry,
           // The route is decided here, as the session starts, and kept for its life (`harness-endpoint.ts`).
           starting: true,
+          ...(input.forOperator === true ? { forOperator: true } : {}),
+          ...(input.pickedPool ? { pickedPoolId: input.pickedPool.poolId } : {}),
           ...(initialRuntimeOptions.model ? { pinnedModel: initialRuntimeOptions.model } : {}),
+          ...(modelAccount ? { modelAccount } : {}),
           ...(input.machine ? { machine: input.machine } : {}),
           ...(input.signInHome ? { signInHome: input.signInHome } : {}),
         });
@@ -1126,6 +1272,35 @@ export class AcpSessionManager {
       let handle: AcpRuntimeHandle;
       let start: HarnessSessionStart;
       let sessionTarget: SessionTarget | undefined;
+      let ordinaryConsentCheck:
+        | { sessionKey: string; agentId: string; harness: HarnessId; nodeId: string; computerName: string }
+        | undefined;
+      const clearPendingOrdinaryInit = () => {
+        if (ordinaryConsentCheck && this.pendingOrdinaryComputerInitBySession.get(actorKey) === ordinaryConsentCheck) {
+          this.pendingOrdinaryComputerInitBySession.delete(actorKey);
+        }
+      };
+      const assertOrdinaryComputerConsentStillValid = () => {
+        if (!ordinaryConsentCheck) {
+          return;
+        }
+        if (
+          !hasOrdinaryHarnessComputerConsent({
+            agentId: ordinaryConsentCheck.agentId,
+            nodeId: ordinaryConsentCheck.nodeId,
+          })
+        ) {
+          const harnessName =
+            harnessDefinitionOf(ordinaryConsentCheck.harness)?.displayName ?? ordinaryConsentCheck.harness;
+          log.warn(
+            `evt=ordinary-computer-consent-missing session=${sessionKey} agent=${ordinaryConsentCheck.agentId} computer=${ordinaryConsentCheck.computerName}`,
+          );
+          throw new AcpRuntimeError(
+            "ACP_SESSION_INIT_FAILED",
+            `${harnessName} has no folder sandbox on this chat's computer, so ${ordinaryConsentCheck.agentId} runs there without a sandbox and can change anything on it. Operator approval for ${ordinaryConsentCheck.agentId} on that computer is missing or was revoked. Ask another agent in one of your chats to start ${ordinaryConsentCheck.agentId} on ${harnessName}, and approve the access card there once.`,
+          );
+        }
+      };
       const delivered = runtime.deliversSystemPrompt?.({ agent }) === true;
       const isFreshStart = !initialEntry?.acp && !explicitResumeId;
       const agentDef = harnessDefinitionOf(agent);
@@ -1139,11 +1314,33 @@ export class AcpSessionManager {
           ...(input.machine ? { machine: input.machine } : {}),
           ...(input.signInHome ? { signInHome: input.signInHome } : {}),
         });
+        if (start.computer?.ordinaryAgent && isHarnessId(agent) && ordinaryHarnessNeedsComputerReach(agent)) {
+          const rawSessionAgentId = parseAgentSessionKey(sessionKey)?.agentId;
+          if (rawSessionAgentId) {
+            ordinaryConsentCheck = {
+              sessionKey,
+              agentId: normalizeAgentId(rawSessionAgentId),
+              harness: agent,
+              nodeId: start.computer.nodeId,
+              computerName: start.computer.name,
+            };
+            this.pendingOrdinaryComputerInitBySession.set(actorKey, ordinaryConsentCheck);
+          }
+        }
         if (isFreshStart) {
+          // The sign-in's identity anchor now: a resume on another account is refused, never moved onto it.
+          const expectedEmail = start.computer
+            ? machineSignInAnchorEmail({
+                harness: agent,
+                nodeId: start.computer.nodeId,
+                ...(start.computer.home ? { home: start.computer.home } : {}),
+              })
+            : undefined;
           const builtTarget = buildHarnessSessionTargetForStart({
             sessionKey,
             harness: agent,
             computer: start.computer,
+            ...(expectedEmail ? { expectedEmail } : {}),
           });
           if (builtTarget.kind === "error") {
             throw new AcpRuntimeError(
@@ -1289,11 +1486,13 @@ export class AcpSessionManager {
               }
               seatWait = undefined;
             }
+            assertOrdinaryComputerConsentStillValid();
             await awaitInitStreamSlot({
               forceQueue: false,
               waitMs: Math.max(0, initWaitDeadlineAt - Date.now()),
             });
             for (;;) {
+              assertOrdinaryComputerConsentStillValid();
               try {
                 handle = await withAcpRuntimeErrorBoundary({
                   run: async () =>
@@ -1345,6 +1544,7 @@ export class AcpSessionManager {
             }
           }
         } else {
+          assertOrdinaryComputerConsentStillValid();
           handle = await withAcpRuntimeErrorBoundary({
             run: async () =>
               await runtime.ensureSession({
@@ -1358,9 +1558,36 @@ export class AcpSessionManager {
             fallbackMessage: "Could not initialize ACP session runtime.",
           });
         }
+        if (
+          ordinaryConsentCheck &&
+          !hasOrdinaryHarnessComputerConsent({
+            agentId: ordinaryConsentCheck.agentId,
+            nodeId: ordinaryConsentCheck.nodeId,
+          })
+        ) {
+          await runtime
+            .close({
+              handle,
+              reason: "ordinary-computer-consent-revoked",
+            })
+            .catch((closeError) => {
+              logVerbose(
+                `acp-manager: cleanup close failed after in-flight consent revocation for ${sessionKey}: ${String(closeError)}`,
+              );
+            });
+          assertOrdinaryComputerConsentStillValid();
+        }
       } catch (error) {
+        clearPendingOrdinaryInit();
         disconnectHarnessSessionMcp(sessionKey);
-        this.endHarnessEndpointKey(sessionKey);
+        const consentRevoked = Boolean(
+          ordinaryConsentCheck &&
+          !hasOrdinaryHarnessComputerConsent({
+            agentId: ordinaryConsentCheck.agentId,
+            nodeId: ordinaryConsentCheck.nodeId,
+          }),
+        );
+        this.endHarnessEndpointKey(sessionKey, consentRevoked ? "session-gone" : "released");
         await releaseInitSeat("init-failed");
         throw error;
       }
@@ -1394,6 +1621,7 @@ export class AcpSessionManager {
         ...(Object.keys(effectiveRuntimeOptions).length > 0 ? { runtimeOptions: effectiveRuntimeOptions } : {}),
         ...(input.pinModel && effectiveRuntimeOptions.model ? { modelPinned: true as const } : {}),
         ...(input.effort && input.effortFromAgentDefault ? { effortFromAgentDefault: true as const } : {}),
+        ...(modelAccount ? { modelAccount } : {}),
         cwd: effectiveCwd,
         state: "idle",
         lastActivityAt: Date.now(),
@@ -1418,6 +1646,7 @@ export class AcpSessionManager {
           ? {
               ref: effectiveRuntimeOptions.model,
               ...(input.modelInitiatedBy ? { initiatedBy: input.modelInitiatedBy } : {}),
+              ...(input.modelRule ? { modelRule: input.modelRule } : {}),
             }
           : undefined;
       try {
@@ -1425,10 +1654,13 @@ export class AcpSessionManager {
           cfg: input.cfg,
           sessionKey,
           mutate: () => meta,
+          ...(input.expectNoSession ? { expectNoSession: true as const } : {}),
           ...(modelPin ? { modelPin } : {}),
+          ...(input.pickedPool ? { pickedPool: input.pickedPool } : {}),
           ...(sessionTarget
             ? {
                 sessionTarget,
+                ...(input.harnessChosenBy ? { harnessChosenBy: input.harnessChosenBy } : {}),
                 ...(initialEntry?.sessionId ? { expectedSessionId: initialEntry.sessionId } : {}),
               }
             : {}),
@@ -1437,14 +1669,24 @@ export class AcpSessionManager {
         if (!persisted?.acp) {
           throw new AcpRuntimeError("ACP_SESSION_INIT_FAILED", `Could not persist ACP metadata for ${sessionKey}.`);
         }
+        assertOrdinaryComputerConsentStillValid();
       } catch (error) {
+        clearPendingOrdinaryInit();
         disconnectHarnessSessionMcp(sessionKey);
-        this.endHarnessEndpointKey(sessionKey);
+        const consentRevoked = Boolean(
+          ordinaryConsentCheck &&
+          !hasOrdinaryHarnessComputerConsent({
+            agentId: ordinaryConsentCheck.agentId,
+            nodeId: ordinaryConsentCheck.nodeId,
+          }),
+        );
+        this.endHarnessEndpointKey(sessionKey, consentRevoked ? "session-gone" : "released");
         await releaseInitSeat("init-meta-failed");
+        const closeReason = consentRevoked ? "ordinary-computer-consent-revoked" : "init-meta-failed";
         await runtime
           .close({
             handle,
-            reason: "init-meta-failed",
+            reason: closeReason,
           })
           .catch((closeError) => {
             logVerbose(
@@ -1472,12 +1714,17 @@ export class AcpSessionManager {
         }
       }
       if (seatWait) {
-        await this.writeSeatWaitRowStatus({
-          cfg: input.cfg,
-          sessionKey,
-          status: "waiting",
-          statusLine: seatWait.message,
-        });
+        try {
+          await this.writeSeatWaitRowStatus({
+            cfg: input.cfg,
+            sessionKey,
+            status: "waiting",
+            statusLine: seatWait.message,
+          });
+        } catch (error) {
+          clearPendingOrdinaryInit();
+          throw error;
+        }
       }
       this.setCachedRuntimeState(sessionKey, {
         runtime,
@@ -1487,6 +1734,7 @@ export class AcpSessionManager {
         mode: input.mode,
         cwd: effectiveCwd,
       });
+      clearPendingOrdinaryInit();
       if (start.handOver && delivered && !input.resumeSessionId?.trim()) {
         this.logHarnessHandOver({ sessionKey, via: "systemPrompt", handOver: start.handOver });
       }
@@ -1659,7 +1907,10 @@ export class AcpSessionManager {
         meta: resolvedMeta,
         entry: resolution.kind === "ready" ? resolution.entry : undefined,
       });
-      const inferredPatch = inferRuntimeOptionPatchFromConfigOption(key, value);
+      const typedPatch = inferRuntimeOptionPatchFromConfigOption(key, value);
+      const inferredPatch = typedPatch.model
+        ? { ...typedPatch, model: harnessSavedModelRef(meta.agent, typedPatch.model) }
+        : typedPatch;
       const capabilities = await this.resolveRuntimeCapabilities({ runtime, handle });
       if (!capabilities.controls.includes("session/set_config_option") || !runtime.setConfigOption) {
         throw createUnsupportedControlError({
@@ -1680,7 +1931,7 @@ export class AcpSessionManager {
 
       // Translate a model id into the harness CLI's own namespace (curated single
       // source). Other config keys pass through unchanged.
-      const runtimeValue = key === "model" ? harnessModelIdFor(meta.agent, value) : value;
+      const runtimeValue = key === "model" ? harnessSessionModelId(meta.agent, sessionKey, value) : value;
       await withAcpRuntimeErrorBoundary({
         run: async () =>
           await runtime.setConfigOption!({
@@ -1713,6 +1964,8 @@ export class AcpSessionManager {
     cfg: PlayerOneConfig;
     sessionKey: string;
     patch: Partial<AcpSessionRuntimeOptions>;
+    /** Who named the account in `patch.model`, for a session put back on the model it had (`model-account-record.ts`). */
+    modelAccount?: SessionAcpMeta["modelAccount"];
   }): Promise<AcpSessionRuntimeOptions> {
     const sessionKey = canonicalizeAcpSessionKey(params);
     const validatedPatch = validateRuntimeOptionPatch(params.patch);
@@ -1729,7 +1982,9 @@ export class AcpSessionManager {
       const resolvedMeta = requireReadySessionMeta(resolution);
       const nextOptions = mergeRuntimeOptions({
         current: resolveRuntimeOptionsFromMeta(resolvedMeta),
-        patch: validatedPatch,
+        patch: validatedPatch.model
+          ? { ...validatedPatch, model: harnessSavedModelRef(resolvedMeta.agent, validatedPatch.model) }
+          : validatedPatch,
       });
       await this.persistRuntimeOptions({
         cfg: params.cfg,
@@ -1737,6 +1992,7 @@ export class AcpSessionManager {
         options: nextOptions,
         clearEffortDefault: validatedPatch.backendExtras !== undefined,
         ...(validatedPatch.model ? { pinModel: true } : {}),
+        ...(params.modelAccount ? { modelAccount: params.modelAccount } : {}),
       });
       return nextOptions;
     });
@@ -1798,12 +2054,25 @@ export class AcpSessionManager {
     const workEnds = this.workEndCount(actorKey);
     const stillWanted = () => this.workEndCount(actorKey) === workEnds;
     await this.evictIdleRuntimeHandles({ cfg: input.cfg });
-    if (input.mode === "prompt" && !input.signal?.aborted) {
-      this.cancelTurnForNewPrompt(input.cfg, sessionKey, input.sentBy, input.queuedAt);
+    const cutRunningTurn = () => this.cancelTurnForNewPrompt(input.cfg, sessionKey, input.sentBy, input.queuedAt);
+    const sendsPrompt = input.mode === "prompt" && !input.signal?.aborted;
+    const waiting =
+      sendsPrompt && input.joinRunningTurn
+        ? this.turnMessages.wait(
+            actorKey,
+            input.joinRunningTurn,
+            this.hasRunningTurn(sessionKey) ? cutRunningTurn : undefined,
+          )
+        : undefined;
+    if (sendsPrompt && !waiting) {
+      cutRunningTurn();
     }
-    await this.withSessionActor(
+    const turn = this.withSessionActor(
       sessionKey,
       async () => {
+        if (waiting && !(await waiting.takeTurn())) {
+          return;
+        }
         if (input.skipTurn?.()) {
           return;
         }
@@ -1828,6 +2097,11 @@ export class AcpSessionManager {
       },
       input.signal,
     );
+    try {
+      await (waiting ? Promise.race([turn, waiting.joined]) : turn);
+    } finally {
+      waiting?.leave();
+    }
   }
 
   /** One turn, run while it holds the session's actor queue. */
@@ -1885,6 +2159,7 @@ export class AcpSessionManager {
           isConnected: () => boolean;
         }
       | undefined;
+    const turnMessages = this.turnMessages.beginTurn(actorKey);
     try {
       // Claim (or await queue promotion for) the agent's configured machine seat and, for paired-computer own-process
       // harnesses, a Sidekick stream slot in per-computer FIFO order before opening/reopening any process, key-file
@@ -2009,7 +2284,10 @@ export class AcpSessionManager {
         };
 
         if (streamTarget && streamTarget.isConnected()) {
-          await awaitStreamSlot({ forceQueue: false, waitMs: Math.max(0, turnWaitDeadlineAt - Date.now()) });
+          await awaitStreamSlot({
+            forceQueue: false,
+            waitMs: Math.max(0, turnWaitDeadlineAt - Date.now()),
+          });
         }
 
         // Hold any already-cached runtime session in use immediately after acquiring the seat/stream slot so a
@@ -2080,6 +2358,15 @@ export class AcpSessionManager {
           });
         }
       }
+      if (!stillWanted()) {
+        cancelState.cancelled = true;
+        skipPostTurnCleanup = true;
+        if (acquiredSeatGen !== undefined) {
+          await releaseHarnessSeat({ sessionKey, why: "session-work-ended", expectedGeneration: acquiredSeatGen });
+        }
+        log.info(`evt=acp-turn-not-run session=${sessionKey} why=session-work-ended`);
+        return;
+      }
       // A fresh harness session's first turn leads with the install's
       // host rules; its own history carries them from then on. Read
       // after the ensure, which marks a resume that fell back to another
@@ -2103,16 +2390,20 @@ export class AcpSessionManager {
       // Sidekick cannot carry the bridge's relay) has none, and is told none.
       connectedToPlayerOneMcp = credentials.connected && runtime.sessionHasPlayerOneMcp?.({ handle }) !== false;
       keyFileNotice = credentials.keyFileNotice;
-      const { modelNotice, currentModel } = await this.applyRuntimeControls({
-        cfg: input.cfg,
-        sessionKey,
-        runtime,
-        handle,
-        meta,
-      });
-      if (currentModel && currentModel !== meta.currentModel) {
-        meta = { ...meta, currentModel };
-        await this.recordCurrentModel({ cfg: input.cfg, sessionKey, currentModel });
+      let modelNotice: string | undefined;
+      if (stillWanted()) {
+        const applied = await this.applyRuntimeControls({
+          cfg: input.cfg,
+          sessionKey,
+          runtime,
+          handle,
+          meta,
+        });
+        modelNotice = applied.modelNotice;
+        if (applied.currentModel && applied.currentModel !== meta.currentModel) {
+          meta = { ...meta, currentModel: applied.currentModel };
+          await this.recordCurrentModel({ cfg: input.cfg, sessionKey, currentModel: applied.currentModel });
+        }
       }
 
       await this.setSessionState({
@@ -2159,7 +2450,7 @@ export class AcpSessionManager {
         // The turn's first status line names a model the harness does not
         // offer, and the one it runs on instead (old tracker #852).
         if (modelNotice && input.onEvent) {
-          await input.onEvent({ type: "status", text: modelNotice });
+          await input.onEvent({ type: "status", text: modelNotice, modelNotice: true });
         }
         const task = withKeyFileNotice(input.text, keyFileNotice);
         // A harness agent's hand-over that has not reached it, or changed since, leads the turn; it carries the
@@ -2183,7 +2474,10 @@ export class AcpSessionManager {
         // The last step before the harness may read the prompt: the queue's proof of delivery waits for it
         // (`session-input/store.ts` `markHarnessPromptPending`). A runtime that opens its session inside the turn says
         // when the prompt really goes; for any other it is now, unless the turn was already aborted.
-        const promptSending = () => runTurnHook(sessionKey, "prompt-sending", () => input.onPromptSending?.());
+        const promptSending = async () => {
+          await runTurnHook(sessionKey, "prompt-sending", () => input.onPromptSending?.());
+          turnMessages.open();
+        };
         if (!runtime.reportsPromptSending && !combinedSignal.aborted) {
           await promptSending();
         }
@@ -2232,7 +2526,13 @@ export class AcpSessionManager {
                     await this.writeSessionMeta({
                       cfg: input.cfg,
                       sessionKey,
-                      mutate: (current) => metaWithOpenedSession({ current, sessionId, currentModel, now: Date.now() }),
+                      mutate: (current) =>
+                        metaWithOpenedSession({
+                          current,
+                          sessionId,
+                          currentModel,
+                          now: Date.now(),
+                        }),
                       failOnError: true,
                     });
                   } catch (error) {
@@ -2375,15 +2675,18 @@ export class AcpSessionManager {
         releaseTurnHold = undefined;
         skipPostTurnCleanup = true;
         this.releaseKeyFiles(sessionKey, "turn-init-failed");
-        await runtime
-          .close({
-            handle,
-            reason: "turn-init-failed",
-          })
-          .catch((closeError: unknown) => {
+        const refused = { handle, reason: "turn-init-failed" };
+        if (acpError.keepsSession && runtime.endProcesses) {
+          // Closing would also delete the settings folder a session has of its own, and the conversation kept in it.
+          await runtime.endProcesses(refused).catch((endError: unknown) => {
+            logVerbose(`acp-manager: pre-turn refusal end failed for ${sessionKey}: ${String(endError)}`);
+          });
+        } else {
+          await runtime.close(refused).catch((closeError: unknown) => {
             logVerbose(`acp-manager: pre-turn refusal close failed for ${sessionKey}: ${String(closeError)}`);
           });
-        this.clearCachedRuntimeState(sessionKey);
+          this.clearCachedRuntimeState(sessionKey);
+        }
         if (acquiredSeatGen !== undefined) {
           await releaseHarnessSeat({
             sessionKey,
@@ -2423,6 +2726,7 @@ export class AcpSessionManager {
       });
       throw acpError;
     } finally {
+      turnMessages.end();
       releaseTurnHold?.();
       if (input.signal && onCallerAbort) {
         input.signal.removeEventListener("abort", onCallerAbort);
@@ -2620,9 +2924,11 @@ export class AcpSessionManager {
    * finish, since a one-shot session does not resume, so a cancel would lose
    * its context rather than keep it.
    *
-   * Left as it is: a prompt that arrives before the running turn has taken
-   * the session finds no turn to cancel and waits for it, and a third prompt
-   * that arrives while the second waits runs after the second.
+   * A prompt that arrives before the running turn has taken the session finds
+   * no turn to cancel and waits for it, and a third prompt that arrives while
+   * the second waits runs after the second. One that can join a turn
+   * (`AcpRunTurnInput.joinRunningTurn`) is offered to that turn once it takes
+   * messages, in the same order.
    *
    * The cut turn records who sent the prompt that cut it (`sentBy`), and its
    * settled hook reports it, so its end can tell the manager that gave it its
@@ -2659,6 +2965,7 @@ export class AcpSessionManager {
    * Adds a message to the session's running turn without cutting it, where its harness offers steering
    * (`AcpRuntime.steer`, `harness-client/steering.ts`), and has the turn write `row` for it in place
    * (`AcpRunTurnInput.onSteered`). Anything but `injected` took nothing: the caller sends the message its usual way.
+   * It follows the messages that were waiting for the turn to take them; `waitedForTurn` is one of those.
    */
   async steerTurn(params: {
     cfg: PlayerOneConfig;
@@ -2666,6 +2973,9 @@ export class AcpSessionManager {
     text: string;
     row: Record<string, unknown>;
     doNotCutToolCalls?: boolean;
+    waitedForTurn?: boolean;
+    /** Asked just before the message goes: true when it was taken back meanwhile. */
+    withdrawn?: () => boolean;
   }): Promise<AcpSteerOutcome> {
     const sessionKey = canonicalizeAcpSessionKey({
       cfg: params.cfg,
@@ -2677,6 +2987,15 @@ export class AcpSessionManager {
     }
     if (!activeTurn.runtime.steer) {
       return "unsupported";
+    }
+    if (!params.waitedForTurn) {
+      const actorKey = normalizeActorKey(sessionKey);
+      const itsPlace = await this.turnMessages.afterWaiting(actorKey);
+      // The caller judged the message against this turn: it never goes into another that started meanwhile.
+      const sameTurn = this.activeTurnBySession.get(actorKey) === activeTurn;
+      if (!itsPlace || !sameTurn || activeTurn.abortController.signal.aborted || params.withdrawn?.()) {
+        return "no-turn";
+      }
     }
     const outcome = await activeTurn.runtime.steer({
       handle: activeTurn.handle,
@@ -2897,7 +3216,10 @@ export class AcpSessionManager {
     statusLine: string;
   }): Promise<void> {
     try {
-      const { storePath } = resolveSessionStorePathForAcp({ cfg: params.cfg, sessionKey: params.sessionKey });
+      const { storePath } = resolveSessionStorePathForAcp({
+        cfg: params.cfg,
+        sessionKey: params.sessionKey,
+      });
       await SessionStore.mutate(storePath, params.sessionKey, (current) => {
         if (!current) {
           return undefined;
@@ -2916,7 +3238,10 @@ export class AcpSessionManager {
     nextStatus?: "running";
   }): Promise<void> {
     try {
-      const { storePath } = resolveSessionStorePathForAcp({ cfg: params.cfg, sessionKey: params.sessionKey });
+      const { storePath } = resolveSessionStorePathForAcp({
+        cfg: params.cfg,
+        sessionKey: params.sessionKey,
+      });
       await SessionStore.mutate(storePath, params.sessionKey, (current) => {
         if (!current) {
           return undefined;
@@ -3058,9 +3383,13 @@ export class AcpSessionManager {
             });
           this.endHarnessEndpointKey(cached.handle.sessionKey);
           const harnessName = harnessDefinitionOf(consentTarget.harness)?.displayName ?? consentTarget.harness;
+          log.warn(
+            `evt=ordinary-computer-consent-missing session=${params.sessionKey} agent=${consentTarget.agentId} computer=${consentTarget.computerName}`,
+          );
+          // The chat gets general words; the log line above has the computer's name.
           throw new AcpRuntimeError(
             "ACP_SESSION_INIT_FAILED",
-            `${harnessName} has no folder sandbox on ${consentTarget.computerName}, so ${consentTarget.agentId} runs there without a sandbox and can change anything on ${consentTarget.computerName}. Operator approval for ${consentTarget.agentId} on ${consentTarget.computerName} is missing or was revoked. Ask another agent in one of your chats to start ${consentTarget.agentId} on ${harnessName}, and approve the access card there once.`,
+            `${harnessName} has no folder sandbox on this chat's computer, so ${consentTarget.agentId} runs there without a sandbox and can change anything on it. Operator approval for ${consentTarget.agentId} on that computer is missing or was revoked. Ask another agent in one of your chats to start ${consentTarget.agentId} on ${harnessName}, and approve the access card there once.`,
           );
         }
         return {
@@ -3086,12 +3415,16 @@ export class AcpSessionManager {
     const backend = await this.requireBackend(configuredBackend || undefined, params.sessionKey, params.backendWait);
     const runtime = backend.runtime;
     this.connectPlayerOneMcp({ cfg: params.cfg, sessionKey: params.sessionKey, agent, runtime });
+    // Its runtime opens again on the stored session: its own sign-in is checked again, against the account it started on.
+    const startedAs = startedAsOf(params.sessionKey, params.entry);
     await this.routeHarnessEndpoint({
       cfg: params.cfg,
       sessionKey: params.sessionKey,
       agent,
       runtime,
       entry: params.entry,
+      resuming: true,
+      ...(startedAs ? { startedAs } : {}),
       ...(runtimeOptions.model ? { pinnedModel: runtimeOptions.model } : {}),
     });
     const previousMeta = params.meta;
@@ -3208,7 +3541,8 @@ export class AcpSessionManager {
             return null;
           }
           // The wait is the row's own, as it holds it now (`acp/harness-wait.ts`).
-          return { ...nextMeta, ...carryHarnessWait(current ?? entry.acp) };
+          const held = current ?? entry.acp;
+          return { ...nextMeta, ...carryHarnessWait(held), ...carryModelAccount(held) };
         },
       });
     }
@@ -3294,6 +3628,8 @@ export class AcpSessionManager {
     clearEffortDefault?: boolean;
     modelPin?: AcpSessionModelPin;
     pinModel?: boolean;
+    /** Kept when it is for the model written here. */
+    modelAccount?: SessionAcpMeta["modelAccount"];
   }): Promise<void> {
     const normalized = normalizeRuntimeOptions(params.options);
     const hasOptions = Object.keys(normalized).length > 0;
@@ -3323,6 +3659,11 @@ export class AcpSessionManager {
           base.effortFromAgentDefault &&
           normalized.backendExtras?.[HARNESS_EFFORT_CATEGORY]
             ? { effortFromAgentDefault: true as const }
+            : {}),
+          // A model picked anew, the same one too, has its account's namer decided again, unless the caller holds it.
+          ...carryModelAccount({ runtimeOptions: normalized, modelAccount: params.modelAccount }),
+          ...(!params.modelPin && !params.pinModel && normalized.model === base.runtimeOptions?.model
+            ? carryModelAccount(base)
             : {}),
           cwd: normalized.cwd,
           state: base.state,
@@ -3528,6 +3869,7 @@ export class AcpSessionManager {
           ...(base.runtimeOptions ? { runtimeOptions: base.runtimeOptions } : {}),
           ...(base.modelPinned && base.runtimeOptions?.model ? { modelPinned: true as const } : {}),
           ...(base.effortFromAgentDefault ? { effortFromAgentDefault: true as const } : {}),
+          ...carryModelAccount(base),
           ...(base.cwd ? { cwd: base.cwd } : {}),
           state: params.state,
           lastActivityAt: Date.now(),
@@ -3577,8 +3919,11 @@ export class AcpSessionManager {
     cfg: PlayerOneConfig;
     sessionKey: string;
     mutate: (current: SessionAcpMeta | undefined, entry: SessionEntry | undefined) => SessionAcpMeta | null | undefined;
+    expectNoSession?: true;
     modelPin?: AcpSessionModelPin;
     sessionTarget?: SessionTarget;
+    harnessChosenBy?: HarnessChosenBy;
+    pickedPool?: PickedSessionPool;
     expectedSessionId?: string;
     failOnError?: boolean;
   }): Promise<SessionEntry | null> {
@@ -3587,8 +3932,11 @@ export class AcpSessionManager {
         cfg: params.cfg,
         sessionKey: params.sessionKey,
         mutate: params.mutate,
+        ...(params.expectNoSession ? { expectNoSession: true as const } : {}),
         ...(params.modelPin ? { modelPin: params.modelPin } : {}),
         ...(params.sessionTarget ? { sessionTarget: params.sessionTarget } : {}),
+        ...(params.harnessChosenBy ? { harnessChosenBy: params.harnessChosenBy } : {}),
+        ...(params.pickedPool ? { pickedPool: params.pickedPool } : {}),
         ...(params.expectedSessionId ? { expectedSessionId: params.expectedSessionId } : {}),
       });
     } catch (error) {
@@ -3744,7 +4092,13 @@ export class AcpSessionManager {
     runtime: AcpRuntime;
     entry?: SessionEntry;
     starting?: boolean;
+    forOperator?: boolean;
+    resuming?: boolean;
+    startedAs?: string;
+    pickedPoolId?: string;
     pinnedModel?: string;
+    /** Whether a person named the account in `pinnedModel`, as a start decided it; the row's record otherwise. */
+    modelAccount?: SessionAcpMeta["modelAccount"];
     machine?: string;
     signInHome?: string;
   }): Promise<boolean> {
@@ -3757,9 +4111,13 @@ export class AcpSessionManager {
         params.signInHome,
         params.machine,
       );
+      const { modelAccount: decided, ...route } = params;
+      const modelAccount = decided ?? (params.starting ? undefined : await this.recordedModelAccount(params));
       return await routeHarnessSession({
-        ...params,
+        ...route,
+        ...(modelAccount && !modelAccount.byPerson ? { pinnedNotByPerson: true } : {}),
         ...(agent?.routingProfile ? { routingProfile: agent.routingProfile } : {}),
+        ...(agent?.routingProfileNotByPerson ? { profileNotByPerson: true } : {}),
         ...(agent?.machine ? { machine: agent.machine } : {}),
         ...(agent?.signInHome ? { signInHome: agent.signInHome } : {}),
         deps: this.deps.harnessEndpoint,
@@ -3880,6 +4238,63 @@ export class AcpSessionManager {
     }
   }
 
+  /** Whether a person named the account in a session's model, from who chose it now; undefined when it names none. */
+  private decideModelAccount(params: {
+    cfg: PlayerOneConfig;
+    sessionKey: string;
+    entry?: SessionEntry;
+    model?: string;
+    startPick?: "person" | "other";
+  }): SessionAcpMeta["modelAccount"] {
+    const { model, startPick } = params;
+    if (!model || !splitTrailingAuthProfile(model).profile) {
+      return undefined;
+    }
+    const agentId = parseAgentSessionKey(params.sessionKey)?.agentId;
+    const byPerson = personNamedModelAccount({
+      model,
+      entry: params.entry,
+      row: agentId ? getAgentHarness(agentId) : undefined,
+      ...(startPick ? { startPick } : {}),
+    });
+    return { model, byPerson };
+  }
+
+  /** The session's record of it, made now for a session that has none for its model (`model-account-record.ts`). */
+  private async recordedModelAccount(params: {
+    cfg: PlayerOneConfig;
+    sessionKey: string;
+    entry?: SessionEntry;
+    pinnedModel?: string;
+  }): Promise<SessionAcpMeta["modelAccount"]> {
+    const { cfg, sessionKey, pinnedModel: model } = params;
+    if (!model || !splitTrailingAuthProfile(model).profile) {
+      return undefined;
+    }
+    const entry = this.deps.readSessionEntry({ cfg, sessionKey })?.entry ?? params.entry;
+    const held = modelAccountRecordOf(entry?.acp);
+    if (held?.model === model) {
+      return held;
+    }
+    const decided = this.decideModelAccount({
+      cfg,
+      sessionKey,
+      model,
+      ...(entry ? { entry } : {}),
+    });
+    await this.writeSessionMeta({
+      cfg,
+      sessionKey,
+      mutate: (current, row) => {
+        const base = current ?? row?.acp;
+        return decided && base?.runtimeOptions?.model === model && !modelAccountRecordOf(base)
+          ? { ...base, modelAccount: decided }
+          : undefined;
+      },
+    });
+    return decided;
+  }
+
   /** The account a harness agent's row names (`manager.hand-over.ts`); none for any other session. */
   private async harnessAgentRouting(
     sessionKey: string,
@@ -3955,12 +4370,7 @@ export class AcpSessionManager {
    * both `session-input`'s pre-claim gate and `runTurnInActor` so both always agree on the same computer without
    * rebuilding hand-overs or MCP lists on every turn.
    */
-  private resolveSyncComputerStreamTarget(params: {
-    cfg: PlayerOneConfig;
-    sessionKey: string;
-    entry?: SessionEntry;
-    meta?: SessionAcpMeta;
-  }):
+  private resolveSyncComputerStreamTarget(params: SyncComputerParams):
     | {
         nodeId: string;
         computerName: string;
@@ -3968,11 +4378,28 @@ export class AcpSessionManager {
         isConnected: () => boolean;
       }
     | undefined {
+    const target = this.resolveSyncComputer(params);
+    if (!target?.ownProcess) {
+      return undefined;
+    }
+    const { nodeId, computerName, runtime } = target;
+    return {
+      nodeId,
+      computerName,
+      ...(runtime?.streamLimitCap ? { cap: runtime.streamLimitCap(nodeId) } : {}),
+      isConnected: () => runtime?.isComputerConnected?.(nodeId) ?? true,
+    };
+  }
+
+  /** The paired computer a harness session runs on, for every harness; none while the session has a live stream. */
+  private resolveSyncComputer(
+    params: SyncComputerParams,
+  ): { nodeId: string; computerName: string; ownProcess: boolean; runtime: AcpRuntime | undefined } | undefined {
     const agentId = parseAgentSessionKey(params.sessionKey)?.agentId;
     const harnessName =
       params.meta?.agent ?? params.entry?.acp?.agent ?? (agentId ? getAgentHarness(agentId)?.harness : undefined);
     const def = harnessDefinitionOf(harnessName);
-    if (!def || !harnessUsesOwnProcess(def)) {
+    if (!def) {
       return undefined;
     }
     const actorKey = normalizeActorKey(params.sessionKey);
@@ -4011,26 +4438,70 @@ export class AcpSessionManager {
     return {
       nodeId: computer.nodeId,
       computerName: computer.name,
-      ...(backendRuntime?.streamLimitCap ? { cap: backendRuntime.streamLimitCap(computer.nodeId) } : {}),
-      isConnected: () => backendRuntime?.isComputerConnected?.(computer.nodeId) ?? true,
+      ownProcess: harnessUsesOwnProcess(def),
+      runtime: backendRuntime,
     };
   }
 
+  /** The session's paired computer when it is not connected now and its runtime can hear it connect. */
+  private resolveAbsentComputer(params: SyncComputerParams): AbsentComputer | undefined {
+    // A session that is gone waits for nothing: its input fails, as it does with the computer there.
+    const target = params.entry ? this.resolveSyncComputer(params) : undefined;
+    const runtime = target?.runtime;
+    if (!target || !runtime?.waitForComputerConnected || runtime.isComputerConnected?.(target.nodeId) !== false) {
+      return undefined;
+    }
+    return {
+      nodeId: target.nodeId,
+      computerName: target.computerName,
+      waitForConnected: (nodeId, opts) => runtime.waitForComputerConnected!(nodeId, opts),
+    };
+  }
+
+  /** The name of the paired computer an input for this session would wait for, or undefined when it would not wait. */
+  absentComputerNameOf(params: { cfg: PlayerOneConfig; sessionKey: string }): string | undefined {
+    const entry = this.deps.readSessionEntry(params)?.entry;
+    return this.resolveAbsentComputer({ ...params, entry, meta: entry?.acp })?.computerName;
+  }
+
   /**
-   * Pre-claim stream-slot gate for `session-input`: keeps queued wakes (including `consumeOnClaim` rows) unconsumed
-   * in SQLite while a paired computer's 16 process streams are full, so a waking message survives a gateway restart
-   * and is consumed only once a stream slot is granted and the turn really starts.
+   * Pre-claim gate for `session-input`: keeps queued wakes (including `consumeOnClaim` rows) unconsumed in SQLite
+   * while a paired computer is not connected (`absent-computer-wait.ts`) or its 16 process streams are full, so a
+   * waking message survives a gateway restart and is consumed only once its turn can really start.
    */
   createSessionInputStreamGate(opts?: { getConfig?: () => PlayerOneConfig }): SessionInputStreamGate {
     const readCfg = opts?.getConfig ?? loadConfig;
 
     return {
-      check: (sessionKey) => {
+      check: (sessionKey, readHead) => {
         if (!isAcpSessionKey(sessionKey)) {
           return { kind: "proceed" };
         }
         const cfg = readCfg();
         const loaded = this.deps.readSessionEntry({ cfg, sessionKey });
+        const absent = this.resolveAbsentComputer({
+          cfg,
+          sessionKey,
+          entry: loaded?.entry,
+          meta: loaded?.entry?.acp,
+        });
+        if (absent) {
+          const item = readHead();
+          // What a halted session drops or holds is settled at once: it starts no turn, so it needs no computer.
+          const isHalted = (key: string) =>
+            typeof this.deps.readSessionEntry({ cfg, sessionKey: key })?.entry?.haltedAt === "number";
+          if (!item || haltedRowRule(item, loaded?.entry, isHalted) !== "run") {
+            return { kind: "proceed" };
+          }
+          return decideAbsentComputerWait({
+            item,
+            computer: absent,
+            showWaiting: async (statusLine) => {
+              await this.writeSeatWaitRowStatus({ cfg, sessionKey, status: "waiting", statusLine });
+              return () => this.clearSeatWaitRowStatus({ cfg, sessionKey, previousStatusLine: statusLine });
+            },
+          });
+        }
         const target = this.resolveSyncComputerStreamTarget({
           cfg,
           sessionKey,

@@ -10,12 +10,15 @@
 
 import { isFixtureProvider } from "../../canon/fixture-providers.js";
 import {
+  findOwnerBillingModelEntry,
+  type OwnerBillingModelYes,
   type OwnerBillingSetting,
   type OwnerBillingView,
   type ResolvedOwnerBilling,
   resolveOwnerBilling,
 } from "../../canon/owner-billing.js";
 import { isVoiceOnlyProvider } from "../../canon/player-one-voice.js";
+import { accountUseOf, type RoutingKind } from "../../canon/routing-kinds.js";
 import { curatedProviderBillingFacts } from "../../catalog/curated-models.js";
 
 type StoredProfileLike = { type?: unknown; provider?: unknown; metadata?: Record<string, unknown>; via?: unknown };
@@ -84,6 +87,16 @@ export function accountOwnerBillingSetting(
     return undefined;
   }
   return store.ownerBilling?.[profileId];
+}
+
+/** The operator's yes to one Pay per use model on this account for a use, when one is recorded. */
+export function modelYesOf(
+  store: OwnerBillingStoreView | undefined,
+  profileId: string,
+  modelId: string | undefined,
+  kind: RoutingKind,
+): OwnerBillingModelYes | undefined {
+  return findOwnerBillingModelEntry(accountOwnerBillingSetting(store, profileId), modelId)?.yes?.[accountUseOf(kind)];
 }
 
 /** Resolved effective owner billing mode for one stored profile (and optional model id). */

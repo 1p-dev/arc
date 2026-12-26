@@ -11,12 +11,16 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fixtureModel, useFixtureCatalogue } from "../../test/helpers/models.js";
 
-const judgement = vi.hoisted(() => ({ target: null as { provider: string; model: string } | null }));
+const judgement = vi.hoisted(() => ({
+  target: null as { provider: string; model: string } | null,
+  refusal: undefined as string | undefined,
+}));
 
 vi.mock("../judge/service.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../judge/service.js")>()),
   resolveJudgementTarget: () => judgement.target,
 }));
+vi.mock("../judge/turn-refusal.js", () => ({ judgementTurnRefusal: () => judgement.refusal }));
 
 import { resetModelPicksForTests } from "../agents/model-picks.js";
 import { setProvidersDbPathForTests, upsertProvider } from "../agents/providers/store.js";
@@ -81,6 +85,7 @@ beforeEach(() => {
   setProvidersDbPathForTests(path.join(dir, "providers.db"));
   resetModelPicksForTests();
   judgement.target = null;
+  judgement.refusal = undefined;
   flushRouterCaches();
   prime();
 });
@@ -257,6 +262,18 @@ describe("the ranker's model", () => {
       model: "trial-free",
       step: "session",
     });
+  });
+
+  it("says the decision model is refused for the turn, not that none is connected", () => {
+    const deps = createRankedSearchDeps({ agentId: "main", config: {} as PlayerOneConfig });
+    expect(deps.chooseRanker()).toBeNull();
+    expect(deps.noRankerReason?.()).toBeUndefined();
+
+    judgement.refusal = "This isn't used for other people's chats.";
+    expect(deps.chooseRanker()).toBeNull();
+    expect(deps.noRankerReason?.()).toBe(
+      "the decision model is refused for this turn: This isn't used for other people's chats",
+    );
   });
 
   it("falls to the turn's own model when its provider has no fast pick", () => {

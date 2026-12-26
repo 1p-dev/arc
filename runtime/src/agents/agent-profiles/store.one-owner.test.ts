@@ -114,13 +114,14 @@ describe("every path that registers an agent settles its stored record", () => {
     expect(unsettled).toEqual([]);
   });
 
-  it("writes a row from no other place: the store's writers are called by the settling, the fill and the Tools tab", () => {
+  it("writes a row from no other place: the store's writers are called by the settling, the fill, a type change and the Tools tab", () => {
     const writers = /\b(?:recordChosenAgentProfile|recordGuessedAgentProfile|writeGuessedAgentProfiles)\(/;
     const calling = sourceFiles(path.join(runtimeRoot, "src"))
       .filter((file) => writers.test(fs.readFileSync(file, "utf8")))
       .map((file) => path.relative(runtimeRoot, file).split(path.sep).join("/"))
       .toSorted();
     expect(calling).toEqual([
+      "src/agents/agent-profiles/change.ts",
       "src/agents/agent-profiles/fill.ts",
       "src/agents/agent-profiles/store.ts",
       "src/agents/agent-profiles/tool-group-change.ts",

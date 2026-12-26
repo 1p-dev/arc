@@ -63,7 +63,9 @@ export { resolveActiveProjectId, type SkillResolutionContext } from "./resolutio
 
 /** The role tree a lookup reads: the one handed in, else the registered agent's. */
 function lookupRole(context: SkillResolutionContext): AgentSkillRole | undefined {
-  if (context.role) return context.role;
+  if (context.role) {
+    return context.role;
+  }
   return context.agentId ? (resolveAgentSkillRole(context.agentId) ?? undefined) : undefined;
 }
 
@@ -131,7 +133,9 @@ export async function catalogSkillMeta(
 }
 
 async function readSkillBody(skillFile: string | null): Promise<{ dir: string; content: string } | null> {
-  if (skillFile === null) return null;
+  if (skillFile === null) {
+    return null;
+  }
   const content = await readIfExists(skillFile);
   return content ? { dir: path.dirname(skillFile), content } : null;
 }
@@ -153,11 +157,15 @@ async function resolveWorkspaceSkillBody(
   rescue?: WorkspaceSkillWalk,
 ): Promise<{ dir: string; content: string } | null> {
   const catalogued = await readSkillBody(await catalogWorkspaceSkillFileByDir(workspaceDir, skillName));
-  if (catalogued || !rescue) return catalogued;
+  if (catalogued || !rescue) {
+    return catalogued;
+  }
 
   if (await catalogRefreshWorkspaceSource(workspaceDir)) {
     const refreshed = await readSkillBody(await catalogWorkspaceSkillFileByDir(workspaceDir, skillName));
-    if (refreshed) return refreshed;
+    if (refreshed) {
+      return refreshed;
+    }
   }
 
   const walked = (await rescue(workspaceDir)).find((skill) => skill.name === skillName);
@@ -206,7 +214,9 @@ export function describeSkillLookup(skillName: string, context: SkillResolutionC
       `${path.join(context.workspaceDir, "skills", skillName, "SKILL.md")} (or a SKILL.md named ${skillName} up to two levels under ${context.workspaceDir})`,
     );
   }
-  if (jailed(context)) return lines;
+  if (jailed(context)) {
+    return lines;
+  }
   for (const leg of sharedSkillLegs(skillName, lookupRole(context))) {
     lines.push(`${path.join(leg.dir, "SKILL.md")} (${leg.source})`);
   }
@@ -227,7 +237,9 @@ export async function resolveSkillWithContext(
   context: SkillResolutionContext,
   options: SkillResolutionOptions = {},
 ): Promise<ResolvedSkill | null> {
-  if (!isSkillName(skillName)) return null;
+  if (!isSkillName(skillName)) {
+    return null;
+  }
   const { workspaceDir } = context;
   // The install's operator extensions outrank every other source: a hosted
   // policy skill must not be shadowed by a project, workspace or custom copy.
@@ -236,7 +248,9 @@ export async function resolveSkillWithContext(
     for (const leg of operatorSkillLegs(getOperatorExtensions().packages, skillName)) {
       const skillFile = path.join(leg.dir, "SKILL.md");
       const content = await readIfExists(skillFile);
-      if (content) return { dir: leg.dir, skillFile, content, source: leg.source };
+      if (content) {
+        return { dir: leg.dir, skillFile, content, source: leg.source };
+      }
     }
   }
   // The project leg: each layer of the scope, nearest first, both libraries.
@@ -263,7 +277,9 @@ export async function resolveSkillWithContext(
         };
       }
     } catch (error) {
-      if (options.failClosedOnProjectError) throw error;
+      if (options.failClosedOnProjectError) {
+        throw error;
+      }
       // A stale/deleted project or temporarily unreadable project bundle must
       // not make all lower-precedence shared skills unavailable to the agent.
     }
@@ -280,13 +296,17 @@ export async function resolveSkillWithContext(
       };
     }
   }
-  if (jailed(context)) return null;
+  if (jailed(context)) {
+    return null;
+  }
 
   // The shared rungs. Precedence: workspace-local > role > custom > global/bundled > child.
   for (const leg of sharedSkillLegs(skillName, lookupRole(context))) {
     const skillFile = path.join(leg.dir, "SKILL.md");
     const content = await readIfExists(skillFile);
-    if (content) return { dir: leg.dir, skillFile, content, source: leg.source };
+    if (content) {
+      return { dir: leg.dir, skillFile, content, source: leg.source };
+    }
   }
 
   return null;
@@ -305,9 +325,13 @@ export async function resolveWorkspaceSkill(
   workspaceDir?: string,
   options: Pick<SkillResolutionOptions, "workspaceRescue"> = {},
 ): Promise<ResolvedSkill | null> {
-  if (!workspaceDir || !isSkillName(skillName)) return null;
+  if (!workspaceDir || !isSkillName(skillName)) {
+    return null;
+  }
   const hit = await resolveWorkspaceSkillBody(workspaceDir, skillName, options.workspaceRescue);
-  if (!hit) return null;
+  if (!hit) {
+    return null;
+  }
   return {
     dir: hit.dir,
     skillFile: path.join(hit.dir, "SKILL.md"),

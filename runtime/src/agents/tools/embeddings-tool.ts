@@ -170,7 +170,7 @@ export function createEmbeddingsTool(
           message: opened.reason,
           kind: "config",
           remedy:
-            "Nothing was sent. Tell the user that embeddings need an embedding model that can serve (Admin > Accounts, then Admin > Embedding Models), or do this comparison with your own reasoning.",
+            "Nothing was sent. Tell the user that embeddings need an embedding model that can serve (Admin > Accounts & Pools, then Admin > Routing & Models > Other Uses > Memory search), or do this comparison with your own reasoning.",
         });
       }
       const embedder = opened.embedder;

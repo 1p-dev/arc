@@ -6,12 +6,19 @@
  * here, in the operator's provider order); else nobody. On the fixture
  * catalogue, with fake providers.
  */
+import { mkdtempSync, rmSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { installFixtureCatalogue } from "../../test/helpers/models.js";
 import type { AuthProfileStore } from "../agents/auth-profiles/types.js";
 import { FailoverError } from "../agents/failover-error.js";
+import { resetRoutingDbDegradedWarnForTests } from "../agents/routing/pool-fence-seen.js";
+import { writeAccountPool } from "../agents/routing/pools-store.js";
+import { setRoutingDbPathForTests } from "../agents/routing/store.js";
 import { curatedProviderIds } from "../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../config/config.js";
+import { closePlayerOneDb } from "../player-one-db/database.js";
 import { placeKindRows, placeKindRowsFromConfig } from "../test-utils/kind-lists.js";
 import { resolveTranscribing } from "../voice/resolver/transcription.js";
 import { MediaUnderstandingSkipError } from "./errors.js";
@@ -22,6 +29,8 @@ import {
   type RecordingTranscriberDeps,
   transcribeWithRecordingChain,
   transcriptionKindOrder,
+  transcriptionPoolLack,
+  transcriptionStoppedPastSeam,
 } from "./recording-transcriber.js";
 import type { MediaUnderstandingProvider } from "./types.js";
 
@@ -207,7 +216,8 @@ describe("resolveRecordingTranscriber", () => {
 
   it("finds nobody when no connected provider transcribes, and the refusal names the setting", () => {
     expect(resolveRecordingTranscriber({}, deps({ connectedProviders: () => [] }))).toBeUndefined();
-    expect(RECORDING_TRANSCRIBER_REFUSAL).toContain("Voice Models");
+    expect(RECORDING_TRANSCRIBER_REFUSAL).toContain("under Accounts & Pools,");
+    expect(RECORDING_TRANSCRIBER_REFUSAL).toContain("Admin > Voice > Services");
   });
 });
 
@@ -385,7 +395,7 @@ describe("transcribeWithRecordingChain: the next provider when one cannot serve 
     const refused = new Error("Audio transcription failed (HTTP 401): Invalid API Key");
     const notConnected = new MediaUnderstandingSkipError(
       "no-connection",
-      "OpenAI is connected only by a sign-in, and this needs an API key. Add one on the Accounts page (Admin → Accounts).",
+      "OpenAI is connected only by a sign-in, and this needs an API key. Add one on the Accounts page (Admin → Accounts & Pools).",
       "needs-api-key",
     );
     for (const failure of [refused, notConnected]) {
@@ -465,5 +475,104 @@ describe("the chain on mai after phase 5 (2026-11-13): xAI chosen but only a sig
       text: "The harness check passed.",
       provider: FIRST,
     });
+  });
+});
+
+describe("transcriptionPoolLack", () => {
+  const poolDeps = (blocks: Record<string, string>, poolName?: string) => {
+    const poolNameOf = vi.fn(() => poolName);
+    return {
+      poolNameOf,
+      readers: deps({
+        blockOf: (provider) => blocks[provider],
+        poolNameOf,
+      }),
+    };
+  };
+
+  it("names the chat's pool, from the seam's field, when nothing transcribes because the pool holds no transcriber", () => {
+    const { readers, poolNameOf } = poolDeps({ [FIRST]: "not-in-pool", [SECOND]: "not-in-pool" }, "G1");
+    expect(transcriptionPoolLack({}, readers)).toEqual({ poolName: "G1" });
+    expect(poolNameOf).toHaveBeenCalledWith(FIRST, {}, undefined);
+  });
+
+  it("gives no pool name where the seam sets none (an outsider's turn)", () => {
+    const { readers } = poolDeps({ [FIRST]: "not-in-pool", [SECOND]: "not-connected" });
+    expect(transcriptionPoolLack({}, readers)).toEqual({});
+  });
+
+  it("is undefined when something transcribes, a provider in the pool is resting, or the pool is not why", () => {
+    expect(transcriptionPoolLack({}, poolDeps({ [FIRST]: "not-in-pool" }, "G1").readers)).toBeUndefined();
+    expect(
+      transcriptionPoolLack({}, poolDeps({ [FIRST]: "not-connected", [SECOND]: "switched-off" }, "G1").readers),
+    ).toBeUndefined();
+    // Resting account beside one outside the pool: pool has a transcriber, just resting.
+    expect(
+      transcriptionPoolLack({}, poolDeps({ [FIRST]: "not-in-pool", [SECOND]: "unavailable" }, "G1").readers),
+    ).toBeUndefined();
+  });
+
+  it("treats a managed transcriber refused for the chat's pool as unavailable and reports the pool lack", () => {
+    const poolNameOf = vi.fn(() => "G1");
+    const readers = deps({
+      managedProviders: () => [SECOND],
+      blockOf: (provider) => (provider === SECOND ? "not-in-pool" : "not-connected"),
+      poolNameOf,
+    });
+    expect(transcriptionKindOrder({}, readers).candidates).toEqual([]);
+    expect(transcriptionPoolLack({}, readers)).toEqual({ poolName: "G1" });
+    expect(poolNameOf).toHaveBeenCalledWith(SECOND, {}, undefined);
+  });
+});
+
+describe("transcriptionStoppedPastSeam", () => {
+  let dir = "";
+  beforeEach(() => {
+    dir = mkdtempSync(path.join(os.tmpdir(), "p1-transcription-stopped-"));
+    closePlayerOneDb();
+    resetRoutingDbDegradedWarnForTests();
+    setRoutingDbPathForTests(path.join(dir, "routing.db"));
+  });
+  afterEach(() => {
+    setRoutingDbPathForTests(null);
+    closePlayerOneDb();
+    resetRoutingDbDegradedWarnForTests();
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  function writeDefaultPool(transcriptionOff: boolean) {
+    writeAccountPool({
+      id: "default",
+      name: "Default Pool",
+      isDefault: true,
+      accountOrder: [],
+      strategy: { kind: "inherit" },
+      ...(transcriptionOff ? { disabledKinds: { transcription: true } } : {}),
+    });
+  }
+
+  it("is true when Default Pool has transcription off and a provider could serve, which is no pool lack", () => {
+    writeDefaultPool(true);
+    const readers = deps({ connectedProviders: () => [FIRST] });
+    expect(transcriptionKindOrder({}, readers).candidates).toEqual([]);
+    expect(transcriptionPoolLack({}, readers)).toBeUndefined();
+    expect(transcriptionStoppedPastSeam({}, readers)).toBe(true);
+  });
+
+  it("makes the switch the pool's reason only when a provider could serve without it", () => {
+    writeDefaultPool(true);
+    const turnContext = { outside: false, unattended: false, poolId: "default" };
+    const lackWith = (connected: string[]) =>
+      transcriptionPoolLack({}, deps({ connectedProviders: () => connected, turnContext }));
+    expect(lackWith([FIRST])?.message).toContain("switched off");
+    expect(lackWith([])).toBeUndefined();
+  });
+
+  it("is false when no provider could serve, and when one transcribes", () => {
+    writeDefaultPool(true);
+    expect(transcriptionStoppedPastSeam({}, deps({ connectedProviders: () => [] }))).toBe(false);
+    expect(transcriptionStoppedPastSeam({}, deps({ blockOf: () => "unavailable" }))).toBe(false);
+    writeDefaultPool(false);
+    expect(transcriptionStoppedPastSeam({}, deps())).toBe(false);
   });
 });

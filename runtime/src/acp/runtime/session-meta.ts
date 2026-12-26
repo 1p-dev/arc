@@ -9,13 +9,16 @@ import {
 } from "../../config/sessions.js";
 import { sessionsDbReady } from "../../config/sessions/sessions-db.js";
 import {
+  type HarnessChosenBy,
   mergeSessionEntry,
   type ModelInitiatedBy,
+  type ModelRule,
   type SessionAcpMeta,
   type SessionEntry,
   type SessionTarget,
 } from "../../config/sessions/types.js";
 import { isAcpSessionKey, parseAgentSessionKey } from "../../routing/session-key.js";
+import { chatRowHasStarted } from "../../sessions/chat-started.js";
 import { applyModelOverrideToSessionEntry, splitExplicitModelRef } from "../../sessions/model-overrides.js";
 import { resolveSessionTargetForRowUpdate } from "../../sessions/session-target-start.js";
 
@@ -114,22 +117,33 @@ export type AcpSessionModelPin =
   | {
       ref: string;
       initiatedBy?: ModelInitiatedBy;
+      /** The rule the model is from, with `initiatedBy: "rule"`. */
+      modelRule?: ModelRule;
       /** When true and `ref` is not `provider/model`, clear any existing pin rather than leaving it stale. */
       clearIfUnqualified?: boolean;
     }
   | {
-      /** Clear `providerOverride`, `modelOverride`, and `modelInitiatedBy` back to default. */
+      /** Clear `providerOverride`, `modelOverride`, and who chose them back to default. */
       clear: true;
     };
+
+/** The account pool a person picked for a new chat, and whether the chats it starts take it over. */
+export type PickedSessionPool = { poolId: string; coversChildren?: boolean };
 
 export async function upsertAcpSessionMeta(params: {
   sessionKey: string;
   cfg?: PlayerOneConfig;
   mutate: (current: SessionAcpMeta | undefined, entry: SessionEntry | undefined) => SessionAcpMeta | null | undefined;
+  /** Fail, writing nothing, if the chat has started by now (`sessions/chat-started.ts`): the caller starts it. */
+  expectNoSession?: true;
   /** Explicit model pin (`provider/model` or clear) to apply beside `acp` in the same atomic row update. */
   modelPin?: AcpSessionModelPin;
   /** Runtime-authored target validated and committed in the same locked row update as `acp` on a fresh start. */
   sessionTarget?: SessionTarget;
+  /** What chose the target's harness, recorded only where this write records the target. */
+  harnessChosenBy?: HarnessChosenBy;
+  /** The pool the start was checked on, recorded in the same row update, so the chat never has a session without it. */
+  pickedPool?: PickedSessionPool;
   /** Expected generation id for a pre-existing row when committing `sessionTarget`. */
   expectedSessionId?: string;
 }): Promise<SessionEntry | null> {
@@ -145,6 +159,9 @@ export async function upsertAcpSessionMeta(params: {
     storePath,
     sessionKey,
     (currentEntry) => {
+      if (params.expectNoSession && chatRowHasStarted(currentEntry)) {
+        throw new Error("another message started this chat first, so it stays where that one runs. Send yours again.");
+      }
       const nextMeta = params.mutate(currentEntry?.acp, currentEntry);
       if (nextMeta === undefined) {
         return undefined; // no change
@@ -155,6 +172,9 @@ export async function upsertAcpSessionMeta(params: {
       const nextEntry = mergeSessionEntry(currentEntry, {
         acp: nextMeta ?? undefined,
       });
+      if (nextMeta) {
+        delete nextEntry.startRefused;
+      }
       if (nextMeta === null) {
         // Point write persists the entry as-is -- no whole-store preserve pass to
         // re-add the dropped acp block (that machinery only guarded whole-map saves).
@@ -172,6 +192,7 @@ export async function upsertAcpSessionMeta(params: {
               entry: nextEntry,
               selection,
               ...(params.modelPin.initiatedBy ? { initiatedBy: params.modelPin.initiatedBy } : {}),
+              ...(params.modelPin.modelRule ? { modelRule: params.modelPin.modelRule } : {}),
             });
           } else if (params.modelPin.clearIfUnqualified) {
             applyModelOverrideToSessionEntry({
@@ -179,6 +200,15 @@ export async function upsertAcpSessionMeta(params: {
               selection: { isDefault: true },
             });
           }
+        }
+      }
+      if (params.pickedPool && nextMeta !== null) {
+        nextEntry.poolId = params.pickedPool.poolId;
+        nextEntry.poolAssignedBy = "operator";
+        delete nextEntry.poolInheritedFromOperator;
+        delete nextEntry.poolInheritedAt;
+        if (params.pickedPool.coversChildren !== undefined) {
+          nextEntry.poolCoversChildren = params.pickedPool.coversChildren;
         }
       }
       if (params.sessionTarget && nextMeta !== null) {
@@ -197,12 +227,15 @@ export async function upsertAcpSessionMeta(params: {
             );
           }
           nextEntry.sessionTarget = resolvedTarget.target;
+          if (params.harnessChosenBy && currentEntry?.sessionTarget === undefined) {
+            nextEntry.harnessChosenBy = params.harnessChosenBy;
+          }
         }
       }
       return nextEntry;
     },
-    // Writing a brand-new `sessionTarget` onto a pre-existing row (e.g. a pre-created spawn row)
+    // Writing a brand-new `sessionTarget` or picked pool onto a pre-existing row (e.g. a pre-created spawn row)
     // operates directly on the live locked `currentEntry`, so allow the new live-row field through.
-    params.sessionTarget ? { preserveLoadState: false } : undefined,
+    params.sessionTarget || params.pickedPool ? { preserveLoadState: false } : undefined,
   );
 }

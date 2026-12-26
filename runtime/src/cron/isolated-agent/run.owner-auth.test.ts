@@ -81,6 +81,24 @@ describe("runCronIsolatedAgentTurn owner auth", () => {
     expect(toolNames).toContain("gateway");
   });
 
+  it("hands the account the route names to the compaction before a model", async () => {
+    const routeAccount = { profileId: "anthropic:named", onRemoved: () => {} };
+    runWithModelFallbackMock.mockImplementationOnce(async ({ provider, model, run, beforeUndersizedCandidate }) => {
+      await beforeUndersizedCandidate?.({
+        provider,
+        model,
+        allowedProfileIds: ["anthropic:named"],
+        routeAccount,
+        contextWindowTokens: 32_000,
+      });
+      return { result: await run(provider, model), provider, model, attempts: [] };
+    });
+
+    await runCronIsolatedAgentTurn(makeParams());
+
+    expect(compactEmbeddedPiSessionMock.mock.calls[0]?.[0]).toMatchObject({ routeAccount });
+  });
+
   it("drops senderIsOwner on cron jobs with explicit outside origin='cron' (T-1211 F1)", async () => {
     const outsideCronJob = {
       ...(makeJob() as object),
@@ -449,5 +467,84 @@ describe("runCronIsolatedAgentTurn owner auth", () => {
     expect(contactRun?.messageOrigin).toBe("contact");
     expect(contactRun?.senderIsOwner).toBe(false);
     expect(contactCompact?.senderIsOwner).toBe(false);
+  });
+
+  it("drops senderIsOwner on operator-origin cron jobs when ownerAuthorityWithheld is true", async () => {
+    const withheldJob = {
+      ...(makeJob() as object),
+      payload: {
+        kind: "agentTurn",
+        message: "scheduled from harness notice turn",
+        origin: "operator",
+        ownerAuthorityWithheld: true,
+      },
+    } as never;
+
+    runWithModelFallbackMock.mockImplementationOnce(async ({ provider, model, run, beforeUndersizedCandidate }) => {
+      await beforeUndersizedCandidate?.({ provider, model, contextWindowTokens: 32_000 });
+      const result = await run(provider, model);
+      return { result, provider, model, attempts: [] };
+    });
+
+    await runCronIsolatedAgentTurn({
+      ...makeParams(),
+      job: withheldJob,
+      sessionKey: "cron:notice-withheld",
+    });
+
+    const runCall = runEmbeddedPiAgentMock.mock.calls[0]?.[0] as {
+      senderIsOwner?: boolean;
+      messageOrigin?: string;
+      ownerAuthorityWithheld?: boolean;
+    };
+    const compactCall = compactEmbeddedPiSessionMock.mock.calls[0]?.[0] as {
+      senderIsOwner?: boolean;
+    };
+    expect(runCall?.messageOrigin).toBe("operator");
+    expect(runCall?.senderIsOwner).toBe(false);
+    expect(runCall?.ownerAuthorityWithheld).toBe(true);
+    expect(compactCall?.senderIsOwner).toBe(false);
+
+    const toolNames = createPlayerOneCodingTools({ senderIsOwner: runCall?.senderIsOwner }).map((tool) => tool.name);
+    expect(toolNames).not.toContain("oc_cron");
+    expect(toolNames).not.toContain("gateway");
+    const loadGate = gateToolLoad({
+      names: ["oc_cron", "gateway", "webhook", "read"],
+      agentId: "main",
+      allowlist: null,
+      isOwner: runCall?.senderIsOwner === true,
+      isOwnerOnly: isOwnerOnlyToolName,
+    });
+    expect(loadGate.ownerOnly).toEqual(["oc_cron", "gateway", "webhook"]);
+    expect(loadGate.permitted).toEqual(["read"]);
+  });
+
+  it("marks scheduled turnContext outside=true for shared group sessions and keeps local cron sessions inside", async () => {
+    const cronJob = {
+      ...(makeJob() as object),
+      payload: { kind: "agentTurn", message: "scheduled check", origin: "cron" },
+    } as never;
+
+    await runCronIsolatedAgentTurn({
+      ...makeParams(),
+      job: cronJob,
+      sessionKey: "telegram:group:12345",
+    });
+
+    const groupFallbackCall = runWithModelFallbackMock.mock.calls[0]?.[0] as {
+      turnContext?: { unattended?: boolean; outside?: boolean };
+    };
+    expect(groupFallbackCall?.turnContext).toMatchObject({ unattended: true, outside: true });
+
+    await runCronIsolatedAgentTurn({
+      ...makeParams(),
+      job: cronJob,
+      sessionKey: "cron:local-owner",
+    });
+
+    const localFallbackCall = runWithModelFallbackMock.mock.calls[1]?.[0] as {
+      turnContext?: { unattended?: boolean; outside?: boolean };
+    };
+    expect(localFallbackCall?.turnContext).toMatchObject({ unattended: true, outside: false });
   });
 });

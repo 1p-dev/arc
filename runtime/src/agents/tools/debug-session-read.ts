@@ -1,4 +1,5 @@
 import * as fs from "fs/promises";
+import { filterTranscriptMessageForNonOwner } from "../../sessions/owner-failure-redaction.js";
 import { PUBLIC_CHATS_PARAM, UNTRUSTED_CHAT_NOTICE } from "../../sessions/public-chat.js";
 import {
   loadSessionMeta,
@@ -15,6 +16,7 @@ import {
   mapTranscriptEntryForDebug,
 } from "../../sessions/transcript-read.js";
 import { DebugSessionReadInput } from "./registry/tool-schemas.js";
+import { isOutsideSessionToolTurn } from "./sessions-access.js";
 import { fencePublicChatListField } from "./sessions-public-chat.js";
 import { gateChatRead, projectPublicChatDebugEntry, resolveSessionTranscriptFile } from "./transcript-read-gate.js";
 
@@ -23,7 +25,10 @@ import { gateChatRead, projectPublicChatDebugEntry, resolveSessionTranscriptFile
  * transcript is refused unless it passes `publicChats: true`, and then every
  * line comes fenced (`transcript-read-gate.ts`, audit item A3).
  */
-export function createDebugSessionReadTool(requesterAgentId: string) {
+export function createDebugSessionReadTool(
+  requesterAgentId: string,
+  opts?: { senderIsOwner?: boolean; runId?: string },
+) {
   return {
     name: "debug_session_read",
     label: "Read Session",
@@ -147,10 +152,12 @@ export function createDebugSessionReadTool(requesterAgentId: string) {
       }
       const publicChatKey = gate.kind === "fenced" ? gate.sessionKey : undefined;
 
+      const nonOwnerReader = opts?.senderIsOwner === false || isOutsideSessionToolTurn(opts?.runId);
       const { entries, total, fileBytes } = await readTranscript(filePath, {
         offset,
         limit: limit ?? 100,
         roles,
+        ...(nonOwnerReader ? { transformMessage: filterTranscriptMessageForNonOwner } : {}),
       });
 
       const result: Record<string, unknown> = {

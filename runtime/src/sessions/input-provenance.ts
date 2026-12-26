@@ -9,6 +9,8 @@ import {
   type HttpApiApp,
   type HttpApiSourceChannel,
   isHttpApiSourceChannel,
+  isLocalAppSourceChannel,
+  localAppModelMarker,
   normalizeFlowInputSource,
   normalizeHostedChatLocalAuthor,
   normalizeHttpApiApp,
@@ -156,6 +158,19 @@ export function isHarnessSessionReport(provenance: InputProvenance | undefined):
  */
 export function isReceivedSessionMessage(provenance: InputProvenance | undefined): boolean {
   return provenance?.kind === "inter_session" || isHarnessSessionReport(provenance);
+}
+
+/** The source tool of a helper's first task a person typed (`/subagents spawn`): their own words, not an agent's. */
+export const SUBAGENTS_COMMAND_SOURCE_TOOL = "subagents_command";
+
+/**
+ * Whether an agent in another session wrote the message. The runtime's own reminders and resumes name no session they
+ * came from, or the chat's own (`runtimeNoticeInputProvenance`).
+ */
+export function isOtherAgentsMessage(provenance: InputProvenance | undefined, sessionKey: string | undefined): boolean {
+  const source = provenance?.kind === "inter_session" ? provenance.sourceSessionKey?.trim() : undefined;
+  const named = source && source !== sessionKey?.trim() && provenance?.sourceTool !== SUBAGENTS_COMMAND_SOURCE_TOOL;
+  return Boolean(named) || isHarnessSessionReport(provenance);
 }
 
 /**
@@ -465,10 +480,21 @@ export function readFlowInputSource(value: unknown): FlowInputSource | undefined
  * The tag for a user-role turn a local source wrote that is not a person, or
  * undefined when the provenance names none. One reader for the annotator and
  * the history formatter, so the two cannot disagree about whose words a row is.
+ *
+ * An app the owner opened writes on the Arc apps' channel with the operator's
+ * origin: it is the operator talking, so it has no tag.
  */
 export function localSourceModelMarker(value: unknown): string | undefined {
   if (readHttpApiSourceChannel(value)) {
     return buildHttpApiModelMarker(readHttpApiApp(value));
+  }
+  const provenance = normalizeInputProvenance(value);
+  if (
+    provenance?.kind === "external_user" &&
+    provenance.origin !== "operator" &&
+    isLocalAppSourceChannel(provenance.sourceChannel)
+  ) {
+    return localAppModelMarker(provenance.sourceChannel);
   }
   const flow = readFlowInputSource(value);
   return flow ? buildFlowModelMarker(flow) : undefined;

@@ -5,10 +5,14 @@
  * says which of them it serves.
  */
 
-import type { ContextSource } from "../../../context-sources/service.js";
+import { toFoldPath } from "../../../canon/paths.js";
+import { type ContextSource, sourceFoldProjectId } from "../../../context-sources/service.js";
+import { discoveredFoldProjectRoots } from "../../../context-sources/store.js";
+import { foldPathEquals } from "../../../knowledge/fold-path-equals.js";
 import { providerFor } from "../../../memory-providers/registry.js";
 import { foldSourceSlug, searchFoldSource } from "../../context-search-providers.js";
 import { DEFAULT_FOLD_TIMEOUT_MS } from "../../context-search-shared.js";
+import { withoutMissingNotes } from "../present-notes.js";
 import type { SearchCaller, SearchSource } from "../types.js";
 
 /** Whether this Fold source is a memory space's index, of any kind in the one
@@ -19,6 +23,22 @@ export function isMemorySpaceSource(caller: SearchCaller, source: ContextSource)
     caller.resourceSnapshot.memoryProvenanceByFoldSlug.has(foldSourceSlug(source)) ||
     caller.resourceSnapshot.memories.some((binding) => binding.sourceId === source.id)
   );
+}
+
+/**
+ * The space's folder when its notes can be looked for there, else undefined.
+ * An older space can share its agent's workspace index: Fold's paths are then
+ * the workspace's, and its other files are not in the space's folder. The
+ * folder Fold recorded for the project tells the two apart, compared in Fold's
+ * path space and never by statting it.
+ */
+function folderToJudge(caller: SearchCaller, source: ContextSource): string | undefined {
+  const folder = caller.resourceSnapshot.memoryProvenanceBySourceId?.get(source.id)?.indexedRoot;
+  if (!folder) {
+    return undefined;
+  }
+  const recorded = discoveredFoldProjectRoots(sourceFoldProjectId(source) ?? "", source.endpointUrl);
+  return recorded.every((root) => foldPathEquals(root, toFoldPath(folder))) ? folder : undefined;
 }
 
 export function foldSearchSource(caller: SearchCaller, source: ContextSource): SearchSource {
@@ -37,15 +57,19 @@ export function foldSearchSource(caller: SearchCaller, source: ContextSource): S
     billed: caller.pickedSourceIds.has(source.id) ? "when-named" : "automatic",
     deadlineMs,
     gated: true,
-    search: (query, limit) =>
-      searchFoldSource(
-        source,
-        query.query ?? "",
-        limit,
-        query.after,
-        query.before,
-        { timeoutMs: deadlineMs, admitWithinMs: caller.admitWithinMs },
-        caller.profile.foldCeilings,
+    search: async (query, limit) =>
+      withoutMissingNotes(
+        await searchFoldSource(
+          source,
+          query.query ?? "",
+          limit,
+          query.after,
+          query.before,
+          { timeoutMs: deadlineMs, admitWithinMs: caller.admitWithinMs },
+          caller.profile.foldCeilings,
+        ),
+        folderToJudge(caller, source),
+        source.id,
       ),
   };
 }

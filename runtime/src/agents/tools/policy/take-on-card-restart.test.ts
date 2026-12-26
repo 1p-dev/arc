@@ -256,6 +256,35 @@ describe("turn-on card restart sweep", () => {
     expect(delivered[0]?.sessionKey).toBe("agent:helper:subagent:child-1");
   });
 
+  it("quotes the agent's own line of the card in the restart note, and keeps the real line for the operator", async () => {
+    await keepWaitingTakeOnCard(
+      {
+        id: "sandboxed-card-1",
+        sessionKey: "agent:main:main",
+        cardSessionKey: "agent:main:main",
+        line: 'Turn on "Use in Arc" for jane.doe@example.com?',
+        agentLine: 'Turn on "Use in Arc" for vendor-off:acct-1a2b3c?',
+        expiresAtMs: 1_760_000_300_000,
+        origin: "operator",
+      },
+      { file: storeFile },
+    );
+    const [card] = await readWaitingTakeOnCards({ file: storeFile });
+    expect(card?.agentLine).toBe('Turn on "Use in Arc" for vendor-off:acct-1a2b3c?');
+    const entries: Array<Parameters<TellDroppedDeps["recordEntry"]>[0]> = [];
+    const delivered: Array<Parameters<TellDroppedDeps["deliverNote"]>[0]> = [];
+    await tellTakeOnCardsDroppedOnRestart([card], {
+      recordEntry: async (entry) => void entries.push(entry),
+      deliverNote: async (note) => void delivered.push(note),
+      recordNote: async () => undefined,
+      expiredAtMs: 1_760_000_050_000,
+    });
+    expect(delivered[0]?.input.text).toContain("vendor-off:acct-1a2b3c");
+    expect(delivered[0]?.input.text).not.toContain("jane");
+    // The card's own entry keeps the line the operator was shown.
+    expect(entries[0]?.data.command).toBe('Turn on "Use in Arc" for jane.doe@example.com?');
+  });
+
   it("records without waking a turn when the asking turn had no trusted provenance stamp", async () => {
     const waiting = fileStore(storeFile);
     const raised = await raiseTakeOnCardPending(
@@ -497,7 +526,7 @@ describe("turn-on card restart sweep", () => {
     expect(onAnswer).not.toHaveBeenCalled();
     expect(delivered[0]).toEqual({
       text: expect.stringMatching(/nothing was changed/i),
-      event: "denied",
+      event: "failed",
     });
   });
 

@@ -16,6 +16,10 @@ import * as nodePath from "path";
 import { resolveAgentDir } from "../agents/agent-scope.js";
 import { operatorLanguageForTurn } from "../agents/prompt/operator-section.js";
 import {
+  emptyChainPoolRefusal,
+  failedTranscriptionPoolRefusal,
+} from "../media-understanding/recording-pool-refusal.js";
+import {
   RECORDING_TRANSCRIBER_REFUSAL,
   type RecordingTranscriber,
   transcribeWithRecordingChain,
@@ -85,8 +89,15 @@ export async function transcribeAudioAttachmentRefs(
     /** The chat the audio was sent in: with the agent, who is speaking (`operatorLanguageForTurn`). */
     sessionKey: string;
     logger?: { info?: (msg: string) => void; warn?: (msg: string) => void };
+    /** Told what to say to the sender each time the chat's account pool is why a recording was not transcribed. */
+    onPoolRefusal?: (refusal: string) => void;
   },
 ): Promise<string[]> {
+  const reportPoolRefusal = (refusal: string | undefined) => {
+    if (refusal) {
+      options.onPoolRefusal?.(refusal);
+    }
+  };
   const transcripts: string[] = [];
   let agentDir: string | undefined;
   // A voice recording is the operator speaking in their own chat; an uploaded
@@ -102,6 +113,7 @@ export async function transcribeAudioAttachmentRefs(
       chain = transcriptionChain(options.config);
       if (chain.length === 0) {
         options.logger?.warn?.(`chat.appendMessage: ${RECORDING_TRANSCRIBER_REFUSAL}`);
+        reportPoolRefusal(emptyChainPoolRefusal(options.config));
       }
     }
     if (chain.length === 0) {
@@ -147,6 +159,7 @@ export async function transcribeAudioAttachmentRefs(
       );
     } catch (error) {
       options.logger?.warn?.(`chat.appendMessage: audio transcription error: ${String(error)}`);
+      reportPoolRefusal(failedTranscriptionPoolRefusal(error));
     }
   }
   return transcripts;

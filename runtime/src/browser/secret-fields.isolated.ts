@@ -13,6 +13,8 @@ export const SECRET_TRACKER_WORLD_NAME = "__arc_secret_tracker__";
 
 const ISOLATED_STEP_TIMEOUT_MS = 1500;
 const ISOLATED_BRIDGE_KEY = "__arcIsolatedBridge__";
+/** Maximum per-page OOPIF child CDP sessions attached for isolated-world tracking. */
+const MAX_CHILD_CDP_SESSIONS = 32;
 
 export type IsolatedCdpSendFn = (method: string, params?: Record<string, unknown>) => Promise<unknown>;
 
@@ -22,10 +24,16 @@ type MinimalCdpSession = {
   detach?: () => Promise<unknown>;
 };
 
+type MinimalPlaywrightFrame = {
+  url?: () => string;
+  isDetached?: () => boolean;
+};
+
 type MinimalPlaywrightPage = {
   frames?: () => unknown[];
+  mainFrame?: () => unknown;
   context?: () => {
-    newCDPSession?: (page: unknown) => Promise<MinimalCdpSession>;
+    newCDPSession?: (target: unknown) => Promise<MinimalCdpSession>;
   };
   on?: (event: string, listener: (...args: unknown[]) => void) => unknown;
 };
@@ -70,10 +78,183 @@ export type IsolatedWorldController = {
   initScriptRegistered: boolean;
   initScriptInFlight: Promise<boolean> | null;
   closed: boolean;
+  readonly childControllers: Map<object, IsolatedWorldController>;
+  readonly openingChildByFrame: Map<object, Promise<IsolatedWorldController | null>>;
+  readonly sameProcessFrameUrls: WeakMap<object, string>;
 };
 
 const controllersByPage = new WeakMap<object, IsolatedWorldController | null>();
 const openingByPage = new WeakMap<object, Promise<IsolatedWorldController | null>>();
+
+function createControllerState(session: MinimalCdpSession): IsolatedWorldController {
+  return {
+    session,
+    send: (method, params) => session.send(method, params),
+    contextsByFrame: new Map(),
+    allContexts: new Set(),
+    creatingFrameWorld: new Map(),
+    initScriptRegistered: false,
+    initScriptInFlight: null,
+    closed: false,
+    childControllers: new Map(),
+    openingChildByFrame: new Map(),
+    sameProcessFrameUrls: new WeakMap(),
+  };
+}
+
+function safeFrameUrl(frame: object): string {
+  try {
+    const url = (frame as MinimalPlaywrightFrame).url?.();
+    return typeof url === "string" ? url : "";
+  } catch {
+    return "";
+  }
+}
+
+function isFrameDetached(frame: object): boolean {
+  try {
+    return (frame as MinimalPlaywrightFrame).isDetached?.() === true;
+  } catch {
+    return true;
+  }
+}
+
+function getMainFrame(page: MinimalPlaywrightPage, rawFrames: unknown[]): unknown {
+  if (typeof page.mainFrame === "function") {
+    try {
+      return page.mainFrame();
+    } catch {
+      // Fall back to first frame entry when mainFrame() is unavailable.
+    }
+  }
+  return rawFrames[0];
+}
+
+function getChildFrames(page: MinimalPlaywrightPage): object[] {
+  let rawFrames: unknown[];
+  try {
+    const listed = page.frames?.();
+    if (!Array.isArray(listed) || listed.length <= 1) {
+      return [];
+    }
+    rawFrames = listed;
+  } catch {
+    return [];
+  }
+  const mainFrame = getMainFrame(page, rawFrames);
+  const children: object[] = [];
+  for (const candidate of rawFrames) {
+    if (!candidate || typeof candidate !== "object" || candidate === mainFrame) {
+      continue;
+    }
+    if (isFrameDetached(candidate)) {
+      continue;
+    }
+    children.push(candidate);
+  }
+  return children;
+}
+
+function isChildFrameObject(page: MinimalPlaywrightPage, frame: unknown): frame is object {
+  if (!frame || typeof frame !== "object") {
+    return false;
+  }
+  if (typeof page.mainFrame === "function") {
+    try {
+      if (page.mainFrame() === frame) {
+        return false;
+      }
+    } catch {
+      return false;
+    }
+  } else {
+    try {
+      const listed = page.frames?.();
+      if (!Array.isArray(listed) || listed.length <= 1 || listed[0] === frame) {
+        return false;
+      }
+    } catch {
+      return false;
+    }
+  }
+  return !isFrameDetached(frame);
+}
+
+function closeControllerState(controller: IsolatedWorldController, detachChildren: boolean): void {
+  if (controller.closed) {
+    return;
+  }
+  controller.closed = true;
+  controller.allContexts.clear();
+  controller.contextsByFrame.clear();
+  controller.creatingFrameWorld.clear();
+  if (detachChildren && controller.childControllers.size > 0) {
+    const children = [...controller.childControllers.values()];
+    controller.childControllers.clear();
+    for (const child of children) {
+      closeControllerState(child, false);
+      void child.session.detach?.().catch(() => {});
+    }
+  }
+  controller.openingChildByFrame.clear();
+}
+
+function detachChildController(root: IsolatedWorldController, frame: object): void {
+  const child = root.childControllers.get(frame);
+  if (!child) {
+    return;
+  }
+  root.childControllers.delete(frame);
+  closeControllerState(child, false);
+  void child.session.detach?.().catch(() => {});
+}
+
+function attachSessionLifecycleListeners(controller: IsolatedWorldController, onClose: () => void): void {
+  const { session } = controller;
+
+  session.on?.("Runtime.executionContextCreated", (raw: unknown) => {
+    const event = raw as ExecutionContextCreatedEvent | undefined;
+    const ctx = event?.context;
+    if (!ctx || typeof ctx.id !== "number") {
+      return;
+    }
+    if (ctx.name === SECRET_TRACKER_WORLD_NAME && ctx.auxData?.isDefault !== true) {
+      controller.allContexts.add(ctx.id);
+      if (typeof ctx.auxData?.frameId === "string" && ctx.auxData.frameId.length > 0) {
+        controller.contextsByFrame.set(ctx.auxData.frameId, ctx.id);
+      }
+    }
+  });
+
+  session.on?.("Runtime.executionContextDestroyed", (raw: unknown) => {
+    const event = raw as ExecutionContextDestroyedEvent | undefined;
+    const id = event?.executionContextId;
+    if (typeof id !== "number") {
+      return;
+    }
+    controller.allContexts.delete(id);
+    for (const [frameId, ctxId] of controller.contextsByFrame.entries()) {
+      if (ctxId === id) {
+        controller.contextsByFrame.delete(frameId);
+      }
+    }
+  });
+
+  session.on?.("Runtime.executionContextsCleared", () => {
+    controller.allContexts.clear();
+    controller.contextsByFrame.clear();
+  });
+
+  session.on?.("Page.domContentEventFired", () => {
+    if (controller.closed || controller.allContexts.size > 0) {
+      return;
+    }
+    const tokens = [...SECRET_AUTOCOMPLETE_TOKENS]; // secret-scan-ok: autocomplete tokens, not credentials
+    void ensureIsolatedWorldOnCurrentFrames(controller, tokens, ISOLATED_STEP_TIMEOUT_MS).catch(() => {});
+  });
+
+  session.on?.("close", onClose);
+}
 
 function collectFrameIds(node: FrameTreeNode | undefined, out: string[]): void {
   if (!node) {
@@ -123,55 +304,32 @@ function attachControllerListeners(page: MinimalPlaywrightPage, controller: Isol
     if (controller.closed) {
       return;
     }
-    controller.closed = true;
-    controller.allContexts.clear();
-    controller.contextsByFrame.clear();
-    controller.creatingFrameWorld.clear();
+    closeControllerState(controller, true);
     controllersByPage.delete(page as object);
   };
 
-  session.on?.("Runtime.executionContextCreated", (raw: unknown) => {
-    const event = raw as ExecutionContextCreatedEvent | undefined;
-    const ctx = event?.context;
-    if (!ctx || typeof ctx.id !== "number") {
+  attachSessionLifecycleListeners(controller, markClosed);
+
+  page.on?.("framedetached", (frame: unknown) => {
+    if (!frame || typeof frame !== "object") {
       return;
     }
-    if (ctx.name === SECRET_TRACKER_WORLD_NAME && ctx.auxData?.isDefault !== true) {
-      controller.allContexts.add(ctx.id);
-      if (typeof ctx.auxData?.frameId === "string" && ctx.auxData.frameId.length > 0) {
-        controller.contextsByFrame.set(ctx.auxData.frameId, ctx.id);
-      }
-    }
+    controller.sameProcessFrameUrls.delete(frame);
+    detachChildController(controller, frame);
   });
 
-  session.on?.("Runtime.executionContextDestroyed", (raw: unknown) => {
-    const event = raw as ExecutionContextDestroyedEvent | undefined;
-    const id = event?.executionContextId;
-    if (typeof id !== "number") {
+  const handleChildFrameEvent = (frame: unknown) => {
+    if (controller.closed || !isChildFrameObject(page, frame)) {
       return;
     }
-    controller.allContexts.delete(id);
-    for (const [frameId, ctxId] of controller.contextsByFrame.entries()) {
-      if (ctxId === id) {
-        controller.contextsByFrame.delete(frameId);
-      }
-    }
-  });
-
-  session.on?.("Runtime.executionContextsCleared", () => {
-    controller.allContexts.clear();
-    controller.contextsByFrame.clear();
-  });
-
-  session.on?.("Page.domContentEventFired", () => {
-    if (controller.closed || controller.allContexts.size > 0) {
-      return;
-    }
+    controller.sameProcessFrameUrls.delete(frame);
     const tokens = [...SECRET_AUTOCOMPLETE_TOKENS]; // secret-scan-ok: autocomplete tokens, not credentials
-    void ensureIsolatedWorldOnCurrentFrames(controller, tokens, ISOLATED_STEP_TIMEOUT_MS).catch(() => {});
-  });
+    void ensureOopifChildController(page, controller, frame, tokens, ISOLATED_STEP_TIMEOUT_MS, false).catch(() => {});
+  };
 
-  session.on?.("close", markClosed);
+  page.on?.("frameattached", handleChildFrameEvent);
+  page.on?.("framenavigated", handleChildFrameEvent);
+
   page.on?.("close", () => {
     markClosed();
     void session.detach?.().catch(() => {});
@@ -223,17 +381,8 @@ export async function getOrCreateIsolatedWorldController(
         controllersByPage.set(pageObj, null);
         return null;
       }
-      const send: IsolatedCdpSendFn = (method, params) => session.send(method, params);
-      const controller: IsolatedWorldController = {
-        session,
-        send,
-        contextsByFrame: new Map(),
-        allContexts: new Set(),
-        creatingFrameWorld: new Map(),
-        initScriptRegistered: false,
-        initScriptInFlight: null,
-        closed: false,
-      };
+      const controller = createControllerState(session);
+      const { send } = controller;
       attachControllerListeners(page, controller);
       await Promise.all([
         boundedStep(send("Page.enable"), Math.max(1, timeoutMs), "isolated secret tracker Page.enable"),
@@ -370,10 +519,154 @@ export async function ensureIsolatedWorldOnCurrentFrames(
   return ctxIds.length > 0 ? ctxIds : [...controller.allContexts];
 }
 
+async function ensureOopifChildController(
+  page: MinimalPlaywrightPage,
+  root: IsolatedWorldController,
+  frame: object,
+  tokens: readonly string[],
+  timeoutMs: number,
+  skipExistingFrames: boolean,
+): Promise<IsolatedWorldController | null> {
+  if (root.closed) {
+    return null;
+  }
+  if (isFrameDetached(frame)) {
+    root.sameProcessFrameUrls.delete(frame);
+    detachChildController(root, frame);
+    return null;
+  }
+  const existing = root.childControllers.get(frame);
+  if (existing) {
+    if (!existing.closed) {
+      const installExpr = buildInstallExpression(tokens);
+      await ensureInitScriptRegistered(existing, installExpr, timeoutMs);
+      if (!skipExistingFrames && existing.allContexts.size === 0) {
+        await ensureIsolatedWorldOnCurrentFrames(existing, tokens, timeoutMs);
+      }
+      return existing.closed ? null : existing;
+    }
+    root.childControllers.delete(frame);
+  }
+  const frameUrl = safeFrameUrl(frame);
+  if (root.sameProcessFrameUrls.has(frame) && root.sameProcessFrameUrls.get(frame) === frameUrl) {
+    return null;
+  }
+  const inFlight = root.openingChildByFrame.get(frame);
+  if (inFlight) {
+    return await inFlight;
+  }
+  if (root.childControllers.size >= MAX_CHILD_CDP_SESSIONS) {
+    return null;
+  }
+  const ctx = page.context?.();
+  if (!ctx || typeof ctx.newCDPSession !== "function") {
+    return null;
+  }
+
+  const opening = (async (): Promise<IsolatedWorldController | null> => {
+    try {
+      const sessionPromise = ctx.newCDPSession!(frame);
+      let rejected = false;
+      const taggedPromise = sessionPromise.catch(() => {
+        rejected = true;
+        return null;
+      });
+      const session = await boundedStep(
+        taggedPromise,
+        Math.max(1, timeoutMs),
+        "isolated secret tracker child newCDPSession",
+      );
+      if (!session || typeof session.send !== "function" || typeof session.on !== "function") {
+        if (session) {
+          void session.detach?.().catch(() => {});
+        } else if (rejected) {
+          root.sameProcessFrameUrls.set(frame, frameUrl);
+        } else {
+          void sessionPromise.then((late) => late?.detach?.().catch(() => {})).catch(() => {});
+        }
+        return null;
+      }
+      if (session === root.session) {
+        root.sameProcessFrameUrls.set(frame, frameUrl);
+        return null;
+      }
+      if (root.closed || isFrameDetached(frame) || root.childControllers.size >= MAX_CHILD_CDP_SESSIONS) {
+        void session.detach?.().catch(() => {});
+        return null;
+      }
+      const child = createControllerState(session);
+      attachSessionLifecycleListeners(child, () => {
+        closeControllerState(child, false);
+        if (root.childControllers.get(frame) === child) {
+          root.childControllers.delete(frame);
+        }
+      });
+      await Promise.all([
+        boundedStep(child.send("Page.enable"), Math.max(1, timeoutMs), "isolated secret tracker child Page.enable"),
+        boundedStep(
+          child.send("Runtime.enable"),
+          Math.max(1, timeoutMs),
+          "isolated secret tracker child Runtime.enable",
+        ),
+      ]);
+      if (child.closed || root.closed || isFrameDetached(frame)) {
+        closeControllerState(child, false);
+        void session.detach?.().catch(() => {});
+        return null;
+      }
+      root.childControllers.set(frame, child);
+      const installExpr = buildInstallExpression(tokens);
+      await ensureInitScriptRegistered(child, installExpr, timeoutMs);
+      if (!skipExistingFrames) {
+        await ensureIsolatedWorldOnCurrentFrames(child, tokens, timeoutMs);
+      }
+      return child.closed ? null : child;
+    } catch {
+      return null;
+    } finally {
+      root.openingChildByFrame.delete(frame);
+    }
+  })();
+
+  root.openingChildByFrame.set(frame, opening);
+  return await opening;
+}
+
+async function ensureOopifControllers(
+  page: MinimalPlaywrightPage,
+  root: IsolatedWorldController,
+  tokens: readonly string[],
+  timeoutMs: number,
+  skipExistingFrames: boolean,
+): Promise<IsolatedWorldController[]> {
+  if (root.closed) {
+    return [];
+  }
+  for (const [frame, child] of root.childControllers.entries()) {
+    if (child.closed || isFrameDetached(frame)) {
+      detachChildController(root, frame);
+    }
+  }
+  const childFrames = getChildFrames(page);
+  if (childFrames.length > 0) {
+    await Promise.all(
+      childFrames.map((frame) => ensureOopifChildController(page, root, frame, tokens, timeoutMs, skipExistingFrames)),
+    );
+  }
+  const active: IsolatedWorldController[] = [];
+  for (const child of root.childControllers.values()) {
+    if (!child.closed) {
+      active.push(child);
+    }
+  }
+  return active;
+}
+
 /**
  * Installs the sticky secret-field tracker in a dedicated CDP isolated world on
- * `page` (both future navigations via `Page.addScriptToEvaluateOnNewDocument`
- * with `worldName`, and currently loaded frames unless `skipExistingFrames`).
+ * `page` and any out-of-process child iframe targets (both future navigations
+ * via `Page.addScriptToEvaluateOnNewDocument` with `worldName`, and currently
+ * loaded frames unless `skipExistingFrames`).
  * Returns `true` if the isolated world controller is active for this page, or
  * `false` if CDP session attachment is unavailable (caller should fall back).
  */
@@ -395,10 +688,11 @@ export async function ensureIsolatedSecretTrackerOnPage(
   if (!registered && controller.allContexts.size === 0) {
     return false;
   }
-  if (opts?.skipExistingFrames) {
-    return true;
+  const skipExisting = opts?.skipExistingFrames === true;
+  if (!skipExisting) {
+    await ensureIsolatedWorldOnCurrentFrames(controller, tokens, timeoutMs);
   }
-  await ensureIsolatedWorldOnCurrentFrames(controller, tokens, timeoutMs);
+  await ensureOopifControllers(page as MinimalPlaywrightPage, controller, tokens, timeoutMs, skipExisting);
   return true;
 }
 
@@ -535,26 +829,38 @@ export async function evaluateLocatorInIsolatedWorld<A, R>(opts: {
   }
 
   const tokens = [...SECRET_AUTOCOMPLETE_TOKENS]; // secret-scan-ok: autocomplete tokens, not credentials
-  let ctxIds = [...controller.allContexts];
-  if (ctxIds.length === 0) {
-    ctxIds = await ensureIsolatedWorldOnCurrentFrames(controller, tokens, opts.timeoutMs);
+  const [rootCtxIds, childControllers] = await Promise.all([
+    controller.allContexts.size > 0
+      ? Promise.resolve([...controller.allContexts])
+      : ensureIsolatedWorldOnCurrentFrames(controller, tokens, opts.timeoutMs),
+    ensureOopifControllers(opts.page as MinimalPlaywrightPage, controller, tokens, opts.timeoutMs, false),
+  ]);
+
+  const evalTargets: Array<{ ctrl: IsolatedWorldController; ctxId: number }> = [];
+  for (const ctxId of rootCtxIds) {
+    evalTargets.push({ ctrl: controller, ctxId });
   }
-  if (ctxIds.length === 0) {
+  for (const child of childControllers) {
+    for (const ctxId of child.allContexts) {
+      evalTargets.push({ ctrl: child, ctxId });
+    }
+  }
+  if (evalTargets.length === 0) {
     return { usedIsolatedWorld: true, ok: false };
   }
 
   const evName = `__arc_sf_${randomBytes(16).toString("hex")}`;
   const armExpr = buildArmBridgeExpression(evName, opts.fn, opts.arg);
   const harvestExpr = buildHarvestBridgeExpression(evName);
-  const armedContexts: number[] = [];
+  const armedTargets: Array<{ ctrl: IsolatedWorldController; ctxId: number }> = [];
   let harvestedDone = false;
 
   try {
     await Promise.all(
-      ctxIds.map(async (ctxId) => {
+      evalTargets.map(async (target) => {
         const res = (await boundedStep(
-          controller.send("Runtime.evaluate", {
-            contextId: ctxId,
+          target.ctrl.send("Runtime.evaluate", {
+            contextId: target.ctxId,
             expression: armExpr,
             returnByValue: true,
           }),
@@ -562,12 +868,12 @@ export async function evaluateLocatorInIsolatedWorld<A, R>(opts: {
           "isolated secret tracker arm bridge",
         )) as { result?: { value?: unknown } } | null;
         if (res?.result?.value === true) {
-          armedContexts.push(ctxId);
+          armedTargets.push(target);
         }
       }),
     );
 
-    if (armedContexts.length === 0) {
+    if (armedTargets.length === 0) {
       return { usedIsolatedWorld: true, ok: false };
     }
 
@@ -606,10 +912,10 @@ export async function evaluateLocatorInIsolatedWorld<A, R>(opts: {
     }
 
     const harvested = await Promise.all(
-      armedContexts.map(async (ctxId) => {
+      armedTargets.map(async (target) => {
         const res = (await boundedStep(
-          controller.send("Runtime.evaluate", {
-            contextId: ctxId,
+          target.ctrl.send("Runtime.evaluate", {
+            contextId: target.ctxId,
             expression: harvestExpr,
             returnByValue: true,
           }),
@@ -628,12 +934,12 @@ export async function evaluateLocatorInIsolatedWorld<A, R>(opts: {
     }
     return { usedIsolatedWorld: true, ok: false };
   } finally {
-    if (!harvestedDone && armedContexts.length > 0) {
+    if (!harvestedDone && armedTargets.length > 0) {
       await Promise.all(
-        armedContexts.map((ctxId) =>
-          controller
+        armedTargets.map((target) =>
+          target.ctrl
             .send("Runtime.evaluate", {
-              contextId: ctxId,
+              contextId: target.ctxId,
               expression: harvestExpr,
               returnByValue: true,
             })

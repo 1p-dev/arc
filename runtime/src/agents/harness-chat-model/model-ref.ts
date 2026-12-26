@@ -11,9 +11,11 @@
  * rows of the harness's providers, then as the ref it already is. Pure: the catalogue is read in hand.
  */
 
+import { splitTrailingThinkingLevel } from "../../canon/chain-entry.js";
 import type { HarnessDefinition } from "../../canon/harnesses/index.js";
 import { curatedRowsForProvider, isCuratedProvider } from "../../catalog/curated-models.js";
 import type { HarnessEndpointModels } from "../../seat-keys/harness-session-registry.js";
+import { splitTrailingAuthProfile } from "../model-ref-profile.js";
 
 export type HarnessModelRef = { provider: string; model: string };
 
@@ -28,12 +30,52 @@ export function isHarnessModelRef(value: string): boolean {
   return HARNESS_MODEL_REF.test(value);
 }
 
+/** The model name shown in status lines, notices, and refusals, without any trailing account or effort suffix. */
+export function displayHarnessModelRef(raw: string | undefined): string | undefined {
+  const trimmed = raw?.trim();
+  if (!trimmed) {
+    return undefined;
+  }
+  const parsed = splitTrailingThinkingLevel(trimmed);
+  const withoutBracket =
+    parsed.invalidThinking === undefined && parsed.invalidHarness === undefined ? parsed.ref : trimmed;
+  let bare = splitTrailingAuthProfile(withoutBracket).model.trim();
+  if (bare.includes("@")) {
+    const firstSlash = bare.indexOf("/");
+    let cursor = firstSlash >= 0 ? firstSlash + 1 : 0;
+    while (cursor < bare.length) {
+      const at = bare.indexOf("@", cursor);
+      if (at < 0) {
+        break;
+      }
+      if (at > 0 && bare[at - 1] === "/") {
+        const nextSlash = bare.indexOf("/", at + 1);
+        if (nextSlash > at + 1 && !bare.slice(at + 1, nextSlash).includes(":")) {
+          cursor = nextSlash + 1;
+          continue;
+        }
+      }
+      if (at > 0 && /^\d{8}(?:@|$)/u.test(bare.slice(at + 1))) {
+        cursor = at + 9;
+        continue;
+      }
+      bare = bare.slice(0, at).trim();
+      break;
+    }
+  }
+  return bare && !bare.startsWith("@") && !bare.endsWith("/") ? bare : undefined;
+}
+
 /**
  * A name a harness reports for a model: a model id's characters, its variant brackets (`opus[1m]`), at most 128 long.
  * Anything else (a newline, markup, a long string) is no model name and is never read, stamped on a reply or put in an
  * Arc-authored line: the reply names no model rather than the harness's own words.
  */
 const REPORTED_MODEL_NAME = /^[A-Za-z0-9._:@[\]/-]{1,128}$/u;
+
+export function isReportedModelName(name: string): boolean {
+  return REPORTED_MODEL_NAME.test(name);
+}
 
 type NamingFacts = Pick<HarnessDefinition, "models" | "endpoint">;
 
@@ -92,7 +134,7 @@ export function harnessModelRefOf(params: {
   providers: readonly string[];
 }): HarnessModelRef | undefined {
   const raw = params.name?.trim();
-  if (!raw || !REPORTED_MODEL_NAME.test(raw)) {
+  if (!raw || !isReportedModelName(raw)) {
     return undefined;
   }
   const name = plainName(params.definition, raw);

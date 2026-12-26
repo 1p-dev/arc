@@ -331,11 +331,7 @@ function autoModelChoicesInScope(params: AutoCandidateParams): AutoModelChoice[]
   for (const provider of new Set(params.providers)) {
     for (const row of rowsOf(provider)) {
       const key = modelKey(row.provider, row.id);
-      if (
-        params.ignored.has(key) ||
-        params.unavailable?.has(key) ||
-        (bareOnly && bareOnly.size > 0 && !bareOnly.has(key))
-      ) {
+      if (params.ignored.has(key) || params.unavailable?.has(key) || (bareOnly && !bareOnly.has(key))) {
         continue;
       }
       const constraint = profileConstraints.get(key);

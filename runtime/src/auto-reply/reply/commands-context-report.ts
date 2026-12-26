@@ -3,6 +3,7 @@ import { resolveBootstrapMaxChars, resolveBootstrapTotalMaxChars } from "../../a
 import { buildSystemPromptReport } from "../../agents/system-prompt-report.js";
 import type { SessionSystemPromptReport } from "../../config/sessions/types.js";
 import type { ReplyPayload } from "../types.js";
+import { commandChatIsOutside } from "./command-gates.js";
 import { resolveCommandsSystemPromptBundle } from "./commands-system-prompt.js";
 import type { HandleCommandsParams } from "./commands-types.js";
 
@@ -91,6 +92,7 @@ export async function buildContextReply(params: HandleCommandsParams): Promise<R
   }
 
   const report = await resolveContextReport(params);
+  const hideInternalDetails = commandChatIsOutside(params);
   const session = {
     totalTokens: params.sessionEntry?.totalTokens ?? null,
     inputTokens: params.sessionEntry?.inputTokens ?? null,
@@ -98,36 +100,6 @@ export async function buildContextReply(params: HandleCommandsParams): Promise<R
     contextTokens: params.contextTokens ?? null,
   } as const;
 
-  if (sub === "json") {
-    return { text: JSON.stringify({ report, session }, null, 2) };
-  }
-
-  if (sub !== "list" && sub !== "show" && sub !== "detail" && sub !== "deep") {
-    return {
-      text: ["Unknown /context mode.", "Use: /context, /context list, /context detail, or /context json"].join("\n"),
-    };
-  }
-
-  const fileLines = report.injectedWorkspaceFiles.map((f) => {
-    const status = f.missing ? "MISSING" : f.truncated ? "TRUNCATED" : "OK";
-    const raw = f.missing ? "0" : formatCharsAndTokens(f.rawChars);
-    const injected = f.missing ? "0" : formatCharsAndTokens(f.injectedChars);
-    return `- ${f.name}: ${status} | raw ${raw} | injected ${injected}`;
-  });
-
-  const sandboxLine = `Sandbox: mode=${report.sandbox?.mode ?? "unknown"} sandboxed=${report.sandbox?.sandboxed ?? false}`;
-  const toolSchemaLine = `Tool schemas (JSON): ${formatCharsAndTokens(report.tools.schemaChars)} (counts toward context; not shown as text)`;
-  const toolListLine = `Tool list (system prompt text): ${formatCharsAndTokens(report.tools.listChars)}`;
-  const skillNameSet = new Set(report.skills.entries.map((s) => s.name));
-  const skillNames = Array.from(skillNameSet);
-  const toolNames = report.tools.entries.map((t) => t.name);
-  const formatNameList = (names: string[], cap: number) =>
-    names.length <= cap ? names.join(", ") : `${names.slice(0, cap).join(", ")}, … (+${names.length - cap} more)`;
-  const skillsLine = `Skills list (system prompt text): ${formatCharsAndTokens(report.skills.promptChars)} (${skillNameSet.size} skills)`;
-  const skillsNamesLine = skillNameSet.size ? `Skills: ${formatNameList(skillNames, 20)}` : "Skills: (none)";
-  const toolsNamesLine = toolNames.length ? `Tools: ${formatNameList(toolNames, 30)}` : "Tools: (none)";
-  const systemPromptLine = `System prompt (${report.source}): ${formatCharsAndTokens(report.systemPrompt.chars)} (Project Context ${formatCharsAndTokens(report.systemPrompt.projectContextChars)})`;
-  const workspaceLabel = report.workspaceDir ?? params.workspaceDir;
   const bootstrapMaxChars =
     typeof report.bootstrapMaxChars === "number" &&
     Number.isFinite(report.bootstrapMaxChars) &&
@@ -140,8 +112,83 @@ export async function buildContextReply(params: HandleCommandsParams): Promise<R
     report.bootstrapTotalMaxChars > 0
       ? report.bootstrapTotalMaxChars
       : resolveBootstrapTotalMaxChars(params.cfg);
+  const skillNameSet = new Set(report.skills.entries.map((s) => s.name));
+
+  if (sub === "json") {
+    if (hideInternalDetails) {
+      return {
+        text: JSON.stringify(
+          {
+            summary: {
+              source: report.source,
+              systemPromptChars: report.systemPrompt.chars,
+              projectContextChars: report.systemPrompt.projectContextChars,
+              bootstrapMaxChars,
+              bootstrapTotalMaxChars,
+              injectedWorkspaceFileCount: report.injectedWorkspaceFiles.length,
+              skillCount: skillNameSet.size,
+              toolCount: report.tools.entries.length,
+            },
+            session,
+          },
+          null,
+          2,
+        ),
+      };
+    }
+    return { text: JSON.stringify({ report, session }, null, 2) };
+  }
+
+  if (sub !== "list" && sub !== "show" && sub !== "detail" && sub !== "deep") {
+    return {
+      text: ["Unknown /context mode.", "Use: /context, /context list, /context detail, or /context json"].join("\n"),
+    };
+  }
+
+  const toolSchemaLine = `Tool schemas (JSON): ${formatCharsAndTokens(report.tools.schemaChars)} (counts toward context; not shown as text)`;
+  const toolListLine = `Tool list (system prompt text): ${formatCharsAndTokens(report.tools.listChars)}`;
+  const skillsLine = `Skills list (system prompt text): ${formatCharsAndTokens(report.skills.promptChars)} (${skillNameSet.size} skills)`;
+  const systemPromptLine = `System prompt (${report.source}): ${formatCharsAndTokens(report.systemPrompt.chars)} (Project Context ${formatCharsAndTokens(report.systemPrompt.projectContextChars)})`;
   const bootstrapMaxLabel = `${formatInt(bootstrapMaxChars)} chars`;
   const bootstrapTotalLabel = `${formatInt(bootstrapTotalMaxChars)} chars`;
+  const totalsLine =
+    session.totalTokens != null
+      ? `Session tokens (cached): ${formatInt(session.totalTokens)} total / ctx=${session.contextTokens ?? "?"}`
+      : `Session tokens (cached): unknown / ctx=${session.contextTokens ?? "?"}`;
+
+  if (hideInternalDetails) {
+    return {
+      text: [
+        "🧠 Context summary",
+        systemPromptLine,
+        `Bootstrap max/file: ${bootstrapMaxLabel}`,
+        `Bootstrap max/total: ${bootstrapTotalLabel}`,
+        `Injected workspace files: ${report.injectedWorkspaceFiles.length}`,
+        skillsLine,
+        toolListLine,
+        toolSchemaLine,
+        totalsLine,
+        "",
+        "Workspace path, sandbox state, file, skill and tool names show only in your own direct chat or the web app.",
+      ].join("\n"),
+    };
+  }
+
+  const fileLines = report.injectedWorkspaceFiles.map((f) => {
+    const status = f.missing ? "MISSING" : f.truncated ? "TRUNCATED" : "OK";
+    const raw = f.missing ? "0" : formatCharsAndTokens(f.rawChars);
+    const injected = f.missing ? "0" : formatCharsAndTokens(f.injectedChars);
+    return `- ${f.name}: ${status} | raw ${raw} | injected ${injected}`;
+  });
+
+  const sandboxLine = `Sandbox: mode=${report.sandbox?.mode ?? "unknown"} sandboxed=${report.sandbox?.sandboxed ?? false}`;
+  const skillNames = Array.from(skillNameSet);
+  const toolNames = report.tools.entries.map((t) => t.name);
+  const formatNameList = (names: string[], cap: number) =>
+    names.length <= cap ? names.join(", ") : `${names.slice(0, cap).join(", ")}, … (+${names.length - cap} more)`;
+  const skillsNamesLine = skillNameSet.size ? `Skills: ${formatNameList(skillNames, 20)}` : "Skills: (none)";
+  const toolsNamesLine = toolNames.length ? `Tools: ${formatNameList(toolNames, 30)}` : "Tools: (none)";
+  const workspaceLabel = report.workspaceDir ?? params.workspaceDir;
   const bootstrapAnalysis = analyzeBootstrapBudget({
     files: report.injectedWorkspaceFiles,
     bootstrapMaxChars,
@@ -174,10 +221,6 @@ export async function buildContextReply(params: HandleCommandsParams): Promise<R
         ]
       : [];
 
-  const totalsLine =
-    session.totalTokens != null
-      ? `Session tokens (cached): ${formatInt(session.totalTokens)} total / ctx=${session.contextTokens ?? "?"}`
-      : `Session tokens (cached): unknown / ctx=${session.contextTokens ?? "?"}`;
   const sharedContextLines = [
     `Workspace: ${workspaceLabel}`,
     `Bootstrap max/file: ${bootstrapMaxLabel}`,

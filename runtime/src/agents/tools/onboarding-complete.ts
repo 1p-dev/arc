@@ -40,6 +40,14 @@
  * nearest valid values before anything changes (`infra/speech-language.ts`,
  * `infra/iana-time-zone.ts`), so the agent can correct it and call again.
  *
+ * THE GUIDE IS PINNED HERE, not by a call the agent has to remember. Removing
+ * BOOTSTRAP.md takes `first-run-setup` out of the prompt from the next turn, so
+ * a turn that stopped after this save and before a pin of its own would leave
+ * the welcome with neither skill. The pin goes on first and comes off again
+ * with the rest on a failure. A pin that cannot be written does not hold up the
+ * save, which is what gets the operator off the setup screen: it is reported as
+ * `guidePinned: false` for the agent to load the guide itself.
+ *
  * NEVER A SANDBOXED AGENT. A jailed agent does not have this tool (operator
  * ruling, 2026-10-20): every turn it has is a stranger's, so a stranger would
  * be the one naming it and finishing its setup. Its owner names it and sets it
@@ -74,10 +82,15 @@ import { checkIanaTimeZone } from "../../infra/iana-time-zone.js";
 import { readOperatorLanguageHint } from "../../infra/operator-language.js";
 import { readOperatorTimeZoneHint } from "../../infra/operator-time-zone.js";
 import { checkSpeechLanguage } from "../../infra/speech-language.js";
+import { createSubsystemLogger } from "../../logging/subsystem.js";
+import { FIRST_RUN_GUIDE_SKILL } from "../../platform/onboarding-constants.js";
 import { isOnlySignUpWelcomeNotes } from "../../platform/sign-up-welcome-section.js";
+import { loadSkill, unloadSkill } from "../../sessions/session-skill-state.js";
 import { isAgentJailed } from "../policy/local-resource-principal.js";
 import { appendToNotes } from "./operator-notes.js";
 import { updateAgentFieldsSafely } from "./site-admin.js";
+
+const log = createSubsystemLogger("agents/onboarding-complete");
 
 const WORKSPACE_STATE_VERSION = 1;
 const BOOTSTRAP_FILENAME = "BOOTSTRAP.md";
@@ -87,9 +100,10 @@ function jsonText(data: unknown) {
   return { content: [{ type: "text" as const, text: JSON.stringify(data) }] };
 }
 
-async function readFileOrNull(filePath: string): Promise<string | null> {
+/** The file's bytes, not its text: a rollback puts back exactly what was there, in any encoding. */
+async function readFileOrNull(filePath: string): Promise<Buffer | null> {
   try {
-    return await fs.readFile(filePath, "utf-8");
+    return await fs.readFile(filePath);
   } catch (err: any) {
     if (err?.code === "ENOENT") {
       return null;
@@ -99,7 +113,7 @@ async function readFileOrNull(filePath: string): Promise<string | null> {
 }
 
 /** Atomic write via temp + rename so a crash can't leave a half-written file. */
-async function atomicWrite(filePath: string, content: string): Promise<void> {
+async function atomicWrite(filePath: string, content: string | Buffer): Promise<void> {
   await fs.mkdir(path.dirname(filePath), { recursive: true });
   const tmp = `${filePath}.tmp-${process.pid}-${Date.now().toString(36)}`;
   await fs.writeFile(tmp, content, "utf-8");
@@ -308,12 +322,34 @@ export function planOperatorCardFill(facts: OnboardingOperatorFacts | null): Ope
   return { cardId: card.id, patch, undo, set, kept, ...(language ? { language } : {}) };
 }
 
+/** Pin the guide to the chat that is finishing setup: `added` is what a rollback takes off again. */
+async function pinFirstRunGuide(
+  agentId: string,
+  sessionKey: string | undefined,
+): Promise<"added" | "present" | "failed"> {
+  try {
+    const loaded = await loadSkill(agentId, sessionKey ?? "", FIRST_RUN_GUIDE_SKILL);
+    if (loaded !== "no-entry") {
+      return loaded;
+    }
+    log.warn("the first-run guide was not pinned: the chat has no stored record", {
+      evt: "first-run-guide-not-pinned",
+    });
+  } catch (err) {
+    log.warn("the first-run guide was not pinned", {
+      evt: "first-run-guide-not-pinned",
+      error: err instanceof Error ? err.message : String(err),
+    });
+  }
+  return "failed";
+}
+
 export function createOnboardingCompleteTool(agentId: string, sessionKey?: string, workspaceDir?: string) {
   return {
     name: "onboarding_complete",
     label: "Complete Onboarding",
     description:
-      "Finish onboarding for yourself in one atomic step: records completion (so the app knows setup is done and won't show onboarding again), removes the bootstrap doc you were following (BOOTSTRAP.md / ONBOARDING.md), sets your display identity if you pass name/emoji, and at the end of the first-run BOOTSTRAP.md chat fills the operator's contact card from `operator` (their name, the language you speak together, their confirmed time zone and the notes for agents). Only card fields that are still empty are written; one the card already has is kept and reported under operatorCard.kept. Finishing BOOTSTRAP.md needs the operator's language: refused as language_required when neither the card nor operator.language has one. A language code or time zone the card would refuse is refused with suggestions before anything changes: correct it and call again. On success returns your session key and id so you can form the chat URL with the web-ui-pages skill; on any other failure it rolls back every change and returns a reason. Call this once, after you've saved everything.",
+      "Finish onboarding for yourself in one atomic step: records completion (so the app knows setup is done and won't show onboarding again), removes the bootstrap doc you were following (BOOTSTRAP.md / ONBOARDING.md), sets your display identity if you pass name/emoji, pins first-run-guide to a first-run chat (guidePinned in the answer), and at the end of the first-run BOOTSTRAP.md chat fills the operator's contact card from `operator` (their name, the language you speak together, their confirmed time zone and the notes for agents). Only card fields that are still empty are written; one the card already has is kept and reported under operatorCard.kept. Finishing BOOTSTRAP.md needs the operator's language: refused as language_required when neither the card nor operator.language has one. A language code or time zone the card would refuse is refused with suggestions before anything changes: correct it and call again. On success returns your session key and id so you can form the chat URL with the web-ui-pages skill; on any other failure it rolls back every change and returns a reason. Call this once, after you've saved everything.",
     parameters: {
       type: "object",
       properties: {
@@ -354,7 +390,7 @@ export function createOnboardingCompleteTool(agentId: string, sessionKey?: strin
       if (!agentId) {
         return jsonText({ ok: false, reason: "no_agent_id" });
       }
-      if (isAgentJailed(agentId)) {
+      if (isAgentJailed(agentId, { sessionKey })) {
         return jsonText(
           refusal(
             "access_denied",
@@ -386,9 +422,9 @@ export function createOnboardingCompleteTool(agentId: string, sessionKey?: strin
       const onboardingFile = path.join(dir, ONBOARDING_FILENAME);
 
       // Snapshot everything we may touch, so we can roll back on any failure.
-      let priorState: string | null;
-      let priorBootstrap: string | null;
-      let priorOnboarding: string | null;
+      let priorState: Buffer | null;
+      let priorBootstrap: Buffer | null;
+      let priorOnboarding: Buffer | null;
       try {
         priorState = await readFileOrNull(stateFile);
         priorBootstrap = await readFileOrNull(bootstrapFile);
@@ -430,7 +466,7 @@ export function createOnboardingCompleteTool(agentId: string, sessionKey?: strin
           return jsonText(
             refusal(
               "language_required",
-              "Finishing onboarding records the operator's language on their card, and neither the card nor operator.language has one. Call again with operator.language: the two-letter ISO 639-1 code of the language you and the operator speak together (en for any English). If all you have is their browser's language, confirm it with them first.",
+              "Finishing onboarding records the operator's language on their card, and neither the card nor operator.language has one. Call again with operator.language: the two-letter ISO 639-1 code of the language you and the operator speak together (en for any English). Do not ask them for it: when they have only given a name, use their browser's language, or the one you greeted them in.",
               languageHint ? { languageHint } : {},
             ),
           );
@@ -440,8 +476,17 @@ export function createOnboardingCompleteTool(agentId: string, sessionKey?: strin
       // LIFO stack of undo actions for whatever we successfully applied.
       const undo: Array<() => Promise<void>> = [];
       try {
+        // Pin the guide before the playbook goes, so no saved setup is without
+        // the skill that carries the welcome on.
+        const guidePin = finishingFirstRun ? await pinFirstRunGuide(agentId, sessionKey) : null;
+        if (guidePin === "added" && sessionKey) {
+          undo.push(async () => {
+            await unloadSkill(agentId, sessionKey, FIRST_RUN_GUIDE_SKILL);
+          });
+        }
+
         // 1. Record completion (the critical marker).
-        await atomicWrite(stateFile, buildState(priorState, new Date().toISOString()));
+        await atomicWrite(stateFile, buildState(priorState?.toString("utf8") ?? null, new Date().toISOString()));
         undo.push(async () => {
           if (priorState === null) {
             await fs.unlink(stateFile).catch(() => {});
@@ -455,14 +500,14 @@ export function createOnboardingCompleteTool(agentId: string, sessionKey?: strin
         if (priorBootstrap !== null) {
           await fs.unlink(bootstrapFile);
           undo.push(async () => {
-            await fs.writeFile(bootstrapFile, priorBootstrap, "utf-8");
+            await fs.writeFile(bootstrapFile, priorBootstrap);
           });
           deleted.push(BOOTSTRAP_FILENAME);
         }
         if (priorOnboarding !== null) {
           await fs.unlink(onboardingFile);
           undo.push(async () => {
-            await fs.writeFile(onboardingFile, priorOnboarding, "utf-8");
+            await fs.writeFile(onboardingFile, priorOnboarding);
           });
           deleted.push(ONBOARDING_FILENAME);
         }
@@ -495,6 +540,7 @@ export function createOnboardingCompleteTool(agentId: string, sessionKey?: strin
           sessionId,
           deleted,
           identityChanged,
+          ...(guidePin ? { guidePinned: guidePin !== "failed" } : {}),
           ...(operatorFacts && cardFill ? { operatorCard: { set: cardFill.set, kept: cardFill.kept } } : {}),
         });
       } catch (err: any) {

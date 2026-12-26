@@ -28,6 +28,10 @@ export interface EntityDiff {
   activeJob?: boolean;
   /** Explicit external delivery channel of a scheduled task (when announce delivery names a channel other than "last"). */
   deliveryChannel?: string;
+  /** The backup's contact lists and flow providers a flow names by id in its files; absent when that could not be read. */
+  namedIds?: string[];
+  /** True when the backup holds no build of the flow. */
+  neverBuilt?: true;
 }
 
 export interface ImportDiff {

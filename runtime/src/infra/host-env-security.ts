@@ -122,6 +122,11 @@ const PLATFORM_DELIVERY_ENV_PREFIXES = [
   "PLAYER_ONE_VOICE_",
 ] as const;
 
+const STATE_DIR_DOTENV_REFUSED_OUTBOUND_TRUST_KEYS: ReadonlySet<string> = new Set([
+  "NODE_TLS_REJECT_UNAUTHORIZED",
+  "PLAYER_ONE_EXTRA_PROXY_HOSTS",
+]);
+
 export function isOutboundTrustEnvVarName(rawKey: string): boolean {
   const key = normalizeEnvVarKey(rawKey);
   if (key === null) {
@@ -131,6 +136,19 @@ export function isOutboundTrustEnvVarName(rawKey: string): boolean {
   return (
     OUTBOUND_TRUST_ENV_KEYS.has(upper) || PLATFORM_DELIVERY_ENV_PREFIXES.some((prefix) => upper.startsWith(prefix))
   );
+}
+
+/**
+ * Outbound trust settings restricted to the host process or service environment
+ * and excluded from state-dir `.env` loading (`PLAYER_ONE_EXTRA_PROXY_HOSTS` and
+ * `NODE_TLS_REJECT_UNAUTHORIZED`).
+ */
+export function isStateDirDotEnvRefusedOutboundTrustVarName(rawKey: string): boolean {
+  const key = normalizeEnvVarKey(rawKey);
+  if (key === null) {
+    return false;
+  }
+  return STATE_DIR_DOTENV_REFUSED_OUTBOUND_TRUST_KEYS.has(key.toUpperCase());
 }
 
 /**

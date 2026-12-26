@@ -10,6 +10,7 @@ import { loadConfig } from "../../config/config.js";
 import type { WebhookAuth } from "../../infra/webhook-endpoints.js";
 import { ErrorCodes, errorShape } from "../protocol/index.js";
 import { createWebhookEndpoint, type WebhookCreateKind } from "../webhook-create.js";
+import { isInternalGatewayRuntimeCaller, isOwnerOperatorCaller } from "./agent-config-writer.js";
 import type { GatewayRequestHandlers } from "./types.js";
 
 function asStringArray(v: unknown): string[] | undefined {
@@ -32,7 +33,18 @@ function asAuth(v: unknown): WebhookAuth | undefined {
 }
 
 export const webhookHandlers: GatewayRequestHandlers = {
-  "webhook.create": async ({ params, respond }) => {
+  "webhook.create": async ({ params, respond, client }) => {
+    if (client && !isOwnerOperatorCaller(client) && !isInternalGatewayRuntimeCaller(client)) {
+      respond(
+        false,
+        undefined,
+        errorShape(
+          ErrorCodes.INVALID_REQUEST,
+          "webhook.create requires an owner connection or internal runtime caller",
+        ),
+      );
+      return;
+    }
     const p = params ?? {};
     const kind = p.kind;
     if (kind !== "notify" && kind !== "agent_turn") {

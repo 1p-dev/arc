@@ -144,12 +144,17 @@ describe("the models-publish gate (check.mjs)", () => {
     for (const provider of index.providers) {
       const file = path.join(dir, `${provider}.jsonc`);
       const doc = readJsonc(file) as {
-        models: Array<{ id: string; recommended?: boolean }>;
+        models: Array<{ id: string; recommended?: boolean; defaultFrom?: unknown }>;
         superseded: Record<string, string>;
       };
       const successors = new Set(Object.values(doc.superseded));
+      // A row that claims a default is a default's too: it can't be switched off as it stands.
       const dropped = doc.models.find(
-        (row) => row.recommended !== true && !successors.has(row.id) && !inheritedTargets.has(`${provider}/${row.id}`),
+        (row) =>
+          row.recommended !== true &&
+          row.defaultFrom === undefined &&
+          !successors.has(row.id) &&
+          !inheritedTargets.has(`${provider}/${row.id}`),
       );
       if (!dropped) {
         continue;

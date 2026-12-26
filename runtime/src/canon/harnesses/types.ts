@@ -94,6 +94,12 @@ export type HarnessModelSlots = {
   mainAlias?: string;
   /** Each alias the harness picks by itself (background work, subagents), and the variable it reads it from. */
   aliases: Readonly<Record<string, string>>;
+  /**
+   * Aliases whose variable is left unset when no served row carries the name, rather than set to the session's model:
+   * the harness's own model for the name is then what it asks for, as before Arc set the variable, and the endpoint
+   * serves it where the session's provider has it, else the session's model.
+   */
+  unsetWhenUnnamed?: readonly string[];
   /** An older name for the variable of its small fast model, set with the alias named here. */
   smallFast?: { env: string; alias: string };
 };
@@ -530,6 +536,11 @@ export type HarnessDefinition = {
      * alone, which every harness gets until its id is proven (Frank, 24 Nov 2026, 00:33).
      */
     sessionId?: readonly HarnessSessionIdSource[];
+    /**
+     * A conversation of it may go on on another account: nothing it sends back can be read only by the account that
+     * made it. Its chats take an account a person names (`/model <provider/model>@<account>`). Absent, they refuse one.
+     */
+    changesAccount?: { seen: string };
   };
   models: {
     control: HarnessModelControlNaming;

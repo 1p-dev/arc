@@ -3,12 +3,18 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fixtureModel } from "../../../test/helpers/models.js";
+import { AcpSessionManager } from "../../acp/control-plane/manager.core.js";
+import { DEFAULT_DEPS as DEFAULT_ACP_MANAGER_DEPS } from "../../acp/control-plane/manager.types.js";
+import type { AcpRuntime } from "../../acp/runtime/types.js";
 import { playerOneWorkspaceDir } from "../../canon/paths.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { resolveStorePath, SessionStore } from "../../config/sessions.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
 import { closePlayerOneDb, getPlayerOneDb } from "../../player-one-db/database.js";
 import { readSessionOrigin } from "../../sessions/session-origin.js";
+import { writeAccountPool, writeAgentPool } from "../routing/pools-store.js";
+import { flushRouterCaches } from "../routing/router.js";
+import { closeRoutingStore, setRoutingDbPathForTests, writeRoutingTable } from "../routing/store.js";
 import { type OpenHarnessChatDeps, openHarnessAgentChat } from "./open-chat.js";
 import { defaultAgentHarnessRow, setAgentHarness } from "./store.js";
 
@@ -66,7 +72,17 @@ describe("opening a chat with a harness agent", () => {
       agent: "claude",
       cwd: playerOneWorkspaceDir("robin"),
       model: "anthropic/claude-opus-4-7",
+      harnessChosenBy: { by: "agent-default" },
+      forOperator: true,
     });
+  });
+
+  it("says a person's pick or Auto chose the harness, when the new chat named one", async () => {
+    const using = deps();
+    await open({ requestedHarness: "claude" }, using);
+    expect(using.initialize).toHaveBeenLastCalledWith(expect.objectContaining({ harnessChosenBy: { by: "you" } }));
+    await open({ askedAuto: true }, using);
+    expect(using.initialize).toHaveBeenLastCalledWith(expect.objectContaining({ harnessChosenBy: { by: "auto" } }));
   });
 
   // The pick a new chat's first message carries (`sessionOverrides.model`): the route is decided by its provider
@@ -281,6 +297,64 @@ describe("opening a chat with a harness agent", () => {
     expect(readSessionOrigin(KEY)).toBe("operator");
   });
 
+  it("keeps a routing rule's model for the harness it already runs on, and not when a model was picked", async () => {
+    const own = "anthropic/claude-opus-4-7";
+    const ruled = "anthropic/claude-opus-5-5";
+    setRoutingDbPathForTests(path.join(scratch, "routing.db"));
+    flushRouterCaches();
+    try {
+      writeAccountPool({
+        id: "rule-pool",
+        name: "Rule Pool",
+        isDefault: false,
+        accountOrder: ["anthropic:plan"],
+        strategy: { kind: "inherit" },
+      });
+      writeAgentPool("robin", "rule-pool");
+      writeRoutingTable({
+        rules: [
+          { id: "r", when: [{ provider: "agent", value: "robin" }], use: { models: [`${ruled}[harness=claude]`] } },
+        ],
+      });
+      const storePath = resolveStorePath(cfg.session?.store, { agentId: "robin" });
+      const initialize = vi.fn(async ({ sessionKey }: { sessionKey: string }) => {
+        await SessionStore.replace(storePath, sessionKey, { sessionId: "sess-rule", updatedAt: 1 });
+      });
+      const using: OpenHarnessChatDeps = {
+        initialize,
+        models: vi.fn(async () => ({ agentId: "robin", harness: "claude", models: [own], source: "agent" as const })),
+        store: {
+          version: 1,
+          profiles: {
+            "anthropic:plan": {
+              type: "oauth",
+              provider: "anthropic",
+              access: "tok",
+              refresh: "ref",
+              expires: Date.now() + 3_600_000,
+            },
+          },
+        },
+      };
+
+      expect(await open({}, using)).toMatchObject({ kind: "opened" });
+      // The agent's own model still answers.
+      expect(initialize).toHaveBeenLastCalledWith(expect.objectContaining({ model: own }));
+      expect(SessionStore.get(storePath, KEY)?.ignoredRuleModel).toEqual({
+        harness: "claude",
+        model: ruled,
+        agentModel: own,
+      });
+
+      expect(await open({ model: own }, using)).toMatchObject({ kind: "opened" });
+      expect(SessionStore.get(storePath, KEY)?.ignoredRuleModel).toBeUndefined();
+    } finally {
+      closeRoutingStore();
+      setRoutingDbPathForTests(null);
+      flushRouterCaches();
+    }
+  });
+
   it("never stamps messageOrigin when byPerson is false, when already open, or when initialize fails", async () => {
     const stampOperatorOrigin = vi.fn(async () => {});
     const refusedDeps = { ...deps(), stampOperatorOrigin };
@@ -302,5 +376,80 @@ describe("opening a chat with a harness agent", () => {
     };
     expect(await open({}, failDeps)).toMatchObject({ kind: "refused" });
     expect(stampOperatorOrigin).not.toHaveBeenCalled();
+  });
+
+  it("threads forOperator from openHarnessAgentChat into initializeSession so operators see full stopped-entry text while non-operator starts fail closed", async () => {
+    await setAgentHarness(defaultAgentHarnessRow("robin", "claude"));
+    const fakeRuntime = {
+      routesThroughEndpoint: () => true,
+      ensureSession: vi.fn(async () => {
+        throw new Error("should not reach ensureSession");
+      }),
+    } as unknown as AcpRuntime;
+    const manager = new AcpSessionManager({
+      ...DEFAULT_ACP_MANAGER_DEPS,
+      requireRuntimeBackend: () => ({ id: "acpx", runtime: fakeRuntime }),
+      harnessEndpoint: {
+        routingAccount: async () => "no-account",
+        wasRouted: async () => false,
+        servedModels: async () => ({
+          served: [],
+          stoppedAtEntry: "anthropic/claude-opus-5-5@anthropic:kept",
+          stoppedBecause: "is signed out",
+        }),
+        ensureKey: async () => false,
+        endKey: async () => {},
+      },
+    });
+
+    // Operator start via openHarnessAgentChat (no turnIsOperator stub, no active turn held yet).
+    const opened = await open(
+      { byPerson: true },
+      {
+        initialize: async (p) => {
+          await manager.initializeSession({
+            cfg: p.cfg,
+            sessionKey: p.sessionKey,
+            agent: p.agent,
+            mode: "persistent",
+            cwd: p.cwd,
+            ...(p.model ? { model: p.model } : {}),
+            ...(p.forOperator === true ? { forOperator: true } : {}),
+          });
+        },
+        stampOperatorOrigin: async () => {},
+      },
+    );
+    expect(opened.kind).toBe("refused");
+    if (opened.kind === "refused") {
+      expect(opened.message).toContain(
+        "the routing entry for anthropic/claude-opus-5-5 names an account that can't be used for it now: it is signed out",
+      );
+      expect(opened.message).toContain("Make that account usable on Admin, Accounts and in the chat's account pool");
+      expect(opened.message).not.toContain("@anthropic:kept");
+    }
+
+    // Non-operator / unknown-sender start (initializeSession with forOperator omitted or false) fails closed.
+    for (const forOperator of [undefined, false] as const) {
+      const err = await manager
+        .initializeSession({
+          cfg,
+          sessionKey: "agent:robin:acp:other",
+          agent: "claude",
+          mode: "persistent",
+          cwd: playerOneWorkspaceDir("robin"),
+          ...(forOperator !== undefined ? { forOperator } : {}),
+        })
+        .catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(Error);
+      const message = (err as Error).message;
+      expect(message).toContain(
+        "the routing entry for anthropic/claude-opus-5-5 names an account that can't be used for it now, so it was not started. Ask the operator.",
+      );
+      expect(message).not.toContain("@anthropic:kept");
+      expect(message).not.toContain("is signed out");
+      expect(message).not.toContain("Admin, Accounts");
+      expect(message).not.toContain("take the account out of the entry");
+    }
   });
 });

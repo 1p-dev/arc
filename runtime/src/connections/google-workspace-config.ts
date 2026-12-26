@@ -576,7 +576,7 @@ export class GoogleOAuthRedirectUriError extends PlatformRefusalError {
       ? "with no recorded save time"
       : `last saved ${savedAt.toISOString()}`;
     return new GoogleOAuthRedirectUriError(
-      `${this.message} Player One read this client from Vault item ${item.id}, ${saved}.`,
+      `${this.message} Arc read this client from Vault item ${item.id}, ${saved}.`,
     );
   }
 }

@@ -568,7 +568,7 @@ export class TwilioProvider implements VoiceCallProvider {
       }
 
       try {
-        await this.playTtsViaStream(input.text, streamSid);
+        await this.playTtsViaStream(input.text, streamSid, input.providerCallId);
         return;
       } catch (err) {
         console.warn(`[voice-call] Telephony TTS failed:`, err instanceof Error ? err.message : err);
@@ -598,12 +598,23 @@ export class TwilioProvider implements VoiceCallProvider {
     });
   }
 
+  async playClosingSentence(input: PlayTtsInput): Promise<void> {
+    // The pause outlasts the wait before the call is ended (`closing-sentence.ts`), so the sentence is never cut off.
+    await this.apiRequest(`/Calls/${input.providerCallId}.json`, {
+      Twiml: `<?xml version="1.0" encoding="UTF-8"?>
+<Response>
+  <Say voice="${mapVoiceToPolly(input.voice)}" language="${input.locale || "en-US"}">${escapeXml(input.text)}</Say>
+  <Pause length="10"/>
+</Response>`,
+    });
+  }
+
   /**
    * Play TTS via core TTS and Twilio Media Streams.
    * Generates audio with core TTS, converts to mu-law, and streams via WebSocket.
    * Uses a queue to serialize playback and prevent overlapping audio.
    */
-  private async playTtsViaStream(text: string, streamSid: string): Promise<void> {
+  private async playTtsViaStream(text: string, streamSid: string, providerCallId: string): Promise<void> {
     if (!this.ttsProvider || !this.mediaStreamHandler) {
       throw new Error("TTS provider and media stream handler required");
     }
@@ -653,7 +664,7 @@ export class TwilioProvider implements VoiceCallProvider {
       let muLawAudio: Buffer;
       let synthTimeout: ReturnType<typeof setTimeout> | null = null;
       try {
-        const synthPromise = ttsProvider.synthesizeForTelephony(text);
+        const synthPromise = ttsProvider.synthesizeForTelephony(text, providerCallId);
         const timeoutPromise = new Promise<Buffer>((_, reject) => {
           synthTimeout = setTimeout(() => {
             reject(new Error(`Telephony TTS synthesis timed out after ${TwilioProvider.TTS_SYNTH_TIMEOUT_MS}ms`));

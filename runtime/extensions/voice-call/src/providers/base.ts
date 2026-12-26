@@ -59,6 +59,12 @@ export interface VoiceCallProvider {
   playTts(input: PlayTtsInput): Promise<void>;
 
   /**
+   * Say the last sentence of a call in the carrier's own voice, which needs no Arc account. It takes the place of
+   * whatever the call was doing, a media stream included. Without it, `playTts` says the sentence.
+   */
+  playClosingSentence?(input: PlayTtsInput): Promise<void>;
+
+  /**
    * Start listening for user speech (activate STT).
    */
   startListening(input: StartListeningInput): Promise<void>;

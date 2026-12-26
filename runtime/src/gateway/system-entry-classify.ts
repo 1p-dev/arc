@@ -174,6 +174,16 @@ export function classifyRunErrorToSystemEntry(
     const provider = failure.provider?.trim() || ctx.provider?.trim();
     const model = ctx.model?.trim();
     const rawError = ctx.rawError?.trim() || (errorMessage ?? "").trim();
+    if (failure.sentenceOnly) {
+      // The card draws a provider header for `modelFailure` and a line for a model, so the entry carries neither.
+      return {
+        type,
+        severity: severityForSystemError(type),
+        text: `⚠️ ${failure.title}. ${failure.message}`,
+        rollupKey: type,
+        data: { rawError, startRefused: true },
+      };
+    }
     const data: Record<string, unknown> = {
       modelFailure: failure,
       rawError,

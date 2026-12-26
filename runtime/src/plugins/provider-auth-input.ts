@@ -174,7 +174,7 @@ export async function ensureApiKeyFromEnvOrPrompt(params: {
       preferredEnvVar: envKey?.source ? extractEnvVarFromSourceLabel(envKey.source) : undefined,
       copy: {
         envValidatedMessage: (envVar) =>
-          `Validated environment variable ${envVar}. Player One will import its key into the Vault as this provider's connection.`,
+          `Validated environment variable ${envVar}. Arc will import its key into the Vault as this provider's connection.`,
       },
     });
     await params.setCredential(resolved.ref, selectedMode);

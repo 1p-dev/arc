@@ -838,6 +838,52 @@ describe("promoteSessionFallbackModel", () => {
     });
   });
 
+  it.each([
+    { name: "with no model of its own", model: {} },
+    {
+      name: "beside a model Auto chose",
+      model: { providerOverride: "anthropic", modelOverride: "claude-primary", modelInitiatedBy: "auto" as const },
+    },
+    {
+      name: "beside a model an earlier fallback left",
+      model: {
+        providerOverride: "anthropic",
+        modelOverride: "claude-primary",
+        modelPromotedFrom: "google/gemini-dead",
+      },
+    },
+  ])("keeps an account picked for the chat $name when a fallback answers", async ({ model }) => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-session-picked-account-"));
+    const storePath = path.join(dir, "sessions.json");
+    const sessionKey = `agent:legal:main:${randomUUID()}`;
+    const picked: SessionEntry = {
+      sessionId: randomUUID(),
+      updatedAt: 100,
+      ...model,
+      authProfileOverride: "anthropic:account-a",
+      authProfileOverrideSource: "user",
+    };
+    const sessionStore = { [sessionKey]: picked };
+    await fs.writeFile(storePath, JSON.stringify(sessionStore, null, 2), "utf8");
+
+    const result = await promoteSessionFallbackModel({
+      sessionKey,
+      storePath,
+      sessionStore,
+      expectedSelection: captureSessionSelectionSnapshot(picked),
+      provider: "openai",
+      model: "gpt-fallback",
+      failedModel: "anthropic/claude-primary",
+    });
+
+    expect(result.promoted).toBe(false);
+    const onDisk = loadSessionStore(storePath, "test", { skipCache: true })[sessionKey];
+    expect(onDisk?.authProfileOverride).toBe("anthropic:account-a");
+    expect(onDisk?.authProfileOverrideSource).toBe("user");
+    expect(onDisk?.providerOverride).toBe(picked.providerOverride);
+    expect(onDisk?.modelOverride).toBe(picked.modelOverride);
+  });
+
   it("treats a blank pin as no pin", async () => {
     // Same reading as the resolver's (`resolveSessionModelChoice` trims), so
     // the writer and the resolver cannot disagree about what a pin is.
@@ -877,7 +923,7 @@ describe("promoteSessionFallbackModel", () => {
       updatedAt: 100,
       status: "failed",
       authProfileOverride: "anthropic:account-a",
-      authProfileOverrideSource: "user",
+      authProfileOverrideSource: "auto",
     };
     const live: SessionEntry = {
       ...runStart,

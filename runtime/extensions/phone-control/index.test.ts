@@ -183,4 +183,50 @@ describe("phone-control plugin", () => {
       await fs.rm(stateDir, { recursive: true, force: true });
     }
   });
+
+  it("caps phone unlock duration at 24h and rejects invalid or longer durations", async () => {
+    const stateDir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-phone-control-test-"));
+    try {
+      let config: Record<string, unknown> = {
+        gateway: {
+          nodes: {
+            allowCommands: [],
+            denyCommands: ["camera.snap", "camera.clip"],
+          },
+        },
+      };
+      const writeConfigFile = vi.fn(async (next: Record<string, unknown>) => {
+        config = next;
+      });
+
+      let command: PlayerOnePluginCommandDefinition | undefined;
+      registerPhoneControl.register(
+        createApi({
+          stateDir,
+          getConfig: () => config,
+          writeConfig: writeConfigFile,
+          registerCommand: (nextCommand) => {
+            command = nextCommand;
+          },
+        }),
+      );
+      if (!command) {
+        throw new Error("phone-control plugin did not register its command");
+      }
+
+      const tooLong = await command.handler(createCommandContext("arm camera 25h"));
+      expect(String(tooLong?.text ?? "")).toContain("Maximum phone unlock duration is 24h");
+      expect(writeConfigFile).not.toHaveBeenCalled();
+
+      const invalid = await command.handler(createCommandContext("arm camera forever"));
+      expect(String(invalid?.text ?? "")).toContain("Invalid duration");
+      expect(writeConfigFile).not.toHaveBeenCalled();
+
+      const oneDay = await command.handler(createCommandContext("arm camera 1d"));
+      expect(String(oneDay?.text ?? "")).toContain("camera.snap");
+      expect(writeConfigFile).toHaveBeenCalledTimes(1);
+    } finally {
+      await fs.rm(stateDir, { recursive: true, force: true });
+    }
+  });
 });

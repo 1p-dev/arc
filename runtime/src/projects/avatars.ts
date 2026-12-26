@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import * as fs from "node:fs/promises";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import * as nodePath from "node:path";
-import { AVATAR_NOSNIFF_HEADERS, AVATAR_SVG_SECURITY_HEADERS } from "../agents/avatar-cache.js";
+import { AVATAR_NOSNIFF_HEADERS, AVATAR_OPEN_FLAGS, AVATAR_SVG_SECURITY_HEADERS } from "../agents/avatar-cache.js";
 import { PROJECT_PICTURE_MAX_EDGE } from "../agents/avatar-sizes.js";
 import { encodeAvatarWebp } from "../branding/transcode.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
@@ -11,6 +11,8 @@ import { getProject, updateProject, type Project, type ProjectAvatar } from "./s
 const PROJECT_AVATAR_DIRNAME = "project-avatars";
 const PROJECT_ICON_CACHE_DIRNAME = "project-icon-cache";
 const PROJECT_AVATAR_MAX_BYTES = 2 * 1024 * 1024;
+const PROJECT_ICON_MAX_BYTES = 256 * 1024;
+const UNSAFE_SVG_PATTERN = /<script|<foreignObject|\bon\w+\s*=|javascript:/i;
 const PROJECT_ID_PATTERN = /^[a-zA-Z0-9-]{1,128}$/;
 const ICON_REF_PATTERN = /^(mdi|ph|tabler):([a-z0-9]+(?:-[a-z0-9]+)*)$/;
 const PROJECT_ASSET_CACHE_CONTROL = "public, max-age=31536000, immutable";
@@ -168,16 +170,42 @@ async function encodeProjectAvatar(buffer: Buffer): Promise<Buffer> {
   }
 }
 
-async function readFileOrNull(file: string): Promise<Buffer | null> {
+async function readSafeRegularFile(file: string, maxBytes: number): Promise<Buffer | null> {
+  let handle: fs.FileHandle;
   try {
-    return await fs.readFile(file);
+    handle = await fs.open(file, AVATAR_OPEN_FLAGS);
   } catch {
     return null;
   }
+  try {
+    const stat = await handle.stat();
+    if (!stat.isFile() || stat.size === 0 || stat.size > maxBytes) {
+      return null;
+    }
+    const data = await handle.readFile();
+    if (data.length === 0 || data.length > maxBytes) {
+      return null;
+    }
+    return data;
+  } catch {
+    return null;
+  } finally {
+    await handle.close().catch(() => undefined);
+  }
+}
+
+function isSafeCachedSvg(data: Buffer): boolean {
+  const text = data.toString("utf-8").trim();
+  return text.startsWith("<svg") && !UNSAFE_SVG_PATTERN.test(text);
+}
+
+async function readFileOrNull(file: string): Promise<Buffer | null> {
+  return readSafeRegularFile(file, PROJECT_AVATAR_MAX_BYTES);
 }
 
 export async function readProjectAvatarImage(projectId: string): Promise<Buffer | null> {
-  return readFileOrNull(projectAvatarImagePath(projectId));
+  const data = await readSafeRegularFile(projectAvatarImagePath(projectId), PROJECT_AVATAR_MAX_BYTES);
+  return data && isWebp(data) ? data : null;
 }
 
 export async function removeProjectAvatarImage(projectId: string): Promise<void> {
@@ -240,7 +268,7 @@ function iconLabel(iconRef: string): string {
 
 function safeSvg(collection: IconifyCollection, icon: IconifyIcon): string | null {
   const body = icon.body?.trim();
-  if (!body || /<script|<foreignObject|\bon\w+\s*=|javascript:/i.test(body)) {
+  if (!body || UNSAFE_SVG_PATTERN.test(body)) {
     return null;
   }
   const width = icon.width ?? collection.width ?? 24;
@@ -471,7 +499,11 @@ export async function handleProjectAvatarHttpRequest(
   try {
     const iconRef = `${iconMatch[1]}:${iconMatch[2]}`;
     await ensureProjectIconAssets([iconRef]);
-    const data = await fs.readFile(projectIconPath(iconRef));
+    const data = await readSafeRegularFile(projectIconPath(iconRef), PROJECT_ICON_MAX_BYTES);
+    if (!data || !isSafeCachedSvg(data)) {
+      res.writeHead(404, PROJECT_ASSET_HEADERS).end();
+      return true;
+    }
     // An SVG is a document: it carries the policy the generated faces carry, so one opened as a page loads and runs nothing.
     sendAsset(res, req.method, {
       contentType: "image/svg+xml; charset=utf-8",

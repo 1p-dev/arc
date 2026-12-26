@@ -34,7 +34,7 @@ patchedDependencies:
     hash: 42c15c8f0d78fa0a203f1f08fd2ee5ac517e1d5bd574dd788f5ec3effeac9892
     path: patches/@earendil-works__pi-ai@0.82.0.patch
   '@earendil-works/pi-coding-agent@0.82.0':
-    hash: b5e1f354ff3f7bd37fb5cbc7178dd977e2d6876f522863899be29bca13b3be33
+    hash: a196410731541b2d351fb4fe9012d4dc469b1afb2bd0af372e0131b6e951f5da
     path: patches/@earendil-works__pi-coding-agent@0.82.0.patch
   '@whiskeysockets/baileys@7.0.0-rc14':
     hash: 506f51adcc3e78ec7d4f344a1d1437fee2f18117f2b855128f3bf7aaffc6d9aa
@@ -76,7 +76,7 @@ importers:
         version: 0.82.0(patch_hash=42c15c8f0d78fa0a203f1f08fd2ee5ac517e1d5bd574dd788f5ec3effeac9892)(@modelcontextprotocol/sdk@1.27.1(zod@4.4.3))(ws@8.21.0)(zod@4.4.3)
       '@earendil-works/pi-coding-agent':
         specifier: 0.82.0
-        version: 0.82.0(patch_hash=b5e1f354ff3f7bd37fb5cbc7178dd977e2d6876f522863899be29bca13b3be33)(@modelcontextprotocol/sdk@1.27.1(zod@4.4.3))(ws@8.21.0)(zod@4.4.3)
+        version: 0.82.0(patch_hash=a196410731541b2d351fb4fe9012d4dc469b1afb2bd0af372e0131b6e951f5da)(@modelcontextprotocol/sdk@1.27.1(zod@4.4.3))(ws@8.21.0)(zod@4.4.3)
       '@earendil-works/pi-tui':
         specifier: 0.82.0
         version: 0.82.0
@@ -7526,7 +7526,7 @@ snapshots:
       - ws
       - zod
 
-  '@earendil-works/pi-coding-agent@0.82.0(patch_hash=b5e1f354ff3f7bd37fb5cbc7178dd977e2d6876f522863899be29bca13b3be33)(@modelcontextprotocol/sdk@1.27.1(zod@4.4.3))(ws@8.21.0)(zod@4.4.3)':
+  '@earendil-works/pi-coding-agent@0.82.0(patch_hash=a196410731541b2d351fb4fe9012d4dc469b1afb2bd0af372e0131b6e951f5da)(@modelcontextprotocol/sdk@1.27.1(zod@4.4.3))(ws@8.21.0)(zod@4.4.3)':
     dependencies:
       '@earendil-works/pi-agent-core': 0.82.0(@modelcontextprotocol/sdk@1.27.1(zod@4.4.3))(ws@8.21.0)(zod@4.4.3)
       '@earendil-works/pi-ai': 0.82.0(patch_hash=42c15c8f0d78fa0a203f1f08fd2ee5ac517e1d5bd574dd788f5ec3effeac9892)(@modelcontextprotocol/sdk@1.27.1(zod@4.4.3))(ws@8.21.0)(zod@4.4.3)

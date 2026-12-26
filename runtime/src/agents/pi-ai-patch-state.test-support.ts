@@ -40,6 +40,7 @@ export function piAiPostinstallPatch(label: string): PiAiPostinstallPatch {
 }
 
 export const CODEX_SESSION_HEADER_PATCH = piAiPostinstallPatch("codex session header follows the prompt cache key");
+export const NULLABLE_ARGUMENTS_PATCH = piAiPostinstallPatch("tool arguments that may be null");
 
 /**
  * Whether this tree's pi-ai carries a postinstall patch, read off the sentinel

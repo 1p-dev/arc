@@ -28,6 +28,8 @@ import {
 } from "../../agents/providers/virtual-account-adapter.js";
 import { closeRoutingStore } from "../../agents/routing/store.js";
 import { OUTSIDE_ANY_TURN } from "../../agents/turn-use-scope.js";
+import { importSessionStoreTitleWithoutSource, resolveStorePath, SessionStore } from "../../config/sessions.js";
+import { setSessionsDbPathForTests } from "../../config/sessions/sessions-db.js";
 import { resetBoundCredentialsForTests } from "../../infra/net/bound-credential-guard.js";
 import { StaticVaultKeyProvider } from "../../vault/key-provider.js";
 import { VaultService } from "../../vault/service.js";
@@ -159,6 +161,7 @@ describe("providers.connect cliproxy replace confirmation & wire key cutover (T-
     fs.writeFileSync(path.join(tmpDir, "1p.json"), JSON.stringify({}), "utf8");
 
     setProvidersDbPathForTests(path.join(tmpDir, "providers.sqlite"));
+    setSessionsDbPathForTests(path.join(tmpDir, "sessions.sqlite"));
     clearRuntimeAuthProfileStoreSnapshots();
     resetDiscoveryCacheForTests();
     resetRouterKeyRotationsForTests();
@@ -189,6 +192,7 @@ describe("providers.connect cliproxy replace confirmation & wire key cutover (T-
     resetBoundCredentialsForTests();
     closeProvidersStore();
     setProvidersDbPathForTests(null);
+    setSessionsDbPathForTests(null);
     closeRoutingStore();
     vaultStore.close();
     mocks.vaultService = null;
@@ -333,6 +337,42 @@ describe("providers.connect cliproxy replace confirmation & wire key cutover (T-
     );
     expect(secondIdOk).toBe(false);
     expect(secondIdErr?.message).toMatch(/one CLIProxyAPI connection/i);
+  });
+
+  it("names the chats set to the router when it asks, and gives them to the operator's page alone", async () => {
+    const key = await captureKey("Router key alpha", KEY_ONE);
+    const connect = (baseUrl: string, credentialRef: VaultRef) =>
+      call(
+        "providers.connect",
+        {
+          provider: { id: "cliproxy", type: "cliproxy", baseUrl },
+          credentialRef,
+          projectId: "project-a",
+          requestedBy: "main",
+        },
+        operatorClient,
+      );
+    expect((await connect(routerA.baseUrl, key.ref))[0]).toBe(true);
+    const storePath = resolveStorePath(undefined, { agentId: "main" });
+    await SessionStore.upsert(storePath, "agent:main:budget", {
+      sessionId: "budget",
+      updatedAt: Date.now(),
+      authProfileOverride: "cliproxy:default",
+      authProfileOverrideSource: "user",
+    });
+    await importSessionStoreTitleWithoutSource(storePath, "agent:main:budget", "Budget");
+    const chats = { total: 1, helpers: 0, named: [{ sessionKey: "agent:main:budget", title: "Budget" }] };
+
+    const next = await captureKey("Router key beta", KEY_TWO);
+    const [ok, , refused] = await connect("http://127.0.0.1:19417", next.ref);
+    expect(ok).toBe(false);
+    expect(refused?.message).toContain("1 chat is set to them now: “Budget”.");
+    expect(refused?.details?.routerReplaceConfirm).toMatchObject({ chats });
+
+    const [, own] = await call("providers.get", { id: "cliproxy" }, operatorClient);
+    expect((own as { replaceConfirm?: unknown }).replaceConfirm).toMatchObject({ chats });
+    const [, other] = await call("providers.get", { id: "cliproxy" });
+    expect((other as { replaceConfirm?: unknown }).replaceConfirm).not.toHaveProperty("chats");
   });
 
   it("identifies Arc-managed keys as 'Arc-managed key' and legacy inline keys by last 4 chars only", async () => {

@@ -104,7 +104,15 @@ export function planHarnessUpdate(
   }
   // Who set the default is the runtime's to write, from who makes the change, so it is never part of the block. What it
   // may change is read from `current` unless the change names it (`scope.ts`), so its columns stay out of it too.
-  const { agentId, harness, modelSetBy: _setBy, reach: _reach, readOnly: _readOnly, ...settings } = current;
+  const {
+    agentId,
+    harness,
+    modelSetBy: _setBy,
+    routingProfileSetBy: _profileSetBy,
+    reach: _reach,
+    readOnly: _readOnly,
+    ...settings
+  } = current;
   const { agentId: _id, ...before } = current;
   const parsed = parseHarnessBlock(
     { name: harness, ...settings, ...given },
@@ -133,7 +141,10 @@ export function planHarnessUpdate(
   }
   const row: AgentHarnessRow = { agentId, ...parsed.row };
   const changed = (Object.keys(parsed.row) as Array<keyof typeof parsed.row>).filter(
-    (key) => key !== "modelSetBy" && JSON.stringify(parsed.row[key]) !== JSON.stringify(before[key]),
+    (key) =>
+      key !== "modelSetBy" &&
+      key !== "routingProfileSetBy" &&
+      JSON.stringify(parsed.row[key]) !== JSON.stringify(before[key]),
   );
   return {
     ok: true,
@@ -270,8 +281,8 @@ export async function updateHarnessAgent(
   if (harnessChangeTightens(current, plan.row)) {
     await deps.endSessions(current.agentId, "settings-tightened").catch(() => 0);
   } else if (plan.changed.includes("signInHome")) {
-    // Its sessions run in the old home, on its sign-in: they end, and the next turn starts a new conversation in the
-    // new one (the old conversation stays in the old home, where agy keeps it).
+    // Its sessions run in the old home, on its sign-in: they end. A chat that ran there is refused while the agent
+    // names another home (`bound-target.ts`, `bound-older-chat.ts`); a new chat starts in the new one.
     await deps.endSessions(current.agentId, "sign-in-home-changed").catch(() => 0);
   }
   return {

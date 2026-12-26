@@ -4,13 +4,15 @@
  * answers.
  *
  * Seats are read, never made: a seat is a claim in the lock pool on
- * `machine:<name>` (`locks/store.ts`, read functions only), so who is where is
+ * `machine:<name>`, or on the seat resource a harness agent's row names
+ * (`locks/store.ts`, read functions only), so who is where is
  * the lock's answer and this list has nothing to keep in step. The clock and
  * the session label lookup come in through `deps`, so a test sets them.
  */
 
 import { readA2aPeerText } from "../a2a/peer-text.js";
 import { revokeOrdinaryHarnessComputerConsentForComputer } from "../agents/agent-harness/ordinary-computer-consent.js";
+import { getAgentHarness } from "../agents/agent-harness/store.js";
 import { listActiveLockRows } from "../locks/store.js";
 import type { LockRow } from "../locks/types.js";
 import { applyMachineSeatLimit, applyMachineUpdate, buildMachine, changedFields, type Stamp } from "./record.js";
@@ -78,15 +80,33 @@ function seatOf(row: LockRow, deps: MachineDeps): Seat {
   };
 }
 
+/**
+ * The machine a claim is a seat on: the one its resource names, else, for a
+ * harness agent whose seat has a name of its own (`machine:my-pc-codex` for
+ * sessions on `my-pc`), the machine that agent runs on. Undefined for a claim
+ * that is no machine's seat.
+ */
+function machineOfClaim(row: LockRow, machineNames: ReadonlySet<string>): string | undefined {
+  const named = row.resource.startsWith(MACHINE_SEAT_PREFIX)
+    ? row.resource.slice(MACHINE_SEAT_PREFIX.length)
+    : undefined;
+  if (named !== undefined && machineNames.has(named)) {
+    return named;
+  }
+  const harness = getAgentHarness(row.agentId);
+  return harness?.seat?.resource === row.resource ? (harness.machine ?? LOCAL_MACHINE_NAME) : named;
+}
+
 /** Held seats and the count of those waiting, by machine name, from one read of the lock pool. */
 function seatsByMachine(deps: MachineDeps): Map<string, { seats: Seat[]; queued: number }> {
   const now = deps.now();
   const byName = new Map<string, { seats: Seat[]; queued: number }>();
+  const machineNames = new Set(listMachines().map((machine) => machine.name));
   for (const row of listActiveLockRows()) {
-    if (!row.resource.startsWith(MACHINE_SEAT_PREFIX)) {
+    const name = machineOfClaim(row, machineNames);
+    if (name === undefined) {
       continue;
     }
-    const name = row.resource.slice(MACHINE_SEAT_PREFIX.length);
     const entry = byName.get(name) ?? { seats: [], queued: 0 };
     byName.set(name, entry);
     if (row.state === "waiting") {

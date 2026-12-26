@@ -44,7 +44,7 @@ vi.mock("../logging.js", () => ({
   })),
 }));
 
-const { sendFailureNotificationAnnounce } = await import("./delivery.js");
+const { resolveFailureDestination, sendFailureNotificationAnnounce } = await import("./delivery.js");
 
 describe("sendFailureNotificationAnnounce", () => {
   beforeEach(() => {
@@ -74,7 +74,7 @@ describe("sendFailureNotificationAnnounce", () => {
       "main",
       "job-1",
       { channel: "telegram", to: "123", accountId: "bot-a" },
-      "Cron failed",
+      () => "Cron failed",
     );
 
     expect(mocks.resolveDeliveryTarget).toHaveBeenCalledWith(cfg, "main", {
@@ -116,7 +116,7 @@ describe("sendFailureNotificationAnnounce", () => {
       "main",
       "job-1",
       { channel: "telegram", to: "123" },
-      "Cron failed",
+      () => "Cron failed",
     );
 
     expect(mocks.deliverOutboundPayloads).not.toHaveBeenCalled();
@@ -136,7 +136,7 @@ describe("sendFailureNotificationAnnounce", () => {
         "main",
         "job-1",
         { channel: "telegram", to: "123" },
-        "Cron failed",
+        () => "Cron failed",
       ),
     ).resolves.toBeUndefined();
 
@@ -148,5 +148,47 @@ describe("sendFailureNotificationAnnounce", () => {
       }),
       "cron: failure destination announce failed",
     );
+  });
+
+  it("asks for the words of the target it resolved to", async () => {
+    const messageFor = vi.fn(() => "for this target");
+    await sendFailureNotificationAnnounce({} as never, {} as never, "main", "job-1", { channel: "last" }, messageFor);
+    expect(messageFor).toHaveBeenCalledWith(expect.objectContaining({ channel: "telegram", to: "123" }));
+    expect(mocks.deliverOutboundPayloads).toHaveBeenCalledWith(
+      expect.objectContaining({ payloads: [{ text: "for this target" }] }),
+    );
+  });
+
+  it("keeps distinct Telegram topics of one group as separate failure destinations", () => {
+    const distinct = resolveFailureDestination(
+      {
+        delivery: {
+          mode: "announce",
+          channel: "telegram",
+          to: "-100123:topic:1",
+          failureDestination: { channel: "telegram", to: "-100123:topic:2" },
+        },
+      } as never,
+      undefined,
+    );
+    expect(distinct).toEqual({
+      mode: "announce",
+      channel: "telegram",
+      to: "-100123:topic:2",
+      accountId: undefined,
+    });
+
+    const same = resolveFailureDestination(
+      {
+        delivery: {
+          mode: "announce",
+          channel: "telegram",
+          to: "-100123:topic:1",
+          failureDestination: { channel: "telegram", to: "telegram:-100123:topic:1" },
+        },
+      } as never,
+      undefined,
+    );
+    expect(same).toBeNull();
   });
 });

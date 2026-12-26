@@ -19,6 +19,9 @@ vi.mock("../plugins/provider-auth-choice.runtime.js", () => ({
   runProviderModelSelectedHook,
 }));
 
+const routingLeadsWithOfferedModel = vi.hoisted(() => vi.fn(async () => false));
+vi.mock("../plugins/offered-default-model.js", () => ({ routingLeadsWithOfferedModel }));
+
 const resolveDefaultAgentId = vi.hoisted(() => vi.fn(() => "default"));
 const resolveAgentWorkspaceDir = vi.hoisted(() => vi.fn(() => "/tmp/workspace"));
 const resolveAgentDir = vi.hoisted(() => vi.fn(() => "/tmp/agent"));
@@ -160,6 +163,26 @@ describe("applyAuthChoiceLoadedPluginProvider", () => {
       workspaceDir: "/tmp/workspace",
     });
   });
+
+  it.each([true, false])(
+    "saves no default for the recommended model routing leads with: %s",
+    async (setDefaultModel) => {
+      routingLeadsWithOfferedModel.mockResolvedValueOnce(true);
+      const provider = buildProvider();
+      resolvePluginProviders.mockReturnValue([provider]);
+      resolveProviderPluginChoice.mockReturnValue({ provider, method: provider.auth[0] });
+      const params = buildParams({ setDefaultModel });
+
+      const result = await applyAuthChoiceLoadedPluginProvider(params);
+
+      expect(result?.config.agents?.defaults?.model).toBeUndefined();
+      expect(result?.agentModelOverride).toBeUndefined();
+      expect(params.prompter.note).toHaveBeenCalledWith(
+        "Using ollama/qwen3:4b, the recommended model. No default is saved.",
+        "Model configured",
+      );
+    },
+  );
 
   it("merges provider config patches and emits provider notes", async () => {
     applyAuthProfileConfig.mockImplementation(((

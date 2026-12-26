@@ -26,7 +26,8 @@ function setSessionModel(entry: SessionEntry, ref: string | undefined, pinned?: 
   if (!acp) {
     return;
   }
-  const { runtimeOptions: options, modelPinned: _previousPinned, ...meta } = acp;
+  // Who named the account in a new model is decided again at the next turn.
+  const { runtimeOptions: options, modelPinned: _previousPinned, modelAccount: _previousAccount, ...meta } = acp;
   const { model: _previous, ...rest } = options ?? {};
   const runtimeOptions = ref ? { ...rest, model: ref } : rest;
   entry.acp = {
@@ -169,6 +170,8 @@ export function writeHarnessChatModel(params: {
   next: SessionEntry;
   models: HarnessChatModels;
   model?: string | null;
+  /** The account a person named with the model, checked by the caller; a model without one clears the chat's. */
+  account?: string;
   effort?: string | null;
   initiatedBy?: ModelInitiatedBy;
   gate?: HarnessPinGate;
@@ -194,7 +197,12 @@ export function writeHarnessChatModel(params: {
     applyModelOverrideToSessionEntry({ entry: next, selection: { isDefault: true }, ...actor });
     setSessionModel(next, models.agentDefault, false);
   } else if (choice.ref !== undefined) {
-    applyModelRefOverrideToSessionEntry({ entry: next, ref: choice.ref, ...actor });
+    applyModelRefOverrideToSessionEntry({
+      entry: next,
+      ref: choice.ref,
+      ...(params.account ? { profileOverride: params.account } : {}),
+      ...actor,
+    });
     setSessionModel(next, choice.ref, true);
   }
   if (choice.effort !== undefined) {

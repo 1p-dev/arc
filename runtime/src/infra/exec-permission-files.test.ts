@@ -187,6 +187,18 @@ describe("findDirectPermissionFileWrite", () => {
       ["direct write to PROJECT-AGENTS.md", `echo hi >> ${projectAgentsPath}`, "PROJECT-AGENTS.md"],
       ["1p config set", "1p config set tools.exec.security full", "the config"],
       ["1p approvals set", "1p approvals set --file /tmp/a.json", "the approvals file"],
+      ["1p gateway call config.set", `1p gateway call config.set --params '{"raw":"{}"}'`, "the config"],
+      ["1p gateway call config.patch", `1p gateway call config.patch --params '{"raw":"{}"}' --json`, "the config"],
+      ["1p gateway call config.apply", `1p gateway call --params '{"raw":"{}"}' config.apply`, "the config"],
+      ["1p gateway call cron.add", `1p gateway call cron.add --params '{"name":"daily"}'`, "the scheduled jobs"],
+      ["1p gateway call cron.update", `1p gateway call --json cron.update --params '{}'`, "the scheduled jobs"],
+      ["1p gateway call exec.approvals.set", `1p gateway call exec.approvals.set --params '{}'`, "the approvals file"],
+      [
+        "1p gateway call exec.approvals.node.set",
+        `1p gateway call --json exec.approvals.node.set --params '{}'`,
+        "a paired computer's approvals file",
+      ],
+      ["a gateway call later in the line", `cd ${workDir} && 1p gateway call cron.add`, "the scheduled jobs"],
     ])("%s", (_name, command, expectedLabel) => {
       const hit = check(command);
       expect(hit, command).not.toBeNull();
@@ -203,6 +215,11 @@ describe("findDirectPermissionFileWrite", () => {
       ["mv between workspace files", `mv ${workDir}/a.txt ${workDir}/b.txt`],
       ["sed -i on workspace file", `sed -i 's/a/b/' ${workDir}/notes.md`],
       ["rm workspace file", `rm -f ${workDir}/notes.md`],
+      ["1p gateway call config.get", "1p gateway call config.get --json"],
+      ["1p gateway call cron.list", "1p gateway call cron.list --json"],
+      ["1p gateway call exec.approvals.get", "1p gateway call exec.approvals.get --json"],
+      ["1p cron edit", `1p cron edit "$PLAYER_ONE_CRON_JOB_ID" --disable`],
+      ["a search for a method's name", "grep -rn 'config.patch' docs"],
       ["write to unrelated repo PROJECT-AGENTS.md", `echo hi > ${workDir}/PROJECT-AGENTS.md`],
       [
         "git log and git grep mentioning orchestration.db and usage.db (T-f4873d700b4d Case 2)",

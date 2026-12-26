@@ -133,6 +133,35 @@ describe("the running total", () => {
   });
 });
 
+describe("a compaction", () => {
+  const compaction = () => JSON.stringify({ type: "compaction", summary: "earlier turns", tokensBefore: 90_000 });
+
+  test("leaves no token total until the next turn reports the new size", () => {
+    fs.writeFileSync(file, `${turn(90_000)}\n${compaction()}\n`);
+    const compacted = readTranscriptUsage(file);
+    expect(compacted?.totalTokens).toBeUndefined();
+    expect(compacted?.totalTokensFresh).toBeUndefined();
+    // Model and the sums are history, and stay.
+    expect(compacted).toMatchObject({ model: "gpt-5.4", inputTokens: 90_000 });
+
+    fs.appendFileSync(file, `${turn(12_000)}\n`);
+    expect(readTranscriptUsage(file)).toMatchObject({ totalTokens: 12_000, totalTokensFresh: true });
+  });
+
+  test("is seen by a read of the end of a long file as well", () => {
+    fs.writeFileSync(file, `${longTranscript([10])}${turn(90_000)}\n${compaction()}\n`);
+    const tail = readTranscriptUsage(file);
+    expect(tail?.totalTokens).toBeUndefined();
+    expect(tail?.totalTokensFresh).toBeUndefined();
+  });
+
+  test("is not mistaken for a chat message that only mentions one", () => {
+    const mention = JSON.stringify({ message: { role: "user", content: 'the word "compaction" in a sentence' } });
+    fs.writeFileSync(file, `${turn(5_000)}\n${mention}\n`);
+    expect(readTranscriptUsage(file)?.totalTokens).toBe(5_000);
+  });
+});
+
 describe("a transcript longer than one bounded read", () => {
   test("is summed only for a caller that asks, and no part of a sum is shown", async () => {
     fs.writeFileSync(file, `${longTranscript([10, 20])}${turn(3)}\n`);

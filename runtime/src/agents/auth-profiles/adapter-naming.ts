@@ -27,10 +27,17 @@ import {
   isValidAdapterPrefix,
   parseVirtualAccountProfileId,
   setAdapterSnapshots,
+  type AdapterAccountListing,
   type AdapterConnectionContext,
   type VirtualAccountAdapter,
   type VirtualAccountSnapshot,
 } from "../providers/virtual-account-adapter.js";
+import {
+  readAdapterAccountHighWater,
+  readPendingRouterDrops,
+  readRemovedAccounts,
+  recordAdapterAccountHighWater,
+} from "../routing/removed-accounts.js";
 import {
   adapterConnectionProfileId,
   knownPrefixesByRefForConnection,
@@ -100,13 +107,16 @@ export function unnamedSnapshotAccountRefs(snapshots: readonly VirtualAccountSna
 
 /**
  * Plan stable `a<n>` prefixes for unnamed snapshots starting from `nextNumber`,
- * skipping any prefix already held by live snapshots or stored virtual/legacy profiles.
+ * skipping any prefix already held by live snapshots, stored virtual/legacy profiles,
+ * or previously removed virtual accounts for this adapter (across all upstream providers).
  */
 export function planAdapterAccountNames(params: {
   provider: string;
+  adapterId?: string;
   snapshots: readonly VirtualAccountSnapshot[];
   nextNumber: number;
   storedProfileIds?: ReadonlySet<string>;
+  removedProfileIds?: Iterable<string>;
   excludeRefs?: ReadonlySet<string>;
 }): {
   refs: string[];
@@ -116,7 +126,9 @@ export function planAdapterAccountNames(params: {
 } {
   const usedNumbers = new Set<number>();
   const existingPrefixes = new Set<string>();
+  const normalizedAdapter = (params.adapterId ?? params.provider).trim().toLowerCase();
   const providerPrefix = `${params.provider.trim().toLowerCase()}:`;
+  let maxRemovedNumber = 0;
 
   for (const snap of params.snapshots) {
     const p = snap.prefix?.trim();
@@ -147,8 +159,27 @@ export function planAdapterAccountNames(params: {
       }
     }
   }
+  const blockedProfileIds = params.removedProfileIds ?? [
+    ...readRemovedAccounts().keys(),
+    ...readPendingRouterDrops().keys(),
+  ];
+  for (const id of blockedProfileIds) {
+    const parsedVia = parseVirtualAccountProfileId(id);
+    if (parsedVia && parsedVia.adapter.toLowerCase() === normalizedAdapter) {
+      existingPrefixes.add(parsedVia.prefix.toLowerCase());
+      const match = ARC_NAME_RE.exec(parsedVia.prefix);
+      if (match?.[1]) {
+        const num = Number(match[1]);
+        usedNumbers.add(num);
+        if (num > maxRemovedNumber) {
+          maxRemovedNumber = num;
+        }
+      }
+    }
+  }
 
-  let next = Math.max(1, Math.floor(params.nextNumber));
+  const highWater = readAdapterAccountHighWater(normalizedAdapter);
+  let next = Math.max(1, Math.floor(params.nextNumber), maxRemovedNumber + 1, highWater + 1);
   const refs: string[] = [];
   const preferredPrefixes: Record<string, string> = {};
 
@@ -166,7 +197,6 @@ export function planAdapterAccountNames(params: {
     refs.push(ref);
     preferredPrefixes[ref] = prefix;
     usedNumbers.add(next);
-    existingPrefixes.add(prefix);
     next += 1;
   }
 
@@ -203,9 +233,10 @@ export type AdapterNamingDeps = {
   saveProvider?: (record: ProviderRecord) => void;
   resolveAdapter?: (provider: string, record?: ProviderRecord) => VirtualAccountAdapter | undefined;
   resolveKey?: (provider: string) => Promise<RouterManagementUsageKey>;
-  onVerifiedSnapshots?: (snapshots: readonly VirtualAccountSnapshot[]) => void;
+  onVerifiedSnapshots?: (snapshots: readonly VirtualAccountSnapshot[], listing?: AdapterAccountListing) => void;
   refreshAfter?: (provider: string) => Promise<void>;
   storedProfileIds?: () => ReadonlySet<string>;
+  removedProfileIds?: () => Iterable<string>;
   fetchFn?: typeof fetch;
   now?: () => number;
   sleep?: (ms: number) => Promise<void>;
@@ -269,9 +300,10 @@ async function defaultRefreshAfter(
   getProvider: (id: string) => ProviderRecord | undefined,
   adapter: VirtualAccountAdapter,
   snapshots?: readonly VirtualAccountSnapshot[],
+  listing?: AdapterAccountListing,
 ): Promise<void> {
   if (snapshots) {
-    await syncAdapterAccounts({ provider, adapter, snapshots }).catch(() => {});
+    await syncAdapterAccounts({ provider, adapter, snapshots, ...(listing ? { listing } : {}) }).catch(() => {});
   }
   const record = getProvider(provider);
   if (record) {
@@ -391,9 +423,11 @@ async function nameOnce(
   const counter = latestMeta?.nextAccountNumber ?? 1;
   const plan = planAdapterAccountNames({
     provider,
+    adapterId: adapter.id,
     snapshots: initialSnapshots,
     nextNumber: counter,
     storedProfileIds: stored,
+    ...(deps.removedProfileIds ? { removedProfileIds: deps.removedProfileIds() } : {}),
     ...(params.excludeRefs?.size ? { excludeRefs: params.excludeRefs } : {}),
   });
 
@@ -416,6 +450,7 @@ async function nameOnce(
       ...(nextConsent ? { namingConsent: nextConsent } : {}),
     }),
   });
+  recordAdapterAccountHighWater(adapter.id, plan.nextNumber - 1);
 
   const write = await adapter
     .nameAccounts(
@@ -458,6 +493,7 @@ async function nameOnce(
   // Verify newly assigned prefixes via `adapter.listAccounts`.
   const shown = new Set<string>();
   let lastSnapshots: VirtualAccountSnapshot[] | undefined;
+  let lastListing: AdapterAccountListing | undefined;
   const sleep = deps.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
   for (let attempt = 0; attempt < VERIFY_ATTEMPTS && shown.size < named.length; attempt += 1) {
     if (guard.heldUntil() !== undefined) {
@@ -467,8 +503,15 @@ async function nameOnce(
       await sleep(VERIFY_GAP_MS);
     }
     try {
-      const fresh = await adapter.listAccounts(baseConn);
+      let listing: AdapterAccountListing | undefined;
+      const fresh = await adapter.listAccounts({
+        ...baseConn,
+        onListing: (read) => {
+          listing = read;
+        },
+      });
       lastSnapshots = fresh;
+      lastListing = listing;
       for (const { ref, prefix } of named) {
         if (fresh.some((snap) => snap.ref === ref && snap.prefix === prefix)) {
           shown.add(ref);
@@ -482,16 +525,16 @@ async function nameOnce(
   }
   if (lastSnapshots) {
     setAdapterSnapshots(provider, lastSnapshots);
-    deps.onVerifiedSnapshots?.(lastSnapshots);
+    deps.onVerifiedSnapshots?.(lastSnapshots, lastListing);
   }
   if (!params.skipRefresh) {
-    await (deps.refreshAfter ?? ((p) => defaultRefreshAfter(p, getProvider, adapter, lastSnapshots)))(provider).catch(
-      (error: unknown) => {
-        log.warn(
-          `adapter naming refresh failed for ${provider}: ${error instanceof Error ? error.message : String(error)}`,
-        );
-      },
-    );
+    await (deps.refreshAfter ?? ((p) => defaultRefreshAfter(p, getProvider, adapter, lastSnapshots, lastListing)))(
+      provider,
+    ).catch((error: unknown) => {
+      log.warn(
+        `adapter naming refresh failed for ${provider}: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    });
     emitCatalogChanged("router.accounts.named");
   }
 
@@ -551,7 +594,12 @@ export async function autoNameAdapterAccountsAfterRead(
   view: RouterManagementView | undefined,
   deps: AdapterAutoNameDeps = {},
   snapshots?: readonly VirtualAccountSnapshot[],
-): Promise<{ view: RouterManagementView | undefined; snapshots?: readonly VirtualAccountSnapshot[] }> {
+): Promise<{
+  view: RouterManagementView | undefined;
+  snapshots?: readonly VirtualAccountSnapshot[];
+  /** What the read behind new `snapshots` listed. */
+  listing?: AdapterAccountListing;
+}> {
   if (!view && (!snapshots || snapshots.length === 0)) {
     return { view: undefined };
   }
@@ -585,6 +633,7 @@ export async function autoNameAdapterAccountsAfterRead(
   state.lastAttemptRefs = new Set(candidates);
 
   let verifiedSnapshots: readonly VirtualAccountSnapshot[] | undefined;
+  let verifiedListing: AdapterAccountListing | undefined;
   try {
     const result = await (deps.nameAccounts ?? nameAdapterAccounts)(
       provider,
@@ -596,8 +645,9 @@ export async function autoNameAdapterAccountsAfterRead(
         ...(snapshots ? { initialSnapshots: snapshots } : { initialView: view }),
       },
       {
-        onVerifiedSnapshots: (snaps) => {
+        onVerifiedSnapshots: (snaps, listing) => {
           verifiedSnapshots = snaps;
+          verifiedListing = listing;
         },
       },
     );
@@ -614,7 +664,11 @@ export async function autoNameAdapterAccountsAfterRead(
         state.unwritableRefs.add(entry.ref);
       }
     }
-    return { view, ...(verifiedSnapshots ? { snapshots: verifiedSnapshots } : {}) };
+    return {
+      view,
+      ...(verifiedSnapshots ? { snapshots: verifiedSnapshots } : {}),
+      ...(verifiedListing ? { listing: verifiedListing } : {}),
+    };
   } catch (error) {
     state.lastFailed = true;
     log.warn(

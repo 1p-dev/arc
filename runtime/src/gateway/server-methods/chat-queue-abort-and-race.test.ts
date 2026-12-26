@@ -56,7 +56,8 @@ vi.mock("../../agents/pi-embedded-runner/runs.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../agents/pi-embedded-runner/runs.js")>();
   return {
     ...actual,
-    isEmbeddedPiRunActive: (sessionId: string) => mocks.isEmbeddedPiRunActive(sessionId),
+    isEmbeddedPiRunActive: (sessionId: string, opts?: { orWaiting?: boolean }) =>
+      mocks.isEmbeddedPiRunActive(sessionId, opts),
   };
 });
 
@@ -73,6 +74,7 @@ vi.mock("./reserved-engram-session.js", () => ({
 }));
 
 import { agentHandlers } from "./agent.js";
+import { createActiveRun, createChatAbortContext, invokeChatAbortHandler } from "./chat.abort.test-helpers.js";
 import { chatHandlers } from "./chat.js";
 
 describe("chat.abort composer pause, agent idle-race fallback, and chat.queue push wiring", () => {
@@ -130,7 +132,7 @@ describe("chat.abort composer pause, agent idle-race fallback, and chat.queue pu
     db.close();
   });
 
-  it("chat.abort pauses composer queue, broadcasts chat.queue to session subscribers, and leaves internal rows unpaused", async () => {
+  it("chat.abort lets the composer queue go on ahead of internal rows, and shows session subscribers no pause", async () => {
     const broadcasts: Array<{ event: string; payload: unknown; connIds: string[] }> = [];
     const unsub = wireComposerQueueEvents({
       subscribersOf: (key) => (key === sessionKey ? new Set(["conn-1", "conn-2"]) : new Set()),
@@ -183,96 +185,102 @@ describe("chat.abort composer pause, agent idle-race fallback, and chat.queue pu
 
       expect(respond).toHaveBeenCalledWith(true, expect.objectContaining({ ok: true }));
       const snap = service.getComposerQueueSnapshot(sessionKey);
-      expect(snap.paused).toBe(true);
-      expect(snap.pauseReason).toBe("user");
+      expect(snap.paused).toBe(false);
       expect(snap.items.map((i) => i.idempotencyKey)).toEqual(["composer-waiting"]);
-      expect(snap.items[0]?.state).toBe("paused");
+      expect(snap.items[0]?.state).toBe("queued");
 
       // Broadcast went to both subscribed connections.
       const lastBroadcast = broadcasts.at(-1);
       expect(lastBroadcast?.event).toBe("chat.queue");
       expect(lastBroadcast?.connIds).toEqual(["conn-1", "conn-2"]);
-      expect((lastBroadcast?.payload as QueueSnapshot | undefined)?.paused).toBe(true);
+      expect(broadcasts.map(({ payload }) => (payload as QueueSnapshot).paused)).not.toContain(true);
 
-      // Internal non-composer row can still be claimed while composer queue is paused!
+      // The operator's row is first, though the internal one waited beside it.
       const store = createSessionInputQueueStore(db);
       const claimed = store.claimReadyHeads({ owner: "test-worker", now: Date.now(), leaseMs: 30_000, limit: 5 });
-      expect(claimed.map((c) => c.idempotencyKey)).toEqual(["teammate:internal-1"]);
+      expect(claimed.map((c) => c.idempotencyKey)).toEqual(["composer-waiting"]);
     } finally {
       unsub();
     }
   });
 
-  it("idle webchat agent send falls back to composer queue and emits chat.queue when racing an active run", async () => {
-    mocks.isEmbeddedPiRunActive.mockReturnValue(true);
-    const broadcasts: QueueSnapshot[] = [];
-    const unsub = wireComposerQueueEvents({
-      subscribersOf: (key) => (key === sessionKey ? new Set(["conn-1"]) : new Set()),
-      broadcastToConnIds: (_event, payload) => {
-        broadcasts.push(payload as QueueSnapshot);
-      },
-    });
-    try {
-      const respond = vi.fn();
-      await agentHandlers.agent({
-        req: {
-          id: "agent-race-1",
-          type: "req",
-          method: "agent",
+  it.each(["active", "waiting"])(
+    "idle webchat agent send falls back to composer queue and emits chat.queue when racing an %s run",
+    async (run) => {
+      // One that waits between two tries counts only for a caller that asks for it: the durable queue is what keeps this
+      // message through a restart.
+      mocks.isEmbeddedPiRunActive.mockImplementation(
+        (_sessionId: string, opts?: { orWaiting?: boolean }) => run === "active" || opts?.orWaiting === true,
+      );
+      const broadcasts: QueueSnapshot[] = [];
+      const unsub = wireComposerQueueEvents({
+        subscribersOf: (key) => (key === sessionKey ? new Set(["conn-1"]) : new Set()),
+        broadcastToConnIds: (_event, payload) => {
+          broadcasts.push(payload as QueueSnapshot);
+        },
+      });
+      try {
+        const respond = vi.fn();
+        await agentHandlers.agent({
+          req: {
+            id: "agent-race-1",
+            type: "req",
+            method: "agent",
+            params: {
+              sessionKey,
+              message: "Sent while another device started a turn",
+              idempotencyKey: "race-msg-1",
+            },
+          },
           params: {
             sessionKey,
             message: "Sent while another device started a turn",
             idempotencyKey: "race-msg-1",
           },
-        },
-        params: {
-          sessionKey,
-          message: "Sent while another device started a turn",
-          idempotencyKey: "race-msg-1",
-        },
-        client: {
-          connId: "conn-1",
-          connect: {
-            role: "operator",
-            scopes: [READ_SCOPE, WRITE_SCOPE],
-            device: { id: "dev-1" },
-            client: { id: "webchat", mode: "webchat" },
-          },
-        } as never,
-        isWebchatConnect: () => true,
-        respond,
-        context: {
-          chatAbortControllers: new Map(),
-          dedupe: new Map(),
-          registerToolEventRecipient: vi.fn(),
-          logGateway: { info: vi.fn(), warn: vi.fn(), debug: vi.fn(), error: vi.fn() },
-        } as never,
-      });
+          client: {
+            connId: "conn-1",
+            connect: {
+              role: "operator",
+              scopes: [READ_SCOPE, WRITE_SCOPE],
+              device: { id: "dev-1" },
+              client: { id: "webchat", mode: "webchat" },
+            },
+          } as never,
+          isWebchatConnect: () => true,
+          respond,
+          context: {
+            chatAbortControllers: new Map(),
+            dedupe: new Map(),
+            registerToolEventRecipient: vi.fn(),
+            logGateway: { info: vi.fn(), warn: vi.fn(), debug: vi.fn(), error: vi.fn() },
+          } as never,
+        });
 
-      expect(respond).toHaveBeenCalledWith(
-        true,
-        expect.objectContaining({
-          runId: "race-msg-1",
-          status: "queued",
-          queue: expect.objectContaining({
-            sessionKey,
-            items: [
-              expect.objectContaining({
-                idempotencyKey: "race-msg-1",
-                text: "Sent while another device started a turn",
-              }),
-            ],
+        expect(respond).toHaveBeenCalledWith(
+          true,
+          expect.objectContaining({
+            runId: "race-msg-1",
+            status: "queued",
+            queue: expect.objectContaining({
+              sessionKey,
+              items: [
+                expect.objectContaining({
+                  idempotencyKey: "race-msg-1",
+                  text: "Sent while another device started a turn",
+                }),
+              ],
+            }),
           }),
-        }),
-        undefined,
-        { runId: "race-msg-1" },
-      );
-      expect(broadcasts).toHaveLength(1);
-      expect(broadcasts[0]?.items.map((i) => i.idempotencyKey)).toEqual(["race-msg-1"]);
-    } finally {
-      unsub();
-    }
-  });
+          undefined,
+          { runId: "race-msg-1" },
+        );
+        expect(broadcasts).toHaveLength(1);
+        expect(broadcasts[0]?.items.map((i) => i.idempotencyKey)).toEqual(["race-msg-1"]);
+      } finally {
+        unsub();
+      }
+    },
+  );
 
   describe("a first message with a pool picked that loses the idle race", () => {
     async function raceSend(idempotencyKey: string, scopes: string[]) {
@@ -334,6 +342,51 @@ describe("chat.abort composer pause, agent idle-race fallback, and chat.queue pu
       const respond = await raceSend("race-pool-writer", [READ_SCOPE, WRITE_SCOPE]);
       expect(respond).toHaveBeenCalledWith(false, undefined, expect.objectContaining({ message: expect.any(String) }));
       expect(storedRow("race-pool-writer")).toBeUndefined();
+    });
+  });
+
+  describe("a Stop with a message of the operator's waiting", () => {
+    function queueOperatorMessage() {
+      service.enqueueComposerMessage({
+        delivery: {
+          sessionKey,
+          idempotencyKey: "operator-waiting",
+          input: { kind: "user", text: "Next, please" },
+          steerMode: "defer",
+        },
+        steerMode: "defer",
+      });
+    }
+
+    async function stop(params: { runId?: string; running?: boolean }) {
+      const context = createChatAbortContext(
+        params.running === false ? {} : { chatAbortControllers: new Map([["run-1", createActiveRun(sessionKey)]]) },
+      );
+      const respond = await invokeChatAbortHandler({
+        handler: chatHandlers["chat.abort"],
+        context,
+        request: { sessionKey, ...(params.runId ? { runId: params.runId } : {}) },
+        client: { connId: "conn-1", connect: { device: { id: "dev-1" }, scopes: [READ_SCOPE, WRITE_SCOPE] } },
+      });
+      expect(respond).toHaveBeenCalledWith(true, expect.objectContaining({ ok: true }));
+    }
+
+    it.each([{ runId: "run-1" }, {}, { runId: "run-1", running: false }])(
+      "lets the queue go on (%o)",
+      async (request) => {
+        queueOperatorMessage();
+        await stop(request);
+        const snap = service.getComposerQueueSnapshot(sessionKey);
+        expect(snap.paused).toBe(false);
+        expect(snap.items.map((item) => item.state)).toEqual(["queued"]);
+      },
+    );
+
+    it.each(["user", "error"] as const)("leaves a queue that was paused before it paused (%s)", async (pauseReason) => {
+      queueOperatorMessage();
+      service.pauseComposerQueue({ sessionKey, pauseReason });
+      await stop({ runId: "run-1" });
+      expect(service.getComposerQueueSnapshot(sessionKey)).toMatchObject({ paused: true, pauseReason });
     });
   });
 

@@ -10,6 +10,7 @@ import { TEAMMATE_SEND_TOOL_NAME } from "../agents/tools/policy/teammate-tools.j
 import { DEFAULT_SENTRY_ACK_MAX_CHARS, stripSentryToken } from "../auto-reply/sentry.js";
 import { normalizeVerboseLevel } from "../auto-reply/thinking.js";
 import { isSilentReplyText, SILENT_REPLY_TOKEN } from "../auto-reply/tokens.js";
+import { CONTACT_FAILURE_TEXT } from "../canon/contact-failure.js";
 import { loadConfig } from "../config/config.js";
 import {
   type AgentEventPayload,
@@ -39,6 +40,7 @@ import {
 import { clearAutoContinuationPending, peekAutoContinuationPending } from "./auto-continuation.js";
 import { scheduleAutoTitle } from "./auto-title/titler.js";
 import { FALLBACK_AGENT_ID } from "./http-utils.js";
+import { markOwnerFailureChatErrorPayload, redactBroadcastEventForNonOwner } from "./owner-failure-visibility.js";
 import { classifyRunErrorToSystemEntry } from "./system-entry-classify.js";
 import { appendSystemEntry, appendSystemEntryInSessionLane, type AppendSystemEntryParams } from "./system-entry.js";
 import { normalizeMalformedToolCallLifecycleData, type MalformedToolCallLifecycleData } from "./tool-call-recovery.js";
@@ -1030,6 +1032,7 @@ export function createAgentEventHandler({
       return;
     }
     const errorMessage = error ? formatForLog(error) : undefined;
+    const hasModelFailure = Boolean(terminalData?.modelFailure && typeof terminalData.modelFailure === "object");
     const payload = {
       runId: clientRunId,
       sessionKey,
@@ -1037,8 +1040,15 @@ export function createAgentEventHandler({
       state: "error" as const,
       errorMessage,
     };
+    if (hasModelFailure) {
+      markOwnerFailureChatErrorPayload(payload);
+    }
     broadcast("chat", payload);
-    nodeSendToSession(sessionKey, "chat", payload);
+    nodeSendToSession(
+      sessionKey,
+      "chat",
+      hasModelFailure ? { ...payload, errorMessage: CONTACT_FAILURE_TEXT } : payload,
+    );
     // Persist the run failure as a durable, in-line system entry (errors stop
     // vanishing on reload; the model can see them next turn). This is the real
     // run-error path (the run resolves with an error result rather than throwing,
@@ -1294,7 +1304,12 @@ export function createAgentEventHandler({
           startedAtMs: typeof startedAt === "number" && Number.isFinite(startedAt) ? startedAt : evt.ts,
         });
       } else if (isToolEvent && evt.data?.phase === "start" && typeof evt.data?.name === "string") {
-        tellRunProgress({ type: "tool", chatId: sessionKey, runId: clientRunId, toolName: evt.data.name });
+        tellRunProgress({
+          type: "tool",
+          chatId: sessionKey,
+          runId: clientRunId,
+          toolName: evt.data.name,
+        });
       }
     }
     const stopReason = typeof evt.data?.stopReason === "string" ? evt.data.stopReason : undefined;
@@ -1436,6 +1451,8 @@ export function createAgentEventHandler({
           const fromLabel = str(d.fromLabel);
           const toLabel = str(d.toLabel);
           const poolId = str(d.poolId);
+          // A sandboxed session's notice: its agent reads `text` (stand-ins only); the operator's view shows this.
+          const operatorText = str(d.operatorText);
           const resetUntil =
             typeof d.resetUntil === "number" && Number.isFinite(d.resetUntil) ? d.resetUntil : undefined;
           appendRunBoundSystemEntry(
@@ -1452,6 +1469,7 @@ export function createAgentEventHandler({
                 ...(toLabel ? { toLabel } : {}),
                 ...(poolId ? { poolId } : {}),
                 ...(resetUntil !== undefined ? { resetUntil } : {}),
+                ...(operatorText ? { operatorText } : {}),
                 runId: clientRunId,
               },
               idempotencyKey: `${clientRunId}:account-failover:${fromProfileId}:${toProfileId}`,
@@ -1464,13 +1482,36 @@ export function createAgentEventHandler({
       }
     }
 
+    // The turn waits out a router's rest after a provider overload: one line in the chat says so.
+    if (lifecyclePhase === "provider_wait" && runContext) {
+      runContext.waitedOutOverload = true;
+    }
+    if (sessionKey && lifecyclePhase === "provider_wait" && typeof evt.data?.text === "string" && evt.data.text) {
+      try {
+        appendRunBoundSystemEntry(
+          {
+            sessionKey,
+            type: "usage-notice",
+            severity: "info",
+            text: evt.data.text,
+            data: { runId: clientRunId },
+            idempotencyKey: `${clientRunId}:provider-wait`,
+          },
+          runContext?.beforeTranscriptWrite,
+        );
+      } catch {
+        // best-effort timeline record
+      }
+    }
+
     if (isControlUiVisible && sessionKey) {
       // Send tool events to node/channel subscribers only when verbose is enabled;
       // WS clients already received the event above via broadcastToConnIds.
       // Text streams are delivered by the coalescer above, which feeds this
       // same node send from the merged frame.
       if (!isTextStreamEvent && (!isToolEvent || toolVerbose !== "off")) {
-        nodeSendToSession(sessionKey, "agent", isToolEvent ? toolPayload : agentPayload);
+        const nodePayload = isToolEvent ? toolPayload : redactBroadcastEventForNonOwner("agent", agentPayload).payload;
+        nodeSendToSession(sessionKey, "agent", nodePayload);
       }
       // Before the terminal chain, because both of its cleanup branches delete
       // the delta bookkeeping this reads, and a shutdown-aborted run takes the
@@ -1500,7 +1541,12 @@ export function createAgentEventHandler({
         emitChatDelta(sessionKey, clientRunId, evt.runId, evt.seq, evt.data.text, evt.data.delta);
         const replySoFar = chatRunState.buffers.get(clientRunId);
         if (followsRunProgress && replySoFar) {
-          tellRunProgress({ type: "text", chatId: sessionKey, runId: clientRunId, text: replySoFar });
+          tellRunProgress({
+            type: "text",
+            chatId: sessionKey,
+            runId: clientRunId,
+            text: replySoFar,
+          });
         }
       } else if (!isAborted && (lifecyclePhase === "end" || lifecyclePhase === "error")) {
         const evtStopReason = typeof evt.data?.stopReason === "string" ? evt.data.stopReason : undefined;
@@ -1579,7 +1625,11 @@ export function createAgentEventHandler({
             ts: evt.ts,
             status: "running",
             queuedRunPending: true,
-            sessionActivity: resolveSessionActivity({ sessionKey, queuedRunPending: true, status: "running" }),
+            sessionActivity: resolveSessionActivity({
+              sessionKey,
+              queuedRunPending: true,
+              status: "running",
+            }),
           },
           queuedConnIds,
           { dropIfSlow: true },
@@ -1596,7 +1646,9 @@ export function createAgentEventHandler({
       const turnFrom = lifecyclePhase === "start" ? resolveTurnSenderSession(runContext) : undefined;
       // Read before the run's context goes: the end is told to the session's
       // manager unless someone outside, or another session, started the run.
-      const startedBy = lifecyclePhase === "start" ? undefined : resolveRunStarter(runContext);
+      const failed = lifecyclePhase === "error" || evt.data?.stopReason === "timeout";
+      const unanswered = failed && (runContext?.waitedOutOverload === true || evt.data?.overloadedEnd !== undefined);
+      const startedBy = lifecyclePhase === "start" ? undefined : resolveRunStarter(runContext, { unanswered });
       deferLifecycleDurability({
         event: evt,
         runId: clientRunId,

@@ -124,6 +124,8 @@ function turn(
 describe("a turn whose account the router is resting after a provider overload", () => {
   let runWithModelFallback: typeof import("./model-fallback.js").runWithModelFallback;
   let clearAdapters: () => void;
+  let rests: typeof import("./auth-profiles/account-rest.js");
+  let events: typeof import("../infra/agent-events.js");
   const previousAgentDir = process.env.PLAYER_ONE_AGENT_DIR;
 
   beforeAll(async () => {
@@ -135,6 +137,8 @@ describe("a turn whose account the router is resting after a provider overload",
     registry.registerVirtualAccountAdapter(createCliProxyVirtualAccountAdapter());
     clearAdapters = registry.clearVirtualAccountAdaptersForTests;
     ({ runWithModelFallback } = await import("./model-fallback.js"));
+    rests = await import("./auth-profiles/account-rest.js");
+    events = await import("../infra/agent-events.js");
   });
 
   afterAll(() => {
@@ -149,6 +153,7 @@ describe("a turn whose account the router is resting after a provider overload",
   beforeEach(() => {
     resetHarnessMocks();
     placer.placeMovingSession.mockClear();
+    rests.clearRestingAccountsForTests();
   });
 
   it.each(["auto", "user"] as const)(
@@ -170,6 +175,35 @@ describe("a turn whose account the router is resting after a provider overload",
         const usage = await readUsage(ctx.agentDir);
         expect(usage[FIRST]?.modelCooldowns).toBeUndefined();
         expect(usage[FIRST]?.cooldownUntil).toBeUndefined();
+      });
+    },
+  );
+
+  it.each(["auto", "user"] as const)(
+    "starts the next turn on the account that can answer (%s pick)",
+    async (source) => {
+      await withAgentWorkspace(async (ctx) => {
+        process.env.PLAYER_ONE_AGENT_DIR = ctx.agentDir;
+        await writeStore(ctx.agentDir, [FIRST, SECOND]);
+        failOnceWithTheOverload();
+        mockSingleSuccessfulAttempt();
+        mockSingleSuccessfulAttempt();
+        const notices: unknown[] = [];
+        const stopListening = events.onAgentEvent((event) => {
+          if (event.stream === "lifecycle" && event.data.phase === "account_failover") {
+            notices.push(event.data.text);
+          }
+        });
+
+        await turn(ctx, { source, authProfileId: FIRST });
+        await turn(ctx, { source, authProfileId: FIRST });
+        stopListening();
+
+        expect(attemptedAccounts()).toEqual([FIRST, SECOND, SECOND]);
+        // A pinned chat is told in both turns, and never in words the pages use for an account at its limit.
+        const told = expect.stringMatching(/^(?!.*(?:cooling|limit)).*'s provider is overloaded; moved this turn to /i);
+        expect(notices).toEqual(source === "user" ? [told, told] : []);
+        expect((await readUsage(ctx.agentDir))[FIRST]?.modelCooldowns).toBeUndefined();
       });
     },
   );

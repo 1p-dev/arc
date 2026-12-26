@@ -95,6 +95,9 @@ const NOT_AVAILABLE =
   "compaction is not available to this session: a sandboxed session, a turn a remote peer started and a chat another instance opened cannot change compaction settings.";
 const FROM_OUTSIDE = `${OUTSIDE_TURN_WHO}, so it cannot read or change compaction settings. ${INSIDE_TURN_WHO}`;
 
+const UNCONFIRMED_WRITE =
+  "The gateway did not confirm the change, so the settings may or may not be saved. Check with action=read, and send the same call again if they are not: sending it twice does no harm.";
+
 type BuiltPatch =
   | { ok: true; patch: CompactionSettingsPatch; fields: CompactionSettingName[] }
   | { ok: false; error: string };
@@ -211,8 +214,20 @@ export function createCompactionTool(caller: CompactionToolContext) {
             timeoutMs: 10_000,
           });
         } catch (err) {
-          const error = refusalOf(err, "The settings could not be saved.");
-          return jsonResult({ status: "error", error: `${error} Nothing was changed.` });
+          if (isGatewayInvalidRequestRefusal(err)) {
+            const error = refusalOf(err, "The settings were refused.");
+            return jsonResult({ status: "error", error: `${error} Nothing was changed.` });
+          }
+          // Not a refusal: the gateway gave no answer in time, or failed. The write may still have landed.
+          log.warn("compaction settings not confirmed", {
+            evt: "compaction-settings-unconfirmed",
+            caller: sessionKey,
+            session: target.key,
+            action,
+            code: (err as { gatewayCode?: unknown } | undefined)?.gatewayCode,
+            error: err instanceof Error ? err.message : String(err),
+          });
+          return jsonResult({ status: "error", error: UNCONFIRMED_WRITE });
         }
         log.info("compaction settings changed", {
           evt: "compaction-settings-changed",

@@ -19,6 +19,7 @@ import {
 } from "../../agents/providers/store.js";
 import { ErrorCodes } from "../protocol/index.js";
 import { providerConnectErrorShape, providersHandlers, resolveUpsertEnabled } from "./providers.js";
+import type { GatewayClient } from "./types.js";
 
 const flushModelProviderCaches = vi.hoisted(() => vi.fn(() => ({ cleared: [], failed: [] })));
 const authProfiles = vi.hoisted(() => ({
@@ -57,7 +58,21 @@ vi.mock("../../agents/auth-profiles.js", async (importOriginal) => ({
 
 type RespondCall = [boolean, unknown?, { code: number; message: string }?];
 
-function call(method: string, params: Record<string, unknown>) {
+const OPERATOR_CLIENT = {
+  connect: {
+    role: "operator",
+    scopes: ["operator.admin", "operator.write", "operator.read"],
+    client: {
+      id: "player-one-control-ui",
+      displayName: "Player One",
+      version: "1",
+      platform: "test",
+      mode: "ui",
+    },
+  },
+} as unknown as GatewayClient;
+
+function call(method: string, params: Record<string, unknown>, client: GatewayClient | null = null) {
   const respond = vi.fn();
   const handler = providersHandlers[method];
   return {
@@ -67,7 +82,7 @@ function call(method: string, params: Record<string, unknown>) {
         params,
         respond: respond as never,
         context: {} as never,
-        client: null,
+        client,
         req: { type: "req", id: "req-1", method },
         isWebchatConnect: () => false,
       }),
@@ -173,10 +188,14 @@ describe("providers.* handlers", () => {
       provider: { id: "m5", type: "openai_compat", baseUrl: "http://h2/v1" },
     }).run();
     expect(getProvider("m5")).toMatchObject({ baseUrl: "http://h2/v1", enabled: false });
-    // Stating it is the deliberate flip.
-    await call("providers.set", {
-      provider: { id: "m5", type: "openai_compat", baseUrl: "http://h2/v1", enabled: true },
-    }).run();
+    // Stating enabled: true as the operator turns it back on.
+    await call(
+      "providers.set",
+      {
+        provider: { id: "m5", type: "openai_compat", baseUrl: "http://h2/v1", enabled: true },
+      },
+      OPERATOR_CLIENT,
+    ).run();
     expect(getProvider("m5")?.enabled).toBe(true);
   });
 
@@ -212,7 +231,7 @@ describe("providers.* handlers", () => {
     // There is one provider order, the routing store's, so the RPC that wrote a second one is gone.
     expect(providersHandlers["providers.setOrder"]).toBeUndefined();
 
-    const del = call("providers.delete", { id: "a" });
+    const del = call("providers.delete", { id: "a" }, OPERATOR_CLIENT);
     await del.run();
     expect(ok(del.respond)?.[0]).toBe(true);
     expect(getProvider("a")).toBeUndefined();
@@ -247,7 +266,7 @@ describe("providers.* handlers", () => {
     const payload = { error: "references_left", message: "1 cron job still name a.", check: { fingerprint: "fp1" } };
     gate.disconnectGate.mockResolvedValueOnce({ go: false, payload });
 
-    const del = call("providers.delete", { id: "a" });
+    const del = call("providers.delete", { id: "a" }, OPERATOR_CLIENT);
     await del.run();
 
     expect(gate.disconnectGate).toHaveBeenCalledWith(
@@ -307,7 +326,7 @@ describe("providers.* handlers", () => {
     }).run();
     authProfiles.deleteForProvider.mockResolvedValueOnce({ status: "store_unavailable" });
 
-    const del = call("providers.delete", { id: "a" });
+    const del = call("providers.delete", { id: "a" }, OPERATOR_CLIENT);
     await del.run();
 
     expect(ok(del.respond)?.[0]).toBe(false);

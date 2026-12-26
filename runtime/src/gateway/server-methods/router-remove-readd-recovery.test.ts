@@ -10,8 +10,9 @@
  * 4. Verify:
  *    - A chat pinned to `cliproxy/claude-haiku-5-5` or `cliproxy/gpt-6.2-astra` is NOT
  *      redirected onto a dead `@…:via:cliproxy:*` profile and answers via `cliproxy:default`.
- *    - A pre-existing chat already persisted on a dead `@anthropic:via:cliproxy:a1` profile
- *      lazily repins to the active `cliproxy/*` route rather than staying stranded.
+ *    - A pre-existing chat already persisted on a removed `@anthropic:via:cliproxy:a1` profile
+ *      keeps its pin rather than silently repinning, and its refusal explains that the account is
+ *      gone, the router is connected again, and where to pick another account.
  *    - An unpinned chat drops both `anthropic/*` and the ghost `1p.json` `openai-codex/*`
  *      as `provider_not_connected` and falls through cleanly to `cliproxy/*` on `cliproxy:default`.
  * 5. Plain first connect (client-key-only, no prior removal) stays unchanged.
@@ -49,6 +50,10 @@ import {
 import { writeMigratedModelRefs, writeMigratedProfiles } from "../../agents/routing/migration-redirects.js";
 import { writeAccountPool } from "../../agents/routing/pools-store.js";
 import {
+  formatRemovedPinnedAccountRefusal,
+  removedDirectSessionPin,
+} from "../../agents/routing/removed-account-refusal.js";
+import {
   flushRouterCaches,
   primeRouterCatalog,
   resolveProviderConnectivity,
@@ -68,6 +73,7 @@ import { StaticVaultKeyProvider } from "../../vault/key-provider.js";
 import { VaultService } from "../../vault/service.js";
 import { VaultStore } from "../../vault/store.js";
 import type { VaultAuthorizationContext, VaultRef } from "../../vault/types.js";
+import { accountConsentedForHarnessPool } from "../harness-pool/effective-pool.js";
 import { ADMIN_SCOPE } from "../method-scopes.js";
 import { GATEWAY_CLIENT_IDS } from "../protocol/client-info.js";
 import type { GatewayClient } from "./types.js";
@@ -123,8 +129,11 @@ vi.mock("../../agents/model-provider-cache.js", () => ({
 }));
 vi.mock("../../plugins/provider-runtime.runtime.js", () => ({
   resolveProviderDeviceSignInWithPlugin: vi.fn(async () => undefined),
+  prepareProviderRuntimeAuth: vi.fn(async () => undefined),
   augmentModelCatalogWithProviderPlugins: vi.fn(async () => []),
 }));
+// The switched-off provider turn-on card reaches the plugin runtime for its notes; nothing here raises one.
+vi.mock("../../plugins/runtime/index.js", () => ({ createPluginRuntime: vi.fn() }));
 vi.mock("../../infra/provider-usage.load.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../infra/provider-usage.load.js")>()),
   peekProviderUsageSnapshots: () => [],
@@ -169,7 +178,7 @@ vi.mock("../../agents/model-catalog.runtime.js", () => ({
 
 const { onboardHandlers } = await import("./onboard.js");
 const { providerPlacesHandlers } = await import("./providers-places.js");
-const { providersHandlers } = await import("./providers.js");
+const { providersHandlers, removeProviderAfterGates } = await import("./providers.js");
 
 const ENV_KEYS = [
   "PLAYER_ONE_HOME",
@@ -623,8 +632,9 @@ describe("CLIProxyAPI remove and client-key-only re-add recovery (T-1210)", () =
     expect(pinnedGpt.providerOverride).toBe("cliproxy");
     expect(pinnedGpt.modelOverride).toBe("gpt-6.2-astra");
 
-    // 4c. Pre-existing chat already persisted on removed `@anthropic:via:cliproxy:a1` lazily repins
-    //     to `cliproxy/claude-haiku-5-5` (keeping the pinned model on the re-added router, D-1201).
+    // 4c. Pre-existing chat already persisted on removed `@anthropic:via:cliproxy:a1` keeps its
+    //     pin (never silently moves after router remove + client-key reconnect) and stops with a
+    //     message saying the old account is gone, the router is connected again, and where to pick.
     const preExistingDeadVia: SessionEntry = {
       sessionId: "sess-pre-existing-via",
       updatedAt: Date.now(),
@@ -632,11 +642,20 @@ describe("CLIProxyAPI remove and client-key-only re-add recovery (T-1210)", () =
       modelOverride: "claude-haiku-5-5@anthropic:via:cliproxy:a1",
     };
     const preExistingReconciled = reconcileSessionModelPinDetailed({ entry: preExistingDeadVia, cfg: cfgAfterReadd });
-    expect(preExistingReconciled.repinned).toBe(true);
-    expect(preExistingDeadVia.providerOverride).toBe("cliproxy");
-    expect(preExistingDeadVia.modelOverride).toBe("claude-haiku-5-5");
-    expect(preExistingDeadVia.repinNotice?.oldModel).toBe("anthropic/claude-haiku-5-5");
-    expect(preExistingDeadVia.repinNotice?.newModel).toBe("cliproxy/claude-haiku-5-5");
+    expect(preExistingReconciled.repinned).toBe(false);
+    expect(preExistingDeadVia.providerOverride).toBe("anthropic");
+    expect(preExistingDeadVia.modelOverride).toBe("claude-haiku-5-5@anthropic:via:cliproxy:a1");
+    expect(preExistingDeadVia.repinNotice).toBeUndefined();
+
+    const postReaddStore = ensureAuthProfileStore(undefined, { allowKeychainPrompt: false });
+    const removedViaPin = removedDirectSessionPin(preExistingDeadVia, (id) => Boolean(postReaddStore.profiles[id]));
+    expect(removedViaPin?.profileId).toBe("anthropic:via:cliproxy:a1");
+    const refusalText = formatRemovedPinnedAccountRefusal(removedViaPin!.record);
+    expect(refusalText).toContain("Claude · via CLIProxyAPI");
+    expect(refusalText).toContain("CLIProxyAPI is connected, but Arc doesn't recognize this chat's account on it.");
+    expect(refusalText).toContain("Nothing else was tried");
+    expect(refusalText).toContain("model picker");
+    expect(refusalText).not.toContain("a1");
 
     // 4d. Unpinned chat (Default route): ghost `openai-codex:oauth-stale` in 1p.json is
     //     `provider_not_connected`, so routing falls through cleanly to `cliproxy/*`.
@@ -900,5 +919,98 @@ describe("CLIProxyAPI remove and client-key-only re-add recovery (T-1210)", () =
     });
     expect(resp.status).toBe(200);
     expect(router.chatCalls.map((c) => c.model)).toEqual([route.primary!.model]);
+  });
+
+  it("a router added again asks for Allow beside a plan that covers Chat, and a reconnect keeps the answer", async () => {
+    type UsedFor = {
+      stepOpen: boolean;
+      rows: Array<{ kind: string; place: string; routable: boolean; proposed?: string; coveredBy?: string[] }>;
+    };
+    const connectRouter = async (title: string) => {
+      const captured = await captureVaultKey(title, clientKey);
+      const [ok, , error] = await callProviders("providers.connect", {
+        provider: { id: "cliproxy", type: "cliproxy", baseUrl: fakeRouter!.baseUrl },
+        credentialRef: captured.ref,
+        projectId: "project-a",
+        requestedBy: "main",
+        holdBillingUses: true,
+      });
+      expect({ ok, message: error?.message }).toEqual({ ok: true, message: undefined });
+    };
+    const readChat = async () => {
+      const [ok, payload] = await callProviders("providers.usedFor", { profileId: "cliproxy:default" });
+      expect(ok).toBe(true);
+      const usedFor = payload as UsedFor;
+      return { stepOpen: usedFor.stepOpen, chat: usedFor.rows.find((row) => row.kind === "chat") };
+    };
+    const allowChat = async () => {
+      const [ok] = await callProviders("providers.confirmPlaces", {
+        profileId: "cliproxy:default",
+        places: [{ kind: "chat", place: "routable" }],
+      });
+      expect(ok).toBe(true);
+    };
+
+    // The first connection, with no plan beside it, is allowed for Chat and then removed.
+    await connectRouter("router-first-key");
+    expect(await readChat()).toMatchObject({ stepOpen: true, chat: { routable: false, proposed: "routable" } });
+    await allowChat();
+    expect(await readChat()).toMatchObject({ stepOpen: false, chat: { routable: true } });
+    await removeProviderAfterGates("cliproxy", { isPlanProvider: false, planProfiles: [] });
+
+    // Nothing the operator said about the removed connection is kept for the next one.
+    const afterRemoval = ensureAuthProfileStore(undefined, { allowKeychainPrompt: false });
+    expect(afterRemoval.profiles["cliproxy:default"]).toBeUndefined();
+    expect(afterRemoval.accountPlace?.["cliproxy:default"]).toBeUndefined();
+    expect(afterRemoval.accountKindPlaces?.["cliproxy:default"]).toBeUndefined();
+    expect(afterRemoval.accountYes?.["cliproxy:default"]).toBeUndefined();
+
+    // A plan that covers Chat is connected before the router is added again.
+    writeAuthStore({
+      ...afterRemoval,
+      profiles: {
+        ...afterRemoval.profiles,
+        "anthropic:default": {
+          type: "oauth",
+          provider: "anthropic",
+          access: "access-plan",
+          refresh: "refresh-plan",
+          expires: Date.now() + 60 * 60 * 1000,
+        },
+      },
+    });
+    await connectRouter("router-second-key");
+    expect(await readChat()).toMatchObject({
+      stepOpen: true,
+      chat: { place: "not_routable", routable: false, proposed: "not_routable", coveredBy: ["anthropic:default"] },
+    });
+    const automatic = evaluateAvailability({
+      kind: "chat",
+      modelRef: { provider: "cliproxy", model: "claude-haiku-5-5" },
+      caller: "automatic",
+    });
+    expect(automatic.readyProfiles).toEqual([]);
+    const harnessMayUseRouter = () =>
+      accountConsentedForHarnessPool({
+        store: ensureAuthProfileStore(undefined, { allowKeychainPrompt: false }),
+        profileId: "cliproxy:default",
+        record: undefined,
+      });
+    expect(harnessMayUseRouter()).toBe(false);
+
+    // The operator's own switch in the Used for panel answers the step too.
+    const [switched, , switchError] = await callProviders("providers.setAccountPlace", {
+      profileId: "cliproxy:default",
+      kind: "chat",
+      place: "routable",
+      shown: "pay_per_use",
+    });
+    expect({ switched, message: switchError?.message }).toEqual({ switched: true, message: undefined });
+    expect(harnessMayUseRouter()).toBe(true);
+    expect(await readChat()).toMatchObject({ stepOpen: false, chat: { place: "routable", routable: true } });
+
+    // The same connection given a new key keeps the operator's answer and asks nothing.
+    await connectRouter("router-third-key");
+    expect(await readChat()).toMatchObject({ stepOpen: false, chat: { place: "routable", routable: true } });
   });
 });

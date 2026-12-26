@@ -196,6 +196,44 @@ describe("2026-12-15-remove-gemini-cli-harness", () => {
     }
   });
 
+  it("waits while another harness's stored settings can't be read, and cleans up once they can", () => {
+    seedDefaultPool(["anthropic:default"]);
+    seedGeminiCliPool(["google:default"]);
+    writeHarnessPoolValue("opencode", ["not a record"]);
+
+    for (const _boot of [1, 2]) {
+      expect(runRegisteredMigration()?.outcome).toBe("deferred");
+      expect(readAccountPool(GEMINI_CLI_POOL_ID)?.accountOrder).toEqual(["google:default"]);
+      expect(readAccountPool(DEFAULT_ACCOUNT_POOL_ID)?.accountOrder).toEqual(["anthropic:default"]);
+      expect(readHarnessPoolValueStrict("opencode")).toEqual({ status: "present", value: ["not a record"] });
+    }
+
+    writeHarnessPoolValue("opencode", undefined);
+    expect(runRegisteredMigration()).toMatchObject({ outcome: "ran", verified: true });
+    expect(readAccountPool(GEMINI_CLI_POOL_ID)).toBeUndefined();
+    expect(readAccountPool(DEFAULT_ACCOUNT_POOL_ID)?.accountOrder).toEqual(["anthropic:default", "google:default"]);
+  });
+
+  it("doesn't wait for Gemini CLI's own stored settings, which it removes", () => {
+    seedDefaultPool(["anthropic:default"]);
+    seedGeminiCliPool(["google:default"]);
+    writeHarnessPoolValue("gemini", ["not a record"]);
+
+    expect(runRegisteredMigration()).toMatchObject({ outcome: "ran", verified: true });
+    expect(readHarnessPoolValueStrict("gemini")).toEqual({ status: "absent" });
+    expect(readAccountPool(GEMINI_CLI_POOL_ID)).toBeUndefined();
+  });
+
+  it("doesn't wait when an agent is known to use the pool", () => {
+    seedDefaultPool(["anthropic:default"]);
+    seedGeminiCliPool(["google:default"]);
+    writeAgentPool("main", GEMINI_CLI_POOL_ID);
+    writeHarnessPoolValue("opencode", ["not a record"]);
+
+    expect(runRegisteredMigration()?.outcome).toBe("adopted");
+    expect(readAccountPool(GEMINI_CLI_POOL_ID)?.accountOrder).toEqual(["google:default"]);
+  });
+
   it("strips only harness:gemini from a multi-scope routing rule without dropping sibling scopes", () => {
     seedDefaultPool(["google:default"]);
     writeRoutingTable({

@@ -7,6 +7,7 @@ import { resolveProviderMessagesForward } from "../../plugins/provider-runtime.j
 import type { ProviderRuntimeModel } from "../../plugins/types.js";
 import { isRecord } from "../../utils.js";
 import { normalizeSecretInput } from "../../utils/normalize-secret-input.js";
+import { type NormalizedUsage, normalizeUsage, type UsageLike } from "../usage.js";
 
 type PdfInput = {
   base64: string;
@@ -47,6 +48,8 @@ export async function anthropicAnalyzePdf(params: {
   fetchFn?: typeof fetch;
   /** True when routed through a virtual account adapter (skip direct Anthropic sign-in hooks). */
   virtualTransport?: boolean;
+  /** Called with the tokens of an answered call, before its text is read: an answer without text is billed too. */
+  onUsage?: (usage: NormalizedUsage | undefined) => void;
 }): Promise<string> {
   const apiKey = normalizeSecretInput(params.apiKey);
   if (!apiKey) {
@@ -137,6 +140,7 @@ export async function anthropicAnalyzePdf(params: {
   if (!isRecord(json)) {
     throw new Error("Anthropic PDF response was not JSON.");
   }
+  params.onUsage?.(isRecord(json.usage) ? normalizeUsage(json.usage as UsageLike) : undefined);
 
   const responseContent = json.content as AnthropicResponseContent | undefined;
   if (!Array.isArray(responseContent)) {
@@ -165,6 +169,20 @@ type GeminiCandidate = {
   content?: { parts?: Array<{ text?: string }> };
 };
 
+/** Gemini counts cached tokens inside the prompt and thinking beside the answer. */
+function geminiUsage(metadata: unknown): NormalizedUsage | undefined {
+  if (!isRecord(metadata)) {
+    return undefined;
+  }
+  const count = (value: unknown) => (typeof value === "number" && Number.isFinite(value) && value > 0 ? value : 0);
+  const cacheRead = count(metadata.cachedContentTokenCount);
+  return {
+    input: Math.max(0, count(metadata.promptTokenCount) - cacheRead),
+    output: count(metadata.candidatesTokenCount) + count(metadata.thoughtsTokenCount),
+    cacheRead,
+  };
+}
+
 export async function geminiAnalyzePdf(params: {
   apiKey: string;
   modelId: string;
@@ -174,6 +192,8 @@ export async function geminiAnalyzePdf(params: {
   fetchFn?: typeof fetch;
   /** True when routed through a virtual account adapter (send x-goog-api-key header instead of query key). */
   virtualTransport?: boolean;
+  /** Called with the tokens of an answered call, before its text is read: an answer without text is billed too. */
+  onUsage?: (usage: NormalizedUsage | undefined) => void;
 }): Promise<string> {
   const apiKey = normalizeSecretInput(params.apiKey);
   if (!apiKey) {
@@ -221,6 +241,7 @@ export async function geminiAnalyzePdf(params: {
   if (!isRecord(json)) {
     throw new Error("Gemini PDF response was not JSON.");
   }
+  params.onUsage?.(geminiUsage(json.usageMetadata));
 
   const candidates = json.candidates as GeminiCandidate[] | undefined;
   if (!Array.isArray(candidates) || candidates.length === 0) {

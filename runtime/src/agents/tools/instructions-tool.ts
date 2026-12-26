@@ -15,8 +15,13 @@
  */
 
 import { INSTRUCTIONS_EDIT_SCOPES } from "../../canon/permission-requests-instructions.js";
+import { isFileNotUtf8Error } from "../../infra/utf8-text-edit.js";
 import { INSTRUCTION_PROMPT_MAX_CHARS } from "../../instructions/prompt-limit.js";
-import { readInstructionFile, type InstructionFileTarget } from "../../instructions/store.js";
+import {
+  assertInstructionFileEditable,
+  readInstructionFile,
+  type InstructionFileTarget,
+} from "../../instructions/store.js";
 import {
   getProject,
   getSessionProjectId,
@@ -117,6 +122,8 @@ async function edit(ctx: InstructionsToolContext, agentId: string, file: Resolve
       `${current.fileName} exists: read it with action=read, and pass its revision with the whole new file. Nothing was asked.`,
     );
   }
+  // Before the operator is asked: a card for an edit that would be refused on Allow helps nobody.
+  await assertInstructionFileEditable(file.target);
   const sessionKey = typeof ctx.sessionKey === "string" ? ctx.sessionKey : undefined;
   const reason = typeof params.reason === "string" ? params.reason.trim() : "";
   const asking = await askForAccess({
@@ -188,7 +195,10 @@ export function createInstructionsTool(ctx: InstructionsToolContext = {}) {
       try {
         return action === "read" ? await read(resolved.file) : await edit(ctx, agentId, resolved.file, params);
       } catch (error) {
-        return err("instructions_failed", error instanceof Error ? error.message : String(error));
+        return err(
+          isFileNotUtf8Error(error) ? "file_not_utf8" : "instructions_failed",
+          error instanceof Error ? error.message : String(error),
+        );
       }
     },
   };

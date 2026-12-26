@@ -20,6 +20,7 @@
 
 import crypto from "node:crypto";
 import { runPlayerOneDbWrite } from "../../player-one-db/database.js";
+import { normalizeSessionKey } from "../../sessions/session-key-utils.js";
 import type { TeamChatCausalChain } from "../../sessions/team-chat.js";
 import { a2aContextKey, type A2aConversationRole } from "../conversation/correlation.js";
 import { advanceA2aHopChain, type A2aHopAdvance } from "../conversation/hop-guard.js";
@@ -61,18 +62,20 @@ export function listA2aContextsForGrant(grantId: string): A2aContext[] {
  * keeps a party's contact while any other conversation with them lives.
  */
 export function hasLiveA2aContextOnGrant(grantId: string, exceptSessionKey: string): boolean {
+  const normalized = normalizeSessionKey(exceptSessionKey);
   return Boolean(
     db()
       .prepare("SELECT 1 FROM a2a_contexts WHERE grant_id = ? AND state = 'active' AND local_session_key != ? LIMIT 1")
-      .get(grantId, exceptSessionKey),
+      .get(grantId, normalized),
   );
 }
 
 /** Every conversation whose local chat is this one, oldest first. */
 export function listA2aContextsForSession(localSessionKey: string): A2aContext[] {
+  const normalized = normalizeSessionKey(localSessionKey);
   const rows = db()
     .prepare("SELECT * FROM a2a_contexts WHERE local_session_key = ? ORDER BY created_at ASC")
-    .all(localSessionKey) as Row[];
+    .all(normalized) as Row[];
   return rows.flatMap((row) => {
     const context = rowToContext(row);
     return context ? [context] : [];
@@ -106,6 +109,7 @@ export async function openA2aContext(params: OpenA2aContextParams): Promise<A2aC
     return existing;
   }
   const now = (params.now ?? Date.now)();
+  const localSessionKey = normalizeSessionKey(params.localSessionKey);
   const contextKey = a2aContextKey(params.grantId, params.peerContextId);
   const returnRouteJson = serializeA2aReturnRoute(params.returnRoute);
   await runPlayerOneDbWrite(() =>
@@ -121,7 +125,7 @@ export async function openA2aContext(params: OpenA2aContextParams): Promise<A2aC
         params.grantId,
         params.role,
         params.peerContextId,
-        params.localSessionKey,
+        localSessionKey,
         params.localAgentId,
         params.localProjectId ?? null,
         returnRouteJson,
@@ -134,7 +138,7 @@ export async function openA2aContext(params: OpenA2aContextParams): Promise<A2aC
     grantId: params.grantId,
     role: params.role,
     peerContextId: params.peerContextId,
-    localSessionKey: params.localSessionKey,
+    localSessionKey,
     localAgentId: params.localAgentId,
     localProjectId: params.localProjectId,
     returnRoute: params.returnRoute,

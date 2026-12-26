@@ -1,5 +1,7 @@
 import type { MessageOrigin } from "../sessions/message-origin.js";
+import type { SettingsRefusalRetry } from "./owner-notice.js";
 import * as ops from "./service/ops.js";
+import { readSettingsRefusalRetry } from "./service/settings-refusal-retry.js";
 import { type CronServiceDeps, createCronServiceState } from "./service/state.js";
 import type { CronJob, CronJobCreate, CronJobPatch } from "./types.js";
 
@@ -61,6 +63,11 @@ export class CronService {
 
   async enqueueRun(id: string, mode?: "due" | "force") {
     return await ops.enqueueRun(this.state, id, mode);
+  }
+
+  /** What Arc does next about a job refused for unreadable settings since `sinceMs`; null when that is over. */
+  async readSettingsRefusalRetry(id: string, sinceMs: number): Promise<SettingsRefusalRetry | null> {
+    return await readSettingsRefusalRetry(this.state, id, sinceMs);
   }
 
   getJob(id: string): CronJob | undefined {

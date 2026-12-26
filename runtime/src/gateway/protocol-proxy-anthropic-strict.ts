@@ -16,24 +16,32 @@ import { type HarnessEndpointModels, harnessSessionModelOfKey } from "../seat-ke
 import { anthropicErrorBody } from "./anthropic-wire.js";
 import { poolLimitAnswer, type PoolLimit } from "./harness-pool/answer.js";
 import { apiKeyModelRefusal, resolveProxyCallerPolicy } from "./harness-pool/api-key-policy.js";
-import { resolveHarnessCaller } from "./harness-pool/caller.js";
+import { type HarnessCaller, resolveHarnessCaller } from "./harness-pool/caller.js";
+import type { EffectiveHarnessPoolResult } from "./harness-pool/effective-pool.js";
+import { namedEntryStop } from "./harness-pool/entry-account.js";
 import { proxyRequestTurnUseContext } from "./harness-pool/key-turn-context.js";
 import type { Refusal } from "./harness-pool/limit-signal.js";
 import { logHarnessModelMapped } from "./harness-pool/model-id.js";
+import { poolStopError, refusalForReader, stopForReader, withReadersRefusal } from "./harness-pool/no-account-why.js";
+import { noneServesAnswer, noneTriedStop } from "./harness-pool/none-serves.js";
 import { openHarnessPool } from "./harness-pool/pool.js";
 import {
   outsideProfileRefusal,
   profiledSessionOfKey,
   sessionProviderOfBareId,
 } from "./harness-pool/session-serving.js";
+import { unservedEntryStop } from "./harness-pool/unserved-entry.js";
+import { unservedModelStop } from "./harness-pool/unserved-model.js";
 import { sendJson } from "./http-common.js";
 import { attemptAccounts } from "./protocol-proxy-account-attempts.js";
 import { createAccountWalk } from "./protocol-proxy-account-walk.js";
 import { holdSwappedAnthropicBody } from "./protocol-proxy-anthropic-swap.js";
 import { parseProtocolProxyModel } from "./protocol-proxy-endpoints.js";
+import { proxyErrorReason } from "./protocol-proxy-failure.js";
 import { listProtocolProxyModels, type ProtocolProxyModel } from "./protocol-proxy-inference.js";
 import { scanTopLevelJsonObject } from "./protocol-proxy-json-scan.js";
 import { priceProtocolProxyModel } from "./protocol-proxy-pricing.js";
+import { refuseSwitchedOffProvider } from "./protocol-proxy-provider-off.js";
 import { withoutSecret } from "./protocol-proxy-relay-scrub.js";
 import {
   createIdleAbortScope,
@@ -195,10 +203,11 @@ export type StrictAnthropicTarget = {
 function harnessOf(
   keyId: string | undefined,
 ): { harness: { main?: { provider?: string; id: string }; session?: HarnessEndpointModels } } | Record<string, never> {
-  if (!keyId || resolveHarnessCaller(keyId)?.harness === undefined) {
+  const caller = keyId ? resolveHarnessCaller(keyId) : undefined;
+  if (!keyId || caller?.harness === undefined) {
     return {};
   }
-  const main = harnessSessionModelOfKey(keyId);
+  const main = caller.named ?? harnessSessionModelOfKey(keyId);
   const session = profiledSessionOfKey(keyId);
   return { harness: { ...(main ? { main } : {}), ...(session ? { session } : {}) } };
 }
@@ -262,6 +271,7 @@ export async function resolveStrictAnthropicModel(params: {
 
   const listCaller = {
     harness: false,
+    ...(params.harness ? { modelYesAskedByPool: true } : {}),
     ...(params.turnContext ? { turnContext: params.turnContext } : {}),
     ...(params.poolId ? { poolId: params.poolId } : {}),
   };
@@ -656,6 +666,9 @@ async function tryAnthropicAccounts(params: {
   cfg?: PlayerOneConfig;
   apiKey?: ProxyUsageKey;
   route: ForwardRoute;
+  /** The harness session the key names, and what pays for its chat, as the request's first check read them. */
+  caller: HarnessCaller | undefined;
+  effectivePool?: EffectiveHarnessPoolResult;
   forward?: ProviderMessagesForward;
 }): Promise<AttemptResult> {
   const provider = params.model.provider;
@@ -666,7 +679,10 @@ async function tryAnthropicAccounts(params: {
   const pool = openHarnessPool({
     apiKeyId: params.apiKey?.id,
     provider,
+    modelId: params.model.id,
     cfg: params.cfg,
+    ...(params.caller ? { caller: params.caller } : {}),
+    ...(params.effectivePool ? { effectivePool: params.effectivePool } : {}),
     request: { headers: params.req.headers, body: params.poolBody },
   });
   const walk = createAccountWalk({
@@ -806,6 +822,22 @@ async function tryAnthropicAccounts(params: {
   if ("limit" in result) {
     return { refusal: limitRefusal(result.limit) };
   }
+  if ("none" in result) {
+    // A token count is no answer from a model: it keeps its status, and its words but for who may read them.
+    const stop =
+      params.route === "messages"
+        ? noneTriedStop({ pool, model: params.model, wire: "anthropic", ...(params.cfg ? { cfg: params.cfg } : {}) })
+        : pool.keptForPick
+          ? stopForReader({
+              error: new ProtocolRequestError(503, noneServesAnswer(params.model, pool, params.cfg)),
+              pool,
+              ...(params.cfg ? { cfg: params.cfg } : {}),
+            })
+          : namedEntryStop(pool, params.model.id);
+    if (stop) {
+      throw stop;
+    }
+  }
   return "refusal" in result ? { refusal: result.refusal } : {};
 }
 
@@ -890,7 +922,16 @@ async function dispatchToUpstream(
   const topLevel = scan.needsFullParse ? getParsed() : scan.values;
   state.streaming = topLevel.stream === true;
   const requested = requiredString(topLevel.model, "model");
-  const policy = resolveProxyCallerPolicy({ apiKeyId: opts.apiKey?.id, cfg: opts.cfg });
+  const policy = resolveProxyCallerPolicy({
+    apiKeyId: opts.apiKey?.id,
+    cfg: opts.cfg,
+    ...(route === "messages" ? { modelRequest: true as const } : {}),
+  });
+  const { caller, effectivePool } = policy;
+  const chat = { caller, ...(opts.cfg ? { cfg: opts.cfg } : {}) };
+  if (policy.unreadable && policy.poolStop && caller) {
+    throw poolStopError({ stop: policy.poolStop, wire: "anthropic", caller, ...(opts.cfg ? { cfg: opts.cfg } : {}) });
+  }
   if (policy.unreadable) {
     throw new ProtocolRequestError(
       503,
@@ -910,6 +951,13 @@ async function dispatchToUpstream(
   if (policy.inferenceBlockReason) {
     throw new ProtocolRequestError(503, policy.inferenceBlockReason);
   }
+  if (policy.poolStop && caller) {
+    throw poolStopError({ stop: policy.poolStop, wire: "anthropic", caller, ...(opts.cfg ? { cfg: opts.cfg } : {}) });
+  }
+  if (qualifiedRequested) {
+    const { provider, model: modelId } = qualifiedRequested;
+    withReadersRefusal(chat, () => refuseSwitchedOffProvider({ provider, modelId }));
+  }
   const target = await resolveStrictAnthropicModel({
     requested,
     cfg: opts.cfg,
@@ -917,6 +965,25 @@ async function dispatchToUpstream(
     turnContext: proxyRequestTurnUseContext(opts.apiKey?.id, policy.caller),
     ...(policy.poolId ? { poolId: policy.poolId } : {}),
     ...(policy.allowedModels ? { allowedModels: policy.allowedModels } : {}),
+  }).catch(async (error: unknown) => {
+    if (!qualifiedRequested && error instanceof ProtocolRequestError && error.status === 404) {
+      // A bare id is read in the session's provider, else Anthropic: switched off, that is why nothing serves it.
+      const own = opts.apiKey?.id ? harnessSessionModelOfKey(opts.apiKey.id)?.provider : undefined;
+      withReadersRefusal(chat, () =>
+        refuseSwitchedOffProvider({ provider: own ?? CANONICAL_ANTHROPIC_PROVIDER, modelId: requested }),
+      );
+    }
+    const asked = {
+      error,
+      caller,
+      asked: requested,
+      ...(effectivePool ? { effectivePool } : {}),
+      ...(opts.cfg ? { cfg: opts.cfg } : {}),
+    };
+    const stop =
+      unservedEntryStop({ ...asked, triedOwn: !requested.includes("/") }) ??
+      (route === "messages" ? await unservedModelStop({ ...asked, wire: "anthropic" }) : undefined);
+    throw refusalForReader({ error: stop ?? error, ...chat });
   });
   state.target = target;
   // A session's key is held to its routing profile: the body is forwarded as it came, so a model outside it is
@@ -924,6 +991,16 @@ async function dispatchToUpstream(
   const outside = outsideProfileRefusal(opts.apiKey?.id, target.resolved.model.provider);
   if (outside) {
     throw new ProtocolRequestError(403, outside);
+  }
+  const named = policy.caller?.named;
+  if (
+    named?.id === requested &&
+    normalizeProviderId(named.provider) !== normalizeProviderId(target.resolved.model.provider)
+  ) {
+    throw new ProtocolRequestError(
+      403,
+      `This chat's account is for ${named.provider}, which cannot serve ${named.id} now, so nothing was sent.`,
+    );
   }
   if (opts.apiKey?.id && target.swapped) {
     logHarnessModelMapped({ keyId: opts.apiKey.id, asked: requested, served: target.upstreamId });
@@ -985,7 +1062,11 @@ async function dispatchToUpstream(
     cfg: opts.cfg,
     apiKey: opts.apiKey, // secret-scan-ok: the caller key's id and name, not its secret
     route,
+    caller,
+    ...(effectivePool ? { effectivePool } : {}),
     forward,
+  }).catch((error: unknown) => {
+    throw refusalForReader({ error, ...chat });
   });
   return { target, forward, upstream, refusal, servedProfileId, servedModel, servedForward };
 }
@@ -1099,7 +1180,9 @@ async function forwardToUpstream(
       sendStrictError(res, error.statusCode, error.message);
       return;
     }
-    log.warn(`anthropic forward failed for ${state.target?.resolved.id ?? "unresolved"}: ${String(error)}`);
+    const { resolved } = state.target ?? {};
+    const reason = proxyErrorReason(error, [resolved?.apiKey]); // secret-scan-ok: passed for redaction, never logged
+    log.warn(`anthropic forward failed for ${resolved?.id ?? "unresolved"}: ${reason}`);
     if (res.headersSent) {
       res.end();
       return;

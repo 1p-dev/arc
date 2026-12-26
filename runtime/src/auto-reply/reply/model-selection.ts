@@ -1,13 +1,28 @@
 import { storedPinOrderUse } from "../../agents/auth-profiles/account-use-refusal.js";
+import { withoutAgentNamedAccount } from "../../agents/auth-profiles/drop-agent-named-account.js";
+import {
+  isCredentialExtensionNotConfirmedInstalled,
+  pinnedAccountExtensionNotConfirmedInstalled,
+  pinnedAccountMissingExtension,
+} from "../../agents/auth-profiles/extension-ready.js";
 import { resolveAuthProfileOrder } from "../../agents/auth-profiles/order.js";
 import {
   parsePinnedModelOverride,
   resolveStoredSessionPinProfileId,
 } from "../../agents/auth-profiles/payer-affinity.js";
-import { clearSessionAuthProfileOverride } from "../../agents/auth-profiles/session-override.js";
+import { pickedAccountOffAlone } from "../../agents/auth-profiles/picked-account-hold.js";
+import { sessionAccountSource } from "../../agents/auth-profiles/place-session-account.js";
+import {
+  clearSessionAuthProfileOverride,
+  isOverrideInActivePool,
+} from "../../agents/auth-profiles/session-override.js";
+import { ensureAuthProfileStore } from "../../agents/auth-profiles/store.js";
+import type { AuthProfileCredential } from "../../agents/auth-profiles/types.js";
 import { resolveContextTokensForModel } from "../../agents/context.js";
 import { DEFAULT_CONTEXT_TOKENS } from "../../agents/defaults.js";
 import { fixtureProviderPassesPoolFence } from "../../agents/fixture-pool-fence.js";
+import { keylessPickRunsInDefaultPool } from "../../agents/keyless-pool-pick.js";
+import { pinnedChoiceNeedsSignIn } from "../../agents/model-auth.js";
 import type { ModelCatalogEntry } from "../../agents/model-catalog.js";
 import {
   buildConfiguredModelCatalog,
@@ -29,23 +44,40 @@ import {
 import { isOperatorModelPin } from "../../agents/routing/chosen-by.js";
 import { logModelRouteDecision } from "../../agents/routing/decision-log.js";
 import {
+  isRoutingStoreAvailable,
+  ROUTING_STORE_UNAVAILABLE_POOL_REFUSAL,
+} from "../../agents/routing/pool-fence-seen.js";
+import {
   DEFAULT_ACCOUNT_POOL_NAME,
   isPoolListFenced,
   readAccountPool,
   UNREADABLE_ACCOUNT_POOL_ID,
 } from "../../agents/routing/pools-store.js";
-import type { ResolvedRoute } from "../../agents/routing/router.js";
+import {
+  isNamedAccountPinSource,
+  isPendingRouterDropIfSingleStore,
+  namedUserAccountPinOf,
+  pendingRouterDropSessionPin,
+  removedDirectAccountRecordIfSingleStore,
+  removedDirectSessionPin,
+} from "../../agents/routing/removed-account-refusal.js";
+import type { RemovedAccount } from "../../agents/routing/removed-accounts.js";
+import type { AutoPickOrigin, ResolvedRoute } from "../../agents/routing/router.js";
+import { hasPickedSessionModelPin } from "../../agents/session-model-authority.js";
 import { resolveAttemptThinking } from "../../agents/thinking-resolution.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { SessionStore } from "../../config/sessions/session-store.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
 import { readSessionProjectId } from "../../projects/pool-read.js";
 import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
+import { autoPinOrigin } from "../../sessions/auto-model-pin.js";
 import { readModelInitiatedBy } from "../../sessions/model-initiated-by.js";
 import { applyModelOverrideToSessionEntry } from "../../sessions/model-overrides.js";
 import {
   buildPoolFenceFallback,
+  buildUnlistedAccountFallback,
   clearPoolFenceFallback,
+  clearUnlistedAccountFallback,
   recordPoolFenceFallback,
 } from "../../sessions/pin-drop-notice.js";
 import { reconcileSessionModelPinDetailed } from "../../sessions/reconcile-model-pin.js";
@@ -79,8 +111,29 @@ type ModelSelectionState = {
   pinned?: boolean;
   /** That pin is the operator's own pick (`isOperatorModelPin`): only then may a `<router>/<model>` use the router. */
   operatorPinned?: boolean;
+  /** The run inherited a deliberate pick (`hasPickedSessionModelPin`) from a parent chat, not a promoted fallback. */
+  inheritedPickedModel?: boolean;
+  /** That pin is Auto's: how it came to it. */
+  pinnedByAuto?: AutoPickOrigin;
   /** Optional hard payer-affinity profile ID carried on the stored pin or route primary. */
   pinnedProfileId?: string;
+  /** Removed account pinned on this chat when the turn uses the chat's own selection. */
+  removedDirectPin?: { profileId: string; record: RemovedAccount };
+  /** Picked account on this chat that can't run: its extension is not installed, or can't be checked. */
+  missingExtensionPin?: { profileId: string; credential: AuthProfileCredential };
+  /** The account picked beside the parent chat's model, when this thread runs on that pick. */
+  parentPickedAccountId?: string;
+  /** The account written in the parent chat's model (`model@account`), when this thread runs on that model. */
+  parentModelAccountId?: string;
+  /**
+   * The picked account, the chat's own or its parent's, that its router doesn't list right now, when only accounts that
+   * are only when picked are left, or nothing names a model: the turn is refused with its reason.
+   */
+  waitingPickAlone?: string;
+  /** The turn's model answers in place of a picked one that was passed over: the chat's effort level is that one's. */
+  standsInForPick?: boolean;
+  /** Refusal text when the pool store cannot be read and this chat's own selection needs a sign-in. */
+  poolStoreUnavailableRefusal?: string;
 };
 
 function shouldLogModelSelectionTiming(): boolean {
@@ -107,9 +160,14 @@ export type StoredModelOverride = {
   model: string;
   authProfileOverride?: string;
   authProfileOverrideSource?: "auto" | "user";
+  authProfileOverrideCompactionCount?: number;
   source: "session" | "parent";
   /** The pin is the operator's own pick on the entry it came from (`isOperatorModelPin`), not Auto's or an agent's. */
   operatorPick?: true;
+  /** When `source === "parent"`, true only if the parent holds a deliberate pick (not a promoted fallback). */
+  inheritedPickedModel?: true;
+  /** Auto pinned it: how it came to it (`autoPinOrigin`). */
+  autoPick?: AutoPickOrigin;
 };
 
 function resolveModelOverrideFromEntry(entry?: SessionEntry): {
@@ -117,6 +175,7 @@ function resolveModelOverrideFromEntry(entry?: SessionEntry): {
   model: string;
   authProfileOverride?: string;
   authProfileOverrideSource?: "auto" | "user";
+  authProfileOverrideCompactionCount?: number;
 } | null {
   const model = entry?.modelOverride?.trim();
   if (!model) {
@@ -131,6 +190,9 @@ function resolveModelOverrideFromEntry(entry?: SessionEntry): {
       ? {
           authProfileOverride,
           ...(entry?.authProfileOverrideSource ? { authProfileOverrideSource: entry.authProfileOverrideSource } : {}),
+          ...(entry?.authProfileOverrideCompactionCount !== undefined
+            ? { authProfileOverrideCompactionCount: entry.authProfileOverrideCompactionCount }
+            : {}),
         }
       : {}),
   };
@@ -148,6 +210,36 @@ function resolveParentSessionKeyCandidate(params: { sessionKey?: string; parentS
   return null;
 }
 
+/**
+ * The pick this turn passes over because its router may have deleted the account: the chat's own, or the one a thread
+ * takes from its parent. `model` is absent for a pick of an account alone, which a thread doesn't take.
+ */
+function waitingPickOf(params: {
+  sessionEntry?: SessionEntry;
+  storePath?: string;
+  sessionKey?: string;
+  parentSessionKey?: string;
+}): { provider?: string; model?: string; entry: SessionEntry } | undefined {
+  const waits = (entry: SessionEntry | undefined): boolean =>
+    pendingRouterDropSessionPin(entry, (id) =>
+      Boolean(ensureAuthProfileStore(undefined, { allowKeychainPrompt: false }).profiles[id]),
+    ) !== undefined;
+  const pickOf = (entry: SessionEntry) => ({
+    provider: entry.providerOverride?.trim() || undefined,
+    model: entry.modelOverride?.trim() || undefined,
+    entry,
+  });
+  if (params.sessionEntry && waits(params.sessionEntry)) {
+    return pickOf(params.sessionEntry);
+  }
+  const parentKey = params.sessionEntry?.modelOverride?.trim() ? null : resolveParentSessionKeyCandidate(params);
+  if (!parentKey || !params.storePath) {
+    return undefined;
+  }
+  const parentEntry = SessionStore.get(params.storePath, parentKey);
+  return parentEntry?.modelOverride?.trim() && waits(parentEntry) ? pickOf(parentEntry) : undefined;
+}
+
 function resolvePoolFromSessionRow(params: { sessionEntry?: SessionEntry; sessionKey?: string; agentId?: string }): {
   poolId?: string;
   resolvedPool: ResolvedPoolRef;
@@ -163,7 +255,11 @@ function resolvePoolFromSessionRow(params: { sessionEntry?: SessionEntry; sessio
   });
   return {
     poolId: resolved.source === "default" && !resolved.pool ? undefined : resolved.poolId,
-    resolvedPool: { poolId: resolved.poolId, source: resolved.source },
+    resolvedPool: {
+      poolId: resolved.poolId,
+      source: resolved.source,
+      ...(resolved.storeUnavailableFenced ? { storeUnavailableFenced: true as const } : {}),
+    },
   };
 }
 
@@ -179,6 +275,8 @@ function resolveStoredModelOverrideInternal(params: {
   /** Internal-only already-resolved pool for this turn/run. */
   resolvedPool?: ResolvedPoolRef;
   agentId?: string;
+  /** When false (e.g. heartbeat turns), reconcile on a copy without mutating or persisting the row. */
+  persistRepin?: boolean;
 }): StoredModelOverrideInternal | null {
   let effectivePoolId = params.poolId?.trim() || undefined;
   let resolvedPool = params.resolvedPool;
@@ -191,39 +289,56 @@ function resolveStoredModelOverrideInternal(params: {
     effectivePoolId = fromRow.poolId;
     resolvedPool = fromRow.resolvedPool;
   }
+  // While its router's deletion of the picked account isn't confirmed, the turn moves and the saved pick stays.
+  const maybeDeleted = (entry: SessionEntry | undefined): boolean =>
+    pendingRouterDropSessionPin(entry, (id) =>
+      Boolean(ensureAuthProfileStore(undefined, { allowKeychainPrompt: false }).profiles[id]),
+    ) !== undefined;
+  const passOverOwn = maybeDeleted(params.sessionEntry);
+  const readOnlyReconcile = params.persistRepin === false || passOverOwn;
+  const entryForReconcile =
+    readOnlyReconcile && params.sessionEntry ? structuredClone(params.sessionEntry) : params.sessionEntry;
   // A pin on a superseded model moves to its successor before it is read, and
   // a pin on a per-token key to a subscription the operator's order puts first.
   const { supersededFrom } = reconcileSessionModelPinDetailed({
-    entry: params.sessionEntry,
+    entry: entryForReconcile,
     cfg: params.cfg,
-    storePath: params.storePath,
-    sessionKey: params.sessionKey,
+    ...(readOnlyReconcile ? { persistRepin: false } : { storePath: params.storePath, sessionKey: params.sessionKey }),
+    ...(passOverOwn ? { passOverWaitingPick: true } : {}),
     ...(effectivePoolId ? { poolId: effectivePoolId } : {}),
     ...(resolvedPool ? { resolvedPool } : {}),
   });
-  const direct = resolveModelOverrideFromEntry(params.sessionEntry);
+  const direct = resolveModelOverrideFromEntry(entryForReconcile);
   if (direct) {
+    const autoPick = autoPinOrigin(params.sessionEntry);
     return {
       ...direct,
+      ...(autoPick ? { autoPick } : {}),
       source: "session",
       ...(supersededFrom ? { supersededFrom } : {}),
-      ...(isOperatorModelPin(params.sessionEntry) ? { operatorPick: true } : {}),
+      ...(isOperatorModelPin(entryForReconcile) ? { operatorPick: true } : {}),
     };
   }
   const parentKey = resolveParentSessionKeyCandidate({
     sessionKey: params.sessionKey,
     parentSessionKey: params.parentSessionKey,
   });
-  if (!parentKey || !params.storePath) {
+  // A chat with a pick of its own that is only passed over runs on the route, never on its parent's pick.
+  if (!parentKey || !params.storePath || passOverOwn) {
     return null;
   }
   // Point-query the parent entry (O(1)) rather than materialising the whole store.
-  const parentEntry = SessionStore.get(params.storePath, parentKey);
+  const rawParentEntry = SessionStore.get(params.storePath, parentKey);
+  const passOverParents = maybeDeleted(rawParentEntry);
+  const readOnlyParent = params.persistRepin === false || passOverParents;
+  // Always a copy, and no store path: the pick is judged here by this chat's pool, and what this chat may run says
+  // nothing about its parent. Only the parent's own turn moves the parent's saved pick.
+  const parentEntry = rawParentEntry ? structuredClone(rawParentEntry) : undefined;
   const { supersededFrom: parentFrom } = reconcileSessionModelPinDetailed({
     entry: parentEntry,
     cfg: params.cfg,
-    storePath: params.storePath,
-    sessionKey: parentKey,
+    ...(readOnlyParent ? { persistRepin: false } : { sessionKey: parentKey }),
+    ...(passOverParents ? { passOverWaitingPick: true } : {}),
     ...(effectivePoolId ? { poolId: effectivePoolId } : {}),
     ...(resolvedPool ? { resolvedPool } : {}),
   });
@@ -231,11 +346,14 @@ function resolveStoredModelOverrideInternal(params: {
   if (!parentOverride) {
     return null;
   }
+  const autoPick = autoPinOrigin(parentEntry);
   return {
     ...parentOverride,
+    ...(autoPick ? { autoPick: { ...autoPick, ofParent: true as const } } : {}),
     source: "parent",
     ...(parentFrom ? { supersededFrom: parentFrom } : {}),
     ...(isOperatorModelPin(parentEntry) ? { operatorPick: true } : {}),
+    ...(hasPickedSessionModelPin(parentEntry) ? { inheritedPickedModel: true } : {}),
   };
 }
 
@@ -391,8 +509,17 @@ export async function createModelSelectionState(params: {
   /** True when heartbeat.model was explicitly resolved for this run.
    *  In that case, skip session-stored overrides so the heartbeat selection wins. */
   hasResolvedSentryModelOverride?: boolean;
+  /** True when this turn is a heartbeat/sentry run; heartbeats never clear the chat's pinned account. */
+  isSentry?: boolean;
+  /** The model handed in is the one the operator set for this channel. */
+  channelModelApplied?: true;
   /** The route `provider`/`model` came from (directive-handling.defaults.ts), for its per-entry thinking levels. */
   route?: ResolvedRoute;
+  /**
+   * The message is a side question (`/btw`): the account saved for the chat isn't checked or cleared for its own sake.
+   * It still goes together with a picked model that is refused or moved to another.
+   */
+  sideQuestion?: boolean;
 }): Promise<ModelSelectionState> {
   const timingEnabled = shouldLogModelSelectionTiming();
   const startMs = timingEnabled ? Date.now() : 0;
@@ -426,6 +553,8 @@ export async function createModelSelectionState(params: {
       ? resolvePoolFromSessionRow({ sessionEntry, sessionKey, agentId: params.agentId })
       : { poolId: undefined, resolvedPool: undefined };
   const activePoolId = poolState.poolId;
+  const skipStoredOverride = params.hasResolvedSentryModelOverride === true;
+  const isHeartbeatTurn = skipStoredOverride || params.isSentry === true;
   const hasAllowlist = agentCfg?.models && Object.keys(agentCfg.models).length > 0;
   const initialStoredOverride = resolveStoredModelOverrideInternal({
     sessionEntry,
@@ -436,6 +565,7 @@ export async function createModelSelectionState(params: {
     agentId: params.agentId,
     ...(activePoolId ? { poolId: activePoolId } : {}),
     ...(poolState.resolvedPool ? { resolvedPool: poolState.resolvedPool } : {}),
+    ...(isHeartbeatTurn ? { persistRepin: false } : {}),
   });
   const hasStoredOverride = Boolean(initialStoredOverride);
   const configuredModelCatalog = buildConfiguredModelCatalog({ cfg });
@@ -503,7 +633,52 @@ export async function createModelSelectionState(params: {
   };
   const pinIsAdmitted = (ref: { provider: string; model: string }): boolean => pinRefusal(ref) === null;
 
-  if (sessionEntry && sessionStore && sessionKey && hasStoredOverride) {
+  const poolRefused = params.route?.source === "none" && params.route.poolRefused === true;
+  const poolStoreUnreadable = Boolean(
+    params.route?.poolStoreUnavailableFenced ||
+    poolState.resolvedPool?.storeUnavailableFenced ||
+    (isPoolListFenced(activePoolId) && !isRoutingStoreAvailable()),
+  );
+  // Keep two facts apart: whether the row holds a removed account pin or a missing-extension pin (always
+  // computed, blocks every automatic erase including allowlist cleanup during
+  // sentry.model runs or bare /model), vs whether this turn uses that pin.
+  let rowRemovedDirectPin: { profileId: string; record: RemovedAccount } | undefined;
+  let rowMissingExtPin: { profileId: string; credential: AuthProfileCredential } | undefined;
+  let rowProtectedExtPin: { profileId: string; credential: AuthProfileCredential } | undefined;
+  let rowPendingRouterDrop: string | undefined;
+  if (sessionEntry?.authProfileOverride?.trim() || sessionEntry?.modelOverride?.trim()) {
+    const { ensureAuthProfileStore } = await import("../../agents/auth-profiles.runtime.js");
+    const pinCheckStore = ensureAuthProfileStore(undefined, { allowKeychainPrompt: false });
+    rowRemovedDirectPin = removedDirectSessionPin(sessionEntry, (id) => Boolean(pinCheckStore.profiles[id]));
+    // An account an agent named that only a person may pick gives way below, so it stops nothing here.
+    const missingExt = pinnedAccountMissingExtension(
+      withoutAgentNamedAccount(sessionEntry, () => pinCheckStore, { cfg, poolId: activePoolId }),
+      pinCheckStore,
+    );
+    if (missingExt && isOverrideInActivePool(missingExt.profileId, activePoolId)) {
+      rowMissingExtPin = missingExt;
+    }
+    const protectedExt = pinnedAccountExtensionNotConfirmedInstalled(sessionEntry, pinCheckStore);
+    if (protectedExt && isOverrideInActivePool(protectedExt.profileId, activePoolId)) {
+      rowProtectedExtPin = protectedExt;
+    }
+    rowPendingRouterDrop = pendingRouterDropSessionPin(sessionEntry, (id) => Boolean(pinCheckStore.profiles[id]));
+  }
+  const sessionRemovedDirectPin = !skipStoredOverride && !params.hasModelDirective ? rowRemovedDirectPin : undefined;
+  const sessionMissingExtPin = !skipStoredOverride && !params.hasModelDirective ? rowMissingExtPin : undefined;
+
+  if (
+    sessionEntry &&
+    sessionStore &&
+    sessionKey &&
+    hasStoredOverride &&
+    !rowRemovedDirectPin &&
+    !rowPendingRouterDrop &&
+    !rowProtectedExtPin &&
+    !poolRefused &&
+    !poolStoreUnreadable &&
+    !isHeartbeatTurn
+  ) {
     const overrideProvider = sessionEntry.providerOverride?.trim() || defaultProvider;
     const rawOverrideModel = sessionEntry.modelOverride?.trim();
     const overrideModel = rawOverrideModel ? parsePinnedModelOverride(rawOverrideModel).model : undefined;
@@ -540,29 +715,60 @@ export async function createModelSelectionState(params: {
     }
   }
 
-  const storedOverride = resolveStoredModelOverrideInternal({
-    sessionEntry,
-    storePath,
-    sessionKey,
-    parentSessionKey,
-    cfg,
-    agentId: params.agentId,
-    ...(activePoolId ? { poolId: activePoolId } : {}),
-    ...(poolState.resolvedPool ? { resolvedPool: poolState.resolvedPool } : {}),
-  });
+  const storedOverride = skipStoredOverride
+    ? undefined
+    : resolveStoredModelOverrideInternal({
+        sessionEntry,
+        storePath,
+        sessionKey,
+        parentSessionKey,
+        cfg,
+        agentId: params.agentId,
+        ...(activePoolId ? { poolId: activePoolId } : {}),
+        ...(poolState.resolvedPool ? { resolvedPool: poolState.resolvedPool } : {}),
+        ...(isHeartbeatTurn ? { persistRepin: false } : {}),
+      });
+  const waitingPick = skipStoredOverride
+    ? undefined
+    : waitingPickOf({ sessionEntry, storePath, sessionKey, parentSessionKey });
   // Skip stored session model override only when an explicit heartbeat.model
   // was resolved. Heartbeat runs without heartbeat.model should still inherit
   // the regular session/parent model override behavior.
-  const skipStoredOverride = params.hasResolvedSentryModelOverride === true;
   let pinRan = false;
   let operatorPinRan = false;
+  let inheritedPickedPinRan = false;
+  let pinnedByAuto: AutoPickOrigin | undefined;
   let pinnedProfileId: string | undefined;
+  let poolStoreUnavailableRefusal: string | undefined;
+  let passedOverPick: ReturnType<typeof modelRefFor> = null;
+  let storedRemovedDirectPin = sessionRemovedDirectPin;
+  let storedMissingExtPin = sessionMissingExtPin;
   if (storedOverride?.model && !skipStoredOverride) {
     const parsedStored = parsePinnedModelOverride(storedOverride.model);
     const normalizedStoredOverride = parsedStored.model
       ? modelRefFor(storedOverride.provider || defaultProvider, parsedStored.model, cfg)
       : null;
+    if ((!storedRemovedDirectPin || !storedMissingExtPin) && !params.hasModelDirective) {
+      const { ensureAuthProfileStore } = await import("../../agents/auth-profiles.runtime.js");
+      const overrideStore = ensureAuthProfileStore(undefined, { allowKeychainPrompt: false });
+      const storedPinEntry = {
+        modelOverride: storedOverride.model,
+        authProfileOverride: storedOverride.authProfileOverride,
+        authProfileOverrideSource: storedOverride.authProfileOverrideSource,
+        authProfileOverrideCompactionCount: storedOverride.authProfileOverrideCompactionCount,
+      };
+      if (!storedRemovedDirectPin) {
+        storedRemovedDirectPin = removedDirectSessionPin(storedPinEntry, (id) => Boolean(overrideStore.profiles[id]));
+      }
+      if (!storedMissingExtPin) {
+        const missingExt = pinnedAccountMissingExtension(storedPinEntry, overrideStore);
+        if (missingExt && isOverrideInActivePool(missingExt.profileId, activePoolId)) {
+          storedMissingExtPin = missingExt;
+        }
+      }
+    }
     let storedPinOutsideHardPool = false;
+    let storedPinNeedsSignIn = false;
     if (
       normalizedStoredOverride &&
       isPoolListFenced(activePoolId) &&
@@ -570,12 +776,42 @@ export async function createModelSelectionState(params: {
     ) {
       const { ensureAuthProfileStore } = await import("../../agents/auth-profiles.runtime.js");
       const poolStore = ensureAuthProfileStore(undefined, { allowKeychainPrompt: false });
+      const storedProfilePin = resolveStoredSessionPinProfileId({
+        modelOverride: storedOverride.model,
+        authProfileOverride: storedOverride.authProfileOverride,
+        authProfileOverrideSource: storedOverride.authProfileOverrideSource,
+        store: poolStore,
+      });
+      storedPinNeedsSignIn = pinnedChoiceNeedsSignIn({
+        provider: normalizedStoredOverride.provider,
+        ...(storedProfilePin ? { profileId: storedProfilePin } : {}),
+        store: poolStore,
+        cfg,
+      });
       const pinUse = storedPinOrderUse(
         poolStore,
         normalizedStoredOverride.provider,
         storedOverride.operatorPick === true,
       );
       storedPinOutsideHardPool =
+        !storedRemovedDirectPin &&
+        !storedMissingExtPin &&
+        !(poolStoreUnreadable && !storedPinNeedsSignIn) &&
+        // Its picked account is in the pool and switched off, with no other to ask: the model is refused for that.
+        !pickedAccountOffAlone({ ...storedOverride, modelOverride: storedOverride.model }, poolStore, {
+          cfg,
+          provider: normalizedStoredOverride.provider,
+          modelId: normalizedStoredOverride.model,
+          ...(activePoolId ? { poolId: activePoolId } : {}),
+        }) &&
+        !keylessPickRunsInDefaultPool({
+          cfg,
+          store: poolStore,
+          provider: normalizedStoredOverride.provider,
+          model: normalizedStoredOverride.model,
+          poolId: activePoolId,
+          pick: { ...storedOverride, modelOverride: storedOverride.model },
+        }) &&
         resolveAuthProfileOrder({
           cfg,
           store: poolStore,
@@ -589,11 +825,19 @@ export async function createModelSelectionState(params: {
             : {}),
         }).length === 0;
     }
-    if (normalizedStoredOverride && pinIsAdmitted(normalizedStoredOverride) && !storedPinOutsideHardPool) {
+    if (poolStoreUnreadable && !params.hasModelDirective && normalizedStoredOverride && storedPinNeedsSignIn) {
+      poolStoreUnavailableRefusal = ROUTING_STORE_UNAVAILABLE_POOL_REFUSAL;
+    } else if (
+      normalizedStoredOverride &&
+      (pinIsAdmitted(normalizedStoredOverride) || Boolean(storedRemovedDirectPin) || Boolean(storedMissingExtPin)) &&
+      !storedPinOutsideHardPool
+    ) {
       provider = normalizedStoredOverride.provider;
       model = normalizedStoredOverride.model;
       pinRan = true;
       operatorPinRan = storedOverride.operatorPick === true;
+      inheritedPickedPinRan = storedOverride.inheritedPickedModel === true;
+      pinnedByAuto = storedOverride.autoPick;
       const { ensureAuthProfileStore: pinStore } = await import("../../agents/auth-profiles.runtime.js");
       pinnedProfileId = resolveStoredSessionPinProfileId({
         modelOverride: storedOverride.model,
@@ -601,43 +845,131 @@ export async function createModelSelectionState(params: {
         authProfileOverrideSource: storedOverride.authProfileOverrideSource,
         store: pinStore(undefined, { allowKeychainPrompt: false }),
       });
-      await clearPoolFenceFallback({ entry: sessionEntry, storePath, sessionKey });
+      if (!poolStoreUnreadable && !waitingPick) {
+        await clearPoolFenceFallback({ entry: sessionEntry, storePath, sessionKey });
+      }
     } else if (
       normalizedStoredOverride &&
       storedPinOutsideHardPool &&
-      // With no pool confirmed the turn stops, so there is no switch to record; an earlier record stays as it is.
+      // When the turn stops because its pool cannot be used, there is no switch to record; an earlier record stays as it is.
+      !poolRefused &&
+      !poolStoreUnreadable &&
       activePoolId !== UNREADABLE_ACCOUNT_POOL_ID &&
       pinIsAdmitted(normalizedStoredOverride) &&
       model
     ) {
-      // The pin stays stored and the turn runs on the route; the chat is told (web badge, one channel line).
-      await recordPoolFenceFallback({
-        entry: sessionEntry,
-        storePath,
-        sessionKey,
-        fallback: buildPoolFenceFallback({
-          pinned: normalizedStoredOverride,
-          route: { provider, model },
-          poolName:
-            params.route?.poolName?.trim() ||
-            (activePoolId ? readAccountPool(activePoolId)?.name?.trim() : undefined) ||
-            DEFAULT_ACCOUNT_POOL_NAME,
-        }),
-      });
+      if (provider === normalizedStoredOverride.provider && model === normalizedStoredOverride.model) {
+        // The route runs the picked model itself (a local one has no stored account to find): nothing was switched.
+        if (!waitingPick) {
+          await clearPoolFenceFallback({ entry: sessionEntry, storePath, sessionKey });
+        }
+      } else {
+        // The pin stays stored and the turn runs on the route; the chat is told (web badge, one channel line).
+        passedOverPick = normalizedStoredOverride;
+        await recordPoolFenceFallback({
+          entry: sessionEntry,
+          storePath,
+          sessionKey,
+          fallback: buildPoolFenceFallback({
+            pinned: normalizedStoredOverride,
+            route: { provider, model },
+            poolName:
+              params.route?.poolName?.trim() ||
+              (activePoolId ? readAccountPool(activePoolId)?.name?.trim() : undefined) ||
+              DEFAULT_ACCOUNT_POOL_NAME,
+          }),
+        });
+      }
     }
   }
-  if (!pinRan && params.route?.primaryProfileId) {
+  if (
+    !poolStoreUnavailableRefusal &&
+    poolStoreUnreadable &&
+    !skipStoredOverride &&
+    !params.hasModelDirective &&
+    sessionEntry?.authProfileOverride?.trim() &&
+    isNamedAccountPinSource(sessionAccountSource(sessionEntry))
+  ) {
+    const { ensureAuthProfileStore } = await import("../../agents/auth-profiles.runtime.js");
+    const pinCheckStore = ensureAuthProfileStore(undefined, { allowKeychainPrompt: false });
+    if (
+      pinnedChoiceNeedsSignIn({
+        profileId: sessionEntry.authProfileOverride.trim(),
+        store: pinCheckStore,
+        cfg,
+      })
+    ) {
+      poolStoreUnavailableRefusal = ROUTING_STORE_UNAVAILABLE_POOL_REFUSAL;
+    }
+  }
+
+  if (waitingPick && model && !isHeartbeatTurn && !params.hasModelDirective && !poolRefused) {
+    const pinned = waitingPick.model
+      ? modelRefFor(waitingPick.provider || defaultProvider, parsePinnedModelOverride(waitingPick.model).model, cfg)
+      : null;
+    passedOverPick = pinned;
+    await recordPoolFenceFallback({
+      entry: sessionEntry,
+      storePath,
+      sessionKey,
+      fallback: buildUnlistedAccountFallback({ ...(pinned ? { pinned } : {}), route: { provider, model } }),
+    });
+  } else if (!waitingPick && !isHeartbeatTurn && !params.hasModelDirective && !poolStoreUnreadable) {
+    await clearUnlistedAccountFallback({ entry: sessionEntry, storePath, sessionKey });
+  }
+
+  const routeNamesAccount = Boolean(
+    params.route?.primaryProfileId &&
+    params.route.primary.provider === provider &&
+    params.route.primary.model === model,
+  );
+  const waitingPickRefusal = (): string | undefined => {
+    if (!waitingPick || params.hasModelDirective || routeNamesAccount) {
+      return undefined;
+    }
+    const store = ensureAuthProfileStore(undefined, { allowKeychainPrompt: false });
+    return model
+      ? pickedAccountOffAlone(waitingPick.entry, store, {
+          cfg,
+          provider,
+          modelId: model,
+          ...(activePoolId ? { poolId: activePoolId } : {}),
+        })
+      : pendingRouterDropSessionPin(waitingPick.entry, (id) => Boolean(store.profiles[id]));
+  };
+  const waitingPickAlone = waitingPickRefusal();
+
+  const parentPickedAccountId =
+    pinRan && storedOverride?.source === "parent"
+      ? namedUserAccountPinOf({ ...storedOverride, modelOverride: storedOverride.model })
+      : undefined;
+  const parentModelAccountId =
+    pinRan && storedOverride?.source === "parent"
+      ? parsePinnedModelOverride(storedOverride.model).profileId
+      : undefined;
+  const removedDirectPin = !skipStoredOverride && !params.hasModelDirective ? storedRemovedDirectPin : undefined;
+  const missingExtensionPin = !skipStoredOverride && !params.hasModelDirective ? storedMissingExtPin : undefined;
+  // The account belongs to the route's own model: a channel's or heartbeats' own model isn't held to it.
+  if (
+    !pinRan &&
+    !removedDirectPin &&
+    params.route?.primaryProfileId &&
+    params.route.primary.provider === provider &&
+    params.route.primary.model === model
+  ) {
     pinnedProfileId = params.route.primaryProfileId;
   }
 
-  // A turn stopped on no pool at all (its inherited pool can't be confirmed)
-  // leaves the chat's chosen account alone: it pays nothing, and the next turn
-  // may well read the pool again.
+  // A turn stopped because its pool cannot be used, or a heartbeat with its own model, leaves the chat's chosen account alone.
   if (
     sessionEntry &&
     sessionStore &&
     sessionKey &&
     sessionEntry.authProfileOverride &&
+    params.sideQuestion !== true &&
+    !poolRefused &&
+    !poolStoreUnreadable &&
+    !skipStoredOverride &&
     activePoolId !== UNREADABLE_ACCOUNT_POOL_ID
   ) {
     const { ensureAuthProfileStore } = await import("../../agents/auth-profiles.runtime.js");
@@ -645,26 +977,49 @@ export async function createModelSelectionState(params: {
       allowKeychainPrompt: false,
     });
     logStage("auth-profile-store-loaded", `profiles=${Object.keys(store.profiles).length}`);
-    const profile = store.profiles[sessionEntry.authProfileOverride];
+    const authProfileId = sessionEntry.authProfileOverride;
+    const profile = store.profiles[authProfileId];
     const providerKey = normalizeProviderId(provider);
-    const outsideHardPool =
-      Boolean(profile && normalizeProviderId(profile.provider) === providerKey && isPoolListFenced(activePoolId)) &&
-      !resolveAuthProfileOrder({
+    const isRemovedDirectUserPin =
+      !profile &&
+      isNamedAccountPinSource(sessionAccountSource(sessionEntry)) &&
+      (Boolean(removedDirectAccountRecordIfSingleStore(authProfileId, (id) => Boolean(store.profiles[id]))) ||
+        isPendingRouterDropIfSingleStore(authProfileId, (id) => Boolean(store.profiles[id])));
+    const isProtectedExtUserPin =
+      Boolean(profile) &&
+      isNamedAccountPinSource(sessionAccountSource(sessionEntry)) &&
+      isCredentialExtensionNotConfirmedInstalled(profile) &&
+      isOverrideInActivePool(authProfileId, activePoolId);
+    const isProtectedHeartbeatUserPin = isHeartbeatTurn && isNamedAccountPinSource(sessionAccountSource(sessionEntry));
+    const isOffUserPin =
+      pickedAccountOffAlone(sessionEntry, store, {
         cfg,
-        store,
         provider,
-        ...(model ? { modelId: model } : {}),
-        poolId: activePoolId,
-        routableFor: "chat",
-        ...(sessionEntry.authProfileOverrideSource === "user" ? { named: [sessionEntry.authProfileOverride] } : {}),
-      }).includes(sessionEntry.authProfileOverride);
-    if (!profile || normalizeProviderId(profile.provider) !== providerKey || outsideHardPool) {
-      await clearSessionAuthProfileOverride({
-        sessionEntry,
-        sessionStore,
-        sessionKey,
-        storePath,
-      });
+        modelId: model,
+        ...(activePoolId ? { poolId: activePoolId } : {}),
+      }) === authProfileId;
+    if (!isRemovedDirectUserPin && !isProtectedExtUserPin && !isProtectedHeartbeatUserPin && !isOffUserPin) {
+      const outsideHardPool =
+        Boolean(profile && normalizeProviderId(profile.provider) === providerKey && isPoolListFenced(activePoolId)) &&
+        !resolveAuthProfileOrder({
+          cfg,
+          store,
+          provider,
+          ...(model ? { modelId: model } : {}),
+          poolId: activePoolId,
+          routableFor: "chat",
+          ...(sessionEntry.authProfileOverrideSource === "user" ? { named: [authProfileId] } : {}),
+        }).includes(authProfileId);
+      if (!profile || normalizeProviderId(profile.provider) !== providerKey || outsideHardPool) {
+        await clearSessionAuthProfileOverride({
+          sessionEntry,
+          sessionStore,
+          sessionKey,
+          storePath,
+          store,
+          model: { provider, ...(model ? { modelId: model } : {}) },
+        });
+      }
     }
   }
 
@@ -696,6 +1051,14 @@ export async function createModelSelectionState(params: {
       catalog: catalogForThinking,
       route: params.route,
       agentId: params.agentId,
+      // The route's own answer for its first entry, when nothing else named this turn's model.
+      startsOnStandIn:
+        !pinRan &&
+        !params.channelModelApplied &&
+        params.hasResolvedSentryModelOverride !== true &&
+        params.route?.primaryStandsInFor !== undefined &&
+        params.route.primary.provider === provider &&
+        params.route.primary.model === modelForThinking,
     }).level;
     return defaultThinkingLevel;
   };
@@ -752,7 +1115,21 @@ export async function createModelSelectionState(params: {
     route: params.route,
     ...(pinRan ? { pinned: true } : {}),
     ...(operatorPinRan ? { operatorPinned: true } : {}),
+    ...(inheritedPickedPinRan ? { inheritedPickedModel: true } : {}),
+    ...(pinnedByAuto ? { pinnedByAuto } : {}),
     ...(pinnedProfileId ? { pinnedProfileId } : {}),
+    ...(removedDirectPin ? { removedDirectPin } : {}),
+    ...(missingExtensionPin ? { missingExtensionPin } : {}),
+    ...(parentPickedAccountId ? { parentPickedAccountId } : {}),
+    ...(parentModelAccountId ? { parentModelAccountId } : {}),
+    ...(waitingPickAlone ? { waitingPickAlone } : {}),
+    ...(passedOverPick &&
+    model &&
+    !params.hasModelDirective &&
+    modelKey(passedOverPick.provider, passedOverPick.model) !== modelKey(provider, model)
+      ? { standsInForPick: true }
+      : {}),
+    ...(poolStoreUnavailableRefusal ? { poolStoreUnavailableRefusal } : {}),
   };
 }
 

@@ -178,6 +178,6 @@ describe("player-one-models Amazon Bedrock hook", () => {
   });
 
   it("refuses an unknown Global id with the recommended row", () => {
-    expect(ask("global.example.unknown-model")?.errorMessage).toContain("is not a model Player One serves");
+    expect(ask("global.example.unknown-model")?.errorMessage).toContain("is not a model Arc serves");
   });
 });

@@ -18,12 +18,12 @@ import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
 import { requireProtocolProxyModelSource } from "../../agents/protocol-proxy-model-source.js";
 import { normalizeProviderId } from "../../agents/provider-id.js";
 import { isDelegatedManualOnly } from "../../agents/providers/discovered-model-metadata.js";
-import { recommendedModelForProvider } from "../../catalog/curated-models.js";
+import { curatedRowsForProvider, recommendedModelForProvider } from "../../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { type HarnessPoolScope, readEffectiveHarnessListedAccounts } from "./effective-pool.js";
 import { pluginFamilyReader } from "./list-store.js";
 import type { HarnessListedAccount } from "./list.js";
-import { harnessSessionProvider } from "./served-models.js";
+import { bestAffordableRow, harnessListOffersModel, harnessSessionProvider } from "./served-models.js";
 import { readPoolStanding } from "./standing.js";
 
 /** Throws when the accounts or the endpoint's models cannot be read; the caller decides what that means. */
@@ -60,7 +60,7 @@ export async function harnessArcDefaultModel(params: {
   const providers: string[] = [];
   for (const account of list) {
     const provider = normalizeProviderId(account.provider);
-    if (account.needsOk || !provider || providers.includes(provider)) {
+    if (account.needsOk || account.onlyWhenPicked || !provider || providers.includes(provider)) {
       continue;
     }
     const standing = readPoolStanding({ store, provider, cfg: params.cfg, now, listed: [account.profileId] });
@@ -88,11 +88,36 @@ export async function harnessArcDefaultModel(params: {
     const ids = (served.get(provider) ?? []).filter(
       (id) => !isDelegatedManualOnly({ provider, modelId: id, cfg: params.cfg }),
     );
-    const flagship = recommendedModelForProvider(provider);
-    const id = flagship && ids.includes(flagship) ? flagship : ids[0];
+    const id = defaultAmong(provider, ids, list, store);
     if (id) {
       return { own: false, model: `${provider}/${id}` };
     }
   }
   return { own: false };
+}
+
+/**
+ * The provider's default among the ids the endpoint serves it: its recommended row, unless that row took the default in
+ * this build (`defaultFromTaken`) and no account of the list is known to offer it, when the row that held the default
+ * stands in. With neither served, the most capable row that costs no more than the recommended one, the newer of two
+ * equals, never the first id in the order the endpoint sorts them in; only with no such row, the first id served.
+ */
+function defaultAmong(
+  provider: string,
+  ids: readonly string[],
+  list: readonly HarnessListedAccount[],
+  store: AuthProfileStore,
+): string | undefined {
+  const rows = curatedRowsForProvider(provider);
+  const waits = (id: string) =>
+    rows.find((row) => row.id === id)?.defaultFromTaken !== undefined &&
+    !harnessListOffersModel(list, provider, id, store);
+  const flagshipId = recommendedModelForProvider(provider);
+  const flagship = flagshipId ? rows.find((row) => row.id === flagshipId) : undefined;
+  const preferred = flagshipId && waits(flagshipId) ? flagship?.defaultFromTaken?.recommended : flagshipId;
+  if (preferred && ids.includes(preferred)) {
+    return preferred;
+  }
+  const best = flagshipId ? bestAffordableRow(provider, flagshipId, (id) => ids.includes(id) && !waits(id)) : undefined;
+  return best ?? ids.find((id) => !waits(id)) ?? ids[0];
 }

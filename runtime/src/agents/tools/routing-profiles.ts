@@ -20,7 +20,9 @@ import { rosterHarnessOf } from "../agent-harness/execution-kind.js";
 import { getAgentHarness } from "../agent-harness/store.js";
 import { defaultHarnessUpdateDeps } from "../agent-harness/update-deps.js";
 import { updateHarnessAgent } from "../agent-harness/update.js";
+import { agentNamedAccountRefusal } from "../auth-profiles/agent-named-account.js";
 import { harnessPinRefusal, type HarnessPinGate, spendHarnessPin } from "../harness-chat-model/pin-gate.js";
+import { newAccountNameRefusal } from "../routing/agent-named-entries.js";
 import type { OperatorDeviceTurn } from "./policy/operator-devices.js";
 import { normalizeChainEntries } from "./routing-chain-entries.js";
 
@@ -155,7 +157,7 @@ async function modelGates(
     return {
       refused: err(
         "operator_only",
-        `This puts ${ahead.join(", ")}, which bills per use, ahead of the models in the operator's plan for ${what}. The operator does that on Admin, Harnesses, Profiles, or on the agent's page. Nothing was written.`,
+        `This puts ${ahead.join(", ")}, which bills per use, ahead of the models in the operator's plan for ${what}. The operator does that on Admin, Routing & Models, Profiles, or on the agent's page. Nothing was written.`,
       ),
     };
   }
@@ -176,6 +178,10 @@ async function setProfile(params: Record<string, unknown>, deps: RoutingProfileT
     let grant: string | undefined;
     if (models) {
       const current = (await listProfiles()).find((profile) => profile.id === id);
+      const named = newAccountNameRefusal(models, current?.models ?? [], agentNamedAccountRefusal);
+      if (named) {
+        return err("operator_only", `${named} Nothing was written.`);
+      }
       const gated = await modelGates(models, { replaces: current?.models ?? [] }, deps, `the profile ${id}`);
       if ("refused" in gated) {
         return gated.refused;
@@ -233,8 +239,14 @@ async function assignProfile(params: Record<string, unknown>, deps: RoutingProfi
   return await deps.withLock(async () => {
     let grant: string | undefined;
     if (profile) {
-      const chosen = (await listProfiles()).find((candidate) => candidate.id === profile);
+      const profiles = await listProfiles();
+      const chosen = profiles.find((candidate) => candidate.id === profile);
       if (chosen) {
+        const current = profiles.find((candidate) => candidate.usedBy?.agents?.includes(agentId));
+        const named = newAccountNameRefusal(chosen.models, current?.models ?? [], agentNamedAccountRefusal);
+        if (named) {
+          return err("operator_only", `${named} Nothing was written.`);
+        }
         const gated = await modelGates(chosen.models, { target: `agent:${agentId}` }, deps, agentId);
         if ("refused" in gated) {
           return gated.refused;

@@ -748,7 +748,7 @@ export function createPlayerOneCodingTools(options?: {
   // keeps only names inside the ceiling the invoke gate and the turn decider
   // apply, so the three agree. Keyed on the registration, as the decider is,
   // so a run that arrived without its sandbox context is cut all the same.
-  const withinJail = isAgentJailed(agentId) ? jailCeiling(agentId ?? "") : null;
+  const withinJail = isAgentJailed(agentId, { sessionKey: options?.sessionKey }) ? jailCeiling(agentId ?? "") : null;
   const ceilingFiltered = withinJail ? subagentFiltered.filter((tool) => withinJail(tool.name)) : subagentFiltered;
   // Always normalize tool JSON Schemas before handing them to pi-agent/pi-ai.
   // Without this, some providers (notably OpenAI) will reject root-level union schemas.

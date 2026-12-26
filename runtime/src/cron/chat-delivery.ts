@@ -11,6 +11,8 @@
 // same way: an assistant row (`config/sessions/transcript.ts`).
 
 import { isSilentReplyText } from "../auto-reply/tokens.js";
+import type { FailoverReason } from "../canon/reason-policy.js";
+import { hasModelWalkErrorText } from "../sessions/owner-failure-redaction.js";
 import {
   buildCronJobLabel,
   buildQuietCronDeliveryText,
@@ -29,6 +31,7 @@ export type CronChatPostMarker = {
   jobName: string;
   runAtMs: number;
   status: "ok" | "error";
+  ownerFailure?: boolean;
 };
 
 export type CronChatPost = {
@@ -45,6 +48,8 @@ export type CronChatPostRun = {
   status: CronRunStatus;
   error?: string;
   errorKind?: CronRunErrorKind;
+  errorReason?: FailoverReason;
+  ownerFailure?: boolean;
   timeoutMs?: number;
   /** The run's last non-empty answer, not truncated. */
   outputText?: string;
@@ -101,10 +106,16 @@ export function buildCronChatPost(params: {
     status: run.status === "ok" ? "ok" : "error",
   };
   const idempotencyKey = cronChatPostIdempotencyKey(job.id, runAtMs);
+  if (run.errorKind === "agent-settings-unreadable") {
+    return { text: `"${name}" did not run: Arc couldn't read its agent's settings.`, marker, idempotencyKey };
+  }
   if (run.status === "error") {
     const reason = failureReason(run);
     const text = `"${name}" did not finish: ${reason}${/[.!?…]$/.test(reason) ? "" : "."}`;
-    return { text, marker, idempotencyKey };
+    const isOwnerFailure =
+      run.ownerFailure === true || run.errorReason !== undefined || hasModelWalkErrorText(run.error);
+    const errorMarker = isOwnerFailure ? { ...marker, ownerFailure: true } : marker;
+    return { text, marker: errorMarker, idempotencyKey };
   }
   const answer = run.outputText?.trim() || run.summary?.trim() || "";
   if (isSilentReplyText(answer)) {

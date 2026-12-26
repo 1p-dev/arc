@@ -90,8 +90,8 @@ actually fire. So a build flows into a **testing phase with the user**:
 1. **Set expectations.** When you kick off a compile, tell the user it takes a while.
 2. **Test together after the build.** Run the flow on the user's REAL cases (the
    shape decides how: state-machine → fire the trigger / `flow_runs_start` + complete
-   any operator/manager asks; agent → drive the conversation; llm-stepped → walk it
-   via `flow_step`/the conductor). Confirm the DECISION **and** the side effect (the
+   any operator/manager asks; agent → drive the conversation).
+   Confirm the DECISION **and** the side effect (the
    email/booking/record actually happened), not just that it ran.
 3. **Capture every correction to `REVIEW.md`.** The flow dir carries a `REVIEW.md`
    next to `FLOW.md` — the operator's AUTHORITATIVE amendments: pre-flight dependency
@@ -114,7 +114,7 @@ one-shot acceptance smoke passes.
 **This loop is packaged: load `flow-test`.** It owns the testing phase end to end —
 run the user's real cases (shape-appropriately), show each decision + side effect in
 plain language, capture every correction to `REVIEW.md` + a locked scenario, apply the
-right-sized fix (`flow_patch` / revise / compile), re-test, and keep a durable
+right-sized fix (revise / compile), re-test, and keep a durable
 `TESTING.md` so the session resumes across tabs. Route here as soon as a build is
 accepted, or when the user says "test / try / check / is it right" on a built flow.
 
@@ -151,7 +151,7 @@ For full explanations of these routes, read `player-one-flows`.
 | Compile into executable artifact | `flowdown-compile` |
 | Accept or run a build | `flowdown-compile` (creates a managed compile job that smokes and accepts), then `flowdown-tools` for inspection |
 | **Test a built flow with the user** ("test it", "try it", "let's check it", "is it doing the right thing") | `flow-test` (the testing-phase loop: run real cases grounded, show decisions + side effects in plain language, capture corrections to REVIEW.md + scenarios, patch + re-test, resumable) |
-| **Variant of a built flow with different config** ("same flow but for sales", "a copy with these settings") | `flow_instantiate` (forks to a new name with binding overrides in seconds; source untouched; the variant is its own first-class flow) |
+| **Variant of a built flow with different config** ("same flow but for sales", "a copy with these settings") | `flowdown` to write it as a new flow under its own name, from the source's `FLOW.md`, the corrections in its `REVIEW.md` and the current values in its `bindings.json`, with the new settings on top; then `flowdown-compile`. Leave the source flow untouched |
 | Manage CLI, SDK, runtime methods, runs, providers, or diagnostics | `flowdown-tools` |
 | **Flow needs an external service to call back** ("Stripe will tell me when the charge clears", "OAuth callback", "internal microservice ack", anything `webhook-then-approve`-shaped) | `flow-webhooks` (per-run one-shot URL at `/webhooks/{name}`). Distinct from `provider-setup` which configures persistent trigger sources, and from the `webhooks` skill which covers Arc's persistent agent-trigger hooks at `/hooks/<name>`. |
 | Set up a trigger source the workspace doesn't have yet (Zendesk webhook, custom poller, IMAP mailbox, etc.) | `provider-setup` |

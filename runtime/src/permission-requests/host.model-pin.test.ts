@@ -15,6 +15,7 @@ import {
 import { readAccountPlace, readAccountYes, storedAccountPlace } from "../agents/auth-profiles/routability.js";
 import { MODEL_PIN_GRANT_TTL_MS } from "../agents/model-pin-approval.js";
 import { oneCallGrantKey } from "../agents/one-call-grant.js";
+import { setCatalogChangedSink } from "../agents/providers/events.js";
 import {
   closeRoutingStore,
   readModelSwitches,
@@ -25,6 +26,7 @@ import {
   setRoutingDbPathForTests,
 } from "../agents/routing/store.js";
 import type { PermissionRequestChange } from "../canon/permission-requests.js";
+import { currentProviderOrders } from "../gateway/server-methods/kind-positions.js";
 
 const billingSpy = vi.hoisted(() => ({
   override: undefined as ((provider: string, kind: string, modelId?: string) => string | undefined) | undefined,
@@ -282,8 +284,24 @@ describe("the host and a model-pin request on an account kept out of chat", () =
       provider: "anthropic",
       rowKey: "anthropic/claude-sonnet-4-6",
       label: "Claude Sonnet",
+      accountGoesOn: "can_bill",
     };
-    await host.apply(record(allowCard));
+    const changed = vi.fn();
+    const readOrders = vi.fn(() => ({ purposes: {} }) as never);
+    const now = Date.now();
+    await currentProviderOrders({ now, read: readOrders });
+    setCatalogChangedSink(changed);
+    try {
+      await host.apply(record(allowCard));
+      // Already on: nothing is placed, so the pages have nothing to read again.
+      await host.apply(record(allowCard));
+    } finally {
+      setCatalogChangedSink(null);
+    }
+    expect(changed.mock.calls).toEqual([["permission.model-allow"]]);
+    // The orders kept a moment ago are read again.
+    await currentProviderOrders({ now, read: readOrders });
+    expect(readOrders).toHaveBeenCalledTimes(2);
 
     clearRuntimeAuthProfileStoreSnapshots();
     const store = ensureAuthProfileStore(undefined, { allowKeychainPrompt: false });
@@ -322,6 +340,37 @@ describe("the host and a model-pin request on an account kept out of chat", () =
     expect(readAccountPlace(store, "anthropic:key", "chat")).toBe("not_routable");
   });
 
+  it("writes nothing on a model-allow card for an account whose every use waits, and says where to answer", async () => {
+    saveAuthProfileStore({
+      version: 1,
+      profiles: {
+        "anthropic:plan": {
+          type: "oauth",
+          provider: "anthropic",
+          access: "a",
+          refresh: "r",
+          expires: Date.now() + 3_600_000,
+        },
+      },
+      accountPlace: { "anthropic:plan": "not_routable" },
+      accountKindPlaces: { "anthropic:plan": { places: {}, stepOpenAt: 1, everyUseWaits: true } },
+    });
+    const allowCard: PermissionRequestChange = {
+      kind: "model-allow",
+      routingKind: "chat",
+      provider: "anthropic",
+      rowKey: "anthropic/claude-sonnet-4-6",
+      label: "Claude Sonnet",
+    };
+    await expect(host.apply(record(allowCard))).rejects.toThrow(
+      "Switch the use on in the account's Used for panel on the Accounts page",
+    );
+    expect(readModelSwitches("chat").allowed).toEqual([]);
+    clearRuntimeAuthProfileStoreSnapshots();
+    const store = ensureAuthProfileStore(undefined, { allowKeychainPrompt: false });
+    expect(readAccountPlace(store, "anthropic:plan", "chat")).toBe("not_routable");
+  });
+
   it("restores the account's earlier place and yes without clearing other allowed models when setModelSwitch throws on a model-allow card", async () => {
     setModelSwitch("chat", "anthropic/claude-opus-4-6", "always");
     saveAuthProfileStore({
@@ -338,6 +387,7 @@ describe("the host and a model-pin request on an account kept out of chat", () =
       provider: "anthropic",
       rowKey: "anthropic/claude-sonnet-4-6",
       label: "Claude Sonnet",
+      accountGoesOn: "can_bill",
     };
     billingSpy.switchError = new Error("routing store unavailable");
     try {
@@ -352,5 +402,149 @@ describe("the host and a model-pin request on an account kept out of chat", () =
     expect(storedAccountPlace(store, "anthropic:key", "chat")).toBe("not_routable");
     expect(readAccountYes(store, "anthropic:key", "chat")).toBeUndefined();
     expect(readAccountPlace(store, "anthropic:key", "chat")).toBe("not_routable");
+  });
+
+  describe("a model-allow card whose account changed since it was raised", () => {
+    const KEY = "anthropic:key";
+    const PLAN = "anthropic:plan";
+    const card: PermissionRequestChange = {
+      kind: "model-allow",
+      routingKind: "chat",
+      provider: "anthropic",
+      rowKey: "anthropic/claude-sonnet-4-6",
+      label: "Claude Sonnet",
+    };
+    const seed = (withPlan: boolean) =>
+      saveAuthProfileStore({
+        version: 1,
+        accountYesSince: 1,
+        profiles: {
+          [KEY]: { type: "api_key", provider: "anthropic", key: "sk-a" }, // secret-scan-ok
+          ...(withPlan
+            ? {
+                [PLAN]: {
+                  type: "oauth" as const,
+                  provider: "anthropic",
+                  access: "a",
+                  refresh: "r",
+                  expires: Date.now() + 3_600_000,
+                },
+              }
+            : {}),
+        },
+        accountPlace: { [KEY]: "not_routable", ...(withPlan ? { [PLAN]: "not_routable" as const } : {}) },
+      });
+    const stored = () => {
+      clearRuntimeAuthProfileStoreSnapshots();
+      return ensureAuthProfileStore(undefined, { allowKeychainPrompt: false });
+    };
+
+    it.each([
+      { name: "it named no account and one would go on", said: {} },
+      { name: "it said nothing could bill and the account now can", said: { accountGoesOn: "cannot_bill" as const } },
+    ])("writes nothing and asks again when $name", async ({ said }) => {
+      seed(false);
+      await expect(host.apply(record({ ...card, ...said }))).rejects.toMatchObject({
+        name: "PermissionRequestStaleError",
+        what: "uses",
+        message:
+          "Nothing was changed. The account has changed since this was asked, so approving would switch on more than the card says. Tell the agent to ask again.",
+      });
+      expect(readModelSwitches("chat").allowed).toEqual([]);
+      expect(storedAccountPlace(stored(), KEY, "chat")).toBe("not_routable");
+      expect(readAccountYes(stored(), KEY, "chat")).toBeUndefined();
+    });
+
+    it.each([
+      {
+        name: "was switched off",
+        places: {},
+        off: true,
+        what: "uses",
+        says: "would no longer run on the account this card names",
+      },
+      {
+        name: "gave way to another one that is on",
+        places: { "my-router:two": "routable" },
+        off: true,
+        what: "uses",
+        says: "would no longer run on the account this card names",
+      },
+      {
+        name: "bills anew",
+        places: {},
+        off: false,
+        what: "billing",
+        says: "Paid Y's billing changed since this was asked",
+      },
+    ] as const)(
+      "writes nothing when the account a Pay per use model's card names $name",
+      async ({ places, off, what, says }) => {
+        const ONE = "my-router:one";
+        const TWO = "my-router:two";
+        const at = "2026-12-01T00:00:00.000Z";
+        const by = "operator" as const;
+        const key = { type: "api_key" as const, provider: "my-router", key: "fixture-router" }; // secret-scan-ok
+        const flat = { default: { mode: "flat_rate" as const, by, at } };
+        const paid = { ...flat, models: { "paid-y": { mode: "pay_per_use" as const, by, at } } };
+        saveAuthProfileStore({
+          version: 1,
+          accountYesSince: 1,
+          profiles: { [ONE]: key, [TWO]: key },
+          accountPlace: { [ONE]: "routable", [TWO]: "not_routable", ...places },
+          ...(off ? { arcUse: { [ONE]: { allowed: false, by, at } } } : {}),
+          ownerBilling: { [ONE]: paid, [TWO]: flat },
+        });
+        const named = { profileId: ONE, label: "One", setAt: off ? at : "2026-11-01T00:00:00.000Z" };
+        const paidCard = { ...card, provider: "my-router", rowKey: "my-router/paid-y", label: "Paid Y" };
+        await expect(
+          host.apply(record({ ...paidCard, accounts: [named], modelSwitch: "always" } as PermissionRequestChange)),
+        ).rejects.toMatchObject({ name: "PermissionRequestStaleError", what, message: expect.stringContaining(says) });
+        expect(readModelSwitches("chat").allowed).toEqual([]);
+        expect(stored().ownerBilling?.[ONE]?.models?.["paid-y"]?.yes).toBeUndefined();
+      },
+    );
+
+    it.each([
+      { name: "no longer bills", third: "flat", place: "routable", named: true },
+      { name: "bills anew", third: "again", place: "routable", named: true },
+      { name: "was switched off", third: "paid", place: "not_routable", named: true },
+      { name: "was removed", third: "gone", place: "routable", named: true },
+      { name: "joined since, and was not named", third: "paid", place: "routable", named: false },
+    ] as const)("gives the yes to the card's other account when one $name", async ({ third, place, named }) => {
+      const [ONE, TWO] = ["my-router:one", "my-router:two"];
+      const at = "2026-12-01T00:00:00.000Z";
+      const by = "operator" as const;
+      const key = { type: "api_key" as const, provider: "my-router", key: "fixture-router" }; // secret-scan-ok
+      const flat = { default: { mode: "flat_rate" as const, by, at } };
+      const paidSet = (setAt: string) => ({
+        ...flat,
+        models: { "paid-y": { mode: "pay_per_use" as const, by, at: setAt } },
+      });
+      const billing = { flat, paid: paidSet(at), again: paidSet("2026-12-02T00:00:00.000Z") };
+      saveAuthProfileStore({
+        version: 1,
+        accountYesSince: 1,
+        profiles: { [ONE]: key, ...(third === "gone" ? {} : { [TWO]: key }) },
+        accountPlace: { [ONE]: "routable", ...(third === "gone" ? {} : { [TWO]: place }) },
+        ownerBilling: { [ONE]: billing.paid, ...(third === "gone" ? {} : { [TWO]: billing[third] }) },
+      });
+      const accounts = [ONE, ...(named ? [TWO] : [])].map((profileId) => ({ profileId, label: profileId, setAt: at }));
+      const rowKey = "my-router/paid-y";
+      const paidCard = { ...card, provider: "my-router", rowKey, label: "Paid Y", accounts, modelSwitch: "always" };
+      await host.apply(record(paidCard as PermissionRequestChange));
+      const yes = (id: string) => stored().ownerBilling?.[id]?.models?.["paid-y"]?.yes?.chat;
+      expect(yes(ONE)).toBeDefined();
+      expect(yes(TWO)).toBeUndefined();
+      expect(readModelSwitches("chat").allowed).toEqual([rowKey]);
+    });
+
+    it("goes through when it does less than the card said", async () => {
+      seed(true);
+      await host.apply(record({ ...card, accountGoesOn: "can_bill" }));
+      expect(readModelSwitches("chat").allowed).toEqual([card.rowKey]);
+      expect(readAccountYes(stored(), PLAN, "chat")?.phrase).toBe("in_your_plan");
+      expect(storedAccountPlace(stored(), KEY, "chat")).toBe("not_routable");
+    });
   });
 });

@@ -12,6 +12,7 @@ import {
   type TurnUseContext,
   turnUseContext,
 } from "../sessions/turn-use-context.js";
+import { type OperatorRunFacts, isOperatorRun } from "./pi-embedded-runner/operator-run.js";
 import { resolveTurnPoolIdOfSession } from "./routing/session-pool-scope.js";
 import { withSessionPassOnMark } from "./tools/policy/inside-session.js";
 import { readTurnOrigin, type TurnOriginRun } from "./turn-origin.js";
@@ -68,6 +69,11 @@ export function readTurnUseContextOfRun(run: TurnOriginRun & { poolId?: string }
     run.sessionKey,
     run.poolId,
   );
+}
+
+/** Whether the owner's own message starts the run, judged as the run judges it (`isOperatorRun`). */
+export function runAnswersOwnersMessage(run: TurnOriginRun & OperatorRunFacts): boolean {
+  return isOperatorRun(run, withSessionPassOnMark(readTurnOrigin(run), run.sessionKey));
 }
 
 /**

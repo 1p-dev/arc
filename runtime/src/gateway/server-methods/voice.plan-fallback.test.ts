@@ -34,6 +34,7 @@ vi.mock("../../config/config.js", async (importOriginal) => ({
 vi.mock("../system-entry.js", () => ({ appendSystemEntry: vi.fn() }));
 vi.mock("../../voice/realtime-mode.js", () => ({ resolveRealtimeVoiceSession: vi.fn(async () => undefined) }));
 vi.mock("../../voice/sessions.js", () => ({
+  buildVoiceSessionKey: (agentId: string, callId: string) => `agent:${agentId}:voice:${callId}`,
   armVoiceSessionPreparationLease: vi.fn(),
   browserVoiceSession: (record: Record<string, unknown>) => record,
   endVoiceSession: vi.fn(),

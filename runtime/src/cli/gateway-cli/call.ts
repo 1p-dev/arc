@@ -7,8 +7,15 @@ import { withProgress } from "../progress.js";
 
 export const DEFAULT_GATEWAY_CALL_TIMEOUT_MS = 10_000;
 
+/**
+ * A forced `usage.status` asks every connected account, only one or two of a provider's at a time, and then each paired
+ * computer: over 20 s with many accounts.
+ */
+const USAGE_STATUS_CLI_TIMEOUT_MS = 60_000;
+
 export const METHOD_DEFAULT_TIMEOUT_MS: Readonly<Record<string, number>> = {
   "debug.heapsnapshot": HEAP_SNAPSHOT_CLI_TIMEOUT_MS,
+  "usage.status": USAGE_STATUS_CLI_TIMEOUT_MS,
 };
 
 export type GatewayRpcOpts = {

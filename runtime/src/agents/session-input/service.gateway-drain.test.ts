@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { persistFailedUserTurn } from "../../commands/agent/failed-turn-persistence.js";
 import { resolveStateDir } from "../../config/paths.js";
 import { beginGatewayInstance, markRunActive, recoverInterruptedRuns } from "../../gateway/active-runs.js";
+import { appendSystemEntryToTranscript } from "../../gateway/system-entry.js";
 import { closePlayerOneDb, getPlayerOneDb } from "../../player-one-db/database.js";
 import type { SubagentRunParams } from "../../plugins/runtime/types.js";
 import {
@@ -14,6 +15,7 @@ import {
   resetAllLanes,
 } from "../../process/command-queue.js";
 import { readClientMessageId } from "../../sessions/client-message-id.js";
+import { createModelFallbackFailureError } from "../model-fallback-failure.js";
 import { createGatewaySessionInputDeliveryService } from "./gateway.js";
 import { createSessionInputDeliveryService, SESSION_INPUT_HELD_FOR_RESTART_EVENT } from "./service.js";
 import { createSessionInputQueueStore } from "./store.js";
@@ -122,6 +124,37 @@ const refusedRun: RunTurn = async (params) => {
   await writeTurn(params, new GatewayDrainingError());
   return "refused";
 };
+
+/** A run whose first model rested or failed, and whose second one the draining gateway refused: the walk's own failure. */
+function walkRefusedAtItsSecondModel(nothingRan: boolean): RunTurn {
+  return async (params) => {
+    beginShutdown();
+    await writeTurn(
+      params,
+      createModelFallbackFailureError({
+        message: "All models failed (2)",
+        attempts: [
+          {
+            provider: "anthropic",
+            model: "claude-opus-5",
+            error: "Provider anthropic is in cooldown",
+            reason: "rate_limit",
+            ...(nothingRan ? {} : { dispatched: true as const }),
+          },
+          {
+            provider: "openai",
+            model: "gpt-test",
+            error: new GatewayDrainingError().message,
+            reason: "gateway_restarting",
+            drainCause: "stop",
+            nothingRan,
+          },
+        ],
+      }),
+    );
+    return "refused";
+  };
+}
 
 /** A run that takes its input and answers. */
 const answeredRun: RunTurn = async (params) => {
@@ -346,6 +379,27 @@ describe("a gateway drain holds session input for the next process", () => {
     expect(writtenInputs()).toEqual([request.idempotencyKey]);
   });
 
+  // Until 24 Dec 2026 the resting model's reason hid the refusal: the message was written, and nobody answered it.
+  it("a message whose first model rested and whose next one the drain refused is run once by the next process", async () => {
+    const oldProcess = await startProcess(walkRefusedAtItsSecondModel(true));
+
+    const request = teammateMessage("teammate-first-model-rested");
+    await oldProcess.service.deliver(request);
+    await oldProcess.settle();
+
+    expect(oldProcess.runs).toEqual([request.idempotencyKey]);
+    expect(writtenInputs()).toEqual([]);
+    expect(queueEntry(request.idempotencyKey)).toMatchObject({ status: "queued", row: { attempts: 0 } });
+
+    nextProcess();
+    const newProcess = await startProcess(answeredRun);
+    await newProcess.settle();
+
+    expect(newProcess.runs).toEqual([request.idempotencyKey]);
+    expect(queueEntry(request.idempotencyKey).status).toBe("processed");
+    expect(writtenInputs()).toEqual([request.idempotencyKey]);
+  });
+
   it("a message the drain refuses on its last attempt is held, not dropped", async () => {
     const oldProcess = await startProcess(async (params) => {
       beginShutdown();
@@ -450,6 +504,58 @@ describe("a turn that started is never run a second time", () => {
     // The drain refused the guidance entry that goes with a teammate's message;
     // the next process adds it when it finds the message in the transcript.
     expect(guidanceEntries(request.idempotencyKey)).toBe(1);
+  });
+
+  it("a turn whose first model was started before the drain refused the next is written, and not run again", async () => {
+    const oldProcess = await startProcess(walkRefusedAtItsSecondModel(false));
+
+    const request = teammateMessage("teammate-first-model-started");
+    await oldProcess.service.deliver(request);
+    await oldProcess.settle();
+
+    expect(writtenInputs()).toEqual([request.idempotencyKey]);
+
+    nextProcess();
+    const newProcess = await startProcess(answeredRun);
+    await newProcess.settle();
+
+    expect(newProcess.runs).toEqual([]);
+    expect(queueEntry(request.idempotencyKey).status).toBe("processed");
+  });
+
+  // The failed-turn writers leave an entry of Arc's own alone. The run writes it under its own key before it asks the
+  // model (`pi-embedded-runner/run/input-system-entry.ts`), and that row is what keeps it from being run again.
+  it("an entry of Arc's own whose first model was started is not run again either", async () => {
+    const oldProcess = await startProcess(async (params) => {
+      beginShutdown();
+      const entry = params.inputSystemEntry;
+      if (!entry) {
+        throw new Error("the turn carries no entry");
+      }
+      appendSystemEntryToTranscript({
+        transcriptPath: transcriptPath(params.sessionKey),
+        type: entry.type,
+        text: entry.text,
+        idempotencyKey: entry.idempotencyKey,
+      });
+      return "refused";
+    });
+
+    const request = {
+      sessionKey: CHAT,
+      idempotencyKey: "own-entry-first-model-started",
+      input: { kind: "system" as const, type: "system-notice" as const, text: "The build finished." },
+    };
+    await oldProcess.service.deliver(request);
+    await oldProcess.settle();
+    expect(oldProcess.runs).toEqual([request.idempotencyKey]);
+
+    nextProcess();
+    const newProcess = await startProcess(answeredRun);
+    await newProcess.settle();
+
+    expect(newProcess.runs).toEqual([]);
+    expect(queueEntry(request.idempotencyKey).status).toBe("processed");
   });
 
   it("in one drain, a run refused at admission is run once by the queue and a run cut short mid-turn once by the boot sweep", async () => {

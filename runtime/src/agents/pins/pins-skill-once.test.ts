@@ -99,11 +99,11 @@ async function pin(name: string) {
   expect(result, JSON.stringify(result)).toMatchObject({ ok: true });
 }
 
-/** A compaction lands: the window loses every tool result, and the edge clears the record. */
+/** A compaction lands: the window loses every tool result, and the edge empties the record. */
 async function compact(chat: Chat) {
   chat.results.length = 0;
   recordCompactionEdge({ sessionKey: KEY, operationId: "op-1", state: "completed" });
-  await vi.waitFor(() => expect(SessionStore.get(storePath, KEY)?.hydrated).toBeUndefined());
+  await vi.waitFor(() => expect(SessionStore.get(storePath, KEY)?.hydrated?.skills).toEqual({}));
 }
 
 beforeEach(async () => {

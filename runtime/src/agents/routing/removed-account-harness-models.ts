@@ -3,8 +3,9 @@
  * removed-account pass, beside routing (`removed-account-entries.ts`) and the agents' config model chains
  * (`removed-account-agent-chains.ts`). A harness agent's row in `agent_harness` holds its allowed `models` and its
  * chosen default `model`; either can name `model@<router account>`, and a router account removed later leaves that
- * entry dead. Each dead entry leaves the list. A chosen model that names a removed account is cleared, so the agent
- * runs on its harness's own default again (and the row no longer says who set it).
+ * entry dead. A dead entry leaves the list only while another entry stays: an empty list would allow any model. The
+ * chosen model, and who set it, are always kept: a start on an account removed in Arc is refused and says so, and
+ * never goes on with the harness's own default.
  *
  * Written only through the store's public API (`listAgentHarnesses`, `setAgentHarness`), and only for rows that
  * change. Runs on each removal and at boot (for a removal that happened while this could not run). Never throws.
@@ -16,6 +17,7 @@ import { listAgentHarnesses, setAgentHarness } from "../agent-harness/store.js";
 import { isAuthSingleStoreEnabled } from "../auth-profiles/paths.js";
 import { ensureAuthProfileStore } from "../auth-profiles/store.js";
 import { chainEntryProfile } from "./removed-account-entries.js";
+import { isRemovedAccount } from "./removed-accounts.js";
 
 const log = createSubsystemLogger("model-router");
 
@@ -34,8 +36,10 @@ function namesRemoved(entry: string, isRemoved: (profileId: string) => boolean):
 }
 
 /**
- * Rewrite every harness row whose `models` or `model` names an account `isRemoved` says is gone. Returns the agent
- * ids changed. A log line names each.
+ * Drop dead entries from a harness row's `models` list only while at least one other entry remains.
+ * `model` and `modelSetBy` are always kept so a removed account refuses at session start rather than
+ * falling back to the harness default, and a list that would be emptied stays as written so it never
+ * becomes `[]` ("any model").
  */
 async function cleanHarnessModels(
   isRemoved: (profileId: string) => boolean,
@@ -43,20 +47,18 @@ async function cleanHarnessModels(
 ): Promise<string[]> {
   const changed: string[] = [];
   for (const row of deps.list()) {
-    const models = row.models.filter((entry) => !namesRemoved(entry, isRemoved));
-    const modelDead = typeof row.model === "string" && namesRemoved(row.model, isRemoved);
-    if (models.length === row.models.length && !modelDead) {
+    const surviving = row.models.filter((entry) => !namesRemoved(entry, isRemoved));
+    const models = surviving.length > 0 ? surviving : row.models;
+    if (models.length === row.models.length) {
       continue;
     }
     await deps.set({
       ...row,
       models,
-      model: modelDead ? null : row.model,
-      modelSetBy: modelDead ? null : row.modelSetBy,
     });
     changed.push(row.agentId);
     log.info(
-      `evt=${REMOVED_ACCOUNT_HARNESS_MODELS_EVENT} agent=${row.agentId} modelsDropped=${row.models.length - models.length} modelCleared=${modelDead}`,
+      `evt=${REMOVED_ACCOUNT_HARNESS_MODELS_EVENT} agent=${row.agentId} modelsDropped=${row.models.length - models.length} modelCleared=false`,
     );
   }
   return changed;
@@ -93,18 +95,22 @@ export async function cleanHarnessModelsAfterAccountsRemoved(
 }
 
 /**
- * The boot pass: entries naming an account the credential store no longer holds go. Skipped when the store holds no
- * accounts at all. Returns the agent ids changed (none on failure).
+ * The boot pass: drops dead entries from `models` only when the account has a `removed_accounts` record (in
+ * single-store mode) and at least one other entry survives. `model`/`modelSetBy` are kept. Skipped when the
+ * store holds no accounts at all or in per-agent store mode.
  */
 export async function cleanHarnessModelsOfAccountsNotInStore(
   profileIdsInStore: ReadonlySet<string>,
   deps: HarnessModelsCleanupDeps = PRODUCTION_DEPS,
 ): Promise<string[]> {
-  if (profileIdsInStore.size === 0) {
+  if (profileIdsInStore.size === 0 || !isAuthSingleStoreEnabled()) {
     return [];
   }
   try {
-    return await cleanHarnessModels((id) => !profileIdsInStore.has(id), deps);
+    return await cleanHarnessModels(
+      (id) => !profileIdsInStore.has(id) && isRemovedAccount(id, profileIdsInStore),
+      deps,
+    );
   } catch (err) {
     log.warn(`evt=${REMOVED_ACCOUNT_HARNESS_MODELS_EVENT}-failed error=${formatErrorMessage(err)}`);
     return [];

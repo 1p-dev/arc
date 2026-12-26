@@ -45,6 +45,17 @@ export interface AppUrlBinding {
     reason: string;
   };
   /**
+   * Set when the last gateway start could not read the site from the platform,
+   * so nothing is known about it: the binding was not touched and most likely
+   * still routes. Never a reason to call the address dead.
+   */
+  unchecked?: {
+    /** Epoch ms of the failed read. */
+    since: number;
+    /** Why the read failed. */
+    reason: string;
+  };
+  /**
    * A person changed this site in the dashboard, and the agent leaves it as
    * they left it (Frank, 2026-11-26): `off` -- they turned it off, so it stays
    * off at restart; `removed` -- they removed it, so it is not made again and

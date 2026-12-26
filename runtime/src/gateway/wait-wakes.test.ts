@@ -785,6 +785,24 @@ describe("session wakes", () => {
     );
   });
 
+  it("marks a harness's turn end as without owner authority, and no other end of a wait", async () => {
+    for (const outcome of ["ended", "died", "closed"] as const) {
+      const ctx = setup();
+      await ctx.write(MANAGER, {
+        taskId: `T-wait-${outcome}`,
+        status: "waiting",
+        waitsOn: { kind: "session", ref: SESSION_B },
+      });
+      await wakeSessionEndWaiters({ sessionKey: SESSION_B, outcome }, ctx.wakeDeps);
+      const input = ctx.delivered[0]?.input;
+      const data = input?.kind === "system" ? input.data : undefined;
+      expect(data?.outcome).toBe(outcome);
+      expect(data?.ownerAuthorityWithheld).toBe(outcome === "ended" ? true : undefined);
+      ctx.db.close();
+      activeDb = null;
+    }
+  });
+
   it("wakes only waits written before writtenBefore", async () => {
     const ctx = setup();
     await ctx.write(MANAGER, { taskId: "T-old-wait", status: "waiting", waitsOn: { kind: "session", ref: SESSION_B } });

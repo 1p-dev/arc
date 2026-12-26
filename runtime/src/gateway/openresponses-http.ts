@@ -1204,8 +1204,14 @@ export async function handleOpenResponsesHttpRequest(
         usage: finalUsage,
       });
 
+      // The failed event is the stream's last word: end it here, since the
+      // lifecycle events only finish a stream that has a result to complete.
+      closed = true;
+      unsubscribe();
       rememberResponseSession();
       writeSseEvent(res, { type: "response.failed", response: errorResponse });
+      writeDone(res);
+      res.end();
       emitAgentEvent({
         runId: responseId,
         stream: "lifecycle",

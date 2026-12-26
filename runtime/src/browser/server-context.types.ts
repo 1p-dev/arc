@@ -44,6 +44,8 @@ export type ProfileRuntimeState = {
     pid: number;
     reason: string;
     cause?: "unresponsive" | "settings-changed";
+    /** Chats told that this restart took their tab, so none is refused for it twice. */
+    toldSessionKeys?: Set<string>;
   } | null;
 };
 

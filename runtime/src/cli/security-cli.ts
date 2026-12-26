@@ -92,7 +92,7 @@ export function registerSecurityCli(program: Command) {
       const muted = (text: string) => (rich ? theme.muted(text) : text);
 
       const lines: string[] = [];
-      lines.push(heading("Player One security audit"));
+      lines.push(heading("Arc security audit"));
       lines.push(muted(`Summary: ${formatSummary(report.summary)}`));
       lines.push(muted(`Run deeper: ${formatCliCommand("1p security audit --deep")}`));
       for (const diagnostic of secretDiagnostics) {

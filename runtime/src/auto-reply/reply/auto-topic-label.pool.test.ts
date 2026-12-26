@@ -6,6 +6,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createProjectPoolFixture, LOCAL_POOL_ID } from "../../../test/helpers/project-pools.js";
+import { SessionStore } from "../../config/sessions/session-store.js";
 import { getPlayerOneDb } from "../../player-one-db/database.js";
 import { setSessionProjectId } from "../../projects/store.js";
 
@@ -82,9 +83,40 @@ describe("generateTopicLabel and the chat's pool", () => {
     });
   });
 
+  it.each([
+    ["cannot be read", { state: "unavailable" as const }, "restart Arc"],
+    ["is damaged", { state: "corrupt" as const, updatedAt: 1, identity: "x", titleSource: null }, "Start a new chat"],
+    [
+      "has a pool the caller did not see",
+      { state: "found" as const, entry: { sessionId: "s", updatedAt: 1, poolId: LOCAL_POOL_ID } },
+      "names another pool",
+    ],
+  ])("makes no label, and says what to do, when the chat's row %s", async (_what, row, says) => {
+    const read = vi.spyOn(SessionStore, "getStrict").mockReturnValue(row);
+    try {
+      await expect(generateTopicLabel({ ...base, sessionKey: "agent:main:telegram:dm" })).rejects.toThrow(
+        new RegExp(`own account pool could not be read: .*${says}`),
+      );
+      expect(completeSimpleText).not.toHaveBeenCalled();
+      expect(jobAccount).not.toHaveBeenCalled();
+    } finally {
+      read.mockRestore();
+    }
+  });
+
   it("makes no label, rather than one on another pool, when the project cannot be read", async () => {
     getPlayerOneDb().exec("DROP TABLE session_projects");
     await expect(generateTopicLabel({ ...base, sessionKey: "agent:main:telegram:dm" })).rejects.toThrow();
+    expect(completeSimpleText).not.toHaveBeenCalled();
+  });
+
+  it("makes no label when the project's allowed pools cannot be read", async () => {
+    setSessionProjectId("agent:main:telegram:dm", pools.pooledProjectId);
+    getPlayerOneDb().prepare("UPDATE projects SET allowed_pools_json = ? WHERE id = ?").run("[", pools.pooledProjectId);
+    await expect(generateTopicLabel({ ...base, sessionKey: "agent:main:telegram:dm" })).rejects.toThrow(
+      "account pool settings could not be read",
+    );
+    expect(jobAccount).not.toHaveBeenCalled();
     expect(completeSimpleText).not.toHaveBeenCalled();
   });
 });

@@ -6,12 +6,15 @@ import { loadWebMediaRaw } from "../../media/web-media.js";
 import { resolveWorkspaceRelativeMediaPath } from "../../media/workspace-relative-path.js";
 import { resolveUserPath } from "../../utils.js";
 import { ensureAuthProfileStore } from "../auth-profiles/store.js";
+import { reportMediaReadMessage, reportMediaReadUsage } from "../media-read-usage.js";
 import { decideOneCallModel } from "../one-call-model.js";
 import { complete } from "../pi-api-registry.js";
 import { BEDROCK_CONVERSE_API } from "../pi-embedded-runner/bedrock-request-shape.js";
 import { resolveOutboundTransport, withStreamRoutingKind } from "../providers/outbound-transport.js";
 import { withStreamAuthProfileId } from "../providers/served-model-capture.js";
 import { logKindRouteDecision } from "../routing/decision-log.js";
+import { describeKindPoolLack, namedPoolKeepsKindOut } from "../routing/kind-pool-refusal.js";
+import { sessionSandboxedOrUnknown } from "../sandbox/runtime-status.js";
 import { prepareModelForSimpleCompletion } from "../simple-completion-transport.js";
 import type { ImageModelConfig } from "./image-tool.helpers.js";
 import {
@@ -129,6 +132,8 @@ type PdfSandboxConfig = {
 async function runPdfPrompt(params: {
   cfg?: PlayerOneConfig;
   agentDir: string;
+  /** The calling session is sandboxed: the sentences that name resting accounts name their stand-ins. */
+  sandboxed?: boolean;
   /** The list's models, or none when the call names its model: a named model has nothing behind it. */
   pdfModelConfig: ImageModelConfig;
   modelOverride?: string;
@@ -136,6 +141,7 @@ async function runPdfPrompt(params: {
   pdfBuffers: Array<{ base64: string; filename: string }>;
   pageNumbers?: number[];
   getExtractions: () => Promise<PdfExtractedContent[]>;
+  sessionKey?: string;
 }): Promise<{
   text: string;
   provider: string;
@@ -163,9 +169,12 @@ async function runPdfPrompt(params: {
     agentDir: params.agentDir,
     // The kind the key pick below names, so the walk counts and reports against the account it runs on.
     kind: "pdf-reading",
+    ...(params.sandboxed ? { sandboxed: true } : {}),
     // The model the call named, and one the operator allowed, are chosen on purpose; the list's other rows never run
     // on a key kept out of reading PDFs.
     onPurpose: allowedRowsOf(pdfReadingKindOrder({ cfg: params.cfg ?? {}, agentDir: params.agentDir })),
+    listNow: () =>
+      pdfReadingKindOrder({ cfg: params.cfg ?? {}, agentDir: params.agentDir }).candidates.map((row) => row.key),
     run: async (provider, modelId, attempt) => {
       const resolvedModel = resolveModelFromRegistry({ modelRegistry, provider, modelId });
       // Amazon Bedrock goes through the shaped simple-completion route, as
@@ -184,6 +193,13 @@ async function runPdfPrompt(params: {
         onPurpose: attempt.onPurpose,
         allowed: attempt.allowed === true,
       });
+      const read = {
+        purpose: "reading PDFs" as const,
+        model,
+        agentDir: params.agentDir,
+        ...(profileId ? { profileId } : {}),
+        ...(params.sessionKey ? { sessionKey: params.sessionKey } : {}),
+      };
 
       if (providerSupportsNativePdf(provider)) {
         if (params.pageNumbers && params.pageNumbers.length > 0) {
@@ -223,6 +239,7 @@ async function runPdfPrompt(params: {
             modelId: pdfTransport.mode === "virtual" ? pdfTransport.wireModelId : modelId,
             prompt: params.prompt,
             pdfs,
+            onUsage: (usage) => reportMediaReadUsage(read, usage),
             maxTokens: resolvePdfToolMaxTokens(model.maxTokens),
             baseUrl: pdfTransport.mode === "virtual" ? pdfTransport.baseUrl : model.baseUrl,
             ...(pdfTransport.mode === "virtual" ? { fetchFn: pdfTransport.fetch, virtualTransport: true } : {}),
@@ -236,6 +253,7 @@ async function runPdfPrompt(params: {
             modelId: pdfTransport.mode === "virtual" ? pdfTransport.wireModelId : modelId,
             prompt: params.prompt,
             pdfs,
+            onUsage: (usage) => reportMediaReadUsage(read, usage),
             baseUrl: pdfTransport.mode === "virtual" ? pdfTransport.baseUrl : model.baseUrl,
             ...(pdfTransport.mode === "virtual" ? { fetchFn: pdfTransport.fetch, virtualTransport: true } : {}),
           });
@@ -267,12 +285,14 @@ async function runPdfPrompt(params: {
         }));
         const context = buildPdfExtractionContext(params.prompt, textOnlyExtractions);
         const message = await complete(model, context, completeOptions);
+        reportMediaReadMessage(read, message);
         const text = coercePdfAssistantText({ message, provider, model: modelId });
         return { text, provider, model: modelId, native: false };
       }
 
       const context = buildPdfExtractionContext(params.prompt, extractions);
       const message = await complete(model, context, completeOptions);
+      reportMediaReadMessage(read, message);
       const text = coercePdfAssistantText({ message, provider, model: modelId });
       return { text, provider, model: modelId, native: false };
     },
@@ -311,8 +331,12 @@ export function createPdfTool(options?: {
   if (!agentDir) {
     return null;
   }
-  // Offered only where a row of the Reading PDFs list can serve now; the list is asked again at each call.
-  if (!resolvePdfModelConfigForTool({ cfg: options?.config, agentDir })) {
+  // Offered only where a row of the Reading PDFs list can serve now; the list is asked again at each call. When the
+  // chat's own account pool is why none can, it stays, so a call says why and how to fix that.
+  if (
+    !resolvePdfModelConfigForTool({ cfg: options?.config, agentDir }) &&
+    !namedPoolKeepsKindOut("pdf-reading", agentDir)
+  ) {
     return null;
   }
 
@@ -398,6 +422,12 @@ export function createPdfTool(options?: {
         };
       }
 
+      // A check that cannot tell reads as sandboxed (`sessionSandboxedOrUnknown`).
+      const sandboxed =
+        Boolean(options?.sandbox) ||
+        (options?.sessionKey
+          ? sessionSandboxedOrUnknown({ cfg: options.config, sessionKey: options.sessionKey })
+          : false);
       const { prompt: promptRaw, modelOverride } = resolvePromptAndModelOverride(record, DEFAULT_PROMPT);
       // A model the agent names for this call goes through the one-call gate (agents/one-call-model.ts).
       const gate = modelOverride
@@ -406,6 +436,7 @@ export function createPdfTool(options?: {
             named: modelOverride,
             order: pdfReadingKindOrder({ cfg: options?.config ?? {}, agentDir }),
             caller: { cfg: options?.config, sessionKey: options?.sessionKey, runId: options?.runId },
+            ...(sandboxed ? { sandboxed: true } : {}),
           })
         : undefined;
       if (gate && !gate.go) {
@@ -559,18 +590,21 @@ export function createPdfTool(options?: {
       const pdfModelConfig = modelOverride ? {} : resolvePdfModelConfigForTool({ cfg: options?.config, agentDir });
       if (!pdfModelConfig) {
         throw new Error(
-          "No model can read a PDF now: no row of the Reading PDFs list (Image Models, Vision) can serve. Connect a provider on the Accounts page, or name a model.",
+          describeKindPoolLack("pdf-reading", { agentDir }) ??
+            "No model can read a PDF now: no row of the PDFs list (Routing & Models → Other Uses → Vision & PDFs) can serve. Connect a provider on the Accounts page, or name a model.",
         );
       }
       const result = await runPdfPrompt({
         cfg: options?.config,
         agentDir,
+        sandboxed,
         pdfModelConfig,
         modelOverride,
         prompt: promptRaw,
         pdfBuffers: loadedPdfs.map((p) => ({ base64: p.base64, filename: p.filename })),
         pageNumbers,
         getExtractions,
+        ...(options?.sessionKey ? { sessionKey: options.sessionKey } : {}),
       });
 
       const pdfDetails =

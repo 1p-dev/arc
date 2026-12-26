@@ -1,1 +1,6 @@
-export { isHarnessOnlyTurn, shouldBypassAcpDispatchForCommand, tryDispatchAcpReply } from "./dispatch-acp.js";
+export {
+  isHarnessChat,
+  isHarnessOnlyTurn,
+  shouldBypassAcpDispatchForCommand,
+  tryDispatchAcpReply,
+} from "./dispatch-acp.js";

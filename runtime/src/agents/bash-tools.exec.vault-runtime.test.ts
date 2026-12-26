@@ -578,6 +578,25 @@ describe("exec agent Vault runtime", () => {
     expect(runtimeMocks.prepareAgentExecVaultUse).not.toHaveBeenCalled();
   });
 
+  it("refuses a loop that fills in its Vault reference before the runtime is prepared", async () => {
+    const tool = createExecTool({
+      host: "gateway",
+      security: "full",
+      ask: "off",
+      agentId: "worker-a",
+      sessionKey: "agent:worker-a:test:vault-loop",
+      cwd: process.cwd(),
+      allowBackground: false,
+    });
+
+    await expect(
+      tool.execute("runtime-vault-loop", {
+        command: "for ref in a b; do player-one-vault file KC=vault:$ref -- cat; done",
+      }),
+    ).rejects.toThrow("is filled in by the shell");
+    expect(runtimeMocks.prepareAgentExecRuntime).not.toHaveBeenCalled();
+  });
+
   it("reads a command under the pre-rename launcher as one under player-one-vault", async () => {
     // A note written before the rename, as mai's main agent kept it:
     // `easy-vault env GROQ_API_KEY='vault:{id}' groq-transcribe <file>`. The

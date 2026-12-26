@@ -1,7 +1,7 @@
 ---
 name: backup-move
 parent: backup-router
-description: "Moving to another Arc by code: Move to another Arc on the old instance, Pull from another Arc on the new one, the code's hour and Revoke, every move and pull state and refusal with its fix, and stopping the old instance before Go live."
+description: "Moving to another Arc by code: Move to another Arc on the old instance, Pull from another Arc on the new one, the code's hour and Revoke, every move and pull state and refusal with its fix, and stopping the old instance before the restore."
 tier: deferred
 tags: [move, move-code, pull, transfer, migrate, new-instance, old-instance, revoke, expired, already-used, own-code, unreachable, no-public-address, part-too-large, too-new, waiting, sending, pulling, claimed, stop-old-instance, go-live]
 metadata:
@@ -33,7 +33,7 @@ The move's state, which the `backup_status` tool reports as the backup's `move.s
 | `preparing` | "Preparing the backup. The new instance can already use the code." | Paste the code on the new instance |
 | `waiting` | "Waiting for the new instance" until the code is pasted; then "An instance that says it is new.example.com has the code. Waiting for it to start." The name is what the claiming instance says about itself, not checked | Paste it within the hour; once claimed, the operator starts the pull on the new instance. If the claimer is not the operator's new instance, **Revoke** the code |
 | `sending` | "Sending part 3 of 9" | Nothing; a break resumes by itself |
-| `done` | "Moved: all 9 parts confirmed" | Restore on the new instance; stop this one before Go live there |
+| `done` | "Moved: all 9 parts confirmed" | Stop this instance, then restore on the new one |
 | `expired` | "The code expired before the new instance used it.", or, once claimed, "The move ran out of time before every part arrived." (a claimed move sends for at most 36 hours after its code was issued) | **Get a move code** again |
 | `revoked` | Someone pressed **Revoke** | A new code, if the move is still wanted |
 | `failed` | The move stopped; the refusal says why, or "Get a new code to try again, or download the backup instead" | The refusals below |
@@ -46,7 +46,7 @@ Restore tab (`/admin/backups/restore`), **Pull from another Arc**, shown first: 
 
 - `too_new`: the backup is from a newer Arc; update this instance first.
 - `wont_fit`: not enough free space for the restored data and the parts; free space, or ask the provider for more storage.
-- `not_fresh`: a full restore needs a new, empty instance; a new instance, or **Import chosen items**.
+- `not_fresh`: this instance doesn't count as empty, and a new one may not either (the `backup-router` skill says why); go on with the old instance, or **Import chosen items**.
 - `passphrase_required`: the backup is encrypted and the passphrase has not been entered yet.
 - `check_failed`: a check could not run at all (`detail.check` says which: `space`, `fresh` or `passphrase`, and `detail.message` why), so Arc cannot say the restore is safe; try again in a moment, and if it persists, restart Arc and pull again. Until the checks have answered, the screen says it is checking and **Start pulling** stays off; Arc refuses to start a pull whose checks failed or did not run.
 
@@ -86,6 +86,10 @@ A pasted string that cannot be read as a code is refused before anything is sent
 
 After the pull the restore can still stop for its own reasons (not fresh, no room, the passphrase): the `backup-restore` skill has those.
 
-## Stop the old instance before Go live
+## Stop the old instance before the restore
 
-The new instance arrives paused, and **Go live** is the last step. Before it, stop the old instance. Two instances on one Telegram or Discord bot, one WhatsApp session or one mailbox both answer, or fight over every message; every scheduled task fires twice; and a connected account whose sign-in renews itself stays signed in on only one of them, so whichever renews second loses it. A hosted instance is stopped by its provider or in the provider's control panel, a self-hosted one by stopping its server or container. Stopping is not deleting: keep the old instance's data until the new one is confirmed working.
+The old instance is stopped once every part has arrived, and before the restore starts on the new one. Two instances running with the same accounts can sign each other out. A backup without secrets doesn't include your sign-ins, so you connect your accounts again on the new Arc. From Go live, two instances on one Telegram or Discord bot, one WhatsApp session or one mailbox both answer, or fight over every message, and every scheduled task fires twice. An agent's full restore goes live by itself once the operator has confirmed the card, so the old instance is stopped before that.
+
+The unlock code of an encrypted backup an agent made is in the old instance's Vault, out of reach once that instance is stopped. The new instance holds the code for the import only in memory, so a restart before the restore forgets it and the import has to be unlocked again. A code saved as a Vault item on the new instance is still there. So the code is copied out before the old instance is stopped.
+
+A hosted instance is stopped by its provider or in the provider's control panel, a self-hosted one by stopping its server or container. Stopping is not deleting: keep the old instance's data until the new one is confirmed working.

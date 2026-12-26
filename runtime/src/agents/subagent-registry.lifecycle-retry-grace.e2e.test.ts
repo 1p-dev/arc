@@ -90,6 +90,7 @@ vi.mock("../gateway/call.js", () => ({
 }));
 
 vi.mock("../infra/agent-events.js", () => ({
+  QUEUED_LIFECYCLE_PHASE: "queued",
   onAgentEvent: onAgentEventMock,
 }));
 
@@ -139,6 +140,7 @@ describe("subagent registry lifecycle error grace", () => {
       callGateway: callGatewayMock,
     }));
     vi.doMock("../infra/agent-events.js", () => ({
+      QUEUED_LIFECYCLE_PHASE: "queued",
       onAgentEvent: onAgentEventMock,
     }));
     vi.doMock("../config/config.js", async (importOriginal) => {

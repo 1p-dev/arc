@@ -9,6 +9,7 @@ import {
   shouldClearStoredApnsRegistration,
 } from "../../infra/push-apns.js";
 import { ErrorCodes, errorShape, validatePushTestParams } from "../protocol/index.js";
+import { isOwnerOperatorCaller } from "./agent-config-writer.js";
 import { respondInvalidParams, respondUnavailableOnThrow } from "./nodes.helpers.js";
 import type { GatewayRequestHandlers } from "./types.js";
 
@@ -21,7 +22,15 @@ function normalizeOptionalString(value: unknown): string | undefined {
 }
 
 export const pushHandlers: GatewayRequestHandlers = {
-  "push.test": async ({ params, respond }) => {
+  "push.test": async ({ params, respond, client }) => {
+    if (client && !isOwnerOperatorCaller(client)) {
+      respond(
+        false,
+        undefined,
+        errorShape(ErrorCodes.INVALID_REQUEST, "Only an owner connection may send test push notifications."),
+      );
+      return;
+    }
     if (!validatePushTestParams(params)) {
       respondInvalidParams({
         respond,
@@ -37,7 +46,7 @@ export const pushHandlers: GatewayRequestHandlers = {
       return;
     }
 
-    const title = normalizeOptionalString(params.title) ?? "Player One";
+    const title = normalizeOptionalString(params.title) ?? "Arc";
     const body = normalizeOptionalString(params.body) ?? `Push test for node ${nodeId}`;
 
     await respondUnavailableOnThrow(respond, async () => {

@@ -38,7 +38,7 @@ import { loadConfig } from "../config/config.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { getSessionEntry, resolveStorePath, SessionStore, type SessionEntry } from "../config/sessions.js";
 import { ensureSessionTranscriptHeader, resolveSessionTranscriptFile } from "../config/sessions/transcript.js";
-import type { ModelInitiatedBy } from "../config/sessions/types.js";
+import type { HarnessChosenBy, IgnoredRuleModel, ModelInitiatedBy, ModelRule } from "../config/sessions/types.js";
 import { callGateway } from "../gateway/call.js";
 import { loadSessionEntry } from "../gateway/session-utils.js";
 import { checkGovernor } from "../infra/resource-governor.js";
@@ -61,7 +61,10 @@ import { trashedLabelHolderNote } from "../trash/chat-trash-label.js";
 import { ensureAcpSpawnCwd } from "./acp-spawn-cwd.js";
 import { resolveAcpSpawnStreamLogPath, startAcpSpawnParentStreamRelay } from "./acp-spawn-parent-stream.js";
 import { claimGatewayUnfencedWarning } from "./agent-harness/gateway-unfenced-warning.js";
-import { resolveSessionStartTarget } from "./agent-harness/session-target-decision.js";
+import { type HarnessCandidateDiagnostic, resolveSessionStartTarget } from "./agent-harness/session-target-decision.js";
+import { harnessChatModels } from "./harness-chat-model/chat-models.js";
+import { ignoredRuleModelLine, keepIgnoredRuleModel } from "./harness-chat-model/ignored-rule-model.js";
+import { harnessStartModelRef } from "./harness-chat-model/own-chat-models.js";
 import {
   harnessSpawnRequesterRefusal,
   isAcpEnabledByPolicy,
@@ -69,9 +72,11 @@ import {
 } from "./harness-permissions/index.js";
 import { stampHelperOwnerAuthority } from "./helper-owner-authority.js";
 import { isChildCoveredByParentOperatorPool, resolveInheritedPoolIdForChild } from "./routing/active-pool.js";
+import { starterPoolRow } from "./routing/starter-pool-row.js";
 import { isAuthorizedSessionAgent } from "./session-agent-authority.js";
 import type { SessionOwnerAuthoritySource } from "./session-owner-authority.js";
 import type { OperatorDeviceTurn } from "./tools/policy/operator-devices.js";
+import { isOutsideTurnForGate } from "./tools/policy/outside-turn-gate.js";
 import { resolveInternalSessionKey, resolveMainSessionAlias } from "./tools/sessions-helpers.js";
 import { readRunTurnOrigin } from "./turn-origin.js";
 
@@ -89,6 +94,12 @@ export type SpawnAcpParams = {
   agentId: string;
   /** Internal target harness override already decided by a start door; not exposed on tools or RPCs. */
   harness?: HarnessId;
+  /** `harness` comes from a routing entry, not a pick: who pays is not judged, as no other entry is tried here. */
+  harnessFromRouting?: true;
+  /** What chose `harness`, as that door's decision says; absent where it has no answer. */
+  harnessChosenBy?: HarnessChosenBy;
+  /** The start asked for Auto by name: what chose the harness when `harness` is left out and no rule decides. */
+  askedAuto?: true;
   label?: string;
   /**
    * A few words naming the job, from the spawning agent. Becomes the child
@@ -102,8 +113,14 @@ export type SpawnAcpParams = {
   cwd?: string;
   /** The model the harness runs on, already checked by the caller; absent, its row's or its harness route's. */
   model?: string;
+  /** `model` is a routing entry's, or Auto's choice among them, not the starter's pick. */
+  modelInitiatedBy?: "rule" | "auto";
+  /** The rule that entry is from; absent for a routing profile's. */
+  modelRule?: ModelRule;
   /** The effort it runs at, already checked by the caller; absent, its harness's own. */
   effort?: string;
+  /** The rule's model that door's decision found not used: with `harness` named, no rule is read again here. */
+  ignoredRuleModel?: IgnoredRuleModel;
   /** True when `effort` was seeded from the agent's `harness.effort` default rather than picked explicitly. */
   effortFromAgentDefault?: true;
   /**
@@ -148,6 +165,7 @@ export type SpawnAcpResult = {
   warning?: string;
   waiting?: HarnessSeatWaitInfo;
   error?: string;
+  diagnostics?: HarnessCandidateDiagnostic[];
 };
 
 export const ACP_SPAWN_SESSION_ACCEPTED_NOTE =
@@ -183,8 +201,29 @@ async function spawnModelNotice(
   }
 }
 
-function withModelNotice(note: string, modelNotice: string | undefined): string {
-  return modelNotice ? `${note} ${modelNotice}` : note;
+/** The line the new chat's first reply will carry, for the starter's note; none when the model isn't known yet. */
+async function spawnIgnoredRuleModelNotice(params: {
+  cfg: PlayerOneConfig;
+  sessionKey: string;
+  ignored: IgnoredRuleModel;
+}): Promise<string | undefined> {
+  try {
+    const models = await harnessChatModels({
+      cfg: params.cfg,
+      sessionKey: params.sessionKey,
+      entry: loadSessionEntry(params.sessionKey).entry,
+      harness: params.ignored.harness,
+    });
+    const answering = models?.running ?? models?.agentDefault;
+    return answering ? ignoredRuleModelLine(params.ignored, answering) : undefined;
+  } catch (error) {
+    log.warn(`acp spawn: routing rule model note skipped: ${summarizeError(error)}`);
+    return undefined;
+  }
+}
+
+function withStartNotices(note: string, ...notices: Array<string | undefined>): string {
+  return [note, ...notices].filter(Boolean).join(" ");
 }
 
 type AcpSpawnInitializedSession = Awaited<ReturnType<ReturnType<typeof getAcpSessionManager>["initializeSession"]>>;
@@ -251,10 +290,12 @@ async function initializeAcpSpawnRuntime(params: {
   model?: string;
   pinModel?: boolean;
   modelInitiatedBy?: ModelInitiatedBy;
+  modelRule?: ModelRule;
   effort?: string;
   effortFromAgentDefault?: true;
   machine?: string;
   signInHome?: string;
+  harnessChosenBy?: HarnessChosenBy;
 }): Promise<AcpSpawnInitializedRuntime> {
   const storePath = resolveStorePath(params.cfg.session?.store, {
     agentId: params.targetAgentId,
@@ -287,10 +328,12 @@ async function initializeAcpSpawnRuntime(params: {
     ...(params.model ? { model: params.model } : {}),
     ...(params.pinModel ? { pinModel: true } : {}),
     ...(params.modelInitiatedBy ? { modelInitiatedBy: params.modelInitiatedBy } : {}),
+    ...(params.modelRule ? { modelRule: params.modelRule } : {}),
     ...(params.effort ? { effort: params.effort } : {}),
     ...(params.effortFromAgentDefault ? { effortFromAgentDefault: true as const } : {}),
     ...(params.machine ? { machine: params.machine } : {}),
     ...(params.signInHome ? { signInHome: params.signInHome } : {}),
+    ...(params.harnessChosenBy ? { harnessChosenBy: params.harnessChosenBy } : {}),
     backendId: params.cfg.acp?.backend,
   });
 
@@ -389,11 +432,12 @@ export async function spawnAcpDirect(params: SpawnAcpParams, ctx: SpawnAcpContex
     }
   })();
   const targetProjectId = params.projectId?.trim() || starterProjectId;
+  const poolRow = starterPoolRow({ sessionKey: requesterInternalKey, row: requesterEntry });
   const inheritedPoolId = resolveInheritedPoolIdForChild({
-    parentSessionPoolId: requesterEntry?.poolId,
-    parentSessionPoolAssignedBy: requesterEntry?.poolAssignedBy,
-    parentSessionPoolInheritedFromOperator: requesterEntry?.poolInheritedFromOperator,
-    parentSessionPoolCoversChildren: requesterEntry?.poolCoversChildren,
+    parentSessionPoolId: poolRow?.poolId,
+    parentSessionPoolAssignedBy: poolRow?.poolAssignedBy,
+    parentSessionPoolInheritedFromOperator: poolRow?.poolInheritedFromOperator,
+    parentSessionPoolCoversChildren: poolRow?.poolCoversChildren,
     parentAgentId: resolveAgentIdFromSessionKey(requesterInternalKey),
     parentProjectId: starterProjectId,
     ...(targetProjectId ? { childProjectId: targetProjectId } : {}),
@@ -401,19 +445,27 @@ export async function spawnAcpDirect(params: SpawnAcpParams, ctx: SpawnAcpContex
   });
   const inheritedFromOperator = isChildCoveredByParentOperatorPool({
     poolId: inheritedPoolId,
-    parentSessionPoolId: requesterEntry?.poolId,
-    parentSessionPoolAssignedBy: requesterEntry?.poolAssignedBy,
-    parentSessionPoolInheritedFromOperator: requesterEntry?.poolInheritedFromOperator,
-    parentSessionPoolCoversChildren: requesterEntry?.poolCoversChildren,
+    parentSessionPoolId: poolRow?.poolId,
+    parentSessionPoolAssignedBy: poolRow?.poolAssignedBy,
+    parentSessionPoolInheritedFromOperator: poolRow?.poolInheritedFromOperator,
+    parentSessionPoolCoversChildren: poolRow?.poolCoversChildren,
     parentProjectId: starterProjectId,
     childProjectId: targetProjectId,
     parentProjectUnreadable: starterProjectUnreadable,
   });
+  const redactSignInLocations =
+    ctx.sandboxed === true ||
+    ctx.senderIsOwner === false ||
+    Boolean(ctx.operatorDeviceTurn && isOutsideTurnForGate({ turnOrigin: ctx.operatorDeviceTurn.origin }));
   const harnessDecision = await resolveSessionStartTarget({
     agentId: targetAgentId,
     cfg,
+    // Who pays is not judged here for a child that takes over a pool the operator picked for its starter.
+    ...(inheritedFromOperator || params.harnessFromRouting ? {} : { judgeModel: { picked: params.model } }),
     folder: params.cwd,
     ...(params.harness ? { requestedHarness: params.harness } : {}),
+    ...(params.model?.trim() ? { requestedModel: params.model.trim() } : {}),
+    ...(params.askedAuto ? { askedAuto: true } : {}),
     poolScope: {
       agentId: targetAgentId,
       ...(targetProjectId ? { projectId: targetProjectId } : {}),
@@ -426,6 +478,7 @@ export async function spawnAcpDirect(params: SpawnAcpParams, ctx: SpawnAcpContex
         : {}),
     },
     forAgent: true,
+    ...(redactSignInLocations ? { redactSignInLocations: true } : {}),
   });
   if (harnessDecision.kind === "none") {
     return {
@@ -446,15 +499,26 @@ export async function spawnAcpDirect(params: SpawnAcpParams, ctx: SpawnAcpContex
           ? "forbidden"
           : "error",
       error: harnessDecision.error,
+      ...(harnessDecision.diagnostics?.length ? { diagnostics: harnessDecision.diagnostics } : {}),
     };
   }
   const { target } = harnessDecision;
   const acpAgentId = target.harness;
+  const harnessChosenBy = params.harness ? params.harnessChosenBy : target.harnessChosenBy;
   // On a paired computer the folder is the transport's to pick there (lane B):
   // no folder of this installation is made, checked or given for it.
   const requestedCwd = target.machine === null ? target.cwd : undefined;
-  const explicitModel = params.model?.trim() || (target.switched ? target.entryModel : undefined) || undefined;
-  const requestedModel = explicitModel ?? target.row?.model ?? undefined;
+  const namedModel = params.model?.trim() || (target.switched ? target.entryModel : undefined) || undefined;
+  const explicitModel = namedModel && harnessStartModelRef(acpAgentId, namedModel);
+  const modelRule = params.model?.trim() ? params.modelRule : target.entryRule;
+  const modelChosenBy =
+    params.modelInitiatedBy === "auto"
+      ? { modelInitiatedBy: "auto" as const }
+      : params.modelInitiatedBy === "rule" || !params.model?.trim()
+        ? { modelInitiatedBy: "rule" as const, ...(modelRule ? { modelRule } : {}) }
+        : { modelInitiatedBy: "agent" as const };
+  const agentModel = target.row?.model ? harnessStartModelRef(acpAgentId, target.row.model) : undefined;
+  const requestedModel = explicitModel ?? agentModel;
   const requestedEffort = params.effort ?? (target.switched ? target.entryThinking : undefined);
   const agentPolicyError = resolveAcpAgentPolicyError(cfg, acpAgentId);
   if (agentPolicyError) {
@@ -609,11 +673,12 @@ export async function spawnAcpDirect(params: SpawnAcpParams, ctx: SpawnAcpContex
       acpAgentId,
       cwd: spawnCwd,
       model: requestedModel,
-      ...(explicitModel ? { pinModel: true, modelInitiatedBy: "agent" as const } : {}),
+      ...(explicitModel ? { pinModel: true, ...modelChosenBy } : {}),
       ...(requestedEffort ? { effort: requestedEffort } : {}),
       ...(params.effortFromAgentDefault ? { effortFromAgentDefault: true as const } : {}),
       ...(target.ordinaryAgent && target.machine !== null ? { machine: target.machine.name } : {}),
       ...(target.signInHome ? { signInHome: target.signInHome } : {}),
+      ...(harnessChosenBy ? { harnessChosenBy } : {}),
     });
     initializedRuntime = initializedSession.runtimeCloseHandle;
     seatWait = initializedSession.initialized.seatWait;
@@ -626,6 +691,12 @@ export async function spawnAcpDirect(params: SpawnAcpParams, ctx: SpawnAcpContex
       });
     }
     modelNotice = await spawnModelNotice(cfg, initializedSession.initialized);
+    const ignored = params.harness ? params.ignoredRuleModel : target.ignoredRuleModel;
+    if (ignored && !explicitModel) {
+      await keepIgnoredRuleModel({ cfg, sessionKey, ignored });
+      const line = await spawnIgnoredRuleModelNotice({ cfg, sessionKey, ignored });
+      modelNotice = [modelNotice, line].filter(Boolean).join(" ") || undefined;
+    }
   } catch (err) {
     await cleanupFailedAcpSpawn({
       cfg,
@@ -751,7 +822,11 @@ export async function spawnAcpDirect(params: SpawnAcpParams, ctx: SpawnAcpContex
         status: "accepted",
         childSessionKey: sessionKey,
         runId: childIdem,
-        note: withModelNotice(seatWait ? `${seatWait.message}. ${slowNote}` : slowNote, modelNotice),
+        note: withStartNotices(
+          seatWait ? `${seatWait.message}. ${slowNote}` : slowNote,
+          target.passedOverNote,
+          modelNotice,
+        ),
         ...(seatWait ? { waiting: seatWait } : {}),
       };
     }
@@ -793,7 +868,7 @@ export async function spawnAcpDirect(params: SpawnAcpParams, ctx: SpawnAcpContex
     status: "accepted",
     childSessionKey: sessionKey,
     runId: childRunId,
-    note: withModelNotice(baseNote, modelNotice),
+    note: withStartNotices(baseNote, target.passedOverNote, modelNotice),
     ...(seatWait ? { waiting: seatWait } : {}),
     ...(warningClaim.warnedNow ? { warning: warningClaim.warning } : {}),
   };

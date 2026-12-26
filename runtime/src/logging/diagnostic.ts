@@ -206,12 +206,15 @@ export function logSessionStateChange(
     reason?: string;
     /** The session's live run ended: what was steered into it went with it. */
     runEnded?: boolean;
+    /** The turn is on its way to its attempt (`noteTurnStarting`). Any later change of state ends that. */
+    starting?: boolean;
   },
 ) {
   const state = getDiagnosticSessionState(params);
   const isProbeSession = state.sessionId?.startsWith("probe-") ?? false;
   const prevState = state.state;
   state.state = params.state;
+  state.starting = params.starting === true;
   state.lastActivity = Date.now();
   // A new attempt starting is progress; the run ending takes the notice with it.
   clearStuckNotice(state, params.state === "processing" ? "progress" : "ended", state.lastActivity);
@@ -258,7 +261,9 @@ export function logSessionStuck(params: SessionRef & { state: SessionStateValue;
     `stuck session: sessionId=${state.sessionId ?? "unknown"} sessionKey=${
       state.sessionKey ?? "unknown"
     } state=${params.state} age=${Math.round(params.ageMs / 1000)}s queueDepth=${state.queueDepth} ` +
-      `(no progress; the chat shows a stuck notice, the turn keeps running until Stop)`,
+      (state.starting
+        ? `(no progress before its first request; the chat shows a stuck notice)`
+        : `(no progress; the chat shows a stuck notice, the turn keeps running until Stop)`),
   );
   emitDiagnosticEvent({
     type: "session.stuck",
@@ -307,13 +312,34 @@ export function noteDiagnosticSessionProgress(ref: SessionRef): void {
   clearStuckNotice(state, "progress", now);
 }
 
+/**
+ * A turn has its place in the lanes. It counts as running from here, so the stuck notice also covers the model list,
+ * the plugin hooks and the model lookup before its attempt registers (`setActiveEmbeddedRun`).
+ */
+export function noteTurnStarting({ sessionId, sessionKey }: SessionRef): void {
+  logSessionStateChange({ sessionId, sessionKey, state: "processing", reason: "run_starting", starting: true });
+}
+
+/** Ends that count for a turn that left before its attempt registered. An attempt ends its own. */
+export function noteTurnLeft({ sessionId, sessionKey }: SessionRef): void {
+  if (findDiagnosticSessionState({ sessionId, sessionKey })?.starting) {
+    logSessionStateChange({ sessionId, sessionKey, state: "idle", reason: "run_left_at_start", runEnded: true });
+  }
+}
+
 /** The stuck notice currently standing for this chat, for its activity snapshot. */
-export function getStuckTurnNotice(sessionKey: string): { noticeAt: number; lastProgressAt: number } | null {
+export function getStuckTurnNotice(
+  sessionKey: string,
+): { noticeAt: number; lastProgressAt: number; starting?: true } | null {
   const state = findDiagnosticSessionState({ sessionKey });
   if (!state || state.state !== "processing" || state.stuckNoticeAt === undefined) {
     return null;
   }
-  return { noticeAt: state.stuckNoticeAt, lastProgressAt: state.lastActivity };
+  return {
+    noticeAt: state.stuckNoticeAt,
+    lastProgressAt: state.lastActivity,
+    ...(state.starting ? { starting: true as const } : {}),
+  };
 }
 
 /** `source` is what the task is (`turn@<session key>#<run id>`), from the enqueuer; ids only. */

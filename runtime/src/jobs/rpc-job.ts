@@ -1,5 +1,6 @@
 import { randomUUID } from "crypto";
 import { createTaskAddTool } from "../agents/tools/jobs/task-add.js";
+import { isOwnerOperatorCaller } from "../gateway/server-methods/agent-config-writer.js";
 import type { GatewayClient } from "../gateway/server-methods/types.js";
 import { emitJobDeleted, emitJobUpdated, emitWorkspaceFilesUpdated } from "../infra/domain-events/publishers.js";
 import { getTaggedLogger } from "../logging/tagged-log.js";
@@ -57,6 +58,17 @@ import { listMessages, saveMessages } from "./store/mailbox.js";
 import { appendJobRunId, insertRun, listRuns, updateRun } from "./store/runs.js";
 import { listJobSessions } from "./store/task-sessions.js";
 import { listTasks, listTasksByAgent, saveTasks } from "./store/tasks.js";
+
+function refuseNonOwnerJobMutation(
+  client: GatewayClient | null | undefined,
+  respond: (ok: boolean, payload?: unknown) => void,
+): boolean {
+  if (client && !isOwnerOperatorCaller(client)) {
+    respond(false, { error: "owner_only", message: "Only an owner connection may modify or run jobs." });
+    return true;
+  }
+  return false;
+}
 
 /**
  * Register every `job.*` runtime method plus the closely-related `agent.tasks`
@@ -227,7 +239,10 @@ export function registerJobRpcs(api: PlayerOnePluginApi): void {
     }
   });
 
-  api.registerGatewayMethod("job.clear", async ({ respond }: any) => {
+  api.registerGatewayMethod("job.clear", async ({ client, respond }: any) => {
+    if (refuseNonOwnerJobMutation(client, respond)) {
+      return;
+    }
     try {
       const jobs = await listJobs();
       const result = await clearJobs();
@@ -247,7 +262,10 @@ export function registerJobRpcs(api: PlayerOnePluginApi): void {
   // whatever a delete must ALWAYS do belongs beside the rows (see `deleteJob`);
   // what remains here is the part that is a POLICY about who may delete what,
   // and that has to agree between the two callers rather than exist in one.
-  api.registerGatewayMethod("job.delete", async ({ params, respond }: any) => {
+  api.registerGatewayMethod("job.delete", async ({ params, client, respond }: any) => {
+    if (refuseNonOwnerJobMutation(client, respond)) {
+      return;
+    }
     const { jobId, reason } = params as { jobId?: string; reason?: string };
     if (!jobId) {
       respond(true, { ok: false, error: "invalid", message: "jobId is required." });
@@ -294,7 +312,10 @@ export function registerJobRpcs(api: PlayerOnePluginApi): void {
     }
   });
 
-  api.registerGatewayMethod("job.runDelete", async ({ params, respond }: any) => {
+  api.registerGatewayMethod("job.runDelete", async ({ params, client, respond }: any) => {
+    if (refuseNonOwnerJobMutation(client, respond)) {
+      return;
+    }
     const { jobId, runId } = params as { jobId: string; runId: string };
     if (!jobId || !runId) {
       respond(true, { ok: false, error: "invalid", message: "jobId and runId are required." });
@@ -331,7 +352,10 @@ export function registerJobRpcs(api: PlayerOnePluginApi): void {
     }
   });
 
-  api.registerGatewayMethod("job.close", async ({ params, respond }: any) => {
+  api.registerGatewayMethod("job.close", async ({ params, client, respond }: any) => {
+    if (refuseNonOwnerJobMutation(client, respond)) {
+      return;
+    }
     const { jobId } = params as { jobId: string };
     if (!jobId) {
       respond(false, { error: "missing jobId" });
@@ -397,6 +421,9 @@ export function registerJobRpcs(api: PlayerOnePluginApi): void {
   }) => api.runtime.subagent.run(runParams);
 
   api.registerGatewayMethod("job.cancel", async ({ params, client, respond }: any) => {
+    if (refuseNonOwnerJobMutation(client, respond)) {
+      return;
+    }
     const { jobId, reason } = params as { jobId: string; reason?: string };
     if (!jobId) {
       respond(false, { error: "missing jobId" });
@@ -432,7 +459,10 @@ export function registerJobRpcs(api: PlayerOnePluginApi): void {
     }
   });
 
-  api.registerGatewayMethod("job.resume", async ({ params, respond }: any) => {
+  api.registerGatewayMethod("job.resume", async ({ params, client, respond }: any) => {
+    if (refuseNonOwnerJobMutation(client, respond)) {
+      return;
+    }
     const { jobId, reason } = params as { jobId: string; reason?: string };
     if (!jobId) {
       respond(false, { error: "missing jobId" });
@@ -466,7 +496,10 @@ export function registerJobRpcs(api: PlayerOnePluginApi): void {
     }
   });
 
-  api.registerGatewayMethod("job.workspaces.update", async ({ params, respond }: any) => {
+  api.registerGatewayMethod("job.workspaces.update", async ({ params, client, respond }: any) => {
+    if (refuseNonOwnerJobMutation(client, respond)) {
+      return;
+    }
     const { jobId, workspaces } = params as { jobId: string; workspaces: WorkspaceRef[] };
     if (!jobId) {
       respond(false, { error: "missing jobId" });
@@ -591,7 +624,10 @@ export function registerJobRpcs(api: PlayerOnePluginApi): void {
     respond(true, orderedRuns);
   });
 
-  api.registerGatewayMethod("job.runStart", async ({ params, respond }: any) => {
+  api.registerGatewayMethod("job.runStart", async ({ params, client, respond }: any) => {
+    if (refuseNonOwnerJobMutation(client, respond)) {
+      return;
+    }
     const { jobId, runId, strategy } = params as { jobId: string; runId: string; strategy?: string };
     const job = await getJob(jobId);
     if (!job) {
@@ -728,7 +764,10 @@ export function registerJobRpcs(api: PlayerOnePluginApi): void {
     }
   });
 
-  api.registerGatewayMethod("job.workspace.upload", async ({ params, respond }: any) => {
+  api.registerGatewayMethod("job.workspace.upload", async ({ params, client, respond }: any) => {
+    if (refuseNonOwnerJobMutation(client, respond)) {
+      return;
+    }
     const { jobId, path, contentBase64, overwrite, workspaceIndex, workspaceLabel } = params as {
       jobId: string;
       path: string;
@@ -832,7 +871,10 @@ export function registerJobRpcs(api: PlayerOnePluginApi): void {
     respond(true, { task, activities });
   });
 
-  api.registerGatewayMethod("job.approvePlan", async ({ params, respond }: any) => {
+  api.registerGatewayMethod("job.approvePlan", async ({ params, client, respond }: any) => {
+    if (refuseNonOwnerJobMutation(client, respond)) {
+      return;
+    }
     const { taskId, jobId, notes } = params as { taskId: string; jobId: string; notes?: string };
     const tasks = await listTasks(jobId);
     const task = tasks.find((candidate) => candidate.id === taskId);
@@ -866,7 +908,10 @@ export function registerJobRpcs(api: PlayerOnePluginApi): void {
     respond(true, { approved: true, taskId });
   });
 
-  api.registerGatewayMethod("job.rejectPlan", async ({ params, respond }: any) => {
+  api.registerGatewayMethod("job.rejectPlan", async ({ params, client, respond }: any) => {
+    if (refuseNonOwnerJobMutation(client, respond)) {
+      return;
+    }
     const { taskId, jobId, reason } = params as { taskId: string; jobId: string; reason: string };
     const tasks = await listTasks(jobId);
     const task = tasks.find((candidate) => candidate.id === taskId);
@@ -902,7 +947,10 @@ export function registerJobRpcs(api: PlayerOnePluginApi): void {
     respond(true, { rejected: true, taskId });
   });
 
-  api.registerGatewayMethod("job.retryTask", async ({ params, respond }: any) => {
+  api.registerGatewayMethod("job.retryTask", async ({ params, client, respond }: any) => {
+    if (refuseNonOwnerJobMutation(client, respond)) {
+      return;
+    }
     const { taskId, jobId, reason } = params as { taskId: string; jobId: string; reason?: string };
     const tasks = await listTasks(jobId);
     const task = tasks.find((candidate) => candidate.id === taskId);
@@ -977,7 +1025,10 @@ export function registerJobRpcs(api: PlayerOnePluginApi): void {
     });
   });
 
-  api.registerGatewayMethod("job.operatorInbox", async ({ params, respond }: any) => {
+  api.registerGatewayMethod("job.operatorInbox", async ({ params, client, respond }: any) => {
+    if (refuseNonOwnerJobMutation(client, respond)) {
+      return;
+    }
     const {
       limit = 50,
       offset = 0,
@@ -1043,7 +1094,10 @@ export function registerJobRpcs(api: PlayerOnePluginApi): void {
     });
   });
 
-  api.registerGatewayMethod("job.operatorMarkRead", async ({ params, respond }: any) => {
+  api.registerGatewayMethod("job.operatorMarkRead", async ({ params, client, respond }: any) => {
+    if (refuseNonOwnerJobMutation(client, respond)) {
+      return;
+    }
     const { messageIds } = params as { messageIds: string[] };
     const jobs = await listJobs();
 
@@ -1067,7 +1121,10 @@ export function registerJobRpcs(api: PlayerOnePluginApi): void {
     respond(true, { marked });
   });
 
-  api.registerGatewayMethod("job.run", async ({ params, respond }: any) => {
+  api.registerGatewayMethod("job.run", async ({ params, client, respond }: any) => {
+    if (refuseNonOwnerJobMutation(client, respond)) {
+      return;
+    }
     const { jobId, task, strategy } = params as { jobId: string; task: string; strategy?: string };
     const job = await getJob(jobId);
     if (!job) {
@@ -1158,7 +1215,10 @@ export function registerJobRpcs(api: PlayerOnePluginApi): void {
   // no session key makes authoriseRunMutation fall open (gateway-internal callers
   // are trusted), so the operator may add to a completed run whose old
   // coordinator session no longer matches.
-  api.registerGatewayMethod("job.taskAdd", async ({ params, respond }: any) => {
+  api.registerGatewayMethod("job.taskAdd", async ({ params, client, respond }: any) => {
+    if (refuseNonOwnerJobMutation(client, respond)) {
+      return;
+    }
     const { jobId, runId, title, description } = params as {
       jobId: string;
       runId?: string;

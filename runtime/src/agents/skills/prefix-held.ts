@@ -14,6 +14,9 @@
  * top (a live voice call, a skill pinned with `persistent`) is session state,
  * not the agent's list, and the hydration record covers it.
  *
+ * A chat on a coding harness has no such prefix (`harness-chat.ts`), so it
+ * holds nothing here and a load gives it the agent's always-on skills.
+ *
  * Takes the same arguments as `resolveEffectiveHintedSkills`, its neighbour
  * in prompt-config, and is injected the same way.
  */
@@ -26,9 +29,15 @@ import {
   type PromptConfig,
 } from "../prompt-config/config.js";
 import { resolveRoleHint } from "../prompt-config/roles.js";
+import { isHarnessChat, skillsNotForChat } from "./harness-chat.js";
 
 /** Resolves the skills this agent's prefix holds; the shape the tools and the search are given. */
-export type ResolvePrefixHeldSkills = (agentId: string, workspaceDir?: string) => Promise<ReadonlySet<string>>;
+export type ResolvePrefixHeldSkills = (
+  agentId: string,
+  workspaceDir?: string,
+  /** The chat asking; without it, the agent's Arc chats are meant. */
+  sessionKey?: string,
+) => Promise<ReadonlySet<string>>;
 
 const NOTHING_HELD: ReadonlySet<string> = new Set();
 
@@ -51,13 +60,15 @@ export async function readPromptConfigFor(agentId: string, workspaceDir?: string
 
 /**
  * The agent's effective force-loaded skill names. An unknown caller (no agent
- * id) holds nothing, so nothing is left out for it.
+ * id) holds nothing, so nothing is left out for it, and neither does a chat on
+ * a coding harness.
  */
 export async function resolvePrefixHeldSkills(
   agentId: string | undefined,
   workspaceDir?: string,
+  sessionKey?: string,
 ): Promise<ReadonlySet<string>> {
-  if (!agentId) {
+  if (!agentId || isHarnessChat(sessionKey)) {
     return NOTHING_HELD;
   }
   // The prompt builder's own question, asked the same way: a jailed agent's
@@ -65,4 +76,14 @@ export async function resolvePrefixHeldSkills(
   const isSandbox = isAgentJailed(agentId);
   const config = await readPromptConfigFor(agentId, workspaceDir);
   return new Set(getEffectiveSkillsConfig(config, agentId, isSandbox).forceLoaded);
+}
+
+/** What a skill search leaves out for this chat: what its prefix holds, and what its kind of chat is not given. */
+export async function resolveSkillsLeftOutOfSearch(
+  agentId: string | undefined,
+  workspaceDir?: string,
+  sessionKey?: string,
+): Promise<ReadonlySet<string>> {
+  const held = await resolvePrefixHeldSkills(agentId, workspaceDir, sessionKey);
+  return new Set([...held, ...skillsNotForChat(sessionKey)]);
 }

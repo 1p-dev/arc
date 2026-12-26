@@ -5,6 +5,7 @@ import { redactSensitiveText } from "../../logging/redact.js";
 import { prepareProviderRuntimeAuth } from "../../plugins/provider-runtime.js";
 import { resolvePlayerOneCodingAgentDir } from "../agent-paths.js";
 import { accountUsableInArc } from "../auth-profiles/account-use-refusal.js";
+import { virtualProfileServesModel } from "../auth-profiles/order.js";
 import { loadAuthProfileStoreForRuntime } from "../auth-profiles/store.js";
 import { describeFailoverError } from "../failover-error.js";
 import { getApiKeyForModel } from "../model-auth.js";
@@ -82,6 +83,9 @@ function resolveGoogleProbeReasoning(model: Model<Api>): ThinkingLevel | undefin
 export const accountProbeDeps = {
   /** Whether Arc may use this account at all (its "Use in Arc" switch): read before anything resolves or is sent. */
   usableInArc: (profileId: string): boolean => accountUsableInArc(loadAuthProfileStoreForRuntime(), profileId),
+  /** Whether this account offers the model (a router account's own list): read before its credential resolves. */
+  servesModel: (profileId: string, modelId: string): boolean =>
+    virtualProfileServesModel(loadAuthProfileStoreForRuntime(), profileId, modelId),
   discoverAuthStorage,
   discoverModels,
   resolveModelWithRegistry,
@@ -192,11 +196,22 @@ export async function probeProviderAccount(params: {
       return buildResult("unknown", "model_not_found", `Unknown model: ${params.provider}/${params.model}`);
     }
 
+    // The account asked about is the only one that may answer, and pay: a model it doesn't offer ends the test here.
+    if (params.profileId && !accountProbeDeps.servesModel(params.profileId, model.id)) {
+      return buildResult(
+        "unknown",
+        "model_unavailable_on_account",
+        `${params.profileId} does not serve ${params.provider}/${params.model}.`,
+      );
+    }
+
     // A probe of one account is the operator's (Test, `models list --probe`), for no turn (T-1207).
     const resolved = await accountProbeDeps.getApiKeyForModel({
       model,
       cfg,
       profileId: params.profileId,
+      // No other account's key or sign-in resolves in its place, whatever keeps this one from answering.
+      ...(params.profileId ? { allowedProfiles: [params.profileId], exactProfile: true } : {}),
       agentDir,
       turnContext: OUTSIDE_ANY_TURN,
     });

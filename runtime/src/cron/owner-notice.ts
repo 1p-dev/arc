@@ -39,6 +39,12 @@ import type { CronJob, CronRunDeliveryOutcome, CronRunErrorKind, CronRunStatus }
 /** What the owner is being told, in the runtime's own vocabulary. */
 export type CronOwnerNoticeOutcome = "failed" | "timed-out" | "delivery-failed" | "recovered";
 
+/**
+ * What Arc does about a job refused for unreadable settings, as the notice says it: tries it again by itself, does not
+ * because the job is switched off or because the scheduler is, or `unknown`, which promises nothing.
+ */
+export type SettingsRefusalRetry = "scheduled" | "switched-off" | "scheduler-off" | "unknown";
+
 export type CronOwnerNotice = {
   jobId: string;
   jobName: string;
@@ -55,6 +61,14 @@ export type CronOwnerNotice = {
   missingChannel?: string;
   /** Runtime-recorded agent and coding app when a read-only harness agent cannot run on Arc. */
   readOnlyAgent?: { agentId: string; codingApp: string };
+  /** The run was refused before it started because its agent's settings could not be read. */
+  settingsUnreadable?: true;
+  /** With `settingsUnreadable`: what happens next, read as the notice is written. Absent reads as `unknown`. */
+  settingsRetry?: SettingsRefusalRetry;
+  /** A one-time job that may already have done part of its work: stopped, and not run again by itself. */
+  acted?: true;
+  /** That job ran in its main chat, which may carry on with the work on its own. */
+  mainChat?: true;
 };
 
 /**
@@ -132,11 +146,21 @@ export type CronOwnerNoticeDecision = {
   missingDeliveryChannel?: string;
   /** Runtime-recorded agent and coding app when a read-only harness agent cannot run on Arc. */
   readOnlyAgent?: { agentId: string; codingApp: string };
+  /**
+   * The run was refused because its agent's settings could not be read: how many such refusals in a row this
+   * makes. They count as one failure, which the owner is told of whatever the incident's
+   * count, once: a later one is offered only while no notice of this failure has been accepted.
+   */
+  settingsUnreadable?: { inARow: number };
   /** The ceiling that fired, in ms, when the timeout policy is what stopped the run. */
   timeoutMs?: number;
   runAtMs: number;
   /** The incident as it stood before this run. */
   incident: CronOwnerIncident;
+  /** A one-time job stopped after acting (`state.stoppedAfterActing`): its owner is told, whatever the count. */
+  stoppedAfterActing?: boolean;
+  /** The run was a turn of the main chat, not of a session of the job's own. */
+  mainChat?: boolean;
 };
 
 export type CronOwnerNoticeStep = {
@@ -210,13 +234,17 @@ export function stepCronOwnerIncident(params: CronOwnerNoticeDecision): CronOwne
     };
   }
 
-  const failures = incident.failures + 1;
+  const sameRefusal = (params.settingsUnreadable?.inARow ?? 0) > 1 && incident.failures > 0;
+  const failures = sameRefusal ? incident.failures : incident.failures + 1;
   const next: CronOwnerIncident = {
     failures,
     successes: 0,
     ...(incident.notifiedAt === undefined ? {} : { notifiedAt: incident.notifiedAt }),
   };
-  if (failures < nextIncidentNoticeAt(incident.notifiedAt)) {
+  const due = params.settingsUnreadable
+    ? (incident.notifiedAt ?? 0) < failures
+    : failures >= nextIncidentNoticeAt(incident.notifiedAt);
+  if (!due && params.stoppedAfterActing !== true) {
     return { incident: next, notice: null };
   }
 
@@ -244,9 +272,21 @@ export function stepCronOwnerIncident(params: CronOwnerNoticeDecision): CronOwne
       ...(params.reason ? { reason: params.reason } : {}),
       ...(missingChannel ? { missingChannel } : {}),
       ...(readOnlyAgent ? { readOnlyAgent } : {}),
+      ...(params.settingsUnreadable ? { settingsUnreadable: true as const } : {}),
+      ...(params.stoppedAfterActing === true ? { acted: true as const } : {}),
+      ...(params.stoppedAfterActing === true && params.mainChat === true ? { mainChat: true as const } : {}),
     },
   };
 }
+
+const SETTINGS_RETRY_TEXT: Record<SettingsRefusalRetry, string> = {
+  scheduled: "Nothing of it was started. Arc tries it again by itself, and runs it once the settings can be read.",
+  "switched-off":
+    "Nothing of it was started. The task is switched off, so Arc will not try it again by itself; the owner can run it from the task's page.",
+  "scheduler-off":
+    "Nothing of it was started. Scheduled tasks are switched off on this Arc, so Arc will not try it again by itself; the owner can run it from the task's page.",
+  unknown: "Nothing of it was started. Whether Arc tries it again by itself is not known: do not promise it.",
+};
 
 function describeOutcome(notice: CronOwnerNotice): string {
   switch (notice.outcome) {
@@ -259,6 +299,9 @@ function describeOutcome(notice: CronOwnerNotice): string {
         ? `produced its result, but delivery channel ${notice.missingChannel} isn't set up here`
         : "produced its result and could not deliver it";
     case "failed":
+      if (notice.settingsUnreadable) {
+        return "did not run because Arc could not read the settings of the agent it runs on";
+      }
       return notice.readOnlyAgent
         ? `did not run because ${notice.readOnlyAgent.agentId} is set to change nothing (read-only) and cannot run on Arc`
         : "did not finish";
@@ -297,8 +340,21 @@ export function formatCronOwnerNoticeText(notice: CronOwnerNotice): string {
         `Choose ${notice.readOnlyAgent.codingApp} instead, change "What it may change" on ${notice.readOnlyAgent.agentId}'s page to "Its folder", or assign this task to another agent.`,
       );
     }
+    if (notice.settingsUnreadable) {
+      lines.push(SETTINGS_RETRY_TEXT[notice.settingsRetry ?? "unknown"]);
+    }
     if (notice.reason) {
       lines.push(`Classified reason: ${notice.reason}.`);
+    }
+    if (notice.acted) {
+      lines.push(
+        "It had already used tools that can change things, so part of its work may be done. Arc will not run it " +
+          "again by itself. Tell the owner to check what was done first, and that they can run it again from the " +
+          "task's page.",
+      );
+      if (notice.mainChat) {
+        lines.push("It ran in the owner's main chat, which may still carry on with the work on its own.");
+      }
     }
   }
 
@@ -309,8 +365,10 @@ export function formatCronOwnerNoticeText(notice: CronOwnerNotice): string {
       ? "Tell the owner in one line, in this conversation's language, that the task is working again."
       : notice.readOnlyAgent
         ? "Tell the owner, in this conversation's language, which task did not run, why (the agent is set to change nothing), and what setting, coding app, or agent to choose instead."
-        : "Tell the owner, in this conversation's language, which task this is, what happened, how many failures, and " +
-          "where to look. Do not guess at a cause, and do not quote the task's output.",
+        : notice.settingsUnreadable
+          ? "Tell the owner, in this conversation's language, which task did not run, why (Arc could not read its agent's settings), and what is said above about another try."
+          : "Tell the owner, in this conversation's language, which task this is, what happened, how many failures, and " +
+            "where to look. Do not guess at a cause, and do not quote the task's output.",
   );
 
   return lines.join("\n");

@@ -42,6 +42,7 @@ import { relativeWithin } from "../canon/paths.js";
 import { getPlayerOneBuildInfo } from "../platform/build-info.js";
 import { yieldTurnIfDue } from "../shared/event-loop-turns.js";
 import type { FolderFileCounts } from "./entry-limit.js";
+import { exportProjectGraphFor } from "./export-project-graph.js";
 import {
   appendProjectAvatars,
   buildMasterManifest,
@@ -69,13 +70,7 @@ import { withFlowListing } from "./pack-flows.js";
 import { physicalRoots, resolveInstanceRoots } from "./pack-instance.js";
 import { getPacker, hasPacker } from "./pack.js";
 import { DEFAULT_PART_BYTES, planPreparedSet, type PreparedSetPlan } from "./prepared-set.js";
-import {
-  captureExportProjectGraph,
-  exportSelectionFor,
-  filterGraphToExportedEntities,
-  scopeEligibleIds,
-  validateExportScope,
-} from "./scope.js";
+import { exportSelectionFor, filterGraphToExportedEntities, scopeEligibleIds, validateExportScope } from "./scope.js";
 import { sizingMounts, withSizingMounts } from "./sizing-mounts.js";
 import { SizingPartWriter } from "./sizing-writer.js";
 
@@ -125,7 +120,7 @@ export async function countSelection(
   signal?: AbortSignal,
 ): Promise<Partial<Record<EntityTypeV7, number>>> {
   validateExportScope(scope, selection);
-  const graph = captureExportProjectGraph(scope);
+  const graph = await exportProjectGraphFor(scope, selection);
   const eligible = scopeEligibleIds(scope, selection, graph);
   const projectIds = graph.projects.map((project) => project.sourceId);
   const counts: Partial<Record<EntityTypeV7, number>> = {};
@@ -392,7 +387,7 @@ export const SIZING_PRIORITY = { estimate: 0, adminEstimate: 1, start: 2 } as co
 /** Player One is already measuring as many backups as it queues: try again shortly. */
 export class SizingBusyError extends Error {
   constructor() {
-    super("Player One is already measuring other backups. Try again in a minute.");
+    super("Arc is already measuring other backups. Try again in a minute.");
     this.name = "SizingBusyError";
   }
 }

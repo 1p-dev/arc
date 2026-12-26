@@ -87,7 +87,7 @@ export function assertSupportedRuntime(
 
   runtime.error(
     [
-      "Player One requires Node >=22.16.0.",
+      "Arc requires Node >=22.16.0.",
       `Detected: ${runtimeLabel} (exec: ${execLabel}).`,
       `PATH searched: ${details.pathEnv}`,
       "Install Node: https://nodejs.org/en/download",

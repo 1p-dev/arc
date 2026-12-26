@@ -5,6 +5,8 @@
 // untouched. See `runFlowInstantiate` in flowRuntimeGateway.ts for the contract.
 
 import { readRunTurnOrigin } from "../../../agents/turn-origin.js";
+import { maskFlowBuildForResponse } from "../../../flowdown/runtime/artifact-response-mask.js";
+import { isFileNotUtf8Error } from "../../../infra/utf8-text-edit.js";
 import { runFlowInstantiate } from "../flowRuntimeGateway.js";
 
 type ToolResult = { status: "ok"; [k: string]: unknown } | { status: "error"; error: string; message: string };
@@ -92,7 +94,7 @@ export function createFlowInstantiateTool(runId?: string) {
           flowName: result.flowName,
           flowPath: result.flowPath,
           flowDir: result.flowDir,
-          build: result.build,
+          build: maskFlowBuildForResponse(result.build),
           acceptance: result.acceptance,
           inheritedFiles: result.inheritedFiles,
           overridesApplied: result.overridesApplied,
@@ -103,7 +105,7 @@ export function createFlowInstantiateTool(runId?: string) {
             "The source flow is unchanged.",
         });
       } catch (e) {
-        return err("flow_instantiate_failed", (e as Error).message);
+        return err(isFileNotUtf8Error(e) ? "file_not_utf8" : "flow_instantiate_failed", (e as Error).message);
       }
     },
   };

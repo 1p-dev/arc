@@ -37,7 +37,7 @@ import {
 } from "../../projects/store.js";
 import { signedFileLinkMessage } from "../../workspaces/signed-file-link.js";
 import { appProjectLookup } from "../app-project-lookup.js";
-import { AGENT_TOOL_CLIENT_DISPLAY_NAME, GATEWAY_CLIENT_IDS } from "../protocol/client-info.js";
+import { AGENT_TOOL_CLIENT_DISPLAY_NAME, GATEWAY_CLIENT_IDS, GATEWAY_CLIENT_MODES } from "../protocol/client-info.js";
 import { signWorkspaceFileUrlForClient, type WorkspaceSignUrlDeps } from "../workspace-sign-url.js";
 import { operatorHandlers } from "./operator.js";
 import type { GatewayClient } from "./types.js";
@@ -78,7 +78,7 @@ function makeClient(overrides: Partial<GatewayClient> = {}): GatewayClient {
   return {
     connect: {
       role: "operator",
-      scopes: ["operator.write"],
+      scopes: ["operator.admin", "operator.write"],
       device: { id: LIVE_DEVICE_ID },
       client: {
         id: GATEWAY_CLIENT_IDS.CONTROL_UI,
@@ -95,7 +95,7 @@ const WEB_UI_CLIENT = makeClient();
 const MOBILE_CLIENT = makeClient({
   connect: {
     role: "operator",
-    scopes: ["operator.write"],
+    scopes: ["operator.admin", "operator.write"],
     device: { id: LIVE_DEVICE_ID },
     client: { id: GATEWAY_CLIENT_IDS.IOS_APP, mode: "ui", version: "1.0.0", platform: "ios" },
   },
@@ -103,7 +103,7 @@ const MOBILE_CLIENT = makeClient({
 const CLI_CLIENT = makeClient({
   connect: {
     role: "operator",
-    scopes: ["operator.write"],
+    scopes: ["operator.admin", "operator.write"],
     device: { id: LIVE_DEVICE_ID },
     client: { id: GATEWAY_CLIENT_IDS.CLI, mode: "cli", version: "1.0.0", platform: "linux" },
   },
@@ -193,7 +193,7 @@ function makeOwnAppClient(projectId: string, credential = `appcred_${"a".repeat(
     connect: {
       role: "operator",
       scopes: ["operator.write"],
-      client: { id: GATEWAY_CLIENT_IDS.GATEWAY_CLIENT, mode: "backend", version: "1.0.0", platform: "web" },
+      client: { id: GATEWAY_CLIENT_IDS.APP, mode: GATEWAY_CLIENT_MODES.APP, version: "1.0.0", platform: "web" },
     },
     internal: {
       app: {
@@ -516,6 +516,31 @@ describe("step 2b operator-only gates & pretend fence: operator.replyToRequest a
     );
     expect(crossAttach).toMatchObject({ ok: false, payload: { error: "outside_project" } });
 
+    // So is one named in the words, and nothing is delivered
+    const named = JSON.stringify([
+      { workspaceId: "ws-beta", path: "secret.txt", fileName: "secret.txt", mimeType: "text/plain", size: 16 },
+    ]);
+    const deliveredBefore = deliveredReplies.length;
+    const crossNamed = await callOperatorRpc(
+      "operator.replyToRequest",
+      { requestId: alphaReq.requestId, message: `See file\n\n<chat-attachments>${named}</chat-attachments>` },
+      alphaApp,
+    );
+    expect(crossNamed).toMatchObject({ ok: false, payload: { error: "outside_project" } });
+    expect(deliveredReplies).toHaveLength(deliveredBefore);
+
+    // Stray closing tag before an embedded cross-project manifest is still caught and refused
+    const smuggledCrossNamed = await callOperatorRpc(
+      "operator.replyToRequest",
+      {
+        requestId: alphaReq.requestId,
+        message: `</chat-attachments>See file\n\n<chat-attachments>${named}</chat-attachments>`,
+      },
+      alphaApp,
+    );
+    expect(smuggledCrossNamed).toMatchObject({ ok: false, payload: { error: "outside_project" } });
+    expect(deliveredReplies).toHaveLength(deliveredBefore);
+
     // Own project's workspace attachment succeeds
     const ownAttach = await callOperatorRpc(
       "operator.replyToRequest",
@@ -535,6 +560,116 @@ describe("step 2b operator-only gates & pretend fence: operator.replyToRequest a
       alphaApp,
     );
     expect(ownAttach.ok).toBe(true);
+  });
+
+  it("enforces isOwnerOperatorCaller for replies with files across owner browser, platform-token phone, write-only device, own app, downloaded app, non-owner API key, and software caller", async () => {
+    const alphaProject = createProject({ name: "AlphaFiles" });
+    setProjectLink({ projectId: alphaProject.id, entityType: "workspace", entityId: "ws-alpha", access: "manage" });
+    setProjectDefaultWorkspace(alphaProject.id, "ws-alpha");
+    setSessionProjectId(ALPHA_CHAT, alphaProject.id);
+
+    const asked = await askOperator({
+      question: "Review the attached file?",
+      source: { kind: "agent", agentId: "alpha", sessionKey: ALPHA_CHAT },
+    });
+    const fileRef = {
+      workspaceId: "ws-alpha",
+      path: "attachments/2026/dec/24/spec.pdf",
+      fileName: "spec.pdf",
+      mimeType: "application/pdf",
+      size: 42,
+    };
+
+    const ownerBrowser = makeClient({
+      connect: {
+        role: "operator",
+        scopes: ["operator.admin", "operator.read", "operator.write"],
+        device: { id: LIVE_DEVICE_ID },
+        client: { id: GATEWAY_CLIENT_IDS.CONTROL_UI, mode: "webchat", version: "1.0.0", platform: "web" },
+      },
+    } as Partial<GatewayClient>);
+    const phoneOnPlatformToken = makeClient({
+      connect: {
+        role: "operator",
+        scopes: ["operator.admin", "operator.read", "operator.write", "operator.approvals", "operator.pairing"],
+        device: { id: LIVE_DEVICE_ID },
+        client: { id: GATEWAY_CLIENT_IDS.IOS_APP, mode: "ui", version: "1.0.0", platform: "ios" },
+      },
+      internal: {
+        platformToken: {
+          subject: "user-operator",
+          deviceId: LIVE_DEVICE_ID,
+          expiresAtMs: () => Date.now() + 60_000,
+          renew: () => {},
+          end: () => {},
+        },
+      },
+    } as unknown as Partial<GatewayClient>);
+    const ownApp = makeOwnAppClient(alphaProject.id);
+
+    // Allowed callers for replies with files: owner browser, phone on platform token, person's own app (own project).
+    for (const [label, client] of [
+      ["owner browser", ownerBrowser],
+      ["phone on platform token", phoneOnPlatformToken],
+      ["person's own app", ownApp],
+    ] as const) {
+      const res = await callOperatorRpc(
+        "operator.replyToRequest",
+        { requestId: asked.requestId, message: `From ${label}`, attachments: [fileRef] },
+        client,
+      );
+      expect(res.ok, label).toBe(true);
+    }
+
+    const writeOnlyDevice = makeClient({
+      connect: {
+        role: "operator",
+        scopes: ["operator.write"],
+        device: { id: LIVE_DEVICE_ID },
+        client: { id: GATEWAY_CLIENT_IDS.CONTROL_UI, mode: "webchat", version: "1.0.0", platform: "web" },
+      },
+    } as Partial<GatewayClient>);
+
+    // Write-only paired device: refused across plain-word replies and replies with files (beside or in text).
+    const deliveredBefore = deliveredReplies.length;
+    const writeOnlyWords = await callOperatorRpc(
+      "operator.replyToRequest",
+      { requestId: asked.requestId, message: "Plain words from write-only device" },
+      writeOnlyDevice,
+    );
+    expect(writeOnlyWords).toMatchObject({ ok: false, payload: { error: "operator_only" } });
+
+    const writeOnlyWithAttachment = await callOperatorRpc(
+      "operator.replyToRequest",
+      { requestId: asked.requestId, message: "See file", attachments: [fileRef] },
+      writeOnlyDevice,
+    );
+    expect(writeOnlyWithAttachment).toMatchObject({ ok: false, payload: { error: "operator_only" } });
+
+    const writeOnlyWithManifest = await callOperatorRpc(
+      "operator.replyToRequest",
+      {
+        requestId: asked.requestId,
+        message: `</chat-attachments>See file\n\n<chat-attachments>${JSON.stringify([fileRef])}</chat-attachments>`,
+      },
+      writeOnlyDevice,
+    );
+    expect(writeOnlyWithManifest).toMatchObject({ ok: false, payload: { error: "operator_only" } });
+
+    // Refused callers for replies with files: downloaded app, API key without mcp.owner, software caller.
+    for (const [label, client] of [
+      ["downloaded app", DOWNLOADED_APP_CLIENT],
+      ["API key without owner scope", MCP_API_KEY_CLIENT],
+      ["software caller", PLATFORM_CALLER_CLIENT],
+    ] as const) {
+      const res = await callOperatorRpc(
+        "operator.replyToRequest",
+        { requestId: asked.requestId, message: `From ${label}`, attachments: [fileRef] },
+        client,
+      );
+      expect(res, label).toMatchObject({ ok: false, payload: { error: "operator_only" } });
+    }
+    expect(deliveredReplies).toHaveLength(deliveredBefore);
   });
 });
 

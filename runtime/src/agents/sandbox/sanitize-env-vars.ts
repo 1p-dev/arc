@@ -32,10 +32,35 @@ const ALLOWED_ENV_VAR_PATTERNS: ReadonlyArray<RegExp> = [
   /^NODE_ENV$/i,
 ];
 
+/**
+ * Additional non-secret container runtime variables permitted in sandbox
+ * container environments (`sandbox.docker.env`) alongside the core allowlist.
+ * Sensitive patterns in `BLOCKED_ENV_VAR_PATTERNS` always take precedence.
+ */
+const SANDBOX_CONTAINER_EXTRA_ALLOWED_PATTERNS: ReadonlyArray<RegExp> = [
+  /^(?:HTTP|HTTPS|ALL|NO)_PROXY$/i,
+  /^CI$/i,
+  /^DEBIAN_FRONTEND$/i,
+  /^PYTHONUNBUFFERED$/i,
+  /^PYTHONDONTWRITEBYTECODE$/i,
+  /^FORCE_COLOR$/i,
+  /^NO_COLOR$/i,
+  /^COLORTERM$/i,
+  /^EDITOR$/i,
+  /^PAGER$/i,
+  /^TMPDIR$/i,
+  /^XDG_(?:CONFIG|CACHE|DATA|STATE|RUNTIME)_HOME$/i,
+];
+
 export type EnvVarSanitizationResult = {
   allowed: Record<string, string>;
   blocked: string[];
   warnings: string[];
+};
+
+export type SandboxContainerEnvSanitizationResult = EnvVarSanitizationResult & {
+  blockedSensitive: string[];
+  omittedNonAllowlisted: string[];
 };
 
 export type EnvSanitizationOptions = {
@@ -109,4 +134,39 @@ export function getBlockedPatterns(): string[] {
 
 export function getAllowedPatterns(): string[] {
   return ALLOWED_ENV_VAR_PATTERNS.map((pattern) => pattern.source);
+}
+
+/**
+ * Sanitize container environment variables configured for a sandbox runtime
+ * (`docker create`, `docker exec`, and SSH sandbox exec). Applies strict
+ * allowlisting by default over the core and standard container runtime
+ * variables while always blocking sensitive patterns and NUL bytes, and
+ * separates sensitive blocks from non-allowlisted omissions for clear logging.
+ */
+export function sanitizeSandboxContainerEnv(
+  envVars: Record<string, string>,
+  options: EnvSanitizationOptions = {},
+): SandboxContainerEnvSanitizationResult {
+  const blockedPatterns = [...BLOCKED_ENV_VAR_PATTERNS, ...(options.customBlockedPatterns ?? [])];
+  const mergedOptions: EnvSanitizationOptions = {
+    strictMode: true,
+    ...options,
+    customAllowedPatterns: [...SANDBOX_CONTAINER_EXTRA_ALLOWED_PATTERNS, ...(options.customAllowedPatterns ?? [])],
+  };
+  const result = sanitizeEnvVars(envVars, mergedOptions);
+  const blockedSensitive: string[] = [];
+  const omittedNonAllowlisted: string[] = [];
+  for (const key of result.blocked) {
+    const rawValue = envVars[key] ?? "";
+    if (matchesAnyPattern(key, blockedPatterns) || rawValue.includes("\0")) {
+      blockedSensitive.push(key);
+    } else {
+      omittedNonAllowlisted.push(key);
+    }
+  }
+  return {
+    ...result,
+    blockedSensitive,
+    omittedNonAllowlisted,
+  };
 }

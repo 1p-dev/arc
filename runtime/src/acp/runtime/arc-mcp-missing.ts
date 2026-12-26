@@ -7,18 +7,18 @@
 import { AcpRuntimeError } from "./errors.js";
 
 /** How a turn stopped for missing Player One MCP starts, so notices and callers recognize it. */
-export const ARC_MCP_MISSING_LEAD = "Player One's MCP did not attach";
+export const ARC_MCP_MISSING_LEAD = "Arc's MCP did not attach";
 
 /** Pure. Actionable failure naming what is missing and what to do before any prompt is sent. */
 export function arcMcpMissingMessage(params: { harnessDisplayName: string; computerName?: string }): string {
   const where = params.computerName ? ` on ${params.computerName}` : "";
   const nextStep = params.computerName
-    ? `Send the message again once Player One is responsive, or check Sidekick and the MCP relay on ${params.computerName}.`
-    : "Send the message again once Player One is responsive, or check the gateway's MCP relay.";
+    ? `Send the message again once Arc is responsive, or check Sidekick and the MCP relay on ${params.computerName}.`
+    : "Send the message again once Arc is responsive, or check the gateway's MCP relay.";
   return (
     `${ARC_MCP_MISSING_LEAD} to ${params.harnessDisplayName}${where} after retrying once, ` +
     "so the turn was stopped before prompting. " +
-    "Player One's MCP tools (journal, context_search, manager_respond, teammate) are missing from this session. " +
+    "Arc's MCP tools (journal, context_search, manager_respond, teammate) are missing from this session. " +
     nextStep
   );
 }

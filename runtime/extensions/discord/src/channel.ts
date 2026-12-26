@@ -74,9 +74,9 @@ const REQUIRED_DISCORD_PERMISSIONS = ["ViewChannel", "SendMessages"] as const;
 
 const resolveDiscordDmPolicy = createScopedDmSecurityResolver<ResolvedDiscordAccount>({
   channelKey: "discord",
-  resolvePolicy: (account) => account.config.dm?.policy,
-  resolveAllowFrom: (account) => account.config.dm?.allowFrom,
-  allowFromPathSuffix: "dm.",
+  resolvePolicy: (account) => account.config.dmPolicy ?? account.config.dm?.policy,
+  resolveAllowFrom: (account) => account.config.allowFrom ?? account.config.dm?.allowFrom,
+  policyPathSuffix: "dmPolicy",
   normalizeEntry: (raw) =>
     raw
       .trim()
@@ -349,7 +349,7 @@ export const discordPlugin: ChannelPlugin<ResolvedDiscordAccount, DiscordProbe> 
     agentPrompt: {
       messageToolHints: () => [
         "- Discord components: set `components` when sending messages to include buttons, selects, or v2 containers.",
-        "- Forms: add `components.modal` (title, fields). Player One adds a trigger button and routes submissions as new messages.",
+        "- Forms: add `components.modal` (title, fields). Arc adds a trigger button and routes submissions as new messages.",
       ],
     },
     messaging: {

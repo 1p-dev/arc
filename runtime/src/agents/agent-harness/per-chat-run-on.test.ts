@@ -521,13 +521,14 @@ describe("Commit 8: per-chat explicit runOn harness pick at start (no mid-chat m
         message: "Stamp via internal arg",
       },
       undefined,
-      { nativeSessionTarget: true },
+      { nativeSessionTarget: true, harnessChosenBy: { by: "agent-default" } },
     );
     const internalDetails = internalRes.details as { status?: string; sessionKey?: string; error?: string };
     expect(internalDetails.status, internalDetails.error).toBe("accepted");
     expect(internalDetails.sessionKey).toBeTruthy();
     const internalSaved = SessionStore.get(plannerStorePath, internalDetails.sessionKey as string);
     expect(internalSaved?.sessionTarget).toMatchObject({ kind: "native", harness: "arc" });
+    expect(internalSaved?.harnessChosenBy).toEqual({ by: "agent-default" });
   });
 
   it("drives the teammate tool end to end to stamp a native Arc sessionTarget for a harness agent with runOn='arc'", async () => {
@@ -593,6 +594,42 @@ describe("Commit 8: per-chat explicit runOn harness pick at start (no mid-chat m
       status: "valid",
       target: { kind: "native", harness: "arc" },
     });
+
+    // Rules whose first harness the pool doesn't allow: the start lands on Arc, for either kind of agent, and says so.
+    writeAccountPool({
+      id: "native-e2e-pool",
+      name: "Native E2E Pool",
+      isDefault: false,
+      strategy: { kind: "inherit" },
+      accountOrder: ["anthropic:sub"],
+      allowedHarnesses: ["arc"],
+    });
+    linkEntity("agent", "planner", project.id);
+    const model = "anthropic/claude-opus-4-6";
+    writeRoutingTable({
+      rules: [
+        {
+          id: "rule-passed-over",
+          when: [{ provider: "project", value: project.id }],
+          use: { models: [`${model}[harness=claude]`, `${model}[harness=arc]`] },
+        },
+      ],
+    });
+    flushRouterCaches();
+    for (const agentId of ["coder-a", "planner"]) {
+      const started = await tool.execute(`tc-passed-over-${agentId}`, {
+        action: "start",
+        agentId,
+        title: "Lands on Arc",
+        message: "Run where the rule says",
+        project: project.id,
+      });
+      const answer = JSON.parse((started.content[0] as { text: string }).text) as Record<string, unknown>;
+      expect(answer.status, `${agentId} ${JSON.stringify(answer)}`).toBe("accepted");
+      expect(answer.warning, agentId).toMatch(
+        /^The new chat runs on Arc: Account pool "Native E2E Pool" does not allow Claude Code .* To run on Claude Code in a new chat, change the pool's allowed harnesses/,
+      );
+    }
 
     // Forged caller args without the runtime-only internal flag still fail closed on a harness agent.
     const rawRun = createAgentChatRuntime({

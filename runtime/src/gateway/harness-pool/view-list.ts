@@ -32,8 +32,8 @@ export type HarnessPoolListEntry = HarnessListedAccount & {
   label?: string;
   /** The harness's models come from this account's provider; false: it serves nothing until a model of it is chosen. */
   served: boolean;
-  /** Where it stands now: `ready`, `cooling` (with `restingUntil` and, for a usage limit, `reason`), `parked` (switched off on Accounts), `signed-out` (its sign-in or key no longer serves), `needs-ok` (it can bill and has no yes). */
-  state: "ready" | "cooling" | "parked" | "signed-out" | "needs-ok";
+  /** Where it stands now: `ready`, `cooling` (with `restingUntil` and, for a usage limit, `reason`), `parked` (switched off on Accounts), `signed-out` (its sign-in or key no longer serves), `needs-ok` (it can bill and has no yes), `only-when-picked` (this harness does not use it by itself). */
+  state: "ready" | "cooling" | "parked" | "signed-out" | "needs-ok" | "only-when-picked";
   restingUntil?: number;
   reason?: string;
   routerAccount?: HarnessPoolRouterAccount;
@@ -86,22 +86,25 @@ export function listEntry(
 ): HarnessPoolListEntry {
   const cred = store.profiles[account.profileId];
   const label = authProfileDisplayName(cred);
+  const { yesIsChatPlace: _internal, ...shown } = account;
   if (cred?.type === "machine") {
-    return { ...account, ...(label ? { label } : {}), served, ...machineSignInStanding(store, account.profileId, now) };
+    return { ...shown, ...(label ? { label } : {}), served, ...machineSignInStanding(store, account.profileId, now) };
   }
   const stands = standing.get(account.profileId);
   const notServing = isVirtualAccountCredential(cred) && cred.display?.status === "not_serving";
   const state: HarnessPoolListEntry["state"] = account.needsOk
     ? "needs-ok"
     : stands && !notServing
-      ? stands.restingUntil
-        ? "cooling"
-        : "ready"
+      ? account.onlyWhenPicked
+        ? "only-when-picked"
+        : stands.restingUntil
+          ? "cooling"
+          : "ready"
       : isOperatorDisableActive(store.operatorDisabled?.[account.profileId], now)
         ? "parked"
         : "signed-out";
   return {
-    ...account,
+    ...shown,
     ...(label ? { label } : {}),
     served: served && !notServing,
     state,

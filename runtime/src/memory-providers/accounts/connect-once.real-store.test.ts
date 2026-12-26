@@ -149,6 +149,22 @@ describe("connecting a space from an account while a plain Fold source reaches i
   });
 });
 
+describe("connecting a space again from the account that holds it", () => {
+  it("is listed as allowed, with no refusal, and goes ahead", async () => {
+    const project = createProject({ name: "Launches" });
+    const account = await foldAccount();
+    const memory = await connectMemory({ account: account.id, space: SPACE, title: "Docs", projects: [project.id] });
+
+    const [space] = await listMemoryAccountSpaces(account.id);
+    expect(space?.connectedHere).toEqual([
+      expect.objectContaining({ connectAgain: expect.stringContaining(memory.ref) }),
+    ]);
+    expect(space?.connectedHere?.[0]).not.toHaveProperty("refusal");
+    expect(space?.keeps).toEqual({ projectIds: [project.id], everyProject: false });
+    await expect(connectMemory({ account: account.id, space: SPACE })).resolves.toMatchObject({ id: memory.id });
+  });
+});
+
 describe("making a plain Fold source for a space an account holds", () => {
   it("is refused while a memory connected from the account reaches it, at any address", async () => {
     const project = createProject({ name: "Launches" });

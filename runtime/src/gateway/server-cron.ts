@@ -7,21 +7,27 @@ import { installBackupAdapters, type ScheduledTaskAdapter } from "../backup/sche
 import type { CliDeps } from "../cli/deps.js";
 import { createOutboundSendDeps } from "../cli/outbound-send-deps.js";
 import { loadConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import {
   canonicalizeMainSessionAlias,
   resolveAgentIdFromSessionKey,
   resolveAgentMainSessionKey,
 } from "../config/sessions.js";
 import { resolveStorePath } from "../config/sessions/paths.js";
-import { effectiveCronJobOrigin } from "../cron/creator-owner.js";
-import { resolveFailureDestination, sendFailureNotificationAnnounce } from "../cron/delivery.js";
+import { cronFailureTextFor, effectiveCronJobOrigin, isSameNormalizedCronTarget } from "../cron/creator-owner.js";
+import {
+  resolveCronDeliveryPlan,
+  resolveFailureDestination,
+  sendFailureNotificationAnnounce,
+} from "../cron/delivery.js";
 import { runCronIsolatedAgentTurn } from "../cron/isolated-agent.js";
 import { resolveDeliveryTarget } from "../cron/isolated-agent/delivery-target.js";
 import { formatCronOwnerNoticeText } from "../cron/owner-notice.js";
 import { protectCronStoreFromAgentFileTools } from "../cron/protect-store.js";
 import { appendCronRunLog, resolveCronRunLogPath, resolveCronRunLogPruneOptions } from "../cron/run-log.js";
 import { CronService } from "../cron/service.js";
-import { resolveCronStorePath } from "../cron/store.js";
+import { settingsRefusalCount } from "../cron/service/settings-retry.js";
+import { loadCronStore, resolveCronStorePath } from "../cron/store.js";
 import type { CronJob } from "../cron/types.js";
 import { normalizeHttpWebhookUrl } from "../cron/webhook-url.js";
 import { isEngramAgentId } from "../engram/runtime-policy.js";
@@ -43,9 +49,12 @@ import {
   toAgentStoreSessionKey,
 } from "../routing/session-key.js";
 import { defaultRuntime } from "../runtime.js";
+import { sanitizeCronFailureAlertError } from "../sessions/owner-failure-redaction.js";
+import { extractCronJobIdFromSessionKey } from "../sessions/session-key-utils.js";
 import { scheduledJobsStamp } from "../sessions/turn-scheduled-jobs.js";
 import type { GatewayMessageChannel } from "../utils/message-channel.js";
 import { postCronResultToChat } from "./cron-chat-delivery.js";
+import { writeSettingsNotice } from "./cron-settings-notice.js";
 import { FALLBACK_AGENT_ID } from "./http-utils.js";
 
 export type GatewayCronState = {
@@ -179,12 +188,15 @@ async function postCronWebhook(params: {
 /**
  * Ordered candidate chats for a scheduler owner notice, dropping non-ACP chats
  * whose agent cannot run natively on Arc so delivery falls back to the maker
- * or default main chat without depending on another layer's refusal.
+ * or default main chat without depending on another layer's refusal. A notice
+ * that starts no turn (`startsNoTurn`) also keeps a chat whose agent's settings
+ * could not be read: nothing runs there, and the owner still sees it.
  */
 export function resolveCronOwnerNoticeCandidates(params: {
   primarySessionKey: string;
   makerSessionKey?: string;
   defaultMainSessionKey: string;
+  startsNoTurn?: boolean;
 }): string[] {
   const unique = [params.primarySessionKey, params.makerSessionKey?.trim(), params.defaultMainSessionKey].filter(
     (key, idx, list): key is string => Boolean(key) && list.indexOf(key) === idx,
@@ -194,8 +206,20 @@ export function resolveCronOwnerNoticeCandidates(params: {
       return true;
     }
     const targetAgentId = parseAgentSessionKey(sessionKey)?.agentId;
-    return !targetAgentId || readOnlyHarnessArcCheck(targetAgentId).allowed;
+    if (!targetAgentId) {
+      return true;
+    }
+    const check = readOnlyHarnessArcCheck(targetAgentId);
+    return (
+      check.allowed ||
+      (params.startsNoTurn === true && check.code === "harness_settings_unreadable" && check.readFailed === true)
+    );
   });
+}
+
+/** Whether this gateway runs its scheduler at all. */
+function cronSchedulerEnabled(cfg: PlayerOneConfig): boolean {
+  return process.env.PLAYER_ONE_SKIP_CRON !== "1" && cfg.cron?.enabled !== false;
 }
 
 export function buildGatewayCronService(params: {
@@ -206,7 +230,7 @@ export function buildGatewayCronService(params: {
   const cronLogger = createServiceLogger({ module: "cron" });
   const storePath = resolveCronStorePath(params.cfg.cron?.store);
   protectCronStoreFromAgentFileTools(storePath);
-  const cronEnabled = process.env.PLAYER_ONE_SKIP_CRON !== "1" && params.cfg.cron?.enabled !== false;
+  const cronEnabled = cronSchedulerEnabled(params.cfg);
 
   const resolveCronAgent = (requested?: string | null) => {
     const runtimeConfig = loadConfig();
@@ -347,6 +371,7 @@ export function buildGatewayCronService(params: {
         sessionKey,
         sentry: heartbeatOverride,
         deps: { ...params.deps, runtime: defaultRuntime },
+        ...(opts?.onActed ? { onActed: opts.onActed } : {}),
       });
     },
     deliverSessionInput: async ({ sessionKey, idempotencyKey, systemMessage, data, route, origin }) => {
@@ -390,10 +415,14 @@ export function buildGatewayCronService(params: {
       const { agentId, cfg: runtimeConfig } = resolveCronAgent(job.agentId);
       return mainJobRunsIsolated({
         job,
-        wokenSessionKey: resolveCronSessionKey({ runtimeConfig, agentId, requestedSessionKey: job.sessionKey }),
+        wokenSessionKey: resolveCronSessionKey({
+          runtimeConfig,
+          agentId,
+          requestedSessionKey: job.sessionKey,
+        }),
       });
     },
-    runIsolatedAgentJob: async ({ job, message, abortSignal }) => {
+    runIsolatedAgentJob: async ({ job, message, abortSignal, onActed }) => {
       const { agentId, cfg: runtimeConfig } = resolveCronAgent(job.agentId);
       let sessionKey = `cron:${job.id}`;
       if (job.sessionTarget.startsWith("session:")) {
@@ -411,6 +440,7 @@ export function buildGatewayCronService(params: {
         agentId,
         sessionKey,
         lane: "cron",
+        ...(onActed ? { onActed } : {}),
       });
     },
     // A task that posts into its chat: the chat it recorded, and no other.
@@ -435,7 +465,15 @@ export function buildGatewayCronService(params: {
         primarySessionKey,
         makerSessionKey: job.makerSessionKey,
         defaultMainSessionKey,
+        startsNoTurn: notice.settingsUnreadable === true,
       });
+      if (notice.settingsUnreadable) {
+        return await writeSettingsNotice({
+          sessionKeys: candidates,
+          notice,
+          readRetry: async () => await cron.readSettingsRefusalRetry(notice.jobId, notice.runAtMs),
+        });
+      }
       const jobOrigin = effectiveCronJobOrigin(job, runtimeConfig);
       for (const sessionKey of candidates) {
         const noticeStamp = narrowNoticeOriginForSession({
@@ -465,6 +503,8 @@ export function buildGatewayCronService(params: {
                 ...(notice.timeoutSeconds === undefined ? {} : { timeoutSeconds: notice.timeoutSeconds }),
                 ...(notice.reason === undefined ? {} : { reason: notice.reason }),
                 ...(notice.readOnlyAgent ? { readOnlyAgent: notice.readOnlyAgent } : {}),
+                ...(notice.acted ? { acted: true } : {}),
+                ...(notice.mainChat ? { mainChat: true } : {}),
               },
             },
           });
@@ -480,7 +520,7 @@ export function buildGatewayCronService(params: {
       }
       return "dropped";
     },
-    sendCronFailureAlert: async ({ job, text, channel, to, mode, accountId }) => {
+    sendCronFailureAlert: async ({ job, text, ownerText, channel, to, mode, accountId }) => {
       const { agentId, cfg: runtimeConfig } = resolveCronAgent(job.agentId);
       const webhookToken = trimToOptionalString(params.cfg.cron?.webhookToken);
 
@@ -526,13 +566,38 @@ export function buildGatewayCronService(params: {
       if (!target.ok) {
         throw target.error;
       }
+      // An alert sent to a distinct place explicitly chosen for alerts carries the reason.
+      // One that falls back to (or resolves to) the job's own recipient, or cannot be distinguished from it,
+      // carries the reason for the owner alone. Only the owner's own chat reads the detail of a model failure.
+      const alertTo = trimToOptionalString(job.failureAlert ? job.failureAlert.to : undefined);
+      const primaryPlan = resolveCronDeliveryPlan(job);
+      let chosen = false;
+      if (alertTo !== undefined) {
+        if (!primaryPlan.requested) {
+          chosen = true;
+        } else {
+          try {
+            const primaryTarget = await resolveDeliveryTarget(runtimeConfig, agentId, {
+              channel: primaryPlan.channel,
+              to: primaryPlan.to,
+              accountId: primaryPlan.accountId,
+              sessionKey: job.sessionKey,
+            });
+            if (primaryTarget.ok && !isSameNormalizedCronTarget(target, primaryTarget)) {
+              chosen = true;
+            }
+          } catch {
+            chosen = false;
+          }
+        }
+      }
       await deliverOutboundPayloads({
         cfg: runtimeConfig,
         channel: target.channel,
         to: target.to,
         accountId: target.accountId,
         threadId: target.threadId,
-        payloads: [{ text }],
+        payloads: [{ text: cronFailureTextFor(runtimeConfig, target, ownerText, chosen ? text : undefined) }],
         deps: createOutboundSendDeps(params.deps),
       });
     },
@@ -602,11 +667,16 @@ export function buildGatewayCronService(params: {
         }
 
         if (webhookTarget && evt.summary) {
+          const safeWebhookError = typeof evt.error === "string" ? sanitizeCronFailureAlertError(evt.error) : undefined;
+          const webhookPayload =
+            safeWebhookError !== undefined && safeWebhookError !== evt.error
+              ? { ...evt, error: safeWebhookError }
+              : evt;
           void (async () => {
             await postCronWebhook({
               webhookUrl: webhookTarget.url,
               webhookToken,
-              payload: evt,
+              payload: webhookPayload,
               logContext: { jobId: evt.jobId },
               blockedLog: "cron: webhook delivery blocked by SSRF guard",
               failedLog: "cron: webhook delivery failed",
@@ -615,7 +685,8 @@ export function buildGatewayCronService(params: {
           })();
         }
 
-        if (evt.status === "error" && job) {
+        // A job waiting for its agent's settings is reported at its first refusal, not at every try after it.
+        if (evt.status === "error" && job && settingsRefusalCount(job) <= 1) {
           const failureDest = resolveFailureDestination(job, params.cfg.cron?.failureDestination);
           if (failureDest) {
             const isBestEffort =
@@ -623,13 +694,14 @@ export function buildGatewayCronService(params: {
               (job.payload.kind === "agentTurn" && job.payload.bestEffortDeliver === true);
 
             if (!isBestEffort) {
-              const failureMessage = `Cron job "${job.name}" failed: ${evt.error ?? "unknown error"}`;
+              const safeError = sanitizeCronFailureAlertError(evt.error);
+              const failureMessage = `Cron job "${job.name}" failed: ${safeError}`;
               const failurePayload = {
                 jobId: job.id,
                 jobName: job.name,
                 message: failureMessage,
                 status: evt.status,
-                error: evt.error,
+                error: safeError,
                 runAtMs: evt.runAtMs,
                 durationMs: evt.durationMs,
                 nextRunAtMs: evt.nextRunAtMs,
@@ -660,18 +732,54 @@ export function buildGatewayCronService(params: {
                 }
               } else if (failureDest.mode === "announce") {
                 const { agentId, cfg: runtimeConfig } = resolveCronAgent(job.agentId);
-                void sendFailureNotificationAnnounce(
-                  params.deps,
-                  runtimeConfig,
-                  agentId,
-                  job.id,
-                  {
-                    channel: failureDest.channel,
-                    to: failureDest.to,
-                    accountId: failureDest.accountId,
-                  },
-                  `[Cron Failure] ${failureMessage}`,
-                );
+                const destTo = trimToOptionalString(failureDest.to);
+                const primaryPlan = resolveCronDeliveryPlan(job);
+                void (async () => {
+                  let primaryTarget:
+                    | { channel: string; to: string; accountId?: string; threadId?: string | number }
+                    | undefined;
+                  if (destTo !== undefined && primaryPlan.requested) {
+                    try {
+                      const resolvedPrimary = await resolveDeliveryTarget(runtimeConfig, agentId, {
+                        channel: primaryPlan.channel,
+                        to: primaryPlan.to,
+                        accountId: primaryPlan.accountId,
+                        sessionKey: job.sessionKey,
+                      });
+                      if (resolvedPrimary.ok) {
+                        primaryTarget = resolvedPrimary;
+                      }
+                    } catch {
+                      primaryTarget = undefined;
+                    }
+                  }
+                  await sendFailureNotificationAnnounce(
+                    params.deps,
+                    runtimeConfig,
+                    agentId,
+                    job.id,
+                    {
+                      channel: failureDest.channel,
+                      to: failureDest.to,
+                      accountId: failureDest.accountId,
+                    },
+                    // As for an alert: a destination explicitly chosen for failures (and distinct from any channel
+                    // delivery recipient on the job) carries the job name and reason.
+                    (target) => {
+                      const ownersReason = `[Cron Failure] Cron job "${job.name}" failed: ${evt.error?.trim() || "unknown error"}`;
+                      const distinctChosen =
+                        destTo !== undefined &&
+                        (!primaryPlan.requested ||
+                          (primaryTarget !== undefined && !isSameNormalizedCronTarget(target, primaryTarget)));
+                      return cronFailureTextFor(
+                        runtimeConfig,
+                        target,
+                        ownersReason,
+                        distinctChosen ? `[Cron Failure] ${failureMessage}` : undefined,
+                      );
+                    },
+                  );
+                })();
               }
             }
           }
@@ -701,6 +809,7 @@ export function buildGatewayCronService(params: {
             model: evt.model,
             provider: evt.provider,
             usage: evt.usage,
+            modelNotice: evt.modelNotice,
           },
           runLogPrune,
         ).catch((err) => {
@@ -715,4 +824,31 @@ export function buildGatewayCronService(params: {
   installBackupAdapters({ scheduledTasks: cron as unknown as ScheduledTaskAdapter });
 
   return { cron, storePath, cronEnabled };
+}
+
+/**
+ * Whether `sessionKey` is the own session (`agent:<id>:cron:<jobId>`, not a helper below it) of a one-time job the
+ * scheduler acts on as it starts: it stops a job that had acted, switched off or not, and starts an enabled one that
+ * is due. The restart recovery then leaves the cut-off turn alone. It resumes the turn of any other job, as with the
+ * scheduler off. Read before the scheduler starts, so the store is as the last gateway left it.
+ */
+export async function oneTimeCronJobOwnsSession(
+  cfg: PlayerOneConfig,
+  sessionKey: string,
+  nowMs: number = Date.now(),
+): Promise<boolean> {
+  if (!cronSchedulerEnabled(cfg) || /:subagent:/iu.test(sessionKey)) {
+    return false;
+  }
+  const jobId = extractCronJobIdFromSessionKey(sessionKey);
+  if (!jobId) {
+    return false;
+  }
+  const store = await loadCronStore(resolveCronStorePath(cfg.cron?.store));
+  const job = store.jobs.find((entry) => entry.id === jobId);
+  if (job?.schedule.kind !== "at") {
+    return false;
+  }
+  const { actedAtMs, nextRunAtMs } = job.state ?? {};
+  return typeof actedAtMs === "number" || (job.enabled && typeof nextRunAtMs === "number" && nextRunAtMs <= nowMs);
 }

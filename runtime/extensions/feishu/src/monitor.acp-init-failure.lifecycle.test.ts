@@ -351,7 +351,7 @@ describe("Feishu ACP-init failure lifecycle", () => {
         to: "chat:oc_group_topic",
         replyToMessageId: "om_topic_root_1",
         replyInThread: true,
-        text: expect.stringContaining("runtime unavailable"),
+        text: "Configured ACP binding is unavailable right now. Please try again.",
       }),
     );
     expect(dispatchReplyFromConfigMock).not.toHaveBeenCalled();

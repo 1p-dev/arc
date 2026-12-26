@@ -1,5 +1,11 @@
 import type { AcpAgentSource } from "../acp/runtime/types.js";
-import { HARNESS_IDS, HARNESSES, harnessDefinitionOf } from "../canon/harnesses/index.js";
+import {
+  HARNESS_IDS,
+  HARNESSES,
+  type HarnessDefinition,
+  harnessDefinitionOf,
+  harnessOwnModelOf,
+} from "../canon/harnesses/index.js";
 import {
   curatedModelsForRole,
   curatedProviderAccount,
@@ -11,6 +17,7 @@ import {
 import type { PlayerOneConfig } from "../config/config.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { resolveCanonicalCliHarness } from "./claude-cli-provision.js";
+import { displayHarnessModelRef, isReportedModelName } from "./harness-chat-model/model-ref.js";
 import { harnessRoutingScope } from "./harness-scope.js";
 import { modelKey, type ThinkLevel } from "./model-selection.js";
 import { readChatRowJudge } from "./routing/chat-row-routability.js";
@@ -201,10 +208,11 @@ export interface HarnessModelRequest {
   /** A `<provider>/<id>` ref, or an id in the harness's own namespace. */
   ref: string;
   /**
-   * `pin`: the operator named it (a `harness:<name>` rule, or the session's
-   * own model). `catalogue`: Player One's default for the harness.
+   * `pin`: the operator named it (a `harness:<name>` rule, or a model picked
+   * for the session). `agent-default`: the agent's own default model, which the
+   * session started with. `catalogue`: Player One's default for the harness.
    */
-  source: "pin" | "catalogue";
+  source: "pin" | "agent-default" | "catalogue";
 }
 
 /** What a harness is sent, and why. */
@@ -266,27 +274,63 @@ function requestedRowName(ref: string): string | undefined {
 }
 
 /**
+ * Why a model that was sent is not the one in use: the harness `refused` it, or
+ * it could not be set (`not-set`: no model control, or the request failed).
+ */
+export type HarnessModelFailure = "refused" | "not-set";
+
+/** The definition of a harness on its own sign-in, whose models are its account's, not its CLI's. */
+function ownSignInDefinition(harness: string): HarnessDefinition | undefined {
+  const definition = harnessDefinitionOf(harness);
+  return definition?.models.own ? definition : undefined;
+}
+
+/**
  * The notice's first half: who lacks the model, named by what the operator can
  * change (old tracker #852). An adapter Player One runs for itself is Player One's, so it
  * "doesn't offer ... yet" when it is behind the catalogue, and the operator is
  * never told to update a CLI for it. A CLI on PATH is the operator's own. With
- * no source, the agent is named and nothing is blamed.
+ * no source, the agent is named and nothing is blamed. A harness on its own
+ * sign-in offers what its account does, on whichever computer it runs.
  */
 function whoLacks(params: {
   harness: string;
   requested: string;
-  pinned: boolean;
+  source: HarnessModelRequest["source"];
   agentSource?: AcpAgentSource;
   behind: boolean;
+  failure?: HarnessModelFailure;
 }): string {
-  const pinned = params.pinned ? ", the model pinned for it" : "";
+  const whose =
+    params.source === "pin"
+      ? ", the model pinned for it"
+      : params.source === "agent-default"
+        ? ", this agent's default model"
+        : "";
+  const lacks = (who: string, yet = "") => {
+    switch (params.failure) {
+      case "refused":
+        return `${who} refused ${params.requested}${whose}`;
+      case "not-set":
+        return `${who} couldn't be set to ${params.requested}${whose}`;
+      default:
+        return `${who} doesn't offer ${params.requested}${yet}${whose}`;
+    }
+  };
+  const own = ownSignInDefinition(params.harness);
+  if (own) {
+    return lacks(params.failure ? own.displayName : `${own.displayName}'s signed-in account`);
+  }
   switch (params.agentSource?.kind) {
     case "bundled":
-      return `Arc's bundled ${params.harness} adapter (${params.agentSource.package}) doesn't offer ${params.requested}${params.behind ? " yet" : ""}${pinned}`;
+      return lacks(
+        `Arc's bundled ${params.harness} adapter (${params.agentSource.package})`,
+        params.behind ? " yet" : "",
+      );
     case "path":
-      return `The ${params.agentSource.command} CLI on this machine doesn't offer ${params.requested}${pinned}`;
+      return lacks(`The ${params.agentSource.command} CLI on this machine`);
     default:
-      return `The ${params.harness} agent doesn't offer ${params.requested}${pinned}`;
+      return lacks(`The ${params.harness} agent`);
   }
 }
 
@@ -305,12 +349,15 @@ function updateAdvice(params: { ref: string; agentSource?: AcpAgentSource; behin
  * - The agent states no list: the request goes as it is (the behaviour before
  *   the check existed).
  * - The agent offers the requested model: it is used.
- * - A pin the agent lacks: nothing is sent, so the agent keeps its own default.
- *   An operator's explicit choice is never swapped for another catalogue row.
+ * - A pin, or the agent's own default model, that the harness lacks: nothing is
+ *   sent, so the harness keeps its own default. A model someone chose is never
+ *   swapped for another catalogue row.
  * - A catalogue default the agent lacks: the newest catalogue coding row on the
  *   same provider that the agent offers and that the one rule lets run by
  *   itself (`routable`; it is an automatic choice too), else the agent's own
  *   default.
+ * - A model that was sent and not taken (`failure`): the harness is on its own
+ *   default already, and only the notice is chosen.
  *
  * Every outcome but the first two carries a one-line notice naming what was
  * asked for and what was used, worded by how the agent is launched
@@ -325,29 +372,49 @@ export function chooseHarnessModel(params: {
   agentDefault?: string;
   /** How the backend launches the agent, for the notice's wording; absent when it cannot say. */
   agentSource?: AcpAgentSource;
+  /** Set once the model was sent and not taken; `advertised` and `agentDefault` are then what the agent states now. */
+  failure?: HarnessModelFailure;
   /** Whether a `<provider>/<id>` row may run by itself for chat. Absent: read from the stores when needed. */
   routable?: (ref: string) => boolean;
+  /** The harness's id for the requested ref; `harnessModelIdFor` by default, the session's own behind the endpoint. */
+  modelIdFor?: (ref: string) => string;
 }): HarnessModelChoice {
-  const requested = harnessModelIdFor(params.harness, params.request.ref);
+  const ref =
+    displayHarnessModelRef(params.request.ref) ?? (params.request.ref.trim().startsWith("@") ? "" : params.request.ref);
+  const requested = (params.modelIdFor ?? ((id: string) => harnessModelIdFor(params.harness, id)))(ref);
   const advertised = (params.advertised ?? []).map((id) => id.trim()).filter(Boolean);
-  if (advertised.length === 0) {
-    return { model: requested, requested, outcome: "unchecked" };
-  }
   const offered = new Set(advertised);
-  if (offered.has(requested)) {
-    return { model: requested, requested, outcome: "requested" };
+  const agentDefault = params.agentDefault?.trim();
+  if (!params.failure) {
+    if (advertised.length === 0) {
+      return { model: requested, requested, outcome: "unchecked" };
+    }
+    if (offered.has(requested)) {
+      return { model: requested, requested, outcome: "requested" };
+    }
   }
-  const behind = agentIsBehindCatalogue(params.request.ref, advertised);
+  // It runs the model it was asked for already, perhaps under another provider's name: nothing to say. Only where no
+  // other model would be sent, so this never changes which one runs.
+  const sendsNoOther = params.failure !== undefined || params.request.source !== "catalogue";
+  if (sendsNoOther && agentDefault && agentDefault.slice(agentDefault.lastIndexOf("/") + 1) === requested) {
+    return { requested, outcome: "requested" };
+  }
+  const own = ownSignInDefinition(params.harness);
+  const shown = (id: string) => (own ? harnessOwnModelOf(own, id)?.name : undefined) ?? id;
+  const behind = agentIsBehindCatalogue(ref, advertised);
   const lacks = whoLacks({
     harness: params.harness,
-    requested,
-    pinned: params.request.source === "pin",
+    requested: own ? (requestedRowName(ref) ?? shown(requested)) : requested,
+    source: params.request.source,
     agentSource: params.agentSource,
     behind,
+    // A model missing from the list it states is said as that, however the harness turned it down.
+    ...(params.failure && (advertised.length === 0 || offered.has(requested)) ? { failure: params.failure } : {}),
   });
-  const hint = updateAdvice({ ref: params.request.ref, agentSource: params.agentSource, behind });
-  if (params.request.source === "catalogue") {
-    const provider = curatedProviderOf(params.request.ref);
+  // Updating the CLI adds no model to a harness's own account.
+  const hint = own ? "" : updateAdvice({ ref, agentSource: params.agentSource, behind });
+  if (params.request.source === "catalogue" && !params.failure) {
+    const provider = curatedProviderOf(ref);
     const routable = params.routable ?? (provider ? routableHarnessRef() : () => false);
     const newest = provider
       ? codingRowsNewestFirst(provider)
@@ -359,7 +426,8 @@ export function chooseHarnessModel(params: {
       return { model: newest, requested, outcome: "newest", notice: `${lacks}; used ${newest}.${hint}` };
     }
   }
-  const agentDefault = params.agentDefault?.trim();
-  const used = agentDefault ? `its own default, ${agentDefault}` : "its own default";
+  // The chat keeps this line: the harness's own words are named only when they have a model name's shape.
+  const used =
+    agentDefault && isReportedModelName(agentDefault) ? `its own default, ${shown(agentDefault)}` : "its own default";
   return { requested, outcome: "agent-default", notice: `${lacks}; used ${used}.${hint}` };
 }

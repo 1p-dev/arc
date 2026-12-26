@@ -286,9 +286,12 @@ async function scrubDotenv(valuesByName: Map<string, Set<string>>): Promise<numb
     return 0;
   }
   const pathname = playerOneStatePath(".env");
+  // Held as latin1, one character per byte, so the lines kept are written back
+  // as they were in any encoding. Refusing a file that is not UTF-8 would fail
+  // every Fold credential lookup, which runs this.
   let raw: string;
   try {
-    raw = await readFile(pathname, "utf8");
+    raw = await readFile(pathname, "latin1");
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") {
       return 0;
@@ -297,7 +300,8 @@ async function scrubDotenv(valuesByName: Map<string, Set<string>>): Promise<numb
   }
   let removed = 0;
   const next = raw.split(/\r?\n/u).filter((line) => {
-    const match = line.match(/^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$/u);
+    const text = Buffer.from(line, "latin1").toString("utf8");
+    const match = text.match(/^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$/u);
     if (!match) {
       return true;
     }
@@ -313,7 +317,7 @@ async function scrubDotenv(valuesByName: Map<string, Set<string>>): Promise<numb
   }
   const content = `${next.filter((line, index) => line || index < next.length - 1).join("\n")}\n`;
   const tempPath = `${pathname}.${process.pid}.${Date.now()}.tmp`;
-  await writeFile(tempPath, content, { encoding: "utf8", mode: 0o600 });
+  await writeFile(tempPath, content, { encoding: "latin1", mode: 0o600 });
   await rename(tempPath, pathname);
   return removed;
 }

@@ -123,6 +123,22 @@ describe("embeddedDeliveryOutlook", () => {
     ).toBe("origin_mismatch");
   });
 
+  it("answers as the steer itself does for an owner turn: queued, unless a teammate's message started it", () => {
+    const outlook = () =>
+      embeddedDeliveryOutlook({ sessionKey: SESSION_KEY, sessionId: SESSION_ID, inputProvenance: insideProvenance });
+    holdOrigin(RUN_ID, { origin: "operator", passedOn: true });
+    setActiveEmbeddedRun(SESSION_ID, activeHandle({ ownerTurn: true }), SESSION_KEY, "daedalus");
+    expect(outlook()).toBe("origin_mismatch");
+
+    setActiveEmbeddedRun(
+      SESSION_ID,
+      activeHandle({ ownerTurn: true, ownerBySessionStamp: true }),
+      SESSION_KEY,
+      "daedalus",
+    );
+    expect(outlook()).toBeUndefined();
+  });
+
   it("returns origin_mismatch when an outside send hits an inside-held running turn", () => {
     holdOrigin(RUN_ID, { origin: "operator", passedOn: true });
     setActiveEmbeddedRun(SESSION_ID, activeHandle(), SESSION_KEY, "daedalus");

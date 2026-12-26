@@ -349,6 +349,7 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "project.links.list",
     "project.members.list",
     "project.membership.get",
+    "project.chatProjects.get",
     "context_connections.inspect",
     "context_connections.entity_projects",
     "context_connections.preview",
@@ -1210,6 +1211,9 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     // security boundary on the Agents page; neither software callers nor agents reach it.
     "agent.outsideRelayTargets.get",
     "agent.outsideRelayTargets.set",
+    // Who may write into the operator's own chats (flowdown/runtime/contact-trust.ts): the owner's alone.
+    "contacts.trust.get",
+    "contacts.trust.set",
     "agents.delete",
     // Model Router mutations gate like sessions.patch (model choice is
     // owner/admin territory).
@@ -1252,6 +1256,9 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     // too. Agents use the `providers` tool's account_use, whose turning on asks the operator on a card; no agent tool pauses in the router.
     "providers.setAccountUse",
     "providers.pauseInRouter",
+    // Using a limit reset a provider granted an account can't be undone: the owner's own connection alone, checked
+    // inside the method too. Agents ask with the `providers` tool's use_reset, which needs the operator's yes on a card.
+    "providers.useLimitReset",
     // Moving one connection's references onto another (router plan B-7): it moves where chats bill, so the operator's
     // own connection alone, checked inside the method too; agents move them through the `providers` tool's retarget,
     // which asks them to confirm.
@@ -1284,8 +1291,12 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     // A harness's settings: whether its sessions report to its maker and load its maker's connectors. The tool sets
     // them only on the operator's own message in the turn, checked in the tool.
     "harnesses.settings.set",
+    // Replaces a harness's damaged settings, naming the pool that pays from then on; the operator's own connection only.
+    "harnesses.settings.reset",
     // Starts interactive sign-in on a paired computer for a coder store (refuses desktop store); operator admin only.
     "harnesses.signIns.reauth",
+    // Confirms which account a machine sign-in now is, clearing an identity drift; operator's own connection only.
+    "harnesses.signIns.confirmIdentity",
     "providers.confirmPlaces",
     "providers.redeemPlaceGrant",
     // Accepts a credential (writes the api_key to auth-profiles) + saves the
@@ -1320,6 +1331,12 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "cron.attempt",
     "cron.resetAttempts",
     "sessions.patch",
+    "device.phoneControl.lock",
+    "sessions.bindings.list",
+    "sessions.bindings.unbind",
+    "sessions.execOverrides.list",
+    // A press on the card of a failed message: it switches the chat's model and account as `sessions.patch` does.
+    "chat.answerFailed",
     // Which pool pays for a project's or an agent's chats: the same decision `sessions.patch` makes for one chat (its
     // account pool binding is stored as the operator's own pick), so the same scope. A write-scope caller could
     // otherwise widen a project's allowed pools, which is what makes an agent's pool pick ask first (T-1208).

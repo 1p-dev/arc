@@ -1,6 +1,9 @@
+import fs from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
 import { Command } from "commander";
-import { describe, expect, it } from "vitest";
-import { getCompletionScript } from "./completion-cli.js";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { getCompletionScript, installCompletion } from "./completion-cli.js";
 
 function createCompletionProgram(): Command {
   const program = new Command();
@@ -46,5 +49,34 @@ describe("completion-cli", () => {
     expect(script).toContain(
       "complete -c 1p -n \"__fish_seen_subcommand_from gateway\" -l force -d 'Force the action'",
     );
+  });
+});
+
+describe("installCompletion on a shell profile that is not UTF-8", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllEnvs();
+  });
+
+  it("says why and leaves the profile as it was", async () => {
+    const home = await fs.mkdtemp(path.join(os.tmpdir(), "completion-not-utf8-"));
+    try {
+      vi.stubEnv("HOME", home);
+      vi.stubEnv("PLAYER_ONE_STATE_DIR", path.join(home, "state"));
+      const cache = path.join(home, "state", "completions", "1p.bash");
+      await fs.mkdir(path.dirname(cache), { recursive: true });
+      await fs.writeFile(cache, "# completion\n");
+      const profile = path.join(home, ".bashrc");
+      const bytes = Buffer.from("# caf\u00e9\n", "latin1");
+      await fs.writeFile(profile, bytes);
+      const said = vi.spyOn(console, "error").mockImplementation(() => {});
+
+      await installCompletion("bash", true, "1p");
+
+      expect(said).toHaveBeenCalledWith(expect.stringContaining("not valid UTF-8"));
+      expect((await fs.readFile(profile)).equals(bytes)).toBe(true);
+    } finally {
+      await fs.rm(home, { recursive: true, force: true });
+    }
   });
 });

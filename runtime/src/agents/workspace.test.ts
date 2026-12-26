@@ -178,7 +178,7 @@ describe("ensureAgentWorkspace", () => {
     await ensureAgentWorkspace({ dir: tempDir, ensureBootstrapFiles: true, agentId: "main" });
     const current = await fs.readFile(path.join(tempDir, DEFAULT_BOOTSTRAP_FILENAME), "utf-8");
     expect(current).not.toContain("USER.md");
-    expect(current).toContain("onboarding_complete(name:");
+    expect(current).toContain("first-run-setup");
 
     const stale = "# BOOTSTRAP.md\n\nSave their name and preferences to `USER.md`, then call onboarding_complete.\n";
     await writeWorkspaceFile({ dir: tempDir, name: DEFAULT_BOOTSTRAP_FILENAME, content: stale });

@@ -1,7 +1,9 @@
 import type { PlayerOneConfig } from "../../../config/config.js";
 import { resolveStorePath, updateSessionStoreEntry } from "../../../config/sessions.js";
 import { createSubsystemLogger } from "../../../logging/subsystem.js";
+import { isGatewayDraining } from "../../../process/command-queue.js";
 import { resolveSessionAgentIds } from "../../agent-scope.js";
+import { noteCompactionRefusedAtRestart } from "../../compaction-refused-at-restart.js";
 import {
   liveSessionCompactionDeps,
   requestSessionCompaction,
@@ -29,6 +31,10 @@ import { compactEmbeddedPiSession, type CompactEmbeddedPiSessionParams } from ".
  * The same queue takes a compaction the operator or the agent asked for while
  * the turn ran, when the turn ended or aborted before it could serve it at a
  * seam: the request keeps its source, so a press is never lost.
+ *
+ * A gateway that is stopping refuses the run, or cuts it short. The compaction
+ * is then noted and asked for again after the next start
+ * (agents/compaction-refused-at-restart.ts).
  */
 
 const log = createSubsystemLogger("compaction/end-of-turn");
@@ -112,6 +118,17 @@ export function queueEndOfTurnCompaction(
     // turn that started since compacts at its own trigger.
     offerToRunningTurn: () => ({ accepted: false, reason: "no_live_run" }),
   };
+  const noteIfStopping = () => {
+    if (isGatewayDraining()) {
+      noteCompactionRefusedAtRestart({
+        sessionKey: params.sessionKey,
+        sessionId: params.sessionId,
+        source: origin.requestSource,
+        ...(params.confirmedPins?.length ? { confirmedPins: params.confirmedPins } : {}),
+        refusedAt: Date.now(),
+      });
+    }
+  };
   log.info(
     `evt=compaction_end_of_turn_queued session=${params.sessionKey} source=${origin.requestSource} ` +
       `route=${params.route.provider}/${params.route.model}`,
@@ -134,11 +151,16 @@ export function queueEndOfTurnCompaction(
           ("by" in outcome ? ` by=${outcome.by}` : "") +
           ("reason" in outcome ? ` reason=${outcome.reason}` : ""),
       );
+      // `declined`: the compactor ran and found nothing it could compact, which asking again would not change.
+      if (outcome.status === "not_compacted" && !outcome.declined) {
+        noteIfStopping();
+      }
     })
     .catch((error: unknown) => {
       log.warn(
         `evt=compaction_end_of_turn outcome=failed session=${params.sessionKey} ` +
           `error=${error instanceof Error ? error.name : typeof error}`,
       );
+      noteIfStopping();
     });
 }

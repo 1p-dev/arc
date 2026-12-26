@@ -883,8 +883,8 @@ describe("a restore writes only what the census gives the instance part", () => 
       k8s,
     );
     expect(problems).toEqual([
-      `file: this backup holds 3 files under cfg:browser/*/user-data/OptGuideOnDeviceModel (cfg:${profile}/OptGuideOnDeviceModel/2025.6.30.1229/weights.bin), which Player One no longer backs up or restores: A model or component Chromium downloads again by itself when it needs it. The backup was made by an earlier version of Player One; make a new backup on the old instance and restore that one.`,
-      `file: this backup holds a file under cfg:browser/*/user-data/*/Cache (cfg:${profile}/Default/Cache/Cache_Data/f_000001), which Player One no longer backs up or restores: A profile's HTTP, script and GPU caches, which pages fill again as they load. The backup was made by an earlier version of Player One; make a new backup on the old instance and restore that one.`,
+      `file: this backup holds 3 files under cfg:browser/*/user-data/OptGuideOnDeviceModel (cfg:${profile}/OptGuideOnDeviceModel/2025.6.30.1229/weights.bin), which Arc no longer backs up or restores: A model or component Chromium downloads again by itself when it needs it. The backup was made by an earlier version of Arc; make a new backup on the old instance and restore that one.`,
+      `file: this backup holds a file under cfg:browser/*/user-data/*/Cache (cfg:${profile}/Default/Cache/Cache_Data/f_000001), which Arc no longer backs up or restores: A profile's HTTP, script and GPU caches, which pages fill again as they load. The backup was made by an earlier version of Arc; make a new backup on the old instance and restore that one.`,
     ]);
   });
 

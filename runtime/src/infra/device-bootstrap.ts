@@ -16,6 +16,8 @@ export type DeviceBootstrapTokenRecord = {
   token: string;
   ts: number;
   deviceId?: string;
+  /** Who signed in for it. Absent for a setup code, which names no person. */
+  userId?: string;
   publicKey?: string;
   profile?: DeviceBootstrapProfile;
   roles?: string[];
@@ -72,6 +74,7 @@ async function loadState(baseDir?: string): Promise<DeviceBootstrapStateFile> {
       token,
       profile,
       deviceId: typeof record.deviceId === "string" ? record.deviceId : undefined,
+      userId: typeof record.userId === "string" ? record.userId : undefined,
       publicKey: typeof record.publicKey === "string" ? record.publicKey : undefined,
       issuedAtMs,
       ts: typeof record.ts === "number" ? record.ts : issuedAtMs,
@@ -99,6 +102,8 @@ export async function issueDeviceBootstrapToken(
      * the pairing they make is the device that Revoke and Forget reach.
      */
     deviceId?: string;
+    /** The person signing in, whom the device it pairs is then signed in as (`PairedDevice.signedInUserId`). */
+    userId?: string;
   } = {},
 ): Promise<{ token: string; expiresAtMs: number }> {
   return await withLock(async () => {
@@ -113,6 +118,7 @@ export async function issueDeviceBootstrapToken(
       profile,
       issuedAtMs,
       ...(deviceId ? { deviceId } : {}),
+      ...(params.userId ? { userId: params.userId } : {}),
     };
     await persistState(state, params.baseDir);
     return { token, expiresAtMs: issuedAtMs + DEVICE_BOOTSTRAP_TOKEN_TTL_MS };
@@ -129,6 +135,21 @@ export async function clearDeviceBootstrapTokens(
     const removed = Object.keys(state).length;
     await persistState({}, params.baseDir);
     return { removed };
+  });
+}
+
+/** Drop every unspent token this person's sign-ins minted. */
+export async function revokeDeviceBootstrapTokensForUser(userId: string, baseDir?: string): Promise<number> {
+  return await withLock(async () => {
+    const state = await loadState(baseDir);
+    const theirs = Object.keys(state).filter((key) => state[key]?.userId === userId);
+    for (const key of theirs) {
+      delete state[key];
+    }
+    if (theirs.length > 0) {
+      await persistState(state, baseDir);
+    }
+    return theirs.length;
   });
 }
 
@@ -159,7 +180,7 @@ export async function verifyDeviceBootstrapToken(params: {
   role: string;
   scopes: readonly string[];
   baseDir?: string;
-}): Promise<{ ok: true } | { ok: false; reason: string }> {
+}): Promise<{ ok: true; userId?: string } | { ok: false; reason: string }> {
   return await withLock(async () => {
     const state = await loadState(params.baseDir);
     const providedToken = params.token.trim();
@@ -197,6 +218,6 @@ export async function verifyDeviceBootstrapToken(params: {
     // success so the same token cannot be replayed to mutate a pending request.
     delete state[tokenKey];
     await persistState(state, params.baseDir);
-    return { ok: true };
+    return { ok: true, ...(record.userId ? { userId: record.userId } : {}) };
   });
 }

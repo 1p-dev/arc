@@ -5,7 +5,11 @@
  * This handler is called before built-in command handlers.
  */
 
-import { matchPluginCommand, executePluginCommand } from "../../plugins/commands.js";
+import {
+  executePluginCommand,
+  isOwnerOnlyPluginCommandInvocation,
+  matchPluginCommand,
+} from "../../plugins/commands.js";
 import { requireChannelOwnerCommand } from "./command-gates.js";
 import type { CommandHandler, CommandHandlerResult } from "./commands-types.js";
 
@@ -30,11 +34,14 @@ export const handlePluginCommand: CommandHandler = async (
     return null;
   }
 
-  const isOwnerOnlyPlugin =
-    match.command.pluginId === "device-pair" ||
-    match.command.pluginId === "phone-control" ||
-    match.command.name === "pair" ||
-    match.command.name === "phone";
+  const isOwnerOnlyPlugin = isOwnerOnlyPluginCommandInvocation({
+    pluginId: match.command.pluginId,
+    commandName: match.command.name,
+    args: match.args,
+  });
+  if (match.command.requireAuth !== false && !command.isAuthorizedSender && params.isGroup) {
+    return { shouldContinue: false };
+  }
   if (match.command.requireAuth !== false && isOwnerOnlyPlugin && command.isAuthorizedSender) {
     const channelOwnerRefusal = requireChannelOwnerCommand(params, `/${match.command.name}`);
     if (channelOwnerRefusal) {

@@ -12,11 +12,13 @@
 
 import type {
   FinishChecklistItem,
+  ImportExistingProject,
   ImportPhase,
   ImportPreviewSummary,
   ImportResolutionV7,
   ImportSource,
   ImportStatusResponse,
+  StoppedRestoreLeft,
   PreviewItemProblem,
   RestoreHold,
 } from "./full-contracts.js";
@@ -56,6 +58,16 @@ export interface ImportRestoreState {
   bytesReceived?: number;
   /** Final item counts recorded when apply commits (`import-background.ts`). */
   applyResult?: { applied: number; skipped: number };
+  /** The projects already here that an import of chosen items reached (`import-existing-projects.ts`). */
+  existingProjects?: ImportExistingProject[];
+  /** A full restore began to be applied. Projects, agents and files are written outside its transaction, so a restart can leave some. */
+  fullRestoreBegan?: true;
+  /** A full restore's items were saved; written in their own transaction (`import-run.ts`). */
+  itemsSaved?: true;
+  /** The restart put the restore in place except for some steps (`restore-reconcile.ts`). */
+  someStepsFailed?: true;
+  /** Arc restarted, but what the boot step did was not recorded (`restore-reconcile.ts`). */
+  outcomeUnknown?: true;
 }
 
 function derivedPhase(status: ImportRecord["status"]): ImportPhase {
@@ -165,6 +177,62 @@ async function needsPassphrase(rec: ImportRecord): Promise<boolean> {
   return isImportEncrypted(rec.id) && !isImportUnlocked(rec.id);
 }
 
+/** The fresh checks now running, by the traces they leave out: callers that ask meanwhile share one. */
+const runningFreshChecks = new Map<string, Promise<boolean>>();
+
+/**
+ * True when another full restore is refused here for certain. A store that can't be read refuses one too, but only
+ * until it can be read again, so on its own it is not certain. For a restore an agent started, the chat and set-up
+ * that agent's restore may stand beside don't count, as they didn't when it began.
+ */
+function refusesFullRestore(rec: ImportRecord, state: ImportRestoreState): Promise<boolean> {
+  const { unlockVaultItemId, moveCodeVaultItemId } = state;
+  const key = JSON.stringify(
+    rec.startedBySessionKey ? [rec.startedBySessionKey, unlockVaultItemId, moveCodeVaultItemId] : [],
+  );
+  const running = runningFreshChecks.get(key);
+  if (running) {
+    return running;
+  }
+  const check = (async () => {
+    const { checkFresh, ownTracesFromRestoreState, UNREADABLE_STORE_EXAMPLE } = await import("./fresh-check.js");
+    const result = await checkFresh(
+      undefined,
+      undefined,
+      rec.startedBySessionKey ? ownTracesFromRestoreState(state, rec.startedBySessionKey) : undefined,
+    );
+    return !result.fresh && result.findings.some((found) => !found.examples.includes(UNREADABLE_STORE_EXAMPLE));
+  })().finally(() => runningFreshChecks.delete(key));
+  runningFreshChecks.set(key, check);
+  return check;
+}
+
+/** True for a full restore that began to be applied and stopped. */
+function fullRestoreStopped(rec: ImportRecord, state: ImportRestoreState): boolean {
+  return Boolean(state.fullRestoreBegan) && (rec.status === "failed" || rec.status === "needs_attention");
+}
+
+/** What a stopped full restore left here, when another one is refused for certain; undefined in every other case. */
+async function stoppedRestoreLeft(
+  rec: ImportRecord,
+  state: ImportRestoreState,
+): Promise<StoppedRestoreLeft | undefined> {
+  if (!fullRestoreStopped(rec, state)) {
+    return undefined;
+  }
+  try {
+    if (!(await refusesFullRestore(rec, state))) {
+      return undefined;
+    }
+  } catch {
+    return undefined;
+  }
+  if (state.someStepsFailed) {
+    return "most";
+  }
+  return state.itemsSaved && !state.outcomeUnknown ? "items" : "unknown";
+}
+
 /**
  * `backup.import.status`: the import as the Restore tab and the `backup_status`
  * tool read it. A pull reports its source and the old instance's host from the
@@ -177,6 +245,7 @@ export async function buildImportStatusResponse(rec: ImportRecord): Promise<Impo
   const pull = isPullImport(rec.id);
   const sourceHost = pull ? pullSourceHost(rec.id) : null;
   const hasError = typeof rec.error === "string" && rec.error.trim().length > 0;
+  const left = await stoppedRestoreLeft(rec, state);
   const locked = !hasError && (await needsPassphrase(rec));
   return {
     importId: rec.id,
@@ -194,5 +263,8 @@ export async function buildImportStatusResponse(rec: ImportRecord): Promise<Impo
     ...(locked ? { errorCode: "passphrase_required" as const } : {}),
     ...(locked && state.unlockedAt ? { unlockedBefore: true } : {}),
     ...(sourceHost ? { sourceHost } : {}),
+    ...(rec.status === "applied" && state.existingProjects?.length ? { existingProjects: state.existingProjects } : {}),
+    ...(left ? { stoppedRestoreLeft: left } : {}),
+    ...(!left && rec.startedBySessionKey && fullRestoreStopped(rec, state) ? { tryAgainInChat: true as const } : {}),
   };
 }

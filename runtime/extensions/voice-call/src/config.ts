@@ -346,14 +346,24 @@ export const VoiceCallConfigSchema = z
     responseTimeoutMs: z.number().int().positive().default(30000),
 
     /**
-     * Account pool the response model pays from (an `account_pools` id), as the pool of the project this line serves.
-     * Unset: the Default Pool, as before. The pool is a hard fence on the response's accounts.
+     * Account pool the line's calls pay from (an `account_pools` id): the response model, listening and speech.
+     * Unset: the pool of the project the call's chat is in, settled as the call connects (`call-pool.ts`). The pool is a
+     * hard fence: a call is never moved to another. A helper chat started during a call takes it over (core's
+     * `starterPoolRow`).
      */
     responsePoolId: z.string().trim().min(1).optional(),
   })
   .strict();
 
 export type VoiceCallConfig = z.infer<typeof VoiceCallConfigSchema>;
+
+/** The line as core's account pool check names it, and the pool its settings name. */
+export function phoneLineOf(config: VoiceCallConfig): { line: string; poolId?: string } {
+  return {
+    line: config.fromNumber ?? "voice-call",
+    ...(config.responsePoolId ? { poolId: config.responsePoolId } : {}),
+  };
+}
 type DeepPartial<T> =
   T extends Array<infer U> ? DeepPartial<U>[] : T extends object ? { [K in keyof T]?: DeepPartial<T[K]> } : T;
 export type VoiceCallConfigInput = DeepPartial<VoiceCallConfig>;

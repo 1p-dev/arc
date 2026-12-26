@@ -26,7 +26,7 @@ function client(opts: { app?: boolean; id?: string; mode?: string; scopes?: stri
       minProtocol: 1,
       maxProtocol: 1,
       role: "operator",
-      scopes: opts.scopes ?? ["operator.read", "operator.write"],
+      scopes: opts.scopes ?? ["operator.read", "operator.write", "operator.admin"],
       client: { id: opts.id ?? "player-one-control-ui", mode: opts.mode ?? "ui", version: "1", platform: "web" },
     },
     ...(opts.app ? { internal: { app: APP_MARK } } : {}),
@@ -67,6 +67,7 @@ describe("an Arc app's connection in the operator-only judgements", () => {
 
   it("never answers a card, saves a card's values or takes a Vault capture ticket", () => {
     expect(isOperatorChatConnection(client())).toBe(true);
+    expect(isOperatorChatConnection(client({ scopes: ["operator.read", "operator.write"] }))).toBe(false);
     expect(isOperatorChatConnection(client({ app: true }))).toBe(false);
   });
 

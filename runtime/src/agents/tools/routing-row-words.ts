@@ -48,13 +48,13 @@ export const BILLING_FLAGS: Readonly<Record<BillingPhrase, string>> = {
 export const ROW_DECISION_LEGEND =
   "bill:plan / bill:included / bill:free / bill:per-use / bill:plan+extra = how the row bills (In your plan, Included, " +
   "Free, Pay per use, Plan, can cost extra); per-use and plan+extra can add to a bill. not-routable:account = only " +
-  "when picked, because its account's switch for this kind is off (its Used for panel on Accounts); " +
+  "when picked, because its account's switch for this kind is off (its Used for panel on Accounts), or the model can add to a bill and has no yes of its own; " +
   "not-routable:blocked = only when picked, because the operator switched the model off for this kind; allowed = " +
   "used automatically because the operator switched this one model on for the kind, even where its account is " +
   "off for it, as long as that account cannot bill; needs-ok = the operator switched it on, but its account bills " +
   "and was never allowed for this kind: nothing uses it, and a call or a pin of yours that names it is refused too, " +
   "until the operator allows the account for the kind (providers use_for, never ask_pin; the operator's own pick " +
-  "still runs). by-hand-only = the catalogue marks the model so: Auto, a need and the router's automatic lists never " +
+  "still runs), or the model itself where its account is on and only the model waits (models allow). by-hand-only = the catalogue marks the model so: Auto, a need and the router's automatic lists never " +
   "choose it, whatever its account says; it still serves when picked. A row with none of these and no off: flag " +
   "follows its account and is used automatically.";
 
@@ -130,9 +130,16 @@ export function outsideRoutingWarning(params: {
   /** When explicitly false (in-plan/included/free account), omit any "may bill per use" billing language. */
   canBill?: boolean;
 }): string {
-  const billingClause = params.canBill === false ? "" : ", and it may bill per use";
+  const [why, billingClause] =
+    params.canBill === false
+      ? ["or the operator switched the model off", ""]
+      : [
+          "the operator switched the model off, or it can add to a bill and has no yes of its own",
+          ", and it may bill per use",
+        ];
   return [
-    `${params.subject} is used only when picked: Arc does not use it by itself (its account's switch for the kind is off on Accounts, or the operator switched the model off)${billingClause}.`,
+    `${params.subject} is used only when picked: Arc does not use it by itself (its account's switch for the kind is ` +
+      `off on Accounts, ${why})${billingClause}.`,
     "Do not choose a model like this unless the operator asked for it.",
     params.toldBy ? `You chose it because ${params.toldBy} names it.` : undefined,
     params.agentsMayAsk
@@ -163,6 +170,17 @@ export function outsideRoutingSwitchOffRefusal(subject: string, opts?: { canBill
     `to ask for it ("${AGENTS_MAY_ASK_SWITCH_NAME}" is off), so no agent can choose it and no card can ask. ` +
     "The operator can pick it in the model picker. Nothing was asked."
   );
+}
+
+/**
+ * How an agent gets the operator's yes to a model that waits for one of its own: the model's card, or `onPage` (what the
+ * operator does there) alone while agents may not ask.
+ */
+export function ownYesWay(params: { key: string; kind: string; onPage: string; agentsMayAsk: boolean }): string {
+  return params.agentsMayAsk
+    ? `Ask them with models(action=allow, model="${params.key}", kind="${params.kind}", reason="<one sentence the ` +
+        `operator reads on the card>"), or have them ${params.onPage}.`
+    : `No agent can ask for it while "${AGENTS_MAY_ASK_SWITCH_NAME}" is off: have them ${params.onPage}.`;
 }
 
 /** Why a cited instruction did not count, for the answer that says the operator was asked instead. */

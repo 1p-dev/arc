@@ -246,7 +246,7 @@ describe("the Decision Models lists", () => {
     const lower = placed([], [`${LEAD}/judge-a-lead`, `${OTHER}/judge-b-lead`]);
     const refused = await judge({ state, questions }, two(lower)).catch((error: unknown) => error);
     expect(refused).toBeInstanceOf(JudgementError);
-    expect((refused as JudgementError).message).toContain("the Decision Models lists keep out");
+    expect((refused as JudgementError).message).toContain("the Decisions lists keep out");
     expect((refused as JudgementError).message).not.toContain("is connected");
   });
 

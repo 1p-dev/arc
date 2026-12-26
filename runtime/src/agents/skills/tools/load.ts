@@ -41,11 +41,12 @@ import { getTaggedLogger } from "../../../logging/tagged-log.js";
 import { loadSkill } from "../../../sessions/session-skill-state.js";
 import { readAgentToolAllowlistDetailed } from "../../tools/policy/allowlist.js";
 import { resolveAgentSkillRole } from "../agent-skill-role.js";
+import { isHarnessChat, skillsNotForChat } from "../harness-chat.js";
 import { formatResolvedSkillSource } from "../output.js";
 import { readSkillLinks } from "../pairings/links.js";
 import type { ResolvePrefixHeldSkills } from "../prefix-held.js";
 import { projectSkillScope, readScopeVisibility } from "../project-skill-scope.js";
-import { skillNamesNow } from "../renamed-skills.js";
+import { skillNameNow } from "../renamed-skills.js";
 import {
   describeSkillLookup,
   isSkillName,
@@ -220,7 +221,9 @@ export function classifySkillChangeRoute(params: {
   policyAvailable?: boolean;
 }): SkillChangeRoute {
   const { hit, toolAllowlist, bundledGlobal, sandbox } = params;
-  if (sandbox) return { mode: "owner" };
+  if (sandbox) {
+    return { mode: "owner" };
+  }
 
   const unavailable = params.policyAvailable === false ? "policy-unreadable" : "edit-tool-unavailable";
   const toolIsAvailable = (name: string) => toolAllowlist === null || toolAllowlist.has(name);
@@ -302,7 +305,9 @@ function formatPreviewNotesLimitWarnings(
   name: string,
   notes: SkillNoteSources | null,
 ): string {
-  if (!notes) return "";
+  if (!notes) {
+    return "";
+  }
   const sources: Array<["project" | "agent" | "shared", string | null]> = [
     ["project", notes.project],
     ["agent", notes.user],
@@ -310,9 +315,13 @@ function formatPreviewNotesLimitWarnings(
   ];
   return sources
     .flatMap(([scope, content]) => {
-      if (!content) return [];
+      if (!content) {
+        return [];
+      }
       const limited: LimitedSkillNote = limitSkillNoteForLoad(content);
-      if (!limited.truncated) return [];
+      if (!limited.truncated) {
+        return [];
+      }
       return [
         `> ⚠️ Attached skill notes exceed the full-load limit [skill=${name}; scope=${scope}; sourceBytes=${limited.sourceBytes}; limitBytes=${limited.limitBytes}]. Preview does not include note bodies; a full load will show a bounded excerpt.`,
       ];
@@ -382,20 +391,28 @@ function collectNames(params: Record<string, unknown>): string[] {
   const out: string[] = [];
   const seen = new Set<string>();
   const push = (raw: unknown) => {
-    if (typeof raw !== "string") return;
+    if (typeof raw !== "string") {
+      return;
+    }
     const trimmed = raw.trim();
-    if (!trimmed || seen.has(trimmed)) return;
+    if (!trimmed || seen.has(trimmed)) {
+      return;
+    }
     seen.add(trimmed);
     out.push(trimmed);
   };
   if (Array.isArray(params.skills)) {
-    for (const n of params.skills) push(n);
+    for (const n of params.skills) {
+      push(n);
+    }
   } else if (typeof params.skills === "string") {
     // tolerate `skills` passed as a string
     push(params.skills);
   }
   if (Array.isArray(params.skill)) {
-    for (const n of params.skill) push(n);
+    for (const n of params.skill) {
+      push(n);
+    }
   } else {
     push(params.skill);
   }
@@ -462,13 +479,17 @@ function formatSuggestions(name: string, suggestions: SearchableSkill[], lookedI
  * pin fail silently.
  */
 function formatStrayWorkspaceNote(hit: ResolvedSkill, workspaceDir: string | undefined): string {
-  if (hit.source !== "workspace" || !workspaceDir) return "";
+  if (hit.source !== "workspace" || !workspaceDir) {
+    return "";
+  }
   // Compare real paths: the catalogue reports a body under one name for the
   // config home (~/.1p) while the workspace dir can arrive under the other
   // (~/.1p), one directory on hosts that keep both names. A string
   // compare flagged every catalogued workspace skill there as stray.
   const skillsRoot = path.join(realPathOrResolve(workspaceDir), "skills") + path.sep;
-  if (realPathOrResolve(hit.skillFile).startsWith(skillsRoot)) return "";
+  if (realPathOrResolve(hit.skillFile).startsWith(skillsRoot)) {
+    return "";
+  }
   return `\n_This skill sits outside \`${path.join(workspaceDir, "skills")}\`, so it is not catalogued: it loads on request but a \`persistent\` pin will not be rebuilt into the prompt on later turns. Move it under that folder to fix both._`;
 }
 
@@ -517,21 +538,29 @@ export function createSkillsLoadTool(
    * lists). A skill that still exists under the old id (an operator's own
    * copy) wins, so the old id is read as the new one only on a miss. The
    * names are read so before anything else, so a retired name is held, left
-   * out and loaded as the skill it became, once however many name it.
+   * out and loaded as the skill it became, once however many name it. The
+   * answer says so (`renameNote`): the caller asked for another name.
    */
   const namesNow = async (requested: string[], sessionKey: string) => {
-    const names = await skillNamesNow(requested, async (name) => Boolean(await resolveOne(name, sessionKey)));
-    if (names.some((name) => !requested.includes(name))) {
+    const resolves = async (name: string) => Boolean(await resolveOne(name, sessionKey));
+    const now = await Promise.all(requested.map((name) => skillNameNow(name, resolves)));
+    const renamed = requested.flatMap((name, index) =>
+      now[index] === name ? [] : [`${name} is now called ${now[index]}`],
+    );
+    if (renamed.length > 0) {
       logDebug("skills: skills_load named a shipped skill by its pre-rename id; read as the current id");
     }
-    return names;
+    return { names: [...new Set(now)], renameNote: renamed.length > 0 ? `${renamed.join("; ")}.` : "" };
   };
   const lookedIn = (name: string, sessionKey: string) =>
     describeSkillLookup(name, { sessionKey, workspaceDir, agentId, sandbox });
   // What this caller's prefix already holds: loading one is a no-op and a
-  // suggestion never names one. Nothing, for a caller the policy does not know.
-  const prefixHeld = async (): Promise<ReadonlySet<string>> =>
-    agentId && resolvePrefixHeldSkills ? await resolvePrefixHeldSkills(agentId, workspaceDir) : new Set<string>();
+  // suggestion never names one. Nothing, for a caller the policy does not know
+  // or a chat on a coding harness.
+  const prefixHeld = async (sessionKey: string): Promise<ReadonlySet<string>> =>
+    agentId && resolvePrefixHeldSkills
+      ? await resolvePrefixHeldSkills(agentId, workspaceDir, sessionKey)
+      : new Set<string>();
   /**
    * The load's result, with the tools its delivered skills declare attached.
    * A preview, a jailed load or a caller with no session attaches nothing, and
@@ -583,7 +612,7 @@ export function createSkillsLoadTool(
       agentRole,
       hinted,
       resolutionContext,
-      await prefixHeld(),
+      new Set([...(await prefixHeld(sessionKey)), ...skillsNotForChat(sessionKey)]),
     );
     return sandbox ? results.filter((s) => s.isWorkspaceLocal === true) : results;
   };
@@ -630,21 +659,26 @@ export function createSkillsLoadTool(
       if (notSkillNames.length > 0) {
         return `skills_load: error | not a skill name: ${notSkillNames.join(", ")}. A skill name is one folder name, such as 'website-builder', never a path.`;
       }
-      names = await namesNow(names, sessionKey);
+      const current = await namesNow(names, sessionKey);
+      names = current.names;
+      const { renameNote } = current;
       // A skill the caller's prefix holds is the base prompt itself (visibility.ts
       // builds each force-loaded skill into every turn), so loading one is a
       // no-op: named in the result, never a miss (operator ruling 2026-09-16,
       // which named the nano-* skills; the caller's own force-loaded set
       // replaced the name).
-      const held = await prefixHeld();
+      const held = await prefixHeld(sessionKey);
       const baseLoaded = names.filter((name) => held.has(name));
-      names = names.filter((name) => !held.has(name));
+      const notForChat = skillsNotForChat(sessionKey);
+      const leftOut = names.filter((name) => notForChat.has(name));
+      names = names.filter((name) => !held.has(name) && !notForChat.has(name));
       // A skill the window already holds in full is not loaded again
       // (`load-held.ts`): one a tool result gave this chat since its last
       // compaction, or one loaded for the session that this run's prompt carries.
       const skipped = await skipHeldSkills({
         names,
         baseLoaded,
+        leftOut,
         preview,
         persistent,
         agentId,
@@ -655,7 +689,9 @@ export function createSkillsLoadTool(
       });
       names = skipped.names;
       const skipNote = skipped.note;
-      if (names.length === 0) return skipNote;
+      if (names.length === 0) {
+        return renameNote ? `${renameNote}\n${skipNote}` : skipNote;
+      }
 
       // Eligibility belongs to the resolved skill, not its name. Project skills,
       // agent-workspace skills, instance custom skills and legacy global skills
@@ -668,7 +704,9 @@ export function createSkillsLoadTool(
       const resolved = await Promise.all(
         names.map(async (name) => {
           const hit = await resolveOne(name, sessionKey);
-          if (!hit) return { name, hit: null as null };
+          if (!hit) {
+            return { name, hit: null };
+          }
           // The notes home, the jailed-agent limit and the project overlay are
           // skill-body.ts's, the same attachment the hydrated search makes.
           const notes = await readAttachedNotes(readSkillNoteSources, name, hit, {
@@ -723,7 +761,11 @@ export function createSkillsLoadTool(
       }
       const persistFooter =
         persistedNames.length > 0
-          ? `\n\n---\n\n_Pinned for the rest of this session (${persistedNames.length} skill${persistedNames.length === 1 ? "" : "s"}): ${persistedNames.join(", ")}. Content is rebuilt into the system prompt on every future turn, left out only while this chat holds it in full._`
+          ? `\n\n---\n\n_Pinned for the rest of this session (${persistedNames.length} skill${persistedNames.length === 1 ? "" : "s"}): ${persistedNames.join(", ")}. ${
+              isHarnessChat(sessionKey)
+                ? "This chat runs on a coding harness, which is not sent Arc's system prompt: load a skill again after the harness compacts."
+                : "Content is rebuilt into the system prompt on every future turn, left out only while this chat holds it in full."
+            }_`
           : "";
       const persistFooterWithSkips = persistFooter + (skipNote ? `\n\n---\n\n_${skipNote}_` : "");
 
@@ -753,7 +795,7 @@ export function createSkillsLoadTool(
               ? `> ⚠️ This skill is ${body.length.toLocaleString()} chars and exceeds the tool-result limit — the end (~${overBy.toLocaleString()} chars) will be truncated by the gateway. Use \`preview: true\` to scan it; if you need the full body, the skill is too large and should be split into smaller skills.\n\n`
               : "";
           return finish(
-            warn + body + persistFooterWithSkips,
+            (renameNote ? `> ${renameNote}\n\n` : "") + warn + body + persistFooterWithSkips,
             [{ name: only.name, hit: only.hit, notes: only.notes }],
             sessionKey,
             preview,
@@ -765,7 +807,7 @@ export function createSkillsLoadTool(
         return body;
       }
 
-      const sections: string[] = [];
+      const sections: string[] = renameNote ? [`> ${renameNote}`] : [];
       const omitted: string[] = [];
       const deliveredHits: Array<{ name: string; hit: ResolvedSkill; notes?: SkillNoteSources | null }> = [];
       if (hits.length > 0) {

@@ -1,6 +1,14 @@
 import { ensurePrimaryOwnerAdoptedForClient, resolveSidebarOperatorId } from "../../sidebar/operator-participation.js";
-import { listSidebarChats, type SidebarChatCursor, type SidebarFolderRef } from "../../sidebar/store.js";
+import {
+  listSidebarChats,
+  type SidebarChatCursor,
+  type SidebarChatPage,
+  type SidebarChatRow,
+  type SidebarFolderRef,
+} from "../../sidebar/store.js";
+import { loadHarnessChatEntries, withChatHarness } from "../chat-harness.js";
 import { ErrorCodes, errorShape } from "../protocol/index.js";
+import { withholdsSessionTarget } from "../session-target-access.js";
 import { formatForLog } from "../ws-log.js";
 import type { GatewayRequestHandlers } from "./types.js";
 
@@ -61,6 +69,21 @@ function readCursor(value: unknown): SidebarChatCursor | null | undefined {
   const sortAt = requiredText(cursor.sortAt);
   const sessionKey = requiredText(cursor.sessionKey);
   return sortAt && sessionKey ? { sortAt, sessionKey } : undefined;
+}
+
+/** The page with the harness each chat runs on, its bundled folder pages included, from one lookup for all of them. */
+function withHarnesses(page: SidebarChatPage): SidebarChatPage {
+  const folderPages = page.folderPages ?? [];
+  const keys = new Set([page, ...folderPages].flatMap((part) => part.sessions.map((row) => row.sessionKey)));
+  const entries = loadHarnessChatEntries([...keys]);
+  const named = (rows: SidebarChatRow[]) => rows.map((row) => withChatHarness(row, row.sessionKey, entries));
+  return {
+    ...page,
+    sessions: named(page.sessions),
+    ...(page.folderPages
+      ? { folderPages: folderPages.map((folder) => ({ ...folder, sessions: named(folder.sessions) })) }
+      : {}),
+  };
 }
 
 export const sidebarHandlers: GatewayRequestHandlers = {
@@ -145,28 +168,26 @@ export const sidebarHandlers: GatewayRequestHandlers = {
         });
         return;
       }
-      respond(
-        true,
-        listSidebarChats({
-          projectId,
-          folder,
-          agentId: agentId ?? undefined,
-          allProjects,
-          allProjectFolders,
-          unreadOnly: unreadOnlyValue ?? false,
-          kinds,
-          unreadState,
-          ...(participatedByOperatorId ? { participatedByOperatorId } : {}),
-          ...(includePinnedValue === true ? { includePinned: true } : {}),
-          limit,
-          cursor: cursor ?? undefined,
-          includeFolderStats: includeFolderStatsValue ?? false,
-          prefetchFolders,
-          excludeAgentIds,
-          excludeSessionKeyContains,
-          allowSessionKeyContains,
-        }),
-      );
+      const page = listSidebarChats({
+        projectId,
+        folder,
+        agentId: agentId ?? undefined,
+        allProjects,
+        allProjectFolders,
+        unreadOnly: unreadOnlyValue ?? false,
+        kinds,
+        unreadState,
+        ...(participatedByOperatorId ? { participatedByOperatorId } : {}),
+        ...(includePinnedValue === true ? { includePinned: true } : {}),
+        limit,
+        cursor: cursor ?? undefined,
+        includeFolderStats: includeFolderStatsValue ?? false,
+        prefetchFolders,
+        excludeAgentIds,
+        excludeSessionKeyContains,
+        allowSessionKeyContains,
+      });
+      respond(true, withholdsSessionTarget(client) ? page : withHarnesses(page));
     } catch (error) {
       respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, formatForLog(error)));
     }

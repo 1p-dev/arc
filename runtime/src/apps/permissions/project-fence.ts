@@ -441,7 +441,8 @@ function namedProject(sent: Record<string, unknown>): string | undefined {
  * Does the app hear an event with this payload. Given the event's name, the events registry decides
  * (`gateway/event-project-scope.ts`): an event about a chat is heard only for a chat filed, as the stores hold it now,
  * in the project the connection currently holds (or for any project when the mark is actively site-wide); an ambient
- * one is heard; an instance-wide one, and one that declares nothing, are heard by this installation's apps only.
+ * one is heard; an instance-wide one, and one that declares nothing, are heard by this installation's apps outside a
+ * pretend project (or with active whole-site scope), matching `pretendRefusal` on instance-wide methods.
  * Without a name the payload alone decides: a session it names must be in the project (unless actively site-wide). A
  * lookup that throws answers no, so one bad read cannot stop the broadcast to every other connection.
  */
@@ -453,8 +454,20 @@ export function appHearsPayload(
 ): boolean {
   const declared = event === undefined ? undefined : eventProjectScopeOf(event);
   if (event !== undefined && (declared === undefined || declared === "instance")) {
-    // An instance-wide or undeclared event: this installation's apps hear it as the operator's page does.
-    return appIsThisInstallations(app);
+    // An instance-wide or undeclared event: this installation's apps hear it as the operator's page does,
+    // except when held inside a pretend project without active whole-site scope (`pretend-fence.ts`).
+    if (!appIsThisInstallations(app)) {
+      return false;
+    }
+    try {
+      if (isActiveSiteWide(app, lookup)) {
+        return true;
+      }
+      const project = app.source === "project" ? app.scopeProjectId : (app.currentProjectId ?? app.scopeProjectId);
+      return !lookup.isPretendProject?.(project);
+    } catch {
+      return false;
+    }
   }
   if (declared === "ambient") {
     return true;

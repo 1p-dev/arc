@@ -22,7 +22,9 @@ The switch heads the page. While it is on, a progress block sits under it: a bar
 - **Embedding** · "About 2h 8m left": the back-fill is running. The time left comes from the pace the runtime measured over its last few minutes of work, shown under the bar ("Newest chats first, about 64 a minute"); for a minute or two after switching on, or after a restart, it says "Working out the time left" until it has measured one. The work is the **Chat meaning search** job on Admin → Background Tasks, a small batch about once a minute, so thousands of chats take an hour or two.
 - **Up to date** · "Last chat embedded 3m ago" (the exact time on hover): every title and summary is embedded; new chats and new summaries are picked up by the same job within a minute or so. The time is the indexer's own record of its newest vector for the model, so it survives a gateway restart; "Every chat is embedded" shows only when no vector has been stored yet.
 - **Paused**, in amber, with why and what to do:
-  - the model it is built on cannot serve: the runtime's reason, which names the fix (an account switched off, signed out, or connected by a sign-in where embeddings need an API key), with **Open Accounts**. Searches use words only until it can embed again, or until the operator rebuilds on another model.
+  - the model it is built on is turned off for Memory search: chat searches use words only until the operator turns it back on, under **Turned off** on Memory search (**Open Memory search**), or rebuilds on another model. Everything already embedded is kept, so turning it back on embeds nothing again.
+  - the model it is built on is ignored: the same pause, until the main agent stops ignoring it (`models`, action `unignore`, with the full `provider/model`), or the operator rebuilds on another model. Turned off and ignored, both have to be undone. Giving the model back starts the embedding again, which can bill its account.
+  - the model it is built on cannot serve: the runtime's reason, which names the fix (an account switched off, signed out, or connected by a sign-in where embeddings need an API key), with **Open Accounts**. Chat searches use words only until it can embed again, or until the operator rebuilds on another model.
   - the last round failed, with the provider's words (a rate limit, a refused key): it tries again by itself in about a minute; if it keeps failing, check that provider's account on the Accounts page (**Open Accounts**).
   - the chat index is not answering, so nothing can be counted or embedded: it carries on by itself when the index is back.
 
@@ -34,11 +36,11 @@ While it is embedding (or a round has just failed) and the page is open in front
 
 "Built on Gemini Embedding 2 (Gemini)." names the model the meaning search is built on and the account it bills, with a link to **Embedding Models**. Before it is first switched on it says which model it would start on: the first model on Embedding Models that can serve.
 
-**It stays on its model.** Reordering Embedding Models, switching a provider off or an embedding error never moves it. When the first model there differs, a row says "Your first embedding model is now …" and offers **Rebuild on <model>…**, which asks before anything happens ("Keep <model>" or "Rebuild on <model>"): a rebuild embeds every chat again on the operator's account, and until it finishes, newest chats first, meaning search finds only what is rebuilt, and the progress block shows the rebuild.
+**It stays on its model.** Reordering Embedding Models, switching a provider off, turning the model off for Memory search or ignoring it (either pauses it) or an embedding error never moves it. When the first model there differs, a row says "Your first embedding model is now …" and offers **Rebuild on <model>…**, which asks before anything happens ("Keep <model>", or "Stay paused" while its model is turned off or ignored, or "Rebuild on <model>"): a rebuild embeds every chat again on the operator's account, and until it finishes, newest chats first, meaning search finds only what is rebuilt, and the progress block shows the rebuild.
 
 ## What is sent where, and the cost
 
-The chats stay on the instance; only the titles and summaries are sent to the embedding model's provider. The cost is embeddings only, no language model: a title is a few tokens and a summary about a thousand, so a back-fill of thousands of chats is cents to well under a dollar at list prices, and each search adds one tiny embedding. It bills the embedding model's account, which the page names.
+While its model is turned off or ignored, nothing is sent. The chats stay on the instance; only the titles and summaries are sent to the embedding model's provider. The cost is embeddings only, no language model: a title is a few tokens and a summary about a thousand, so a back-fill of thousands of chats is cents to well under a dollar at list prices, and each search adds one tiny embedding. It bills the embedding model's account, which the page names.
 
 ## Acting on this page
 
@@ -48,7 +50,7 @@ The switch and the rebuild are the operator's to press on this page; you cannot 
 
 Common destinations from here, with the routes to build links from -- the route is the link target, shown to the operator only as a readable label (`[Accounts](/admin/accounts)`, never the bare path). Or use the `page.navigate` panel command when they ask to be taken there:
 
-- Memory search (Routing & Models), the order it starts on -- `/admin/routing/other/embeddings`
+- Memory search (Routing & Models), the order it starts on and where a model turned off is turned back on -- `/admin/routing/other/embeddings`
 - Accounts, to fix a paused account -- `/admin/accounts`
 - Background Tasks, where the back-fill job runs -- `/admin/background-tasks`
 

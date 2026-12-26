@@ -256,6 +256,47 @@ describe("a chat already marked as the owner's keeps its mark", () => {
     expect(storedMark(CHAT)).toBe(true);
   });
 
+  it("without lending the mark to a write-only device connection", async () => {
+    await seedChat(CHAT, { ownerAuthority: true });
+
+    const run = await takeTurn(
+      CHAT,
+      {
+        connect: {
+          role: "operator",
+          scopes: ["operator.read", "operator.write"],
+          client: { id: "player-one-control-ui", mode: "webchat", version: "1", platform: "web" },
+        },
+      },
+      { extraSystemPrompt: "caller note" },
+    );
+
+    expect(run).toMatchObject({ senderIsOwner: false, ownerAuthoritySource: "none" });
+    expect(run.inputProvenance).toMatchObject({ kind: "external_user", sourceChannel: "webchat", origin: "api" });
+    expect(run.extraSystemPrompt ?? "").not.toContain("caller note");
+    expect(storedMark(CHAT)).toBe(true);
+  });
+
+  it("stamps messageOrigin=api and drops extraSystemPrompt when a write-only device starts a new session", async () => {
+    const freshKey = "agent:general:aa:write-only-fresh";
+    const run = await takeTurn(
+      freshKey,
+      {
+        connect: {
+          role: "operator",
+          scopes: ["operator.read", "operator.write"],
+          client: { id: "player-one-control-ui", mode: "webchat", version: "1", platform: "web" },
+        },
+      },
+      { extraSystemPrompt: "caller note" },
+    );
+
+    expect(run).toMatchObject({ senderIsOwner: false, ownerAuthoritySource: "none" });
+    expect(run.extraSystemPrompt ?? "").not.toContain("caller note");
+    expect(loadSessionEntry(freshKey).entry?.messageOrigin).toBe("api");
+    expect(storedMark(freshKey)).toBeUndefined();
+  });
+
   it("after a harness's turn", async () => {
     await seedChat(CHAT, { ownerAuthority: true });
 

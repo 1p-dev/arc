@@ -385,18 +385,18 @@ function formatReconnectNeededSentence(providerLabel: string, accounts: Reconnec
   const sentences: string[] = [];
   if (dead.length === 1) {
     sentences.push(
-      `Your ${providerLabel} account (${dead[0].accountLabel}) needs reconnecting: its sign-in on this instance was rejected. Reconnect it under Admin → Accounts.`,
+      `Your ${providerLabel} account (${dead[0].accountLabel}) needs reconnecting: its sign-in on this instance was rejected. Reconnect it under Admin → Accounts & Pools.`,
     );
   } else if (dead.length > 1) {
     const labels = dead.map((a) => a.accountLabel).join(", ");
     sentences.push(
-      `${dead.length} ${providerLabel} accounts (${labels}) need reconnecting: their sign-ins on this instance were rejected. Reconnect them under Admin → Accounts.`,
+      `${dead.length} ${providerLabel} accounts (${labels}) need reconnecting: their sign-ins on this instance were rejected. Reconnect them under Admin → Accounts & Pools.`,
     );
   }
   for (const a of expiring) {
     const clock = `${new Date(a.until as number).toISOString().slice(11, 16)} UTC`;
     sentences.push(
-      `Your ${providerLabel} account (${a.accountLabel}) still works until ${clock}, but its sign-in on this instance can no longer be refreshed. Reconnect it under Admin → Accounts before then.`,
+      `Your ${providerLabel} account (${a.accountLabel}) still works until ${clock}, but its sign-in on this instance can no longer be refreshed. Reconnect it under Admin → Accounts & Pools before then.`,
     );
   }
   return sentences.join(" ");
@@ -1150,6 +1150,50 @@ export function liftVendorSuspensionDisable(store: AuthProfileStore, profileId: 
   return true;
 }
 
+/** The stats less a billing rest, or undefined when none is there: every other rest, reason and count stays. */
+function withoutBillingDisable(stats: ProfileUsageStats | undefined): ProfileUsageStats | undefined {
+  if (stats?.disabledReason !== "billing") {
+    return undefined;
+  }
+  const { billing: _lifted, ...otherCounts } = stats.failureCounts ?? {};
+  return {
+    ...stats,
+    disabledUntil: undefined,
+    disabledReason: undefined,
+    disabledCode: undefined,
+    failureCounts: Object.keys(otherCounts).length > 0 ? otherCounts : undefined,
+  };
+}
+
+/**
+ * Lift an account's billing rest once the provider has served it again. Read under the store's lock, so a refusal of
+ * another kind recorded meanwhile (a rejected key, a suspension) stands. Returns true when a billing rest was lifted.
+ */
+export async function clearProfileBillingDisable(params: {
+  store: AuthProfileStore;
+  profileId: string;
+  agentDir?: string;
+}): Promise<boolean> {
+  const { store, profileId, agentDir } = params;
+  let lifted = false;
+  const updated = await authProfileUsageDeps.updateAuthProfileStoreWithLock({
+    agentDir,
+    updater: (freshStore) => {
+      const next = withoutBillingDisable(freshStore.usageStats?.[profileId]);
+      if (!next) {
+        return false;
+      }
+      updateUsageStatsEntry(freshStore, profileId, () => next);
+      lifted = true;
+      return true;
+    },
+  });
+  if (updated) {
+    store.usageStats = updated.usageStats;
+  }
+  return lifted && updated !== null;
+}
+
 /**
  * True when any usage/rate-limit pause layer (`usageCooldownUntil`, transient `cooldownUntil`,
  * or an active `modelCooldowns` entry) is currently active on `stats`.
@@ -1427,6 +1471,8 @@ export async function recordProfileModelCooldown(params: {
   profileId: string;
   modelId: string;
   until: number;
+  /** The refusal stated the time (`ProfileModelCooldown.untilGiven`). */
+  untilGiven?: boolean;
   reason: string;
   traceId?: string;
   upstreamError?: string;
@@ -1440,6 +1486,7 @@ export async function recordProfileModelCooldown(params: {
   const probe = applyModelCooldownUpdate(undefined, {
     modelId: params.modelId,
     until: params.until,
+    untilGiven: params.untilGiven,
     reason: params.reason,
     traceId: params.traceId,
     upstreamError: params.upstreamError,
@@ -1453,6 +1500,7 @@ export async function recordProfileModelCooldown(params: {
     applyModelCooldownUpdate(existing, {
       modelId: params.modelId,
       until: params.until,
+      untilGiven: params.untilGiven,
       reason: params.reason,
       traceId: params.traceId,
       upstreamError: params.upstreamError,

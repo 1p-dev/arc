@@ -111,11 +111,11 @@ describe("the owner list gates commands on every channel, one it names nobody on
     ['allowFrom ["*"]', ["*"]],
     ["no allowFrom", undefined],
   ] as const) {
-    it(`${label}: a WhatsApp sender may not run owner-gated commands`, () => {
+    it(`${label}: a WhatsApp sender is not the owner (owner-only commands refuse them; chat-local commands stay open)`, () => {
       const result = auth(OPEN(allowFrom ? [...allowFrom] : undefined), directMessage("whatsapp", "+356111111"));
       expect(result.providerId).toBe("whatsapp");
       expect(result.senderIsOwner).toBe(false);
-      expect(result.isAuthorizedSender).toBe(false);
+      expect(result.isAuthorizedSender).toBe(true);
     });
 
     it(`${label}: Frank on Telegram is still the owner and may run them`, () => {
@@ -125,8 +125,10 @@ describe("the owner list gates commands on every channel, one it names nobody on
     });
   }
 
-  it("mai's own config: an allowed WhatsApp sender is refused, as on main", () => {
-    expect(auth(MAI, directMessage("whatsapp", "+356000000")).isAuthorizedSender).toBe(false);
+  it("mai's own config: an allowed WhatsApp sender is not the owner while staying authorized for chat-local commands", () => {
+    const result = auth(MAI, directMessage("whatsapp", "+356000000"));
+    expect(result.senderIsOwner).toBe(false);
+    expect(result.isAuthorizedSender).toBe(true);
   });
 
   it("control: with no owner list at all, an open channel's sender still runs them, as before", () => {

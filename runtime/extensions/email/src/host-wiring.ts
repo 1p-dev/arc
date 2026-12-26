@@ -36,6 +36,7 @@ import { createConnectionAccessTokenProvider } from "./auth/access-token.js";
 import { dispatchAcceptedEmail } from "./dispatch.js";
 import { DedupeCache } from "./inbound/dedupe.js";
 import { RateLimiter } from "./inbound/filtering.js";
+import { HandledMailStore } from "./inbound/handled-mail-store.js";
 import {
   deliverImapFailureNotice,
   imapFailureNoticeText,
@@ -96,6 +97,7 @@ type AccountRuntime = {
   account: ResolvedEmailAccount;
   monitor: ImapMonitor | null;
   pipeline: PipelineContext;
+  handledMail: HandledMailStore;
   transport: SmtpTransport;
   threadStore: ThreadStore;
   generation: number;
@@ -257,6 +259,7 @@ export class EmailChannelRuntime {
     if (rt.monitor) {
       await rt.monitor.stop().catch(() => undefined);
     }
+    await rt.handledMail.close();
     await rt.transport.close().catch(() => undefined);
     rt.unregisterWebhook?.();
     this.accounts.delete(accountId);
@@ -363,6 +366,7 @@ export class EmailChannelRuntime {
         });
         path = "runtime";
       }
+      this.accounts.get(accountId)?.handledMail.markHandled(outcome.message.messageId);
       this.updateAccountStatus(accountId, {
         connected: true,
         healthState: "connected",
@@ -396,9 +400,21 @@ export class EmailChannelRuntime {
     const threadStore =
       this.opts.threadStoreFor?.(account) ?? new JsonFileThreadStore(this.defaultThreadStorePath(accountId));
 
+    const dedupe = new DedupeCache(10_000);
+    const handledMail = new HandledMailStore({
+      filePath: this.defaultHandledMailPath(accountId),
+      cache: dedupe,
+      // The code or the name only: a parse error quotes the file, which holds Message-IDs.
+      onError: (err) =>
+        console.warn(
+          `[email-channel] handled mail list not read or written account=${accountId} reason=${(err as NodeJS.ErrnoException).code ?? err.name}`,
+        ),
+    });
+    await handledMail.load();
+
     const pipeline: PipelineContext = {
       account,
-      dedupe: new DedupeCache(10_000),
+      dedupe,
       rateLimiter: new RateLimiter(account.filters.rateLimit.perSender, account.filters.rateLimit.perDomain),
       alerts: this.opts.alerts,
     };
@@ -511,6 +527,7 @@ export class EmailChannelRuntime {
       account,
       monitor,
       pipeline,
+      handledMail,
       transport,
       threadStore,
       generation,
@@ -740,6 +757,11 @@ export class EmailChannelRuntime {
   private defaultCursorPath(accountId: string): string {
     const base = this.opts.stateDir ?? "./.state/email-channel";
     return join(base, `imap-cursor-${accountId.replace(/[^a-zA-Z0-9._-]/g, "_")}.json`);
+  }
+
+  private defaultHandledMailPath(accountId: string): string {
+    const base = this.opts.stateDir ?? "./.state/email-channel";
+    return join(base, `handled-mail-${stateFileStem(accountId)}.json`);
   }
 
   private defaultFailureStatePath(accountId: string): string {

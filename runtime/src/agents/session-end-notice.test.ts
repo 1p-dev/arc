@@ -113,6 +113,50 @@ describe("a session's work ends", () => {
     expect(written[0]?.text).not.toContain("no message");
   });
 
+  describe("when it reported in that run, and an overload then kept it from answering", () => {
+    const reported = {
+      [WORKER]: { parentSessionKey: LEAD, label: "w1", startedAt: AT - 60_000, lastReportedAt: AT - 1_000 },
+    };
+    const died = { outcome: "died", died: "run-failed" } as const;
+
+    it("wakes its manager when the message was the manager's own", async () => {
+      const { woken, written, end } = setup({ rows: reported });
+      await end({ ...died, startedBy: { sessionKey: LEAD, unanswered: true } });
+      expect(written).toEqual([]);
+      expect(woken).toHaveLength(1);
+      expect(woken[0]).toMatchObject({
+        leadKey: LEAD,
+        wake: true,
+        data: { outcome: "died", reported: true, unanswered: true },
+      });
+    });
+
+    it.each([
+      ["the message was another session's", { ...died, startedBy: { sessionKey: SIBLING, unanswered: true } }],
+      ["it died of something else", { ...died, startedBy: { sessionKey: LEAD } }],
+      ["its run ended well", { outcome: "ended", startedBy: { sessionKey: LEAD, unanswered: true } }],
+      [
+        "it waits for its accounts to reset, and goes on by itself",
+        { outcome: "waiting", waitingUntil: AT + 60_000, startedBy: { sessionKey: LEAD, unanswered: true } },
+      ],
+    ] as const)("wakes nobody when %s", async (_why, facts) => {
+      const { woken, written, end } = setup({ rows: reported });
+      await end(facts);
+      expect(woken).toEqual([]);
+      expect(written).toHaveLength(1);
+      expect(written[0]?.data).not.toHaveProperty("unanswered");
+    });
+
+    it("leaves a halted manager alone", async () => {
+      const { woken, written, end } = setup({
+        rows: { ...reported, [LEAD]: { spawnedBy: ABOVE, haltedAt: AT - 5 } },
+      });
+      const decision = await end({ ...died, startedBy: { sessionKey: LEAD, unanswered: true } });
+      expect(decision).toEqual({ tell: false, skip: "lead-halted" });
+      expect([...woken, ...written]).toEqual([]);
+    });
+  });
+
   it("counts no report from an earlier run as one in this run", async () => {
     const { woken, end } = setup({
       rows: { [WORKER]: { parentSessionKey: LEAD, startedAt: AT - 60_000, lastReportedAt: AT - 120_000 } },
@@ -471,7 +515,7 @@ describe("the heartbeat resumes a session", () => {
       data: { sessionKey: WORKER, outcome: "resumed", resumed: "orphan" },
     });
     expect(written[0]?.text).toBe(
-      `The session "w1" (${WORKER}), below you, was marked as running since 2026-11-16T10:00:00.000Z, but nothing was running for it: its process had gone, by a crash, a kill or a restart. Player One resumed it once, and it carries on from where it stopped.`,
+      `The session "w1" (${WORKER}), below you, was marked as running since 2026-11-16T10:00:00.000Z, but nothing was running for it: its process had gone, by a crash, a kill or a restart. Arc resumed it once, and it carries on from where it stopped.`,
     );
   });
 
@@ -481,7 +525,7 @@ describe("the heartbeat resumes a session", () => {
     await end({ outcome: "resumed", resumed: "reset", runId: undefined });
 
     expect(written[0]?.text).toContain("waited for an account limit to reset until 2026-11-16T10:00:00.000Z");
-    expect(written[0]?.text).toContain("Player One sent it a continue turn");
+    expect(written[0]?.text).toContain("Arc sent it a continue turn");
   });
 
   it("tells one resumption once, however often the heartbeat comes round", async () => {

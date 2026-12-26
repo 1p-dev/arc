@@ -69,6 +69,24 @@ function restoreConfiguredPrimaryModel(nextConfig: PlayerOneConfig, originalConf
   };
 }
 
+/**
+ * The config to keep when the model the provider offers is only the recommended one routing leads with anyway: no
+ * default is saved, for the install or the agent. Undefined when the offered model has to be saved to be used.
+ */
+async function configWithoutOfferedModel(
+  nextConfig: PlayerOneConfig,
+  params: ApplyProviderAuthChoiceParams,
+  model: string,
+): Promise<PlayerOneConfig | undefined> {
+  const unsaved = restoreConfiguredPrimaryModel(nextConfig, params.config);
+  const { routingLeadsWithOfferedModel } = await import("./offered-default-model.js");
+  if (!(await routingLeadsWithOfferedModel(unsaved, model))) {
+    return undefined;
+  }
+  await params.prompter.note(`Using ${model}, the recommended model. No default is saved.`, "Model configured");
+  return unsaved;
+}
+
 async function loadPluginProviderRuntime() {
   return import("./provider-auth-choice.runtime.js");
 }
@@ -179,6 +197,10 @@ export async function applyAuthChoiceLoadedPluginProvider(
   let nextConfig = applied.config;
   let agentModelOverride: string | undefined;
   if (applied.defaultModel) {
+    const unsaved = await configWithoutOfferedModel(nextConfig, params, applied.defaultModel);
+    if (unsaved) {
+      return { config: unsaved };
+    }
     if (params.setDefaultModel) {
       nextConfig = applyDefaultModel(nextConfig, applied.defaultModel);
       await runProviderModelSelectedHook({
@@ -260,6 +282,10 @@ export async function applyAuthChoicePluginProvider(
 
   nextConfig = applied.config;
   if (applied.defaultModel) {
+    const unsaved = await configWithoutOfferedModel(nextConfig, params, applied.defaultModel);
+    if (unsaved) {
+      return { config: unsaved };
+    }
     if (params.setDefaultModel) {
       nextConfig = applyDefaultModel(nextConfig, applied.defaultModel);
       await runProviderModelSelectedHook({

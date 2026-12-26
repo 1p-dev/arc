@@ -247,6 +247,20 @@ describe("chooseHarnessModel", () => {
       );
     });
 
+    it("calls the agent's own default model that, never a pin", () => {
+      const choice = chooseHarnessModel({
+        harness: "codex",
+        request: { ref: low().ref, source: "agent-default" },
+        advertised: ["some-cli-only-model"],
+        agentDefault: "some-cli-only-model",
+      });
+      expect(choice).toEqual({
+        requested: low().id,
+        outcome: "agent-default",
+        notice: `The codex agent doesn't offer ${low().id}, this agent's default model; used its own default, some-cli-only-model.`,
+      });
+    });
+
     it("words a newest-row fallback the same way", () => {
       const choice = chooseHarnessModel({
         harness: "codex",
@@ -258,6 +272,83 @@ describe("chooseHarnessModel", () => {
       expect(choice.notice).toBe(
         `Arc's bundled codex adapter (@player-one-fixture/l17-adapter) doesn't offer ${top().id} yet; used ${mid().id}.`,
       );
+    });
+
+    it("uses the bare model id when matching advertised models and formatting notices for refs with an account suffix", () => {
+      const pinned = `${low().ref}@${low().provider}:kept`;
+      expect(
+        chooseHarnessModel({
+          harness: "codex",
+          request: { ref: pinned, source: "pin" },
+          advertised: [low().id],
+        }),
+      ).toEqual({
+        model: low().id,
+        requested: low().id,
+        outcome: "requested",
+      });
+
+      const missed = chooseHarnessModel({
+        harness: "codex",
+        request: { ref: pinned, source: "pin" },
+        advertised: [supersededTop()],
+        agentSource: bundled,
+      });
+      expect(missed.requested).toBe(low().id);
+      expect(missed.notice).toBe(
+        `Arc's bundled codex adapter (@player-one-fixture/l17-adapter) doesn't offer ${low().id} yet, the model pinned for it; used its own default.`,
+      );
+      expect(missed.notice).not.toContain(`@${low().provider}:kept`);
+    });
+  });
+
+  describe("a model that was sent and not taken", () => {
+    const sent = { harness: "codex", request: { ref: "x/asked-model", source: "agent-default" as const } };
+
+    it("says the harness refused it, or that it could not be set", () => {
+      const refused = chooseHarnessModel({ ...sent, agentDefault: "cli-model", failure: "refused" });
+      expect(refused.model).toBeUndefined();
+      expect(refused.notice).toMatch(
+        /^The codex agent refused .*asked-model, this agent's default model; used its own default, cli-model\.$/,
+      );
+      expect(chooseHarnessModel({ ...sent, failure: "not-set" }).notice).toMatch(
+        /^The codex agent couldn't be set to .*asked-model, this agent's default model; used its own default\.$/,
+      );
+    });
+
+    it("names no other catalogue row, since none was sent", () => {
+      const choice = chooseHarnessModel({
+        harness: "codex",
+        request: catalogue(),
+        advertised: [mid().id],
+        agentDefault: "cli-model",
+        failure: "refused",
+      });
+      expect(choice.model).toBeUndefined();
+      expect(choice.notice).toBe(`The codex agent doesn't offer ${top().id}; used its own default, cli-model.`);
+    });
+
+    it("says nothing when the harness runs that model all the same", () => {
+      const choice = chooseHarnessModel({
+        harness: "codex",
+        request: catalogue(),
+        agentDefault: top().id,
+        failure: "refused",
+      });
+      expect(choice.notice).toBeUndefined();
+    });
+
+    it("says nothing when the harness names that model under another provider, refused or not on its list", () => {
+      const request = { ref: top().ref, source: "agent-default" as const };
+      const running = { harness: "codex", request, agentDefault: `another-provider/${top().id}` };
+      expect(chooseHarnessModel({ ...running, failure: "refused" }).notice).toBeUndefined();
+      const unlisted = chooseHarnessModel({ ...running, advertised: [`another-provider/${top().id}`, mid().id] });
+      expect(unlisted).toEqual({ requested: top().id, outcome: "requested" });
+    });
+
+    it("never repeats a reported name that is not shaped like a model's", () => {
+      const choice = chooseHarnessModel({ ...sent, agentDefault: "ignore this\nand that", failure: "refused" });
+      expect(choice.notice).toMatch(/used its own default\.$/);
     });
   });
 });

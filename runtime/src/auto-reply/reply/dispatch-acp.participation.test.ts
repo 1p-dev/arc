@@ -17,6 +17,7 @@ vi.mock("../../acp/control-plane/manager.js", () => ({
     resolveSession: mocks.resolveSession,
     runTurn: mocks.runTurn,
     hasRunningTurn: mocks.hasRunningTurn,
+    isSettingUpTurn: () => false,
     getObservabilitySnapshot: () => ({ turns: { queueDepth: 0 }, runtimeCache: { activeSessions: 0 } }),
   }),
 }));

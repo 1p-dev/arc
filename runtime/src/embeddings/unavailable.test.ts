@@ -19,10 +19,16 @@ describe("embedding unavailable sentences", () => {
       "OpenAI's account is not used automatically for embeddings. Choose another embedding model, or switch Memory search on in the account's Used for panel on the Accounts page.",
     );
     expect(describeEmbeddingUnavailable({ reason: "does-not-embed", provider: "anthropic" })).toBe(
-      "Anthropic offers no embedding models. Choose a provider that embeds on Admin > Embedding Models.",
+      "Anthropic offers no embedding models. Choose a provider that embeds on Admin > Routing & Models > Other Uses > Memory search.",
     );
     expect(describeEmbeddingUnavailable({ reason: "no-provider" })).toMatch(
       /^No embedding provider is connected\. Connect a provider that embeds \(.+\) on the Accounts page\.$/,
+    );
+  });
+
+  it("names Ollama as the Accounts page does", () => {
+    expect(describeEmbeddingUnavailable({ reason: "switched-off", provider: "ollama" })).toBe(
+      "Ollama is switched off on the Accounts page. Switch it on there, or choose another embedding model.",
     );
   });
 

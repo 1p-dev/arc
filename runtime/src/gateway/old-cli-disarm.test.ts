@@ -184,7 +184,7 @@ describe("old-cli-disarm boot check", () => {
       stderr = String(execErr.stderr ?? "");
     }
     expect(status).toBe(1);
-    expect(stderr).toContain("This is an older program; Player One replaced it. Use `1p`.");
+    expect(stderr).toContain("This is an older program; Arc replaced it. Use `1p`.");
 
     // Second boot is idempotent: zero new disarms, original .disarmed files untouched.
     const warnings2: string[] = [];

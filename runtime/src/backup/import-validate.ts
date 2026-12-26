@@ -153,8 +153,8 @@ export function validatePlannedGlobalLinkTargets(
   }
 }
 
-export function validatePlannedProjectDefaultWorkspaceTargets(plan: ImportPlan): void {
-  for (const projectDefault of plan.projectDefaultWorkspaces) {
+export function validatePlannedProjectDefaultWorkspaceTargets(planned: ImportPlan["projectDefaultWorkspaces"]): void {
+  for (const projectDefault of planned) {
     const link = getProjectLink(projectDefault.targetProjectId, "workspace", projectDefault.targetWorkspaceId);
     if (!isStandaloneProjectWorkspaceId(projectDefault.targetWorkspaceId) || link?.access !== "manage") {
       throw new Error(`invalid Project default Workspace target: ${projectDefault.targetWorkspaceId}`);

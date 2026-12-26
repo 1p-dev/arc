@@ -19,6 +19,7 @@ import { once } from "node:events";
 import { createWriteStream } from "node:fs";
 import { basename } from "node:path";
 import { DatabaseSync, type StatementSync } from "node:sqlite";
+import { REPLACED_HARNESS_SETTINGS_PREFIX } from "../agents/routing/replaced-harness-settings.js";
 import { compactSqliteFile } from "../player-one-db/sqlite-snapshot.js";
 import { yieldTurnIfDue } from "../shared/event-loop-turns.js";
 import { yieldTick } from "./pack-types.js";
@@ -458,6 +459,26 @@ export function stripUsageServedModelFromSnapshot(path: string): void {
     }
     db.exec("PRAGMA secure_delete = ON");
     db.exec("UPDATE usage_events SET served_model = NULL WHERE served_model IS NOT NULL");
+  } finally {
+    db.close();
+  }
+}
+
+/**
+ * Takes the kept copies of replaced harness settings out of a private `routing.db` snapshot: they stay on the
+ * installation that made them. Runs before the copy is compacted, so no bytes stay in free pages.
+ */
+export function stripReplacedHarnessSettingsFromSnapshot(path: string): void {
+  const db = new DatabaseSync(path);
+  try {
+    if (tableColumns(db, "routing_settings").length === 0) {
+      return;
+    }
+    db.exec("PRAGMA secure_delete = ON");
+    db.prepare("DELETE FROM routing_settings WHERE substr(key, 1, ?) = ?").run(
+      REPLACED_HARNESS_SETTINGS_PREFIX.length,
+      REPLACED_HARNESS_SETTINGS_PREFIX,
+    );
   } finally {
     db.close();
   }

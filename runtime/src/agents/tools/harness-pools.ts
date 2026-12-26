@@ -25,14 +25,27 @@ import {
   MAX_MACHINE_QUOTA_HOLD_PERCENT,
   normalizeQuotaHoldPercent,
 } from "../../canon/harnesses/quota-hold.js";
-import { HARNESS_DEFAULT_MACHINE_REMOVED_REASON } from "../../canon/permission-requests-harness-pool.js";
-import { describeHarnessPoolAccount } from "../../gateway/harness-pool/edits.js";
+import {
+  HARNESS_ORDER_SETTING,
+  type HarnessAccountsOrderEntry,
+} from "../../canon/permission-requests-harness-order.js";
+import {
+  HARNESS_DEFAULT_MACHINE_REMOVED_REASON,
+  type HarnessPoolAccountForm,
+  UNRESOLVED_ACCOUNT_PROJECT,
+} from "../../canon/permission-requests-harness-pool.js";
+import {
+  describeHarnessPoolAccount,
+  HARNESS_POOL_BILLS_FIRST_CODE,
+  HARNESS_POOL_KEEPS_YES_CODE,
+} from "../../gateway/harness-pool/edits.js";
 import { readHarnessPoolRecord } from "../../gateway/harness-pool/list-store.js";
 import {
   formatOtherProjectRefusalReason,
   type OtherProjectAccountInfo,
   resolveHarnessPoolAccountOtherProject,
 } from "../../gateway/harness-pool/other-pools.js";
+import { harnessSettingsFaultWords } from "../../gateway/harness-pool/settings-fault.js";
 import { type LoopbackGatewayClient, withLoopbackGateway } from "../../gateway/loopback/client.js";
 import { resolvePlayerOneCodingAgentDir } from "../agent-paths.js";
 import { ensureAuthProfileStore } from "../auth-profiles.js";
@@ -40,6 +53,7 @@ import { HARNESS_NAME_PATTERN } from "../harness-scope.js";
 import { readRunOperatorText } from "../run-operator-text.js";
 import { askForAccess } from "./permission-request-tool.js";
 import type { OperatorDeviceTurn } from "./policy/operator-devices.js";
+import { unknownSandboxedAccount, withSandboxedProfileIds } from "./sandboxed-profile-ids.js";
 
 const ACTIONS = ["list", "add", "remove", "order", "set"] as const;
 const SETTINGS = ["reporting", "connectors"] as const;
@@ -65,6 +79,8 @@ type ListEntry = {
   /** In the list by itself, not stored in it (`list.ts`). */
   joined?: true;
   served: boolean;
+  /** Only in an edit's own answer, which has no `state`: it waits for the operator. */
+  needsOk?: true;
   state: string;
   restingUntil?: number;
   reason?: string;
@@ -90,6 +106,7 @@ type SettingsView = {
 };
 type View = {
   harness: string;
+  storedSettings?: { state: "ok" | "damaged" | "unavailable" };
   list?: ListEntry[];
   addable?: Addable[];
   pools?: Array<{ provider: string }>;
@@ -102,6 +119,8 @@ export type HarnessPoolsToolContext = {
   /** The run calling, for whether the operator's own message started it (`set`). */
   runId?: unknown;
   operatorDeviceTurn?: OperatorDeviceTurn;
+  /** The caller's exec runs in a sandbox: it reads account ids that may name the person as stand-ins. */
+  sandboxed?: unknown;
   /** Resolves project ownership for the operator's approval card (default reads the gateway's pool/project stores). */
   resolveOtherProject?: (harness: string, profileId: string) => OtherProjectAccountInfo | undefined;
   /**
@@ -111,7 +130,13 @@ export type HarnessPoolsToolContext = {
   describeAccount?: (profileId: string) => AccountFacts | undefined;
 };
 
-type AccountFacts = { provider: string; label?: string; phrase: BillingPhrase; fingerprint?: string };
+type AccountFacts = {
+  provider: string;
+  label?: string;
+  phrase: BillingPhrase;
+  fingerprint?: string;
+  accountForm?: HarnessPoolAccountForm;
+};
 
 function defaultResolveOtherProjectForCard(harness: string, profileId: string): OtherProjectAccountInfo | undefined {
   const poolId = readHarnessPoolRecord(harness)?.poolId;
@@ -123,8 +148,17 @@ function defaultDescribeAccountForCard(profileId: string): AccountFacts | undefi
   if (!Object.hasOwn(store.profiles, profileId)) {
     return undefined;
   }
-  const { provider, label, phrase, fingerprint } = describeHarnessPoolAccount(store, profileId);
-  return { provider, phrase, ...(label ? { label } : {}), ...(fingerprint ? { fingerprint } : {}) };
+  const { provider, label, phrase, fingerprint, accountForm } = describeHarnessPoolAccount(store, profileId);
+  return { provider, phrase, accountForm, ...(label ? { label } : {}), ...(fingerprint ? { fingerprint } : {}) };
+}
+
+/** The account's own facts for a card, or none when they can't be read: the card then says less. */
+function readAccountFacts(ctx: HarnessPoolsToolContext, profileId: string): AccountFacts | undefined {
+  try {
+    return (ctx.describeAccount ?? defaultDescribeAccountForCard)(profileId);
+  } catch {
+    return undefined;
+  }
 }
 
 function ok(data: Record<string, unknown>) {
@@ -157,8 +191,11 @@ function effectiveState(account: ListEntry): string {
   return account.state;
 }
 
-/** One account as the answer names it: compact, with how it bills in the page's words. */
-function row(account: ListEntry | Addable) {
+/**
+ * One account as the answer names it: compact, with how it bills in the page's words. A sandboxed caller gets no
+ * `label`, which is the operator's own name for the account.
+ */
+function row(account: ListEntry | Addable, sandboxed: boolean) {
   const router = account.routerAccount
     ? {
         ...(account.routerAccount.type ? { service: account.routerAccount.type } : {}),
@@ -171,7 +208,7 @@ function row(account: ListEntry | Addable) {
     : undefined;
   return {
     profileId: account.profileId,
-    ...(account.label ? { label: account.label } : {}),
+    ...(account.label && !sandboxed ? { label: account.label } : {}),
     provider: account.provider,
     ...(router && Object.keys(router).length > 0 ? { router } : {}),
     bills: bills(account.phrase),
@@ -188,13 +225,13 @@ function row(account: ListEntry | Addable) {
 }
 
 /** Re-read the harness's pool view after an edit so returned rows carry real served, state, label and routerAccount. */
-async function refreshedList(harness: string, fallback: ListEntry[] | undefined) {
+async function refreshedList(harness: string, fallback: ListEntry[] | undefined, sandboxed: boolean) {
   try {
     const view = await rpc<View>("harnesses.pool.get", { harness });
-    return (view.list ?? fallback ?? []).map(row);
+    return (view.list ?? fallback ?? []).map((account) => row(account, sandboxed));
   } catch {
     // The edit already succeeded; fall back to the edit's own list rather than reporting an error.
-    return (fallback ?? []).map(row);
+    return (fallback ?? []).map((account) => row(account, sandboxed));
   }
 }
 
@@ -220,7 +257,7 @@ function settingsOf(settings: SettingsView | undefined) {
     reporting: settings.reporting
       ? {
           ...one(settings.reporting),
-          meaning: `Reports usage and errors to ${settings.maker}. Off, Arc sets ${settings.reporting.switches}.${settings.reporting.alsoStops ? ` ${settings.reporting.alsoStops}` : ""}`,
+          meaning: `Sends telemetry and error reports to ${settings.maker}. Off, Arc sets ${settings.reporting.switches}.${settings.reporting.alsoStops ? ` ${settings.reporting.alsoStops}` : ""}`,
         }
       : (settings.noReporting ?? "none"),
     ...(settings.connectors
@@ -234,15 +271,20 @@ function settingsOf(settings: SettingsView | undefined) {
   };
 }
 
-async function list(harness: string) {
+async function list(harness: string, sandboxed: boolean) {
   const view = await rpc<View>("harnesses.pool.get", { harness });
   const name = harnessDisplayName(harness);
+  const stored = view.storedSettings?.state;
+  if (stored === "damaged" || stored === "unavailable") {
+    const { why, fix } = harnessSettingsFaultWords(harness, stored);
+    return err("harness_settings_unreadable", `${why}, so its accounts can't be shown or changed. ${fix}`);
+  }
   const settings = settingsOf(view.settings);
   return ok({
     harness,
     name,
-    list: (view.list ?? []).map(row),
-    addable: (view.addable ?? []).map(row),
+    list: (view.list ?? []).map((account) => row(account, sandboxed)),
+    addable: (view.addable ?? []).map((account) => row(account, sandboxed)),
     ...(settings ? { settings } : {}),
     note:
       `${name} tries these accounts in this order; one that is cooling is tried after the rest until it is back. ` +
@@ -260,6 +302,9 @@ type PoolAddRefusalDetails = {
   provider?: string;
   label?: string;
   fingerprint?: string;
+  ahead?: string[];
+  accounts?: HarnessAccountsOrderEntry[];
+  before?: string[];
 };
 
 function readPoolAddRefusal(error: unknown): { details: PoolAddRefusalDetails; message: string } | undefined {
@@ -280,6 +325,77 @@ function readPoolAddRefusal(error: unknown): { details: PoolAddRefusalDetails; m
     details,
     message: typeof record.message === "string" && record.message.trim() ? record.message.trim() : details.code,
   };
+}
+
+const SANDBOXED_ORDER_NEEDS_CARD =
+  "This puts an account that can bill ahead of accounts that cannot, which needs the operator's yes on a card, and a sandboxed session cannot raise one. Nothing was changed: ask the operator to have an agent that has this tool and runs without a sandbox do it, which asks them on a card.";
+
+/** A sandboxed caller raises no card: the card names the account to the operator, and its answer comes back to the chat. */
+const SANDBOXED_ADD_NEEDS_CARD =
+  "harness_pools action=add needs the operator's yes on a card for this account, which a sandboxed session cannot raise. Nothing was changed: ask the operator to have an agent that has this tool and runs without a sandbox do it, which asks them on a card.";
+
+/**
+ * The answer to an edit refused because it moves an account that can bill ahead of one that cannot: the operator is
+ * asked on the card a provider order's or a chat route's is, whose Allow writes the order. Undefined for any other error.
+ */
+async function askForOrder(
+  ctx: HarnessPoolsToolContext,
+  agentId: string,
+  harness: string,
+  params: Record<string, unknown>,
+  error: unknown,
+) {
+  const details = readPoolAddRefusal(error)?.details;
+  const accounts = details?.accounts ?? [];
+  const moved = accounts.filter((account) => details?.ahead?.includes(account.profileId));
+  const first = moved[0];
+  if (details?.code !== HARNESS_POOL_BILLS_FIRST_CODE || !first) {
+    return undefined;
+  }
+  if (ctx.sandboxed === true) {
+    return err("sandboxed", SANDBOXED_ORDER_NEEDS_CARD);
+  }
+  const name = harnessDisplayName(harness);
+  const names = moved.map((account) => account.label).join(", ");
+  const label = names.length <= 120 ? names : `${moved.length} accounts`;
+  // As the refusal names it: reading the harness's view here could bind the harness to a pool, and the list asked about
+  // would then decide nothing.
+  const provider = details.provider ?? first.profileId.split(":")[0];
+  const sessionKey = typeof ctx.sessionKey === "string" ? ctx.sessionKey : undefined;
+  const reason =
+    typeof params.reason === "string" && params.reason.trim()
+      ? params.reason.trim()
+      : `Changing the order of ${name}'s accounts, as you asked.`;
+  const asking = await askForAccess({
+    requesterId: agentId,
+    change: {
+      kind: "model-default",
+      setting: HARNESS_ORDER_SETTING,
+      provider,
+      model: provider,
+      label,
+      harness,
+      harnessLabel: name,
+      accounts,
+      before: details.before ?? [],
+    },
+    reason,
+    sessionKey,
+    operatorDeviceTurn: ctx.operatorDeviceTurn ?? { sessionKey, agentId },
+  });
+  if (!asking.ok) {
+    return err(asking.denial ? "operator_only" : "ask_refused", asking.message);
+  }
+  return ok({
+    harness,
+    changed: false,
+    asked: true,
+    pending: true,
+    requestId: asking.requestId,
+    question: asking.question,
+    ...(asking.alreadyAsked ? { alreadyAsked: true } : {}),
+    note: `${asking.message} This puts ${label}, which can bill, ahead of accounts of ${name}'s that cannot, so it is done only with the operator's Allow on the card in this chat. Nothing changes until they answer.`,
+  });
 }
 
 async function add(ctx: HarnessPoolsToolContext, agentId: string, harness: string, params: Record<string, unknown>) {
@@ -308,19 +424,21 @@ async function add(ctx: HarnessPoolsToolContext, agentId: string, harness: strin
       ...(position !== undefined ? { position } : {}),
     });
   } catch (rpcError) {
+    const asked = await askForOrder(ctx, agentId, harness, params, rpcError);
+    if (asked) {
+      return asked;
+    }
     const refusal = readPoolAddRefusal(rpcError);
     if (refusal?.details.code === "unknown_account") {
-      return err("not_found", `No account ${profileId}. Use action=list to see the account ids.`);
+      // A computer's sign-in can be taken out with no account in Arc: its setup makes one, and then it can go back in.
+      const setup =
+        harnessDefinitionOf(harness)?.transportMode === "machine-signed-in"
+          ? ` If it is a sign-in that works on its computer, make its account first: harness_setup (agent: "${harness}", agentId: the agent set up on it on that computer, status: "signed-in").`
+          : "";
+      return err("not_found", `No account ${profileId}. Use action=list to see the account ids.${setup}`);
     }
     if (refusal?.details.code === "harness_pool_account_in_other_project") {
-      let facts: AccountFacts | undefined;
-      if (!account) {
-        try {
-          facts = (ctx.describeAccount ?? defaultDescribeAccountForCard)(profileId);
-        } catch {
-          facts = undefined;
-        }
-      }
+      const facts = readAccountFacts(ctx, profileId);
       const provider = account?.provider ?? facts?.provider ?? refusal.details.provider ?? "";
       const label = account?.label ?? facts?.label ?? refusal.details.label ?? profileId;
       const phrase: BillingPhrase =
@@ -335,7 +453,7 @@ async function add(ctx: HarnessPoolsToolContext, agentId: string, harness: strin
         otherInfo = undefined;
       }
       const resolvedInfo: OtherProjectAccountInfo = otherInfo ?? {
-        accountProject: "an unresolved project",
+        accountProject: UNRESOLVED_ACCOUNT_PROJECT,
         harnessProject: name,
         unresolved: true,
       };
@@ -347,10 +465,11 @@ async function add(ctx: HarnessPoolsToolContext, agentId: string, harness: strin
         info: resolvedInfo,
       });
       const sessionKey = typeof ctx.sessionKey === "string" ? ctx.sessionKey : undefined;
-      const reason =
-        typeof params.reason === "string" && params.reason.trim()
-          ? `${params.reason.trim()} (${otherProjectReason})`
-          : otherProjectReason;
+      // The agent's own words or none: the card's question says whose the account is and when it is used.
+      const reason = typeof params.reason === "string" ? params.reason.trim() : "";
+      if (ctx.sandboxed === true) {
+        return err("sandboxed", SANDBOXED_ADD_NEEDS_CARD);
+      }
       const asking = await askForAccess({
         requesterId: agentId,
         change: {
@@ -361,6 +480,7 @@ async function add(ctx: HarnessPoolsToolContext, agentId: string, harness: strin
           provider,
           label,
           phrase,
+          ...(facts?.accountForm ? { accountForm: facts.accountForm } : {}),
           code: "harness_pool_account_in_other_project",
           otherProject,
           harnessProject,
@@ -402,11 +522,15 @@ async function add(ctx: HarnessPoolsToolContext, agentId: string, harness: strin
       const phrase: BillingPhrase =
         account?.phrase ?? (isBillingPhrase(refusal.details.phrase) ? refusal.details.phrase : "pay_per_use");
       const fingerprint = account?.fingerprint ?? refusal.details.fingerprint;
+      const accountForm = readAccountFacts(ctx, profileId)?.accountForm;
       const sessionKey = typeof ctx.sessionKey === "string" ? ctx.sessionKey : undefined;
       const reason =
         typeof params.reason === "string" && params.reason.trim()
           ? params.reason.trim()
           : `Adding ${label} to ${name}'s accounts, as you asked.`;
+      if (ctx.sandboxed === true) {
+        return err("sandboxed", SANDBOXED_ADD_NEEDS_CARD);
+      }
       const asking = await askForAccess({
         requesterId: agentId,
         change: {
@@ -417,6 +541,7 @@ async function add(ctx: HarnessPoolsToolContext, agentId: string, harness: strin
           provider,
           label,
           phrase,
+          ...(accountForm ? { accountForm } : {}),
           ...(position !== undefined ? { position } : {}),
           ...(fingerprint ? { fingerprint } : {}),
           ...(account?.routerAccount?.type ? { routerType: account.routerAccount.type } : {}),
@@ -443,15 +568,29 @@ async function add(ctx: HarnessPoolsToolContext, agentId: string, harness: strin
     }
     throw rpcError;
   }
-  const displayLabel = account?.label ?? profileId;
+  const sandboxed = ctx.sandboxed === true;
+  const displayLabel = (sandboxed ? undefined : account?.label) ?? profileId;
+  const listNow = await refreshedList(harness, added.list, sandboxed);
+  const inList = added.changed ? `${displayLabel} is in ${name}'s accounts now` : `${displayLabel} was already there`;
+  // In the list, and left alone until the operator allows it: one whose plan question is open, say.
+  // When the list couldn't be read again, `listNow` is the add's own answer, whose entries have no state.
+  const waits = listNow.some(
+    (entry) =>
+      entry.profileId === profileId &&
+      (entry.state === "needs-ok" ||
+        (entry.state === undefined &&
+          added.list?.some((account) => account.profileId === profileId && account.needsOk === true) === true)),
+  );
   return ok({
     harness,
     profileId,
     changed: added.changed,
-    list: await refreshedList(harness, added.list),
+    list: listNow,
     note: added.inOtherProject
-      ? `${added.changed ? `${displayLabel} is in ${name}'s list now` : `${displayLabel} was already there`}, with the operator's yes, but it belongs to another project: ${name} uses only the accounts of its own pool (Default Pool's when it is bound to none), so it may never be used.`
-      : `${added.changed ? `${displayLabel} is in ${name}'s accounts now` : `${displayLabel} was already there`}; it ${account?.canBill ? `bills (${bills(account.phrase)}), with the operator's yes` : "cannot bill"}. It applies from ${name}'s next request.${elsewhere}`,
+      ? `${added.changed ? `${displayLabel} is in ${name}'s list now` : `${displayLabel} was already there`}, with the operator's yes. It is not in ${name}'s own pool, so whether a chat can use it depends on what pays for that chat.`
+      : waits
+        ? `${inList}, but ${name} doesn't use it until the operator allows it in its window on the Accounts page.${elsewhere}`
+        : `${inList}; it ${account?.canBill ? `bills (${bills(account.phrase)}), with the operator's yes` : "cannot bill"}. It applies from ${name}'s next request.${elsewhere}`,
   });
 }
 
@@ -600,7 +739,12 @@ async function set(ctx: HarnessPoolsToolContext, agentId: string, harness: strin
       `Only the operator changes ${name}'s ${setting} setting: on Admin, Harnesses, or by asking you in their own message. This turn did not start with their own words, so nothing changed.`,
     );
   }
-  await rpc("harnesses.settings.set", { harness, setting, value });
+  await rpc("harnesses.settings.set", {
+    harness,
+    setting,
+    value,
+    ...(runId ? { requestedRunId: runId } : {}),
+  });
   const view = await rpc<View>("harnesses.pool.get", { harness });
   return ok({
     harness,
@@ -609,6 +753,15 @@ async function set(ctx: HarnessPoolsToolContext, agentId: string, harness: strin
     settings: settingsOf(view.settings),
     note: `${name}'s ${setting === "reporting" ? `reporting to its maker` : "connectors"} setting is ${value === "default" ? "back on its default, off" : value} now. A running session takes it at its next turn, which reopens it.`,
   });
+}
+
+/** What taking an account out of a harness's own list stops, and what it does not. */
+function removedNote(harness: string, profileId: string): string {
+  const name = harnessDisplayName(harness);
+  const out = `${profileId} is out of ${name}'s own list, and stays out of it until it is added again.`;
+  return harnessDefinitionOf(harness)?.transportMode === "machine-signed-in"
+    ? `${out} No chat starts or resumes on it, whatever pool the chat has.`
+    : `${out} A session paid from that list goes on with another account in it at its next request, or stops when none can serve or the chat is set to this one. One paid by an account pool can still use this account while it is in the pool, unless the account can bill and is off for Chat: the operator's yes for ${name} went with its place in this list. To stop that, take it out of the pool too (routing's update_pool): that stops it for every chat on the pool, and is refused when it is the account's last pool.`;
 }
 
 async function run(
@@ -620,7 +773,7 @@ async function run(
 ) {
   switch (action) {
     case "list":
-      return await list(harness);
+      return await list(harness, ctx.sandboxed === true);
     case "add":
       return await add(ctx, agentId, harness, params);
     case "remove": {
@@ -628,18 +781,24 @@ async function run(
       if (!profileId) {
         return err("invalid_params", "remove needs profileId: an account in the list.");
       }
-      const removed = await rpc<{ changed: boolean; list: ListEntry[] }>("harnesses.pool.remove", {
-        harness,
-        profileId,
-      });
+      let removed: { changed: boolean; list: ListEntry[] };
+      try {
+        removed = await rpc<{ changed: boolean; list: ListEntry[] }>("harnesses.pool.remove", { harness, profileId });
+      } catch (rpcError) {
+        const refusal = readPoolAddRefusal(rpcError);
+        if (refusal?.details.code === HARNESS_POOL_KEEPS_YES_CODE) {
+          return err("operator_only", refusal.message);
+        }
+        throw rpcError;
+      }
       return ok({
         harness,
         profileId,
         changed: removed.changed,
-        list: await refreshedList(harness, removed.list),
+        list: await refreshedList(harness, removed.list, ctx.sandboxed === true),
         note: removed.changed
-          ? `${profileId} is out of ${harnessDisplayName(harness)}'s accounts, and stays out until it is added again. A session on it moves to the next account at its next request.`
-          : `${profileId} was not in ${harnessDisplayName(harness)}'s accounts. Nothing changed.`,
+          ? removedNote(harness, profileId)
+          : `${profileId} was not in ${harnessDisplayName(harness)}'s own list. Nothing changed.`,
       });
     }
     case "order": {
@@ -652,8 +811,21 @@ async function run(
           "order needs order: the account ids in the order to try them (those left out keep their order after).",
         );
       }
-      const ordered = await rpc<{ changed: boolean; list: ListEntry[] }>("harnesses.pool.order", { harness, order });
-      return ok({ harness, changed: ordered.changed, list: await refreshedList(harness, ordered.list) });
+      let ordered: { changed: boolean; list: ListEntry[] };
+      try {
+        ordered = await rpc<{ changed: boolean; list: ListEntry[] }>("harnesses.pool.order", { harness, order });
+      } catch (rpcError) {
+        const asked = await askForOrder(ctx, agentId, harness, params, rpcError);
+        if (asked) {
+          return asked;
+        }
+        throw rpcError;
+      }
+      return ok({
+        harness,
+        changed: ordered.changed,
+        list: await refreshedList(harness, ordered.list, ctx.sandboxed === true),
+      });
     }
     case "set":
       return await set(ctx, agentId, harness, params);
@@ -663,9 +835,13 @@ async function run(
 /** The harnesses a pool is kept for, as the tool's words name them. */
 const HARNESS_ROSTER = harnessRoster(ENDPOINT_HARNESS_IDS);
 
+/** The params of `harness_pools` that carry account ids. */
+const HARNESS_POOLS_PROFILE_ID_PARAMS = { single: ["profileId"], list: ["order"] } as const;
+
 export function createHarnessPoolsTool(ctx: HarnessPoolsToolContext = {}) {
   const agentId = typeof ctx.agentId === "string" ? ctx.agentId.trim() : "";
-  return {
+  // Declared in the registered factory itself: the tool inventory reads the name from there.
+  const tool = {
     name: "harness_pools",
     label: "Harness account pools",
     ownerOnly: true,
@@ -674,9 +850,9 @@ export function createHarnessPoolsTool(ctx: HarnessPoolsToolContext = {}) {
       "A harness's own family's plan accounts are in it by themselves (Claude sign-ins in Claude Code's, ChatGPT sign-ins in Codex's, Kimi Code keys in Kimi Code's, GitHub Copilot accounts in GitHub Copilot CLI's), a new sign-in too; anything else (a key that bills, another family's account) is in it only once added. OpenCode has no family: its list starts empty. GitHub Copilot CLI has no sign-in of its own: it runs only on this list. " +
       "action=list (harness): the list with how each bills, where each stands (ready, cooling until, parked, signed-out, needs-ok) and whether the harness's models come from its provider, and the accounts that could be added. " +
       "action=add (harness, profileId, position: from 0, the end when left out; reason: one sentence for the card): a same-project account that cannot bill goes in at once; one that can bill or belongs to another project raises a card in this chat and goes in only on the operator's yes; never put one in any other way. " +
-      "action=remove (harness, profileId): out at once, and it stays out, a plan account of the family included, until added again. " +
-      "action=order (harness, order: account ids in the order to try them; those left out follow in their order). A cooling account is tried last while it cools, whatever the order. " +
-      "action=set (harness, setting: reporting or connectors, value: on, off or default, which is off): whether the harness's sessions report usage and errors to its maker, and whether Claude Code loads the operator's claude.ai connectors; both are off unless the operator turns one on. Only when the operator asks in their own message; action=list shows each and what off turns off. " +
+      "action=remove (harness, profileId): out of the harness's own list at once, and it stays out of that list, a plan account of the family included, until added again; one that cannot bill and that the harness uses only with the operator's yes kept in this list is not an agent's to take out, and no card asks: the operator stops it by turning off Use in Arc in the account's window on Accounts & Pools, which stops it everywhere in Arc. A chat paid by an account pool can still use an account that is in the pool: to stop that, take it out of the pool too (routing's update_pool), which stops it for every chat on that pool. No Antigravity chat starts or resumes on a sign-in taken out of its list, whatever its pool. " +
+      "action=order (harness, order: account ids in the order to try them; those left out follow in their order; reason: one sentence for the card). An order that puts an account that can bill ahead of one of its provider that cannot raises a card in this chat and is written only on the operator's yes, and so does an add that moves a listed account so. A cooling account is tried last while it cools, whatever the order. " +
+      "action=set (harness, setting: reporting or connectors, value: on, off or default, which is off): whether the harness's sessions send telemetry and error reports to its maker, and whether Claude Code loads the operator's claude.ai connectors; both are off unless the operator turns one on. Only when the operator asks in their own message; action=list shows each and what off turns off. " +
       `action=set with quotaHoldPercent (harness: a machine-signed-in one such as antigravity; an integer 0 to ${MAX_MACHINE_QUOTA_HOLD_PERCENT}, 0 turns the hold off, or null for the default ${DEFAULT_MACHINE_QUOTA_HOLD_PERCENT}): the quota percentage left at which its starts wait; it raises a card in this chat and changes only on the operator's Allow. ` +
       "Say what changed, and that it applies from the harness's next request. What the harness does at a limit (switch account or wait) is the routing rule's, not this list's. Main and owner only.",
     parameters: {
@@ -698,7 +874,11 @@ export function createHarnessPoolsTool(ctx: HarnessPoolsToolContext = {}) {
           items: { type: "string" },
           description: "order: account ids in the order to try them.",
         },
-        reason: { type: "string", description: "add of an account that can bill: why, one sentence for the card." },
+        reason: {
+          type: "string",
+          description:
+            "add of an account that can bill, or an order that puts one ahead: why, one sentence for the card.",
+        },
         setting: { type: "string", enum: [...SETTINGS], description: "set: which setting." },
         value: {
           type: "string",
@@ -743,4 +923,10 @@ export function createHarnessPoolsTool(ctx: HarnessPoolsToolContext = {}) {
       }
     },
   };
+  return withSandboxedProfileIds(
+    tool,
+    ctx.sandboxed === true,
+    HARNESS_POOLS_PROFILE_ID_PARAMS,
+    unknownSandboxedAccount,
+  );
 }

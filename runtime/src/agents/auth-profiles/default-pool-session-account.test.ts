@@ -111,6 +111,143 @@ describe("a Default chat never runs on a G1-only account (D-1207 review R2-2)", 
   });
 });
 
+describe("a session whose route names an account", () => {
+  const settle = async (entry: Partial<SessionEntry>, routeProfileId?: string) => {
+    const sessionEntry = { sessionId: "s1", updatedAt: Date.now(), ...entry } as SessionEntry;
+    const chosen = await resolveSessionAuthProfileOverride({
+      cfg: {},
+      provider: "openai",
+      agentDir,
+      sessionEntry,
+      sessionStore: { "agent:default:main": sessionEntry },
+      sessionKey: "agent:default:main",
+      ...(routeProfileId ? { routeProfileId } : {}),
+    });
+    return { chosen, row: sessionEntry.authProfileOverride };
+  };
+
+  it("gets no other account placed over it", async () => {
+    expect(await settle({})).toEqual({ chosen: "openai:b", row: "openai:b" });
+    expect(await settle({}, "openai:named")).toEqual({ chosen: undefined, row: undefined });
+  });
+
+  it("keeps the account it already has", async () => {
+    const placed = { authProfileOverride: "openai:b", authProfileOverrideSource: "auto" } as const;
+    expect(await settle(placed, "openai:named")).toEqual({ chosen: "openai:b", row: "openai:b" });
+  });
+
+  it("drops an account it can't use, and gets none in its place", async () => {
+    const gone = { authProfileOverride: "openai:gone", authProfileOverrideSource: "auto" } as const;
+    expect(await settle(gone, "openai:named")).toEqual({ chosen: undefined, row: undefined });
+  });
+});
+
+describe("a chat whose saved model names an account", () => {
+  const MOVED = { providerOverride: "openai", modelOverride: "mock-1@openai:named", modelAccountByArc: true } as const;
+
+  /** Settles one turn on `mock-1`, in a Default Pool that lists `openai:b` before the named account. */
+  const settle = async (
+    entry: Partial<SessionEntry>,
+    options: {
+      store?: Record<string, unknown>;
+      turn?: Partial<Parameters<typeof resolveSessionAuthProfileOverride>[0]>;
+    } = {},
+  ) => {
+    fs.writeFileSync(
+      path.join(agentDir, "auth-profiles.json"),
+      JSON.stringify({
+        version: 1,
+        profiles: {
+          "openai:b": { type: "api_key", provider: "openai", key: "test-b" }, // secret-scan-ok -- inert test fixture
+          "openai:named": { type: "api_key", provider: "openai", key: "test-named" }, // secret-scan-ok -- inert test fixture
+        },
+        ...options.store,
+      }),
+      "utf8",
+    );
+    writeAccountPool({
+      id: DEFAULT_ACCOUNT_POOL_ID,
+      name: "Default Pool",
+      isDefault: true,
+      accountOrder: ["openai:b", "openai:named"],
+      strategy: { kind: "inherit" },
+      placement: "fill",
+    });
+    const sessionEntry = { sessionId: "s1", updatedAt: Date.now(), ...entry } as SessionEntry;
+    const chosen = await resolveSessionAuthProfileOverride({
+      cfg: {},
+      provider: "openai",
+      modelId: "mock-1",
+      agentDir,
+      sessionEntry,
+      sessionStore: { "agent:default:main": sessionEntry },
+      sessionKey: "agent:default:main",
+      poolId: DEFAULT_ACCOUNT_POOL_ID,
+      ...options.turn,
+    });
+    return {
+      chosen,
+      row: sessionEntry.authProfileOverride,
+      model: sessionEntry.modelOverride,
+      move: sessionEntry.authProfileMove,
+      fastModeFor: sessionEntry.fastModeFor?.accounts,
+    };
+  };
+
+  it.each([false, true])("runs on it, with none placed on its row (a turn that saves nothing: %s)", async (reads) => {
+    expect(await settle(MOVED, { turn: { preserveStoredOverride: reads } })).toMatchObject({
+      chosen: "openai:named",
+      row: undefined,
+      model: MOVED.modelOverride,
+    });
+  });
+
+  it.each(["auto", "user"] as const)("stays on the account it already has: %s", async (source) => {
+    const own = { ...MOVED, authProfileOverride: "openai:b", authProfileOverrideSource: source };
+    expect(await settle(own)).toMatchObject({ chosen: "openai:b", row: "openai:b" });
+  });
+
+  it("leaves a turn to the account its own route or job names", async () => {
+    expect((await settle(MOVED, { turn: { routeProfileId: "openai:b" } })).chosen).toBeUndefined();
+    expect((await settle(MOVED, { turn: { turnNamesAccount: true } })).chosen).toBe("openai:b");
+  });
+
+  it("runs on it when the saved model carries its provider", async () => {
+    const written = { modelOverride: "openai/mock-1@openai:named" };
+    expect(await settle(written)).toMatchObject({ chosen: "openai:named", row: undefined });
+  });
+
+  it("gives a thread the account in its parent's model", async () => {
+    const turn = { parentModelAccountId: "openai:named" };
+    expect(await settle({}, { turn })).toMatchObject({ chosen: "openai:named", row: undefined });
+  });
+
+  it("is still handed it at its limit: the run leaves it and writes where the chat went", async () => {
+    const usageStats = { "openai:named": { cooldownUntil: Date.now() + 3_600_000 } };
+    expect(await settle(MOVED, { store: { usageStats } })).toMatchObject({ chosen: "openai:named", row: undefined });
+  });
+
+  it("is placed on another one while that account is off in Arc, with the move on its row", async () => {
+    const arcUse = { "openai:named": { allowed: false, by: "operator", at: "2026-12-01T00:00:00.000Z" } };
+    const fast = { fastMode: true, fastModeCostShown: true as const };
+    expect(await settle({ ...MOVED, ...fast }, { store: { arcUse } })).toMatchObject({
+      chosen: "openai:b",
+      row: "openai:b",
+      move: { from: "openai:named", to: "openai:b", cause: "unavailable" },
+      fastModeFor: ["openai:named"],
+    });
+  });
+
+  it("gives up one that is only when picked, for another that is on for Chat", async () => {
+    const accountPlace = { "openai:b": "routable", "openai:named": "not_routable" };
+    expect(await settle(MOVED, { store: { accountPlace } })).toMatchObject({
+      chosen: "openai:b",
+      row: "openai:b",
+      model: "mock-1",
+    });
+  });
+});
+
 describe("a reconnect onto a new id keeps the old row's pools (review P1-1 wiring)", () => {
   it("puts the new id in G1 beside the old one, not in Default", async () => {
     // The reconcile placed the new row in Default before the connect settled.

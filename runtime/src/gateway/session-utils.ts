@@ -10,6 +10,7 @@ import { agentNameFrom } from "../agents/agent-name.js";
 import { isBootstrapAgentRegistration, listAgentIds, resolveDefaultAgentId } from "../agents/agent-scope.js";
 import { resolveContextTokensForModel } from "../agents/context.js";
 import { DEFAULT_CONTEXT_TOKENS } from "../agents/defaults.js";
+import { sessionEffortOf } from "../agents/harness-chat-model/chat-efforts.js";
 import { ownModelRefOf } from "../agents/harness-chat-model/own-chat-models.js";
 import { lastOwnOfferedModels } from "../agents/harness-chat-model/own-offered-models.js";
 import {
@@ -26,6 +27,7 @@ import {
   resolveDefaultModelForAgent,
   type ThinkLevel,
 } from "../agents/model-selection.js";
+import { sessionRowAccountInput } from "../agents/routing/chat-context.js";
 import { deriveRoutingContextFromSessionKey } from "../agents/routing/providers.js";
 import { resolveRoute } from "../agents/routing/router.js";
 import type { SubagentRunLookup, SubagentRunRelationshipIndex } from "../agents/subagent-registry-state.js";
@@ -62,6 +64,7 @@ import {
   type SessionScope,
   sessionUsageOnAccountPlan,
 } from "../config/sessions.js";
+import { shownChatFastMode } from "../config/sessions/chat-fast-mode.js";
 import { getSessionsDbGroupRevision } from "../config/sessions/sessions-db.js";
 import { readAgentCardNames } from "../flowdown/runtime/agent-card-names.js";
 import { recordLoopHolder } from "../infra/loop-holders.js";
@@ -69,6 +72,8 @@ import { withTimeout } from "../infra/timeout.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { getTurnHoldForSession, type TurnPauseReason } from "../process/turn-budget.js";
 import { normalizeAgentId, normalizeMainKey, parseAgentSessionKey } from "../routing/session-key.js";
+import { readHarnessChosenBy } from "../sessions/harness-chosen-by.js";
+import { redactScheduledTaskFailureTextForNonOwner } from "../sessions/owner-failure-redaction.js";
 import { resolveSessionAccount } from "../sessions/session-account.js";
 import { isAcpSessionKey, isCronRunSessionKey } from "../sessions/session-key-utils.js";
 import { leadKeyOf, leadLinkOf } from "../sessions/session-lineage.js";
@@ -756,6 +761,9 @@ export type SessionThinkingState = {
  * rule or chain chose another model (a job worker, say) had its per-model
  * default looked up against the wrong model, missed, and showed the global
  * default while the transcript ran at the per-model one (GitHub #721).
+ *
+ * A coding-harness chat's own effort is on its ACP record, where its harness is sent it from, and no tier of this
+ * ladder knows it: a recorded one is the answer.
  */
 export function resolveSessionThinkingState(params: {
   cfg: PlayerOneConfig;
@@ -765,12 +773,18 @@ export function resolveSessionThinkingState(params: {
   /** The session key, for the route: per-chat routes, activations and the key's scope. */
   sessionKey?: string;
 }): SessionThinkingState {
+  const harnessEffort = sessionEffortOf(params.entry?.acp);
+  if (harnessEffort) {
+    const fromAgent = params.entry?.acp?.effortFromAgentDefault === true;
+    return { level: harnessEffort, isOverride: !fromAgent, source: fromAgent ? "agent-default" : "session" };
+  }
   const route = resolveRoute({
     cfg: params.cfg,
     context: {
       agentId: params.agentId,
       sessionId: params.sessionKey,
       ...deriveRoutingContextFromSessionKey(params.sessionKey),
+      ...sessionRowAccountInput(params.entry),
     },
   });
   const { provider, model } = resolveSessionModelRef(params.cfg, params.entry, params.agentId, route.primary);
@@ -1250,6 +1264,8 @@ export function buildGatewaySessionRow(params: {
 
   const turnHold = getTurnHoldForSession(key);
   const sessionTarget = projectGatewaySessionTarget(key, entry);
+  const harnessChosenBy =
+    sessionTarget && sessionTarget.kind !== "unreadable" ? readHarnessChosenBy(entry?.harnessChosenBy) : undefined;
   return {
     key,
     spawnedBy: entry?.spawnedBy,
@@ -1273,7 +1289,7 @@ export function buildGatewaySessionRow(params: {
     systemSent: entry?.systemSent,
     abortedLastRun: entry?.abortedLastRun,
     thinkingLevel: entry?.thinkingLevel,
-    fastMode: entry?.fastMode,
+    fastMode: shownChatFastMode(entry),
     verboseLevel: entry?.verboseLevel,
     reasoningLevel: entry?.reasoningLevel,
     elevatedLevel: entry?.elevatedLevel,
@@ -1321,6 +1337,7 @@ export function buildGatewaySessionRow(params: {
     loadedTools: entry?.loadedTools,
     loadedSkills: entry?.loadedSkills,
     ...(sessionTarget ? { sessionTarget } : {}),
+    ...(harnessChosenBy ? { harnessChosenBy } : {}),
   };
 }
 
@@ -1570,16 +1587,13 @@ export function loadSessionEntriesForKeys(keys: readonly string[], cfg: PlayerOn
  * shakedown, abnormality 11).
  *
  * A key with no description is absent from the map rather than present and
- * empty, so a caller can attach the field only where there is one.
+ * empty, so a caller can attach the field only where there is one. The caller
+ * loads the entries, so a page that needs more of them reads them once.
  */
-export function readChatDescriptions(keys: readonly string[], cfg?: PlayerOneConfig): Map<string, string> {
+export function readChatDescriptions(entries: Record<string, SessionEntry>): Map<string, string> {
   const out = new Map<string, string>();
-  if (keys.length === 0) {
-    return out;
-  }
-  const entries = loadSessionEntriesForKeys(keys, cfg ?? loadConfig());
-  for (const key of keys) {
-    const description = entries[key]?.description?.trim();
+  for (const [key, entry] of Object.entries(entries)) {
+    const description = entry.description?.trim();
     if (description) {
       out.set(key, description);
     }
@@ -2545,9 +2559,12 @@ export async function listSessionsFromStoreCooperatively(
  * answers on the session store's own fields, as it did before this was added,
  * and logs the failure rather than failing the RPC.
  */
-function firstTextSearchKeys(search: string, regex: boolean): string[] | undefined {
+function firstTextSearchKeys(search: string, regex: boolean, ownerVisibility = true): string[] | undefined {
   try {
-    return sessionKeysMatchingFirstText(search, { regex });
+    return sessionKeysMatchingFirstText(search, {
+      regex,
+      ...(ownerVisibility ? {} : { transformText: redactScheduledTaskFailureTextForNonOwner }),
+    });
   } catch (err) {
     sessionListLog.warn(
       `sessions.list: first-message search unavailable: ${err instanceof Error ? err.message : String(err)}`,
@@ -2600,6 +2617,7 @@ function firstTextSearchKeys(search: string, regex: boolean): string[] | undefin
 export async function listSessionsPageCooperatively(params: {
   cfg: PlayerOneConfig;
   opts: import("./protocol/index.js").SessionsListParams;
+  ownerVisibility?: boolean;
   /**
    * False for a caller that never reads the usage fields (the session-index
    * rebuild), so a listing reads no transcript for usage at all.
@@ -2701,7 +2719,7 @@ export async function listSessionsPageCooperatively(params: {
     regex: opts.regex === true,
     // A chat is also found by its first message, as the catalogue stored it
     // (#734): read from 1p.db once here, matched in the same statement below.
-    searchKeys: search ? firstTextSearchKeys(search, opts.regex === true) : undefined,
+    searchKeys: search ? firstTextSearchKeys(search, opts.regex === true, params.ownerVisibility ?? true) : undefined,
   };
 
   const total = countCombinedSessionEntries({ targets, filter });

@@ -49,6 +49,7 @@ beforeEach(() => {
   resolveModelWithRegistry.mockReset().mockReturnValue(MODEL);
   Object.assign(accountProbeDeps, {
     usableInArc: () => true,
+    servesModel: () => true,
     discoverAuthStorage: vi.fn(() => ({}) as never),
     discoverModels: vi.fn(async () => ({}) as never),
     resolveModelWithRegistry,

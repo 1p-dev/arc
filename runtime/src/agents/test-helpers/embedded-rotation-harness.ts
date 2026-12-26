@@ -349,6 +349,8 @@ export type HarnessUsageStats = Record<
   {
     lastUsed?: number;
     cooldownUntil?: number;
+    usageCooldownUntil?: number;
+    usageCooldownReason?: string;
     disabledUntil?: number;
     disabledReason?: AuthProfileFailureReason;
     failureCounts?: Partial<Record<AuthProfileFailureReason, number>>;
@@ -404,6 +406,8 @@ export async function runAutoPinnedOpenAiTurn(params: {
   authProfileIdSource?: "auto" | "user";
   /** Vary the dispatched model to exercise a mid-run model change. */
   model?: string;
+  /** The run names its own model, so the chat keeps its saved account. */
+  keepSessionAccount?: true;
 }) {
   await runEmbeddedPiAgentInline({
     sessionId: "session:test",
@@ -417,6 +421,7 @@ export async function runAutoPinnedOpenAiTurn(params: {
     model: params.model ?? "mock-1",
     authProfileId: params.authProfileId ?? "openai:p1",
     authProfileIdSource: params.authProfileIdSource ?? "auto",
+    ...(params.keepSessionAccount ? { keepSessionAccount: true } : {}),
     timeoutMs: 5_000,
     runId: params.runId,
   });

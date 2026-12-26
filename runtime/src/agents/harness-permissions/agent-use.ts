@@ -23,9 +23,11 @@
  * refused one, and the pool still skips each account that is off.
  */
 
+import { ACCOUNT_POOLS_REPAIR } from "../../canon/account-pools-unreadable.js";
 import { AGENT_USE_SWITCH_LABEL } from "../../canon/agent-use.js";
 import type { HarnessId } from "../../canon/harnesses/index.js";
 import type { SessionPoolAssignedBy } from "../../config/sessions/types.js";
+import type { HarnessSettingsFaultWords } from "../../gateway/harness-pool/settings-fault.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
 import { type TurnOrigin, turnIsInside } from "../../sessions/message-origin.js";
@@ -79,9 +81,16 @@ export type HarnessAgentUseFacts =
   | { kind: "fixed"; accountWords: string; computer: string; home?: string; allowed: boolean }
   /**
    * The session's own pool on Arc's endpoint: whether any account in it may be used by agents.
-   * When `unreadable` is true, the pool or project pool setting could not be read and the check fails closed.
+   * When `unreadable` is true, the pool or project pool setting could not be read and the check fails closed;
+   * `settingsFault` when stored settings of a harness are what can't be read.
    */
-  | { kind: "pooled"; harness: string; anyAllowed: boolean; unreadable?: true };
+  | {
+      kind: "pooled";
+      harness: string;
+      anyAllowed: boolean;
+      unreadable?: true;
+      settingsFault?: HarnessSettingsFaultWords;
+    };
 
 export type HarnessAgentUseDeps = {
   readFacts: (agentId: string, context?: HarnessAgentUseFactsContext) => Promise<HarnessAgentUseFacts>;
@@ -98,8 +107,13 @@ export function fixedAccountAgentUseRefusal(params: {
   accountWords: string;
   computer: string;
   home?: string;
+  /** When true, use general words instead of computer and home-folder names. */
+  redactLocations?: boolean;
 }): string {
-  const { agent, accountWords, computer, home } = params;
+  const { agent, accountWords, computer, home, redactLocations } = params;
+  if (redactLocations) {
+    return `${agent} runs on the ${accountWords} on a paired computer, whose "${AGENT_USE_SWITCH_LABEL}" switch is off, so only a person's own chat with ${agent} can give it work. Ask the operator: they can switch it on in Accounts, on that account's row.`;
+  }
   const where = home ? `${computer} (~/${home})` : computer;
   const switchAt = home
     ? `in Accounts, on that account's row, or on the Machines tab, on ${computer}'s ~/${home} row`
@@ -114,9 +128,16 @@ export function pooledAccountsAgentUseRefusal(params: { agent: string; harness: 
 }
 
 /** The refusal for a pooled harness agent whose session pool or project pool setting could not be read. */
-export function pooledAccountsUnreadableAgentUseRefusal(params: { agent: string; harness: string }): string {
-  const { agent, harness } = params;
-  return `Could not read the account pool or project pool setting for ${agent} (${harness}), so only a person's own chat with ${agent} can give it work until it is readable again.`;
+export function pooledAccountsUnreadableAgentUseRefusal(params: {
+  agent: string;
+  harness: string;
+  settingsFault?: HarnessSettingsFaultWords;
+}): string {
+  const { agent, harness, settingsFault } = params;
+  if (settingsFault) {
+    return `${settingsFault.why}, so only a person's own chat with ${agent} can give it work until they can be read. ${settingsFault.fix}`;
+  }
+  return `Could not read the account pool or project pool setting for ${agent} (${harness}), so only a person's own chat with ${agent} can give it work until it is readable again. ${ACCOUNT_POOLS_REPAIR}`;
 }
 
 /**
@@ -135,6 +156,7 @@ export async function harnessAgentUseRefusal(
     harness?: HarnessId;
     machine?: string;
     signInHome?: string;
+    redactLocations?: boolean;
     origin: TurnOrigin;
   } & HarnessTurnEntry,
   deps: HarnessAgentUseDeps = defaultDeps,
@@ -189,9 +211,14 @@ export async function harnessAgentUseRefusal(
       accountWords: facts.accountWords,
       computer: facts.computer,
       ...(facts.home ? { home: facts.home } : {}),
+      ...(params.redactLocations ? { redactLocations: true } : {}),
     });
   }
   return facts.unreadable
-    ? pooledAccountsUnreadableAgentUseRefusal({ agent: agentId, harness: facts.harness })
+    ? pooledAccountsUnreadableAgentUseRefusal({
+        agent: agentId,
+        harness: facts.harness,
+        ...(facts.settingsFault ? { settingsFault: facts.settingsFault } : {}),
+      })
     : pooledAccountsAgentUseRefusal({ agent: agentId, harness: facts.harness });
 }

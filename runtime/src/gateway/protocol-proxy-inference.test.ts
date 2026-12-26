@@ -351,6 +351,59 @@ describe("a ChatGPT subscription serves its Codex rows (operator, 2026-11-11)", 
     }
   });
 
+  it("lists the one model an account serves when it is not the provider's first", async () => {
+    const routed = (prefix: string, servedModels: string[]) => ({
+      type: "api_key" as const,
+      provider: CODEX.id,
+      key: "router-key", // secret-scan-ok: test fixture
+      accountKind: "subscription" as const,
+      servedModels,
+      servedKinds: ["chat"],
+      via: {
+        adapter: "cliproxy",
+        connectionProfileId: "cliproxy:default",
+        prefix,
+        ref: `${prefix}.json`,
+        label: prefix,
+      },
+    });
+    const rows = ["gpt-a", "gpt-b", "gpt-c", "gpt-d"].map((id) => codexRow({ id }));
+    serve(rows);
+    signedIn();
+    // As the runtime's own resolver answers: the first account that serves the model asked for, else a refusal.
+    mocks.getApiKeyForModel.mockImplementation(async ({ model: asked }: { model: Model<Api> }) => {
+      const served = Object.entries(mocks.authStore?.profiles ?? {}).find(([, credential]) =>
+        (credential as { servedModels?: string[] }).servedModels?.includes(asked.id),
+      );
+      if (!served) {
+        throw new Error(`No account serves ${asked.id}`);
+      }
+      return { apiKey: SIGN_IN, source: `profile:${served[0]}`, mode: "oauth", profileId: served[0] };
+    });
+    const { listProtocolProxyModels } = await import("./protocol-proxy-inference.js");
+    const listedBy = async (profiles: Record<string, unknown>) => {
+      mocks.authStore = { version: 1, profiles } as AuthProfileStore;
+      return (await listProtocolProxyModels(undefined, { harness: true })).map((entry) => [
+        entry.model.id,
+        entry.profileId,
+      ]);
+    };
+
+    try {
+      expect(await listedBy({ one: routed("one", ["gpt-c"]) })).toEqual([["gpt-c", "one"]]);
+      // Each model on an account that serves it, and one question per set of accounts, not per model.
+      mocks.getApiKeyForModel.mockClear();
+      expect(await listedBy({ one: routed("one", ["gpt-c"]), two: routed("two", ["gpt-a", "gpt-b"]) })).toEqual([
+        ["gpt-a", "two"],
+        ["gpt-b", "two"],
+        ["gpt-c", "one"],
+      ]);
+      expect(mocks.getApiKeyForModel).toHaveBeenCalledTimes(3);
+    } finally {
+      mocks.authStore = undefined;
+    }
+  });
+
   it("carries a ChatGPT sign-in to the ChatGPT connection and to nothing that resembles it", async () => {
     const hostile: Array<[string, Model<Api>]> = [
       ["the per-token Responses wire", codexRow({ api: "openai-responses", baseUrl: "https://api.openai.com/v1" })],
@@ -628,10 +681,10 @@ describe("the proxy prices an account on a plan at zero", () => {
       mocks.storeLoads = 0;
       const perRow = rows.map((row) => applyAccountPlanCost(row, auth, { agentDir: "/test/agent" }));
       expect(mocks.storeLoads, account).toBe(rows.length);
-      // Now: one read for the list.
+      // Now: one read for which accounts serve which row, and one for the prices.
       mocks.storeLoads = 0;
       const listed = await listProtocolProxyModels();
-      expect(mocks.storeLoads, account).toBe(1);
+      expect(mocks.storeLoads, account).toBe(2);
       const byId = new Map(listed.map((entry) => [entry.model.id, entry.model]));
       expect(JSON.stringify(rows.map((row) => byId.get(row.id))), account).toBe(JSON.stringify(perRow));
     }
@@ -671,7 +724,7 @@ describe("the proxy prices an account on a plan at zero", () => {
 
     expect(costOf(before.id)).toEqual(ZERO);
     expect(costOf(after.id)).toEqual(LISTED);
-    // One read before the new wire, one after it: still not one per row.
-    expect(mocks.storeLoads).toBe(2);
+    // One read for which accounts serve which row, one before the new wire, one after it: still not one per row.
+    expect(mocks.storeLoads).toBe(3);
   });
 });

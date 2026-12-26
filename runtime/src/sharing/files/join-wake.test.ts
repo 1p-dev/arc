@@ -7,6 +7,7 @@ import { settleInboundShareSet } from "./arrival-settle.js";
 import { receiveShareSend } from "./arrival.js";
 import { finishShareJoinWakesOnTurnEnd } from "./join-wake.js";
 import {
+  armOperatorJoinWake,
   MEMBER_ID,
   landAcceptedSet,
   memberAnnouncement,
@@ -14,7 +15,7 @@ import {
   T0,
   type ShareFilesWorld,
 } from "./share-files.test-helpers.js";
-import { armShareJoinWakeRow, takeShareJoinWake } from "./wake-cards.js";
+import { takeShareJoinWake } from "./wake-cards.js";
 
 /**
  * The join wake starts a turn only while a first copy is still to make, and
@@ -42,7 +43,7 @@ function owner(): ShareRosterMember {
 async function memberWorldWithoutCopy(): Promise<ShareFilesWorld> {
   const made = await setupShareFilesWorld({ role: "member" });
   fs.rmSync(path.join(made.root, COPY));
-  await armShareJoinWakeRow(made.sessionKey, made.share().localId, T0);
+  await armOperatorJoinWake(made);
   return made;
 }
 
@@ -61,7 +62,7 @@ function joinTurns() {
 }
 
 async function stillArmed(): Promise<boolean> {
-  return await takeShareJoinWake(world.sessionKey, world.share().localId, T0);
+  return (await takeShareJoinWake(world.sessionKey, world.share().localId, T0)) !== null;
 }
 
 describe("the join wake", () => {
@@ -72,9 +73,24 @@ describe("the join wake", () => {
     expect(await stillArmed()).toBe(false);
   });
 
+  it("its turn carries no share, member or file name, in its text or its data", async () => {
+    world = await memberWorldWithoutCopy();
+    await ownerJoinSendLands();
+    const [turn] = joinTurns();
+    const input = turn?.input as { text: string; data: Record<string, unknown> };
+    const share = world.share();
+    expect(input.text).toContain("A share you joined has delivered its documents.");
+    expect(input.data).toEqual({ reason: "joined" });
+    // Its own turn: never steered into one already running.
+    expect(turn?.steerMode).toBe("defer");
+    for (const word of [share.name, owner().profile.displayName, "agreement.md"]) {
+      expect(JSON.stringify(input)).not.toContain(word);
+    }
+  });
+
   it("starts nothing when every document already has a copy here, and is spent", async () => {
     world = await setupShareFilesWorld({ role: "member" });
-    await armShareJoinWakeRow(world.sessionKey, world.share().localId, T0);
+    await armOperatorJoinWake(world);
     await ownerJoinSendLands();
     expect(joinTurns()).toEqual([]);
     expect(await stillArmed()).toBe(false);
@@ -101,6 +117,8 @@ describe("the join wake", () => {
     world.runActive.value = false;
     await finishShareJoinWakesOnTurnEnd(world.sessionKey);
     expect(joinTurns()).toHaveLength(1);
+    // A turn of its own, never steered into a running one.
+    expect(joinTurns()[0]?.steerMode).toBe("defer");
   });
 
   it("stays armed through a turn that ends before the owner's join send has landed", async () => {

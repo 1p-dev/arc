@@ -25,6 +25,7 @@
 
 import { newStemmer } from "snowball-stemmers";
 import { getAllFlowTriggerSubscriptions } from "./list.js";
+import { maskCommandTextForResponse } from "./runtime/artifact-response-mask.js";
 import { listFlowProviders, type FlowProvider } from "./store/provider-registry.js";
 import type { FlowTriggerSubscription } from "./store/trigger-registry.js";
 
@@ -286,7 +287,7 @@ export async function searchFlowRuntime(
       triggerType: r.entry.sub.type,
       state: r.entry.sub.state,
       fireCount: r.entry.sub.fireCount,
-      lastError: r.entry.sub.lastError ?? null,
+      lastError: r.entry.sub.lastError ? maskCommandTextForResponse(r.entry.sub.lastError) : null,
       binding: r.entry.binding,
       score: r.score,
     }));

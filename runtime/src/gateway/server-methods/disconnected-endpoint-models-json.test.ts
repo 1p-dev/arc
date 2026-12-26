@@ -72,8 +72,11 @@ vi.mock("../../agents/auth-profiles/auth-config-patch.js", async (importOriginal
 }));
 vi.mock("../../plugins/provider-runtime.runtime.js", () => ({
   resolveProviderDeviceSignInWithPlugin: vi.fn(async () => undefined),
+  prepareProviderRuntimeAuth: vi.fn(async () => undefined),
   augmentModelCatalogWithProviderPlugins: vi.fn(async () => []),
 }));
+// The switched-off provider turn-on card reaches the plugin runtime for its notes; nothing here raises one.
+vi.mock("../../plugins/runtime/index.js", () => ({ createPluginRuntime: vi.fn() }));
 vi.mock("../../infra/provider-usage.load.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../infra/provider-usage.load.js")>()),
   peekProviderUsageSnapshots: () => [],

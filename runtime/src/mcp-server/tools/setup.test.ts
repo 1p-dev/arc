@@ -101,20 +101,20 @@ describe("what setup tells a harness", () => {
       mcpUrl: "https://player-one.example.test/mcp",
       playerOneVersion: VERSION,
     });
-    expect(result.text).toContain('You are "Claude Code (laptop)", contact c-7kq2, on this Player One instance.');
+    expect(result.text).toContain('You are "Claude Code (laptop)", contact c-7kq2, on this Arc instance.');
     expect(result.text).toContain(
-      `Instance: https://player-one.example.test (MCP at https://player-one.example.test/mcp), Player One ${VERSION}.`,
+      `Instance: https://player-one.example.test (MCP at https://player-one.example.test/mcp), Arc ${VERSION}.`,
     );
     expect(methodsCalled).toEqual([]);
   });
 
   it("gives each scope set its own capabilities and tools, and nothing it was not given", async () => {
     const cases: Array<{ scopes: McpScope[]; can: RegExp[]; cannotMention: RegExp[] }> = [
-      { scopes: ["mcp.read"], can: [/^Read Player One's agents/], cannotMention: [/^Start chats/, /^Search and read/] },
+      { scopes: ["mcp.read"], can: [/^Read Arc's agents/], cannotMention: [/^Start chats/, /^Search and read/] },
       {
         scopes: ["mcp.memory"],
-        can: [/^Search and read what Player One knows/],
-        cannotMention: [/^Read Player One's agents/],
+        can: [/^Search and read what Arc knows/],
+        cannotMention: [/^Read Arc's agents/],
       },
       {
         scopes: ["mcp.chat", "mcp.owner"],
@@ -181,7 +181,7 @@ describe("what setup tells a harness", () => {
     const { answer, result } = await runSetup(callerWith(["mcp.read"]), null);
     expect(answer.instance.url).toBeNull();
     expect(answer.you.contact).toBeNull();
-    expect(result.text).toContain('You are "Claude Code (laptop)" on this Player One instance.');
+    expect(result.text).toContain('You are "Claude Code (laptop)" on this Arc instance.');
   });
 });
 

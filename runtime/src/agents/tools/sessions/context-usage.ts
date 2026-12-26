@@ -13,6 +13,7 @@
  */
 
 import { getSessionContextUsage, type SessionContextUsage } from "../../../sessions/context-usage.js";
+import { harnessContextWords } from "../../../sessions/harness-context-report.js";
 import { resolveGlobalSingleton } from "../../../shared/global-singleton.js";
 
 interface CachedEntry {
@@ -45,7 +46,7 @@ function err(code: string, message: string) {
 
 function toAgentVisibleUsage(value: SessionContextUsage) {
   const { sessionKey: _sessionKey, authProfileId: _authProfileId, ...usage } = value;
-  return usage;
+  return usage.harnessContext ? { ...usage, note: harnessContextWords(usage.harnessContext) } : usage;
 }
 
 export function createContextUsageTool(registrationCtx?: { sessionKey?: string }) {
@@ -85,7 +86,7 @@ export function createContextUsageTool(registrationCtx?: { sessionKey?: string }
         }
         cache.set(sessionKey, { at: now, value });
         const firstTurnNote =
-          value.model == null && value.source === "none"
+          value.model == null && value.source === "none" && !value.harnessContext
             ? {
                 note:
                   "This session has no completed turns yet; model and token figures populate " +

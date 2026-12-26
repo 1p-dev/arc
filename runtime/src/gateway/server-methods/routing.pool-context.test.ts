@@ -39,6 +39,7 @@ vi.mock("../session-utils.lookup.js", async (importOriginal) => ({
 type PoolRef = { id: string; name: string; source: string };
 
 type PoolAnswer = {
+  onArc?: { route: { primary?: unknown }; effort: Array<{ model: string }> };
   route: {
     primary?: unknown;
     poolId?: string;
@@ -297,6 +298,33 @@ describe("routing.test's pool report", () => {
     expect(answer.sessionPool).toBeNull();
     expect(answer.activePool).toMatchObject({ id: "default", source: "default" });
     expect(answer.activePool).not.toHaveProperty("inheritedFallback");
+  });
+
+  it("names the model a new chat will start on, and Arc's own once the chat runs there", async () => {
+    const [onHarness, onArc] = ["claude-test-opus", "claude-test-sonnet"];
+    loadModelCatalog.mockResolvedValue(
+      [onHarness, onArc].map((id) => ({ provider: "anthropic", id, contextWindow: 200_000, input: ["text"] })),
+    );
+    upsertProvider({ id: "anthropic", type: "anthropic", enabled: true, discovery: false }, "operator");
+    writeRoutingTable({
+      rules: [
+        {
+          id: "agent-main",
+          when: [{ provider: "agent", value: "main" }],
+          use: { models: [`anthropic/${onHarness}[harness=claude]`, `anthropic/${onArc}`] },
+        },
+      ],
+    });
+
+    const open = await ask({ chatSessionKey: CHAT_KEY });
+    expect(open.route.primary).toMatchObject({ model: onHarness });
+    // Beside it, what the chat runs with Arc picked for it.
+    expect(open.onArc?.route.primary).toMatchObject({ model: onArc });
+    expect(open.onArc?.effort.map(({ model }) => model)).toEqual([`anthropic/${onArc}`]);
+    chat({});
+    const started = await ask({ chatSessionKey: CHAT_KEY });
+    expect(started.route.primary).toMatchObject({ model: onArc });
+    expect(started).not.toHaveProperty("onArc");
   });
 
   describe("a project the caller names", () => {

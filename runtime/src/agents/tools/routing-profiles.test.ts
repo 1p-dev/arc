@@ -1,4 +1,8 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { saveAuthProfileStore } from "../auth-profiles.js";
 
 // The routing tool's profile actions (lane W): the agent equivalent of Admin › Harnesses › Profiles and of an agent's
 // routing profile choice, through the same calls. A harness agent's profile is changed through the check its settings
@@ -249,5 +253,55 @@ describe("the routing tool's profile actions, on the operator's real rules", () 
     expect(out).toMatchObject({ status: "error", error: "model_not_routable" });
     expect(gate.harnessKeptOut("openai/kept")).toBe(true);
     expect(store.hasModelPinGrant("openai/kept")).toBe(true);
+  });
+
+  it("refuses assign_profile on an only-when-picked account before model gates and without spending a pin grant", async () => {
+    const stateDir = fs.mkdtempSync(path.join(os.tmpdir(), "routing-profiles-account-"));
+    const previous = process.env.PLAYER_ONE_STATE_DIR;
+    process.env.PLAYER_ONE_STATE_DIR = stateDir;
+    try {
+      saveAuthProfileStore({
+        version: 1,
+        profiles: {
+          "openai:kept": { type: "api_key", provider: "openai", key: "sk-k" }, // secret-scan-ok
+          "openai:on": { type: "api_key", provider: "openai", key: "sk-n" }, // secret-scan-ok
+        },
+        accountPlace: { "openai:kept": "not_routable", "openai:on": "routable" },
+      });
+
+      // With no pin grant: refuses on the account rule, not the model ask_pin gate.
+      store.setAgentsMayAskOutsideRouting(true);
+      store.redeemModelPinGrant("openai/kept");
+      gatewayAnswers([profile("acct-prof", NO_USES, ["openai/kept@openai:kept"])]);
+      const noGrant = await runRoutingProfileAction(
+        "assign_profile",
+        { agentId: "scout", profile: "acct-prof" },
+        real(),
+      );
+      expect(noGrant).toMatchObject({ status: "error", error: "operator_only" });
+      expect((noGrant as { message?: string }).message).toContain("only when a person picks it");
+      expect((noGrant as { message?: string }).message).not.toContain("ask_pin");
+      expect(writes()).toEqual([]);
+
+      // With an active pin grant: refuses on the account rule and leaves the pin grant unspent.
+      store.grantModelPin("openai/kept", Date.now() + 60_000);
+      gatewayAnswers([profile("acct-prof", NO_USES, ["openai/kept@openai:kept"])]);
+      const withGrant = await runRoutingProfileAction(
+        "assign_profile",
+        { agentId: "scout", profile: "acct-prof" },
+        real(),
+      );
+      expect(withGrant).toMatchObject({ status: "error", error: "operator_only" });
+      expect((withGrant as { message?: string }).message).toContain("only when a person picks it");
+      expect(store.hasModelPinGrant("openai/kept")).toBe(true);
+      expect(writes()).toEqual([]);
+    } finally {
+      if (previous === undefined) {
+        delete process.env.PLAYER_ONE_STATE_DIR;
+      } else {
+        process.env.PLAYER_ONE_STATE_DIR = previous;
+      }
+      fs.rmSync(stateDir, { recursive: true, force: true });
+    }
   });
 });

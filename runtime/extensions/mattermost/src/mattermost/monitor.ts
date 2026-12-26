@@ -1,3 +1,4 @@
+import { resolveChannelEventOrigin } from "player-one/plugin-sdk/command-auth";
 import type { ChannelAccountSnapshot, ChatType, PlayerOneConfig, ReplyPayload, RuntimeEnv } from "../runtime-api.js";
 import {
   buildAgentMediaPayload,
@@ -77,7 +78,6 @@ import { deliverMattermostReplyPayload } from "./reply-delivery.js";
 import { sendMessageMattermost } from "./send.js";
 import { cleanupSlashCommands } from "./slash-commands.js";
 import { deactivateSlashCommands, getSlashCommandState } from "./slash-state.js";
-import { resolveMattermostSystemEventOrigin } from "./system-event-origin.js";
 
 export { evaluateMattermostMentionGate, mapMattermostChannelTypeToChatType } from "./monitor-gating.js";
 export type { MattermostMentionGateInput, MattermostRequireMentionResolverInput } from "./monitor-gating.js";
@@ -348,7 +348,7 @@ export async function monitorMattermostProvider(opts: MonitorMattermostOpts = {}
               message: post.message ?? "",
               props: post.props as Record<string, unknown> | undefined,
             },
-            ephemeral_text: `Player One ignored this action for ${decision.roomLabel}.`,
+            ephemeral_text: `Arc ignored this action for ${decision.roomLabel}.`,
           },
         };
       },
@@ -378,8 +378,9 @@ export async function monitorMattermostProvider(opts: MonitorMattermostOpts = {}
       resolveSystemEventOrigin: async ({ channelId, userId, sessionKey }) => {
         const channelInfo = await resolveChannelInfo(channelId);
         const kind = channelInfo?.type ? mapMattermostChannelTypeToChatType(channelInfo.type) : undefined;
-        return resolveMattermostSystemEventOrigin({
+        return resolveChannelEventOrigin({
           cfg,
+          channel: "mattermost",
           accountId: account.accountId,
           chatType: kind,
           senderId: userId,
@@ -1503,8 +1504,9 @@ export async function monitorMattermostProvider(opts: MonitorMattermostOpts = {}
     core.system.enqueueSystemEvent(eventText, {
       sessionKey,
       contextKey: `mattermost:reaction:${postId}:${emojiName}:${userId}:${action}`,
-      origin: resolveMattermostSystemEventOrigin({
+      origin: resolveChannelEventOrigin({
         cfg,
+        channel: "mattermost",
         accountId: account.accountId,
         chatType: kind,
         senderId: userId,

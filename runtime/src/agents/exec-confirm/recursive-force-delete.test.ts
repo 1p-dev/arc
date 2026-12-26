@@ -746,6 +746,153 @@ const SHELL_FED_NEIGHBOURS_THAT_PASS = [
   'LOG=/tmp/a.log; i=0; cat > t.txt <<EOF\n${T[$i]:=My app}\nEOF\n(echo ok); rm -f "$LOG"',
 ];
 
+/**
+ * mai, December 2026: plain clean-up of `$$` files was held when the line also
+ * ran a builtin that can set names, or named `IFS`. Neither can turn such a
+ * word into a flag unless a `-` follows the `$$`.
+ */
+const PID_FILES_THAT_PASS = [
+  "while read -r p; do echo $p; done < /tmp/h.$$; rm -f /tmp/h.$$",
+  "export A=1; ls > /tmp/.ids-before-$$; rm -f /tmp/.ids-before-$$ /tmp/.ids-after-$$",
+  "IFS=,; rm -f /tmp/h.$$",
+  "IFS=0123456789; rm -f /tmp/h.$$ /tmp/$$.log",
+  "bash -c 'rm -f /tmp/h.$$'",
+];
+
+/** An `IFS` of digits splits `/tmp/$$-r` into `/tmp/` and `-r`, and a real `-r` counts wherever it stands. */
+const PID_FILES_THAT_ASK = [
+  "read -r IFS < seps; rm -f /tmp/$$-r zz",
+  "read -r x < list; rm -f /tmp/$$-r zz",
+  "IFS=0; rm -f /tmp/a.$$.$$-r zz",
+  "read -r x < list; rm -f /tmp/h.$$ -r",
+  "read -r x < list; rm -f /tmp/h.$$ $x",
+  "read -r x < list; rm -f /tmp/h.$$$x",
+  "read -r x < list; rm -rf /tmp/h.$$",
+];
+
+/** Deletes with no `-r` that were held as recursive (mai, December 2026), paths made generic. */
+const PLAIN_DELETES_THAT_PASS = [
+  // A name built from names the line pins.
+  [
+    "set -e",
+    "A=/srv/ws/records",
+    "C=$A/repos/notes",
+    "D=team-1/inbox",
+    "git -C $C status -sb | head -8",
+    "cp $C/$D/a.md /srv/clones/$D/",
+    "rm $C/$D/a.md",
+    'git -C $C commit -qm "inbox: moved a note" -- $D/a.md',
+  ].join("\n"),
+  "A=/srv/x; B=${A}/y; rm -f $B/z.log",
+  // A brace list behind a fixed path.
+  "rm -f /tmp/{a,b}.txt",
+  "rm -f ./out/{a,-r}.txt",
+  "D=/srv/x; rm -f $D/{a,b}.txt",
+  // One quoted name is one word: a flag or a file, never both.
+  'rm "$f"',
+  'for f in a b; do rm "$f"; done',
+  'while read -r f; do rm "${f}"; done < list',
+  '/usr/local/bin/tool; rm "$f"',
+  // Without `-f` this holds for a `mktemp` name too; `rm -f "$T"` asks (DECIDED_TO_ASK).
+  'T=$(mktemp); rm "$T"',
+];
+
+/** The real recursive deletes beside them, and the words that could be one. */
+const PLAIN_DELETE_NEIGHBOURS_THAT_ASK = [
+  "A=-r; C=$A; rm -f $C zz",
+  "A=-; C=${A}r; rm -f $C zz",
+  "C=$A/x; rm -f $C zz",
+  "C=$A; A=/srv/x; rm -f $C zz",
+  "A=/srv/x; read -r A < list; C=$A; rm -f $C zz",
+  "A=/srv/x; C=$A; C=-r; rm -f $C zz",
+  "A=/srv/x; C=$A/y; rm -rf $C",
+  // A name built from itself, or two levels deep, is not followed.
+  "C=$C/x; rm -f $C zz",
+  "A=$B; B=$A; rm -f $B zz",
+  "A=/srv/x; B=$A; C=$B; rm -f $C zz",
+  "rm -rf /tmp/{a,b}",
+  "rm -f /tmp/{a,b} -r",
+  "rm -f {a,-r} zz",
+  "rm -f x{a,b} $X",
+  "D=-r; rm -f $D{,x} zz",
+  "D=/srv/x; rm -f $D{a,b} zz",
+  "rm -f $X/{a,b}",
+  "rm -f /tmp/{a,$X}",
+  'rm "$f" zz',
+  'rm -f "$f"',
+  'rm -r "$f"',
+  'rm "$@"',
+  'rm "${f[@]}"',
+  "rm $f",
+  'ls | xargs rm "$f"',
+  'ssh h rm "$f"',
+  'eval rm "$f"',
+  'bash -c "rm \\"$f\\""',
+  'bash <<EOF\nrm "$f"\nEOF',
+  // A name reference makes one quoted name several words.
+  "a=(-rf zz); declare -n f='a[@]'; rm \"$f\"",
+  'source env.sh; rm "$f"',
+  '. ./env.sh; rm "$f"',
+  "a=(-rf zz); d=declare; $d -n f='a[@]'; rm \"$f\"",
+  "a=(-rf zz); d=declare; command $d -n f='a[@]'; rm \"$f\"",
+  'a=(-rf zz); trap "$t" DEBUG; rm "$f"',
+];
+
+/**
+ * mai, December 2026: the `rm` of `docker image rm $(cat img)` or `git rm $f`
+ * was read as the `rm` program. Paths made generic.
+ */
+const RM_SUBCOMMANDS_THAT_PASS = [
+  "docker image rm $(cat img)",
+  "for id in a b; do docker image rm $id 2>&1 | tail -2; done",
+  "c=$(docker create img); docker cp $c:/a.txt .; docker rm $c",
+  "docker rm -f $c",
+  "docker-compose rm $svc",
+  "sudo docker volume rm $v",
+  "podman container rm $c",
+  "ssh h 'docker rm $c'",
+  "d=$(cat where); cat >> $d/a.md <<'E'\nseen again\nE\ngit rm -q $d/b.md\ngit commit -qm 'fold b into a' -- $d",
+  "git -C $r rm -q --cached $d/a.md",
+  "git --no-pager -c core.quotepath=off rm $f",
+];
+
+/** An `rm` that is the program after all: behind a user, an unset name or a container named after one of those. */
+const RM_SUBCOMMAND_NEIGHBOURS_THAT_ASK = [
+  "sudo -u git rm -f $X zz",
+  "env -u git rm -f $X zz",
+  "docker exec git rm -f $X zz",
+  "docker exec docker rm -f $X zz",
+  "docker rm $c; rm -f $X zz",
+  "git rm $f && rm -f $X zz",
+  "docker image rm $(rm -rf zz)",
+  "docker image rm $(rm -f $X zz)",
+  // Recursive and forced as written still asks.
+  "git rm -rf $d",
+];
+
+/** A quoted here-document beside `rm "$f"` is passed on as it is, so `"$f"` stays one word (mai, December 2026). */
+const QUOTED_HEREDOCS_THAT_PASS = [
+  "python3 - <<'PY'\nprint('ok')\nPY\nrm \"$f\"",
+  // Words of the body are no builtins of the line's.
+  "python3 - <<'PY'\n# the local function to complete\nPY\nrm \"$f\"",
+  "bash <<'EOF'\nrm \"$f\"\nEOF",
+];
+
+/** Here-documents that can change what `"$f"` is, and the arguments that ask with or without one. */
+const HEREDOC_NEIGHBOURS_THAT_ASK = [
+  "python3 - <<'PY'\nprint('ok')\nPY\nrm -f \"$f\"",
+  "python3 - <<'PY'\nprint('ok')\nPY\nrm $f",
+  'bash <<-EOF\n\trm "$f"\nEOF',
+  'bash <<< "rm \\"$f\\""',
+  "bash <<'EOF'\na=(-rf zz); declare -n f='a[@]'; rm \"$f\"\nEOF",
+];
+
+/** Two lines of mai, 2026-12-23, paths made generic: neither shows a recursive forced delete, and both still ask. */
+const SCRIPT_CHECK_LINES = [
+  'cd /srv/x && T=$(mktemp -d) && awk -v d="$T" \'/^ *```bash$/{f=1;n++;next} f && /^ *```$/{f=0} f{sub(/^   /,""); print > (d "/b" n ".sh")}\' day.md; for n in look notice; do awk -v t="cat > ~/k/$n.js <<\'JS\'" \'$0==t{f=1;next} f&&$0=="JS"{exit} f\' day.md > "$T/$n.js"; done; rm -f "$T"/b*.sh "$T"/*.js; rmdir "$T"',
+  'cd /srv/x && T=$(mktemp -d) && awk -v d="$T" \'/^ *```bash$/{f=1;n++;next} f && /^ *```$/{f=0} f{sub(/^   /,""); print > (d "/b" n ".sh")}\' day.md; for f in $T/b*.sh; do bash -n "$f" || echo "$(basename $f)"; done; rm -r "$T"',
+];
+
 describe("a recursive forced delete, for the agent-confirm gate", () => {
   it("does not read the mai lookup as a delete, the loose scan included", () => {
     expect(looselyDeletesRecursively(WEB_LOOKUP)).toBe(false);
@@ -916,6 +1063,64 @@ describe("a recursive forced delete, for the agent-confirm gate", () => {
     expect(judged(command)).toEqual({ parsed: false, refused: false });
   });
 
+  it.each(PID_FILES_THAT_PASS)("does not flag %j: a `$$` path is no flag, whatever else the line runs", (command) => {
+    expect(judged(command)).toEqual({ parsed: false, refused: false });
+  });
+
+  it.each(PID_FILES_THAT_ASK)("still flags %j beside the `$$` files", (command) => {
+    expect(judged(command)).toEqual({ parsed: true, refused: true });
+  });
+
+  it.each([
+    ["rm -rf build", "recursive forced delete", "recursive forced delete"],
+    ["bash -c 'rm -r -f build'", "recursive forced delete", "recursive forced delete"],
+    [
+      "a=$(mktemp); b=$(mktemp); rm -f $a $b",
+      "delete that may be recursive and forced",
+      "delete in a line that could not be read in full",
+    ],
+  ])("calls %j recursive only when the line shows it", (command, parsed, refused) => {
+    const segments = analyzeCompleteShellCommand({ command, cwd: "/tmp", env: {}, platform: "linux" });
+    expect(segments).not.toBeNull();
+    expect(RECURSIVE_FORCE_DELETE.labelOf({ command, segments })).toBe(parsed);
+    expect(RECURSIVE_FORCE_DELETE.labelOf({ command, segments: null })).toBe(refused);
+  });
+
+  it.each(PLAIN_DELETES_THAT_PASS)("does not flag %j: nothing in it can be a flag", (command) => {
+    expect(judged(command)).toEqual({ parsed: false, refused: false });
+  });
+
+  it.each(PLAIN_DELETE_NEIGHBOURS_THAT_ASK)("still flags %j beside the plain deletes", (command) => {
+    expect(judged(command)).toEqual({ parsed: true, refused: true });
+  });
+
+  it.each(RM_SUBCOMMANDS_THAT_PASS)("does not flag %j: the `rm` is another program's subcommand", (command) => {
+    expect(judged(command)).toEqual({ parsed: false, refused: false });
+  });
+
+  it.each(RM_SUBCOMMAND_NEIGHBOURS_THAT_ASK)("still flags %j beside other programs' `rm`", (command) => {
+    expect(judged(command)).toEqual({ parsed: true, refused: true });
+  });
+
+  it.each(QUOTED_HEREDOCS_THAT_PASS)("does not flag %j: a quoted here-document changes no name", (command) => {
+    expect(judged(command)).toEqual({ parsed: false, refused: false });
+  });
+
+  it.each(HEREDOC_NEIGHBOURS_THAT_ASK)("still flags %j beside the quoted here-documents", (command) => {
+    expect(judged(command)).toEqual({ parsed: true, refused: true });
+  });
+
+  it("reads the rm a container runs as rm, whatever the image is called", () => {
+    expect(looselyDeletesRecursively("docker run --rm docker rm -f $X zz")).toBe(true);
+    expect(looselyDeletesRecursively("docker run --rm img git rm -f $X zz")).toBe(true);
+  });
+
+  it.each(SCRIPT_CHECK_LINES)("asks about %j without calling it recursive and forced", (command) => {
+    const line = { command, segments: null };
+    expect(RECURSIVE_FORCE_DELETE.matches(line)).toBe(true);
+    expect(RECURSIVE_FORCE_DELETE.labelOf(line)).toBe("delete in a line that could not be read in full");
+  });
+
   it.each(DECIDED_TO_ASK)("still flags %j (operator decisions, 2026-10-30)", (command) => {
     expect(judged(command)).toEqual({ parsed: true, refused: true });
   });
@@ -938,6 +1143,19 @@ describe("what a recursive forced delete acts on", () => {
       'T=$(mktemp -d)\nscp -q "host-a:a.jpg" "$T/a.jpg"\nfile "$T/a.jpg"; md5sum "$T/a.jpg"\nscp -q "$T/a.jpg" "host-b:b.jpg"\nrm -rf "$T"',
     );
     expect(scan.refs.map((ref) => ref.word)).toEqual(['"$T"']);
+    expect(scan.unresolved).toEqual([]);
+  });
+
+  it("takes no `./...` of another program for a target, nor calls the line recursive (mai, 2026-12-16)", () => {
+    const command = "B=$(mktemp -d); $B/govulncheck ./...; rm -f $B/govulncheck; rmdir $B";
+    expect(operandsOf(command).refs.map((ref) => ref.word)).toEqual(["$B/govulncheck"]);
+    const segments = analyzeCompleteShellCommand({ command, cwd: "/w", env: {}, platform: "linux" });
+    expect(RECURSIVE_FORCE_DELETE.labelOf({ command, segments })).toBe("delete that may be recursive and forced");
+  });
+
+  it("takes no argument of `docker rm` or `git rm` for a target of the delete beside it", () => {
+    const scan = operandsOf("docker rm $c; git rm $f; rm -rf build");
+    expect(scan.refs.map((ref) => ref.word)).toEqual(["build"]);
     expect(scan.unresolved).toEqual([]);
   });
 

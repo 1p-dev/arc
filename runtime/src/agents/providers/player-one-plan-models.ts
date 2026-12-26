@@ -263,6 +263,7 @@ export function buildPlayerOneAiRow(real: CuratedModel | undefined, inUse: Playe
     alias: _alias,
     defaultFor: _defaultFor,
     harnessNames: _harnessNames,
+    defaultFromTaken: _defaultFromTaken,
     imageGeometry: _imageGeometry,
     recommended: _recommended,
     manualOnly: _manualOnly,

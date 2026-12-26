@@ -43,7 +43,6 @@ import {
   playerOneStatePath,
   resolvePlayerOneCustomSkillsDir,
   resolvePlayerOneManagedSkillsDir,
-  resolvePlayerOneWorkspacesDir,
 } from "../../canon/paths.js";
 import { mutateConfigFile, SKIP_WRITE } from "../../config/mutate.js";
 import { writeFileAtomic } from "../../infra/atomic-write.js";
@@ -52,6 +51,7 @@ import { operatorSearchableSkillRoots } from "../../plugins/operator-extensions/
 import { getOperatorExtensions } from "../../plugins/operator-extensions/state.js";
 import { readProjectSkillFile, resolveProjectSkillDirectory } from "../../projects/skills-store.js";
 import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
+import { removeTreeAt } from "../../workspaces/pinned-tree.js";
 import { AGENT_SKILL_ROLES, type AgentSkillRole } from "./agent-skill-role.js";
 import { resolveSkillEmoji } from "./frontmatter.js";
 import {
@@ -116,8 +116,12 @@ async function syncCompanionFiles(
   // (`skill-digest.ts`); the skill's own SKILL.md is written by the caller.
   let complete = true;
   for (const entry of entries) {
-    if (!nested && entry.name === "SKILL.md") continue; // already handled
-    if (entry.name.startsWith(".")) continue; // skip dotfiles
+    if (!nested && entry.name === "SKILL.md") {
+      continue;
+    } // already handled
+    if (entry.name.startsWith(".")) {
+      continue;
+    } // skip dotfiles
 
     const src = path.join(sourceDir, entry.name);
     const dst = path.join(targetDir, entry.name);
@@ -126,7 +130,7 @@ async function syncCompanionFiles(
       try {
         await fs.mkdir(dst, { recursive: true });
       } catch (err) {
-        log.warn(`skills-sync: failed to create ${dst}: ${err}`);
+        log.warn(`skills-sync: failed to create ${dst}: ${String(err)}`);
         complete = false;
         continue;
       }
@@ -135,12 +139,14 @@ async function syncCompanionFiles(
       try {
         const srcContent = await fs.readFile(src);
         const dstContent = await fs.readFile(dst).catch(() => null);
-        if (dstContent && srcContent.equals(dstContent)) continue; // unchanged
+        if (dstContent && srcContent.equals(dstContent)) {
+          continue;
+        } // unchanged
         await writeFileAtomic(dst, srcContent);
         onWrite();
         log.info(`skills-sync: synced ${dst}`);
       } catch (err) {
-        log.warn(`skills-sync: failed to sync ${dst}: ${err}`);
+        log.warn(`skills-sync: failed to sync ${dst}: ${String(err)}`);
         complete = false;
       }
     }
@@ -161,15 +167,21 @@ function parseFrontmatterField(content: string, field: string): string | undefin
   // Normalise CRLF → LF (files scp'd from Windows may have \r\n)
   const norm = content.replace(/\r\n/g, "\n");
   const match = norm.match(/^---\n([\s\S]*?)\n---/);
-  if (!match) return undefined;
+  if (!match) {
+    return undefined;
+  }
   const fm = match[1];
   // Try quoted value first: field: "value" or field: 'value'
   const quoted = new RegExp(`^${field}:\\s*"([^"\\n]*)"`, "m");
   const mq = fm.match(quoted);
-  if (mq) return mq[1].trim();
+  if (mq) {
+    return mq[1].trim();
+  }
   const singleQuoted = new RegExp(`^${field}:\\s*'([^'\\n]*)'`, "m");
   const ms = fm.match(singleQuoted);
-  if (ms) return ms[1].trim();
+  if (ms) {
+    return ms[1].trim();
+  }
   // Unquoted value: everything to end of line
   const unquoted = new RegExp(`^${field}:\\s*(.+)`, "m");
   const mu = fm.match(unquoted);
@@ -179,7 +191,9 @@ function parseFrontmatterField(content: string, field: string): string | undefin
 /** Parse a YAML array field: `tags: [design, ui, css]` or `tags: design` */
 function parseArrayField(content: string, field: string): string[] {
   const raw = parseFrontmatterField(content, field);
-  if (!raw) return [];
+  if (!raw) {
+    return [];
+  }
 
   const arrayMatch = raw.match(/^\[([^\]]+)\]$/);
   if (arrayMatch) {
@@ -389,15 +403,21 @@ function bundledRootCandidates(bundledRoots: BundledRoots): string[] {
  * with the same name cannot replace platform policy.
  */
 export async function readCanonicalBundledSkill(skillName: string, bundledRoots: BundledRoots): Promise<string | null> {
-  if (!/^[a-z0-9][a-z0-9-]*$/.test(skillName)) return null;
+  if (!/^[a-z0-9][a-z0-9-]*$/.test(skillName)) {
+    return null;
+  }
   for (const root of bundledRootCandidates(bundledRoots)) {
     const skillFile = path.join(root, "skills", skillName, "SKILL.md");
     const content = await readFileOrNull(skillFile);
-    if (!content || parseFrontmatterField(content, "name") !== skillName) continue;
+    if (!content || parseFrontmatterField(content, "name") !== skillName) {
+      continue;
+    }
     const normalised = content.replace(/\r\n/g, "\n");
     const frontmatter = normalised.match(/^---\n[\s\S]*?\n---\n?/);
     const body = frontmatter ? normalised.slice(frontmatter[0].length).trim() : "";
-    if (body) return body;
+    if (body) {
+      return body;
+    }
   }
   return null;
 }
@@ -414,10 +434,14 @@ async function loadBundledSkillIndex(
 ): Promise<{ index: BundledSkillIndex; root: string } | null> {
   for (const root of bundledRootCandidates(bundledRoots)) {
     const raw = await readFileOrNull(path.join(root, "skills-index.json"));
-    if (!raw) continue;
+    if (!raw) {
+      continue;
+    }
     try {
       const index = JSON.parse(raw) as BundledSkillIndex;
-      if (Array.isArray(index?.skills) && index.skills.length > 0) return { index, root };
+      if (Array.isArray(index?.skills) && index.skills.length > 0) {
+        return { index, root };
+      }
     } catch {
       // malformed -- try the next candidate
     }
@@ -537,7 +561,9 @@ async function pruneStaleSkills(
 
   let pruned = 0;
   for (const [i, dir] of candidates.entries()) {
-    if (!isSkill[i]) continue;
+    if (!isSkill[i]) {
+      continue;
+    }
     const why =
       path.dirname(dir) === skillsDir
         ? `pruned ${dir} (retired/child-shadow)`
@@ -545,20 +571,22 @@ async function pruneStaleSkills(
           ? `pruned stale child ${dir}`
           : `pruned ${dir} (retired role)`;
     try {
-      await fs.rm(dir, { recursive: true, force: true });
+      await removeTreeAt(dir, playerOneConfigHomePath());
       log.info(`skills-sync: ${why}`);
       pruned++;
     } catch (err) {
-      log.warn(`skills-sync: failed to prune ${dir}: ${err}`);
+      log.warn(`skills-sync: failed to prune ${dir}: ${String(err)}`);
     }
   }
 
-  if (pruned > 0) log.info(`skills-sync: pruned ${pruned} stale skill folder(s)`);
+  if (pruned > 0) {
+    log.info(`skills-sync: pruned ${pruned} stale skill folder(s)`);
+  }
 }
 
 function resolveAgentSkillsDirCandidates(role: AgentSkillRole, bundledRoots: BundledRoots): string[] {
   // The bare-metal extension rung is gone with ruling R4, like the other two.
-  return [...bundledRoots.map((root) => path.join(root, "skills-agent", role))];
+  return bundledRoots.map((root) => path.join(root, "skills-agent", role));
 }
 
 /**
@@ -605,8 +633,12 @@ async function discoverSkills(
     }
 
     for (const entry of entries) {
-      if (skills.has(entry)) continue; // already found from a higher-priority path
-      if (entry === "skill-catalogue" || entry.startsWith("skill-catalogue-")) continue;
+      if (skills.has(entry)) {
+        continue;
+      } // already found from a higher-priority path
+      if (entry === "skill-catalogue" || entry.startsWith("skill-catalogue-")) {
+        continue;
+      }
       const entryDir = path.join(skillsDir, entry);
       const skillFile = path.join(entryDir, "SKILL.md");
       const content = await readFileOrNull(skillFile);
@@ -627,7 +659,9 @@ async function discoverSkills(
           sourceDir: entryDir,
           sizeBytes: skillFileBytes(content),
         });
-        if (!firstPopulatedDir) firstPopulatedDir = skillsDir;
+        if (!firstPopulatedDir) {
+          firstPopulatedDir = skillsDir;
+        }
       }
     }
   }
@@ -651,7 +685,9 @@ async function discoverSkills(
           continue;
         }
         for (const child of childEntries) {
-          if (skills.has(child)) continue;
+          if (skills.has(child)) {
+            continue;
+          }
           const childFile = path.join(sdDir, child, "SKILL.md");
           const childContent = await readFileOrNull(childFile);
           if (childContent) {
@@ -690,11 +726,15 @@ async function discoverSkills(
         continue;
       }
       for (const entry of roleEntries) {
-        if (skills.has(entry)) continue; // name collision -- universal wins
+        if (skills.has(entry)) {
+          continue;
+        } // name collision -- universal wins
         const entryDir = path.join(roleDir, entry);
         const skillFile = path.join(entryDir, "SKILL.md");
         const content = await readFileOrNull(skillFile);
-        if (!content) continue;
+        if (!content) {
+          continue;
+        }
         const tierRaw = parseFrontmatterField(content, "tier");
         const tier = tierRaw === "deferred" ? "deferred" : "core";
         const description = parseFrontmatterField(content, "description") || "";
@@ -714,7 +754,9 @@ async function discoverSkills(
         });
       }
       // Found a candidate for this role -- no need to check lower-priority paths
-      if ([...skills.values()].some((s) => s.role === role)) break;
+      if ([...skills.values()].some((s) => s.role === role)) {
+        break;
+      }
     }
   }
 
@@ -841,7 +883,7 @@ async function syncOneSkill(
     const complete = await syncCompanionFiles(skill.sourceDir, targetDir, log, false, noteWrite);
     return !complete ? "failed" : wrote ? "wrote" : "same";
   } catch (err) {
-    log.warn(`skills-sync: failed to write ${targetFile}: ${err}`);
+    log.warn(`skills-sync: failed to write ${targetFile}: ${String(err)}`);
     return "failed";
   }
 }
@@ -872,11 +914,11 @@ async function removeDroppedSkill(
     return "kept";
   }
   try {
-    await fs.rm(dir, { recursive: true, force: true });
+    await removeTreeAt(dir, playerOneConfigHomePath());
     log.info(`skills-sync: removed ${dir} (no longer bundled)`);
     return "removed";
   } catch (err) {
-    log.warn(`skills-sync: failed to remove ${dir}: ${err}`);
+    log.warn(`skills-sync: failed to remove ${dir}: ${String(err)}`);
     return "failed";
   }
 }
@@ -897,7 +939,7 @@ async function writeSkillCatalogue(
     await writeFileAtomic(catalogueFile, catalogueContent);
     log.info("skills-sync: generated skill-catalogue (search-based)");
   } catch (err) {
-    log.warn(`skills-sync: failed to write skill-catalogue: ${err}`);
+    log.warn(`skills-sync: failed to write skill-catalogue: ${String(err)}`);
   }
 }
 
@@ -1005,7 +1047,7 @@ async function syncSkillFiles(
     } catch (err) {
       // The next boot then compares against the last record it has, which at
       // worst copies again what this boot copied.
-      log.warn(`skills-sync: could not write the installed-skills manifest: ${err}`);
+      log.warn(`skills-sync: could not write the installed-skills manifest: ${String(err)}`);
     }
   }
   log.info(
@@ -1018,7 +1060,7 @@ async function syncSkillFiles(
     writeSkillCatalogue(skillsDir, log),
     // Clean up old per-audience catalogues
     ...RETIRED_SKILL_CATALOGUES.map((oldDir) =>
-      fs.rm(path.join(skillsDir, oldDir), { recursive: true, force: true }).catch(() => {}),
+      removeTreeAt(path.join(skillsDir, oldDir), playerOneConfigHomePath()).catch(() => {}),
     ),
     // The forge skill used to ship companion files that are now retired:
     // CATALOGUE.md (template matching now goes through context_search's
@@ -1087,7 +1129,7 @@ async function ensureSkillsEnabled(
     if (signal?.aborted) {
       throw err;
     }
-    log.warn(`skills-sync: config patch failed (non-fatal): ${err}`);
+    log.warn(`skills-sync: config patch failed (non-fatal): ${String(err)}`);
   }
 }
 
@@ -1299,7 +1341,18 @@ const SEARCH_INDEX_STATE_KEY = Symbol.for("player-one.agents.skills.search-index
 const indexState = resolveGlobalSingleton<{
   searchIndex: SearchableSkill[];
   indexedEntries: IndexedSkill[];
+  /** What the index last read from the install's skill folders; absent until it is built (`takeInNewSkillFolders`). */
+  folders?: SkillFoldersRead;
+  /** The look for new folders in flight, shared by the searches that ask meanwhile. */
+  takingIn?: Promise<void>;
 }>(SEARCH_INDEX_STATE_KEY, () => ({ searchIndex: [], indexedEntries: [] }));
+
+/** The two skill folders' times as they were just before they were read, and the retired names that read left out. */
+type SkillFoldersRead = {
+  managedMtimeMs: number | null;
+  customMtimeMs: number | null;
+  retired: string[];
+};
 
 /** Build pre-stemmed index entries from the raw search index. */
 function rebuildStemIndex(): void {
@@ -1324,8 +1377,12 @@ function buildSearchIndex(skills: Map<string, DiscoveredSkill>): void {
   indexState.searchIndex = [];
   for (const [, skill] of skills) {
     // Exclude child skills (parent routers handle those) and catalogues
-    if (skill.parent) continue;
-    if (skill.name === "skill-catalogue" || skill.name.startsWith("skill-catalogue-")) continue;
+    if (skill.parent) {
+      continue;
+    }
+    if (skill.name === "skill-catalogue" || skill.name.startsWith("skill-catalogue-")) {
+      continue;
+    }
 
     // Role-tagged skills point at ~/.1p/skills-<role>/; universal
     // skills point at ~/.1p/skills/. Children stay in skill-data.
@@ -1378,7 +1435,7 @@ async function mergeCustomSkillsIntoIndex(): Promise<number> {
   const names = dirents
     .filter((d) => d.isDirectory())
     .map((d) => d.name)
-    .sort();
+    .toSorted();
 
   // Signature over the reader that produced the rows, then each entry's name +
   // SKILL.md mtime. The reader belongs in it because the files do not change
@@ -1414,15 +1471,20 @@ async function mergeCustomSkillsIntoIndex(): Promise<number> {
 
   const pushEntry = (e: SearchableSkill): void => {
     const existing = indexState.searchIndex.findIndex((s) => s.name === e.name && !s.role);
-    if (existing >= 0) indexState.searchIndex[existing] = e;
-    else indexState.searchIndex.push(e);
+    if (existing >= 0) {
+      indexState.searchIndex[existing] = e;
+    } else {
+      indexState.searchIndex.push(e);
+    }
   };
 
   // Fast path: a valid cache means one JSON parse instead of N frontmatter parses.
   try {
     const cached = JSON.parse(cachedRaw ?? "") as { sig: string; skills: SearchableSkill[] };
     if (cached.sig === sig && Array.isArray(cached.skills)) {
-      for (const e of cached.skills) pushEntry(e);
+      for (const e of cached.skills) {
+        pushEntry(e);
+      }
       return cached.skills.length;
     }
   } catch {
@@ -1435,7 +1497,9 @@ async function mergeCustomSkillsIntoIndex(): Promise<number> {
   const contents = await Promise.all(names.map((name) => readFileOrNull(path.join(dir, name, "SKILL.md"))));
   for (const [i, name] of names.entries()) {
     const content = contents[i];
-    if (!content) continue;
+    if (!content) {
+      continue;
+    }
     const skillName = parseFrontmatterField(content, "name") || name;
     const entry: SearchableSkill = {
       name: skillName,
@@ -1476,7 +1540,9 @@ async function mergeOperatorSkillsIntoIndex(): Promise<number> {
     const contents = await Promise.all(names.map((name) => readFileOrNull(path.join(root, name, "SKILL.md"))));
     for (const [i, name] of names.entries()) {
       const content = contents[i];
-      if (!content) continue;
+      if (!content) {
+        continue;
+      }
       const entry: SearchableSkill = {
         name: parseFrontmatterField(content, "name") || name,
         description: parseFrontmatterField(content, "description") || "",
@@ -1487,8 +1553,11 @@ async function mergeOperatorSkillsIntoIndex(): Promise<number> {
         sizeBytes: skillFileBytes(content),
       };
       const existing = indexState.searchIndex.findIndex((s) => s.name === entry.name && !s.role);
-      if (existing >= 0) indexState.searchIndex[existing] = entry;
-      else indexState.searchIndex.push(entry);
+      if (existing >= 0) {
+        indexState.searchIndex[existing] = entry;
+      } else {
+        indexState.searchIndex.push(entry);
+      }
       merged += 1;
     }
   }
@@ -1525,14 +1594,24 @@ async function mergeOrphanMainSkillsIntoIndex(retired: string[]): Promise<number
       !known.has(entry) && !skip.has(entry) && entry !== "skill-catalogue" && !entry.startsWith("skill-catalogue-"),
   );
   const contents = await Promise.all(candidates.map((entry) => readFileOrNull(path.join(dir, entry, "SKILL.md"))));
+  // Asked again after the reads: a refresh and a search's own look can run at once, and each skill gets one row.
+  for (const skill of indexState.searchIndex) {
+    if (!skill.role) {
+      known.add(skill.name);
+    }
+  }
   let merged = 0;
   for (const [i, entry] of candidates.entries()) {
     const content = contents[i];
     // `known` grows as rows are taken: a folder named for a skill an earlier
     // folder claimed through its front matter is still skipped.
-    if (!content || known.has(entry)) continue;
+    if (!content || known.has(entry)) {
+      continue;
+    }
     const name = parseFrontmatterField(content, "name") || entry;
-    if (known.has(name)) continue;
+    if (known.has(name)) {
+      continue;
+    }
     const description = parseFrontmatterField(content, "description") || "";
     const emoji = resolveSkillEmoji(content);
     const tags = parseArrayField(content, "tags");
@@ -1552,6 +1631,58 @@ async function mergeOrphanMainSkillsIntoIndex(retired: string[]): Promise<number
   return merged;
 }
 
+/** Merge the skills no build index lists, in the order that lets each kind override the one before it. */
+async function mergeInstalledSkillsIntoIndex(
+  retired: string[],
+): Promise<{ orphans: number; customs: number; operators: number }> {
+  // The times first: a folder that lands during the reads is then new to the next search, never missed.
+  const [managedMtimeMs, customMtimeMs] = await skillFolderTimes();
+  const orphans = await mergeOrphanMainSkillsIntoIndex(retired);
+  const customs = await mergeCustomSkillsIntoIndex();
+  const operators = await mergeOperatorSkillsIntoIndex();
+  if (orphans > 0 || customs > 0 || operators > 0) {
+    rebuildStemIndex();
+  }
+  indexState.folders = { managedMtimeMs, customMtimeMs, retired };
+  return { orphans, customs, operators };
+}
+
+async function skillFolderTimes(): Promise<[number | null, number | null]> {
+  return await Promise.all([
+    mtimeMsOrNull(resolvePlayerOneManagedSkillsDir()),
+    mtimeMsOrNull(resolvePlayerOneCustomSkillsDir()),
+  ]);
+}
+
+/**
+ * How long after a folder's last change a search still looks into it. A copy makes the skill's folder first and
+ * writes its SKILL.md after, which no longer changes the parent's time.
+ */
+const SKILL_FOLDER_SETTLE_MS = 30_000;
+
+/**
+ * Take a skill copied into the install's folders since the index was built into it, so a search finds what a load
+ * already does, with no restart or refresh. Two stats when nothing changed. It only adds or replaces rows: a removed
+ * skill leaves the index with the next refresh, as before.
+ */
+async function takeInNewSkillFolders(): Promise<void> {
+  const seen = indexState.folders;
+  if (!seen) {
+    return; // Not built yet: the boot's own build reads the folders.
+  }
+  const [managed, custom] = await skillFolderTimes();
+  const settling = [managed, custom].some((at) => at !== null && Date.now() - at < SKILL_FOLDER_SETTLE_MS);
+  if (!settling && managed === seen.managedMtimeMs && custom === seen.customMtimeMs) {
+    return;
+  }
+  indexState.takingIn ??= mergeInstalledSkillsIntoIndex(seen.retired)
+    .then(() => undefined)
+    .finally(() => {
+      indexState.takingIn = undefined;
+    });
+  await indexState.takingIn;
+}
+
 /**
  * Walk an agent's workspace for SKILL.md files at depth 1-2 (e.g.
  * skills/foo/SKILL.md or foo/SKILL.md).
@@ -1569,7 +1700,9 @@ async function mergeOrphanMainSkillsIntoIndex(retired: string[]): Promise<number
  */
 async function scanWorkspaceSkills(workspaceDir: string): Promise<SearchableSkill[]> {
   async function scanDir(dir: string, depth: number): Promise<SearchableSkill[]> {
-    if (depth > 2) return [];
+    if (depth > 2) {
+      return [];
+    }
     let entries: { name: string; isDirectory: () => boolean }[];
     try {
       entries = await fs.readdir(dir, { withFileTypes: true });
@@ -1578,11 +1711,15 @@ async function scanWorkspaceSkills(workspaceDir: string): Promise<SearchableSkil
     }
     const nested = await Promise.all(
       entries.map(async (entry): Promise<SearchableSkill[]> => {
-        if (entry.name.startsWith(".")) return [];
+        if (entry.name.startsWith(".")) {
+          return [];
+        }
         const fullPath = path.join(dir, entry.name);
         if (entry.name === "SKILL.md" && depth > 0) {
           const content = await readFileOrNull(fullPath);
-          if (!content) return [];
+          if (!content) {
+            return [];
+          }
           return [
             {
               name: parseFrontmatterField(content, "name") || path.basename(dir),
@@ -1596,7 +1733,9 @@ async function scanWorkspaceSkills(workspaceDir: string): Promise<SearchableSkil
             },
           ];
         }
-        if (entry.isDirectory()) return await scanDir(fullPath, depth + 1);
+        if (entry.isDirectory()) {
+          return await scanDir(fullPath, depth + 1);
+        }
         return [];
       }),
     );
@@ -1611,7 +1750,9 @@ async function scanWorkspaceSkills(workspaceDir: string): Promise<SearchableSkil
   const seenLocal = new Set<string>();
   const results: SearchableSkill[] = [];
   for (const skill of await scanDir(workspaceDir, 0)) {
-    if (seenLocal.has(skill.name)) continue; // duplicate workspace-local entry
+    if (seenLocal.has(skill.name)) {
+      continue;
+    } // duplicate workspace-local entry
     seenLocal.add(skill.name);
     results.push(skill);
   }
@@ -1680,7 +1821,9 @@ export async function discoverWorkspaceSkills(workspaceDir: string): Promise<Sea
   ]);
   // No workspace on disk: the walk would return nothing, and caching that would
   // only hide the directory appearing.
-  if (rootMtimeMs === null) return [];
+  if (rootMtimeMs === null) {
+    return [];
+  }
 
   const cached = workspaceScanCache.get(workspaceDir);
   if (
@@ -1707,7 +1850,9 @@ export async function discoverWorkspaceSkills(workspaceDir: string): Promise<Sea
  * Returns 0 if no match, higher is better.
  */
 function scoreSkill(entry: IndexedSkill, queryStemmed: string[]): number {
-  if (queryStemmed.length === 0) return 0;
+  if (queryStemmed.length === 0) {
+    return 0;
+  }
 
   let score = 0;
   for (const qStem of queryStemmed) {
@@ -1776,7 +1921,7 @@ export async function searchSkills(
     return entries
       .map((e) => e.skill)
       .filter((s) => s.tier === "deferred")
-      .sort((a, b) => a.name.localeCompare(b.name))
+      .toSorted((a, b) => a.name.localeCompare(b.name))
       .slice(0, limit);
   }
 
@@ -1784,19 +1929,25 @@ export async function searchSkills(
     .map((entry) => {
       let score = scoreSkill(entry, queryStemmed);
       // Small boost for workspace-local skills (more likely relevant)
-      if (entry.skill.isWorkspaceLocal) score *= 1.15;
+      if (entry.skill.isWorkspaceLocal) {
+        score *= 1.15;
+      }
       // A project skill (the active project's or a level above it) should
       // win a near tie over every lower-precedence catalogue.
-      if (entry.skill.isProjectLocal) score *= 1.25;
+      if (entry.skill.isProjectLocal) {
+        score *= 1.25;
+      }
       // Nudge for skills the agent already has as hints. Deliberately
       // smaller than the workspace boost: hints are already in the prompt,
       // so we just want near-tie matches to surface the agent's own toolkit
       // first, not to leapfrog genuinely better non-hinted matches.
-      if (hintedSkills && hintedSkills.has(entry.skill.name)) score *= 1.1;
+      if (hintedSkills && hintedSkills.has(entry.skill.name)) {
+        score *= 1.1;
+      }
       return { skill: entry.skill, score };
     })
     .filter((r) => r.score > 0)
-    .sort((a, b) => b.score - a.score)
+    .toSorted((a, b) => b.score - a.score)
     .slice(0, limit);
 
   return scored.map((r) => r.skill);
@@ -1815,7 +1966,7 @@ export async function listSearchableSkills(
   prefixHeld?: ReadonlySet<string>,
 ): Promise<SearchableSkill[]> {
   const entries = await searchableEntries(workspaceDir, agentRole, context, prefixHeld);
-  return entries.map((e) => e.skill).sort((a, b) => a.name.localeCompare(b.name));
+  return entries.map((e) => e.skill).toSorted((a, b) => a.name.localeCompare(b.name));
 }
 
 /**
@@ -1829,6 +1980,9 @@ async function searchableEntries(
   context?: SkillResolutionContext,
   prefixHeld?: ReadonlySet<string>,
 ): Promise<IndexedSkill[]> {
+  // A look that fails costs only the new folders, never the search.
+  await takeInNewSkillFolders().catch(() => undefined);
+
   // Filter the role-aware subset of the global index: universal skills
   // (role === undefined) plus role-tagged skills matching the caller.
   const roleFiltered = indexState.indexedEntries.filter((e) => !e.skill.role || e.skill.role === agentRole);
@@ -1897,6 +2051,8 @@ async function searchableEntries(
 export function resetSearchIndexForTest(): void {
   indexState.searchIndex = [];
   indexState.indexedEntries = [];
+  indexState.folders = undefined;
+  indexState.takingIn = undefined;
 }
 
 /**
@@ -1951,16 +2107,12 @@ export async function ensureOrchestrationSkills(
   // same-named orphan. Its own span: untimed, this tail was 11 of skills-sync's
   // 16 s on tenant-1a2b3c4e at 0.3.269 and read as the file sync's.
   const retiredNames = loaded?.index.retired?.length ? loaded.index.retired : RETIRED_UNIVERSAL_SKILLS;
-  const { orphanCount, customCount } = await bootTime("skills:index-merge", async () => {
-    const orphans = await mergeOrphanMainSkillsIntoIndex(retiredNames);
-    const customs = await mergeCustomSkillsIntoIndex();
-    const operators = await mergeOperatorSkillsIntoIndex();
-    if (orphans > 0 || customs > 0 || operators > 0) {
-      rebuildStemIndex();
-    }
-    return { orphanCount: orphans, customCount: customs };
-  });
-  if (orphanCount > 0) log.info(`skills-sync: indexed ${orphanCount} non-bundled skill(s) from ~/.1p/skills`);
+  const { orphans: orphanCount, customs: customCount } = await bootTime("skills:index-merge", () =>
+    mergeInstalledSkillsIntoIndex(retiredNames),
+  );
+  if (orphanCount > 0) {
+    log.info(`skills-sync: indexed ${orphanCount} non-bundled skill(s) from ~/.1p/skills`);
+  }
   if (customCount > 0) {
     log.info(`skills-sync: merged ${customCount} custom skill(s) from ${resolvePlayerOneCustomSkillsDir()}`);
   }
@@ -1988,10 +2140,7 @@ export async function refreshSkillIndex(
   await ensureSkillsEnabled(skills, log);
   buildSearchIndex(skills);
   const retiredNames = loaded?.index.retired?.length ? loaded.index.retired : RETIRED_UNIVERSAL_SKILLS;
-  const orphanCount = await mergeOrphanMainSkillsIntoIndex(retiredNames);
-  const customCount = await mergeCustomSkillsIntoIndex();
-  const operatorCount = await mergeOperatorSkillsIntoIndex();
-  if (orphanCount > 0 || customCount > 0 || operatorCount > 0) rebuildStemIndex();
+  await mergeInstalledSkillsIntoIndex(retiredNames);
   // The OLD loader's per-root memo goes too, which the listing, the per-run
   // skill entries and the env overrides all read (#751). This rebuilt the
   // search index only, so `skills_refresh` could report N skills indexed while

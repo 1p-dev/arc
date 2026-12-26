@@ -998,4 +998,92 @@ describe("DiscordExecApprovalHandler gateway auth resolution", () => {
       }
     }
   });
+
+  it("ignores operatorOnly approval requests when no configured Discord approver is the operator", () => {
+    const handler = new DiscordExecApprovalHandler({
+      token: "test-token",
+      accountId: "default",
+      config: { enabled: true, approvers: ["123"] },
+      cfg: { session: { store: STORE_PATH }, commands: { ownerAllowFrom: ["discord:999"] } },
+    });
+
+    expect(handler.shouldHandle(createRequest({ openCommand: true, operatorOnly: true }))).toBe(false);
+    expect(handler.shouldHandle(createRequest({ openCommand: true }))).toBe(true);
+  });
+
+  it("sends operatorOnly approval requests only to the operator DM and never to guild channels or other approvers", async () => {
+    for (const target of ["dm", "channel", "both"] as const) {
+      mockRestPost.mockReset();
+      mockSuccessfulDmDelivery({ throwOnUnexpectedRoute: true });
+      const handler = new DiscordExecApprovalHandler({
+        token: "test-token",
+        accountId: "default",
+        config: { enabled: true, approvers: ["123", "456"], target },
+        cfg: { session: { store: STORE_PATH }, commands: { ownerAllowFrom: ["discord:123"] } },
+      });
+      const request = createRequest({ openCommand: true, operatorOnly: true });
+      expect(handler.shouldHandle(request)).toBe(true);
+      await getHandlerInternals(handler).handleApprovalRequested(request);
+
+      expect(mockRestPost).toHaveBeenCalledTimes(2);
+      expect(mockRestPost).toHaveBeenCalledWith(Routes.userChannels(), {
+        body: { recipient_id: "123" },
+      });
+      expect(mockRestPost).not.toHaveBeenCalledWith(Routes.userChannels(), {
+        body: { recipient_id: "456" },
+      });
+      expect(mockRestPost).not.toHaveBeenCalledWith(Routes.channelMessages("999888777"), expect.anything());
+      clearPendingTimeouts(handler);
+    }
+  });
+
+  it("restricts operatorOnly Discord button approvals to the operator while keeping operator approvals working", async () => {
+    const handler = new DiscordExecApprovalHandler({
+      token: "test-token",
+      accountId: "default",
+      config: { enabled: true, approvers: ["123", "456"] },
+      cfg: { session: { store: STORE_PATH }, commands: { ownerAllowFrom: ["discord:123"] } },
+    });
+    getHandlerInternals(handler).requestCache.set(
+      "op-approval",
+      createRequest({ openCommand: true, operatorOnly: true }),
+    );
+    handler.resolveApproval = vi.fn().mockResolvedValue(true);
+    const button = new ExecApprovalButton({ handler });
+
+    const nonOpReply = vi.fn().mockResolvedValue(undefined);
+    const nonOpAck = vi.fn().mockResolvedValue(undefined);
+    await button.run(
+      {
+        userId: "456",
+        reply: nonOpReply,
+        acknowledge: nonOpAck,
+        followUp: vi.fn(),
+      } as unknown as ButtonInteraction,
+      { id: "op-approval", action: "allow-once" },
+    );
+    expect(nonOpReply).toHaveBeenCalledWith({
+      content: "⛔ Only the operator can approve this request.",
+      ephemeral: true,
+    });
+    expect(nonOpAck).not.toHaveBeenCalled();
+    // oxlint-disable-next-line typescript/unbound-method -- vi.fn() mock
+    expect(handler.resolveApproval).not.toHaveBeenCalled();
+
+    const opReply = vi.fn().mockResolvedValue(undefined);
+    const opAck = vi.fn().mockResolvedValue(undefined);
+    await button.run(
+      {
+        userId: "123",
+        reply: opReply,
+        acknowledge: opAck,
+        followUp: vi.fn(),
+      } as unknown as ButtonInteraction,
+      { id: "op-approval", action: "allow-once" },
+    );
+    expect(opReply).not.toHaveBeenCalled();
+    expect(opAck).toHaveBeenCalledTimes(1);
+    // oxlint-disable-next-line typescript/unbound-method -- vi.fn() mock
+    expect(handler.resolveApproval).toHaveBeenCalledWith("op-approval", "allow-once", "123");
+  });
 });

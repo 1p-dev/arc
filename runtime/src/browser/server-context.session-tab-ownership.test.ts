@@ -23,6 +23,7 @@ import {
   __resetTrackedSessionBrowserTabsForTests,
   claimTrackedTargetForSession,
   closeTrackedBrowserTabsForSessions,
+  trackSessionBrowserTab,
 } from "./session-tab-registry.js";
 
 /**
@@ -241,6 +242,121 @@ describe("browser tab ownership across chats", () => {
 
       const helper = await withAgentBrowserExecution(CHAT_A_HELPER, () => remote.ensureTabAvailable("TAB_A"));
       expect(helper.targetId).toBe("TAB_A");
+    });
+  });
+
+  describe("after the browser was restarted under every chat", () => {
+    /** Both chats hold a tab; the restart brings the same pages back under new ids. */
+    async function restartedBrowser(cause?: "settings-changed", openedOnly?: { sessionKey: string; targetId: string }) {
+      const pages = [page("OLD_A", "https://a.example"), page("OLD_B", "https://b.example")];
+      const { createPageViaPlaywright } = mockPlaywrightPages(pages);
+      const { remote, state } = createRemoteRouteHarness();
+      await withAgentBrowserExecution(CHAT_A, () => remote.ensureTabAvailable("OLD_A"));
+      await withAgentBrowserExecution(CHAT_B, () => remote.ensureTabAvailable("OLD_B"));
+      if (openedOnly) {
+        trackSessionBrowserTab({ ...openedOnly, profile: "remote" });
+      }
+      pages.splice(0, 2, page("BACK_A", "https://a.example"), page("BACK_B", "https://b.example"));
+      const runtime = state.profiles.get("remote");
+      if (!runtime) {
+        throw new Error("the remote profile has no runtime state");
+      }
+      runtime.lastReplacedRunning = {
+        atMs: Date.now(),
+        pid: 1,
+        reason: "cdp-ws-unreachable",
+        ...(cause ? { cause } : {}),
+      };
+      // The restart belongs to an earlier call, not to the one under test.
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      return { remote, pages, createPageViaPlaywright };
+    }
+
+    it("tells a chat that names its old tab, and lists only the tabs it has open", async () => {
+      const { remote } = await restartedBrowser();
+      const named = withAgentBrowserExecution(CHAT_B, () => remote.ensureTabAvailable("OLD_B"));
+      await expect(named).rejects.toThrow(/"OLD_B" is not an open tab.*was restarted .* \(cdp-ws-unreachable\)/);
+      await expect(named).rejects.toThrow(/This chat's open tabs: none\.$/);
+      await expect(named).rejects.not.toThrow(/BACK_|a\.example|b\.example/);
+      // Told once: the next call without a tab gets a tab of its own.
+      const next = await withAgentBrowserExecution(CHAT_B, () => remote.ensureTabAvailable());
+      expect(next.targetId).toBe("NEW1");
+    });
+
+    it("tells a chat that names no tab once, then opens its own rather than take a reopened page", async () => {
+      const { remote, createPageViaPlaywright } = await restartedBrowser();
+      const next = () => withAgentBrowserExecution(CHAT_A, () => remote.ensureTabAvailable());
+      await expect(next()).rejects.toThrow(/"OLD_A" is not an open tab.*was restarted/);
+      expect((await next()).targetId).toBe("NEW1");
+      expect(createPageViaPlaywright).toHaveBeenCalledTimes(1);
+    });
+
+    it("tells a chat that had only opened its tab, once", async () => {
+      const chat = "agent:main:chat-c";
+      const { remote } = await restartedBrowser(undefined, { sessionKey: chat, targetId: "OLD_C" });
+      const next = () => withAgentBrowserExecution(chat, () => remote.ensureTabAvailable());
+      await expect(next()).rejects.toThrow(/"OLD_C" is not an open tab.*was restarted/);
+      expect((await next()).targetId).toBe("NEW1");
+    });
+
+    it("tells the other chats after a restart for changed settings too", async () => {
+      const { remote } = await restartedBrowser("settings-changed");
+      await expect(withAgentBrowserExecution(CHAT_B, () => remote.ensureTabAvailable())).rejects.toThrow(
+        /was restarted .* because its settings changed/,
+      );
+    });
+
+    it("lets a chat take its reopened page by its new id", async () => {
+      const { remote } = await restartedBrowser();
+      const back = await withAgentBrowserExecution(CHAT_B, () => remote.ensureTabAvailable("BACK_B"));
+      expect(back.targetId).toBe("BACK_B");
+      expect((await withAgentBrowserExecution(CHAT_B, () => remote.ensureTabAvailable())).targetId).toBe("BACK_B");
+    });
+
+    it("gives a helper the page its own chat took back, before a blank tab or one of its own", async () => {
+      const { remote, pages, createPageViaPlaywright } = await restartedBrowser();
+      pages.unshift(page("BLANK", "about:blank"));
+      await withAgentBrowserExecution(CHAT_A, () => remote.ensureTabAvailable("BACK_A"));
+      const helper = await withAgentBrowserExecution(CHAT_A_HELPER, () => remote.ensureTabAvailable());
+      expect(helper.targetId).toBe("BACK_A");
+      expect(createPageViaPlaywright).not.toHaveBeenCalled();
+    });
+
+    it("tells a helper once that its chat's tab went, and never gives it a page nobody of its chat named", async () => {
+      const { remote } = await restartedBrowser();
+      await withAgentBrowserExecution(CHAT_B, () => remote.ensureTabAvailable("BACK_B"));
+      const next = () => withAgentBrowserExecution(CHAT_A_HELPER, () => remote.ensureTabAvailable());
+      await expect(next()).rejects.toThrow(/"OLD_A" is not an open tab.*was restarted/);
+      expect((await next()).targetId).toBe("NEW1");
+    });
+
+    it("lets a helper take its chat's reopened page by its new id, and its chat work there too", async () => {
+      const { remote } = await restartedBrowser();
+      const helper = await withAgentBrowserExecution(CHAT_A_HELPER, () => remote.ensureTabAvailable("BACK_A"));
+      expect(helper.targetId).toBe("BACK_A");
+      const chat = () => withAgentBrowserExecution(CHAT_A, () => remote.ensureTabAvailable());
+      // The page its helper took back is the chat's own, so the notice lists it.
+      await expect(chat()).rejects.toThrow(
+        /"OLD_A" is not an open tab.*was restarted.*This chat's open tabs: BACK_A https:\/\/a\.example\.$/,
+      );
+      expect((await chat()).targetId).toBe("BACK_A");
+    });
+
+    it("tells a helper that names its chat's old tab, and not a chat that names another chat's", async () => {
+      const { remote } = await restartedBrowser();
+      await expect(withAgentBrowserExecution(CHAT_A_HELPER, () => remote.ensureTabAvailable("OLD_A"))).rejects.toThrow(
+        /"OLD_A" is not an open tab.*was restarted/,
+      );
+      const others = withAgentBrowserExecution(CHAT_A, () => remote.ensureTabAvailable("OLD_B"));
+      await expect(others).rejects.toThrow(/"OLD_B" is not an open tab/);
+      await expect(others).rejects.not.toThrow(/restarted/);
+    });
+
+    it("does not blame the restart for an id no chat ever held", async () => {
+      const { remote } = await restartedBrowser();
+      const named = withAgentBrowserExecution(CHAT_A, () => remote.ensureTabAvailable("NEVER"));
+      await expect(named).rejects.toThrow(/"NEVER" is not an open tab/);
+      await expect(named).rejects.not.toThrow(/restarted/);
     });
   });
 

@@ -19,7 +19,7 @@ const log = createSubsystemLogger("chat-meaning");
 /** The deadline for one query's embedding: a fraction of the chat strand's own. */
 export const QUERY_EMBED_DEADLINE_MS = 1_500;
 
-/** How long an opened embedder is reused between searches: opening reads the provider's connection. */
+/** The longest an opened embedder is reused between searches, while no account, provider or list changes. */
 const OPENED_REUSE_MS = 30_000;
 
 export type ChatMeaningQuery =
@@ -35,7 +35,7 @@ function turnUseKey(context: TurnUseContext): string {
   return `outside=${context.outside}:unattended=${context.unattended}:pool=${context.poolId ?? "default"}`;
 }
 
-let opened: { key: string; changedAt?: string; at: number; result: KindEmbedderResult } | null = null;
+let opened: { key: string; changedAt?: string; stamp?: string; at: number; result: KindEmbedderResult } | null = null;
 
 export async function chatMeaningQueryVector(
   query: string,
@@ -50,6 +50,8 @@ export async function chatMeaningQueryVector(
   // account off for other people's use is never reused for an outsider's search (T-1207).
   const key = `${embeddingModelKey(state.binding)}|${turnUseKey(effectiveTurnUseContext(undefined))}`;
   const now = deps.now().getTime();
+  // Read before opening, so a switch pressed while it opens is seen by the next search.
+  const stamp = deps.accountsStamp();
   try {
     return await withTimeout(
       async () => {
@@ -57,9 +59,11 @@ export async function chatMeaningQueryVector(
           !opened ||
           opened.key !== key ||
           opened.changedAt !== state.changedAt ||
+          stamp === undefined ||
+          opened.stamp !== stamp ||
           now - opened.at > OPENED_REUSE_MS
         ) {
-          opened = { key, changedAt: state.changedAt, at: now, result: await deps.open(state.binding) };
+          opened = { key, changedAt: state.changedAt, stamp, at: now, result: await deps.open(state.binding) };
         }
         const result = opened.result;
         if (!result.ok) {

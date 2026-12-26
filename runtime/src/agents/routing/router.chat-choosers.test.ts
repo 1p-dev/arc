@@ -5,10 +5,12 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { fixtureModel, useFixtureCatalogue } from "../../../test/helpers/models.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { resetLogger, setLoggerOverride } from "../../logging/logger.js";
+import { setPlayerOneDbPathForTests } from "../../player-one-db/database.js";
 import { saveAuthProfileStore } from "../auth-profiles.js";
 import type { AuthProfileStore } from "../auth-profiles/types.js";
 import { resetModelPicksForTests } from "../model-picks.js";
 import { setProvidersDbPathForTests, upsertProvider } from "../providers/store.js";
+import { ROUTING_STORE_UNAVAILABLE_POOL_REFUSAL } from "./pool-fence-seen.js";
 import { _routerInternals, flushRouterCaches, markRouteModelUnavailable, resolveRoute } from "./router.js";
 import {
   activateRoute,
@@ -188,6 +190,45 @@ describe("a quarantined model restored as a last resort asks the rule", () => {
     flushRouterCaches();
     prime();
     expect(chainOf(resolveRoute({ cfg: {}, context: {} }))).toEqual([STRONG]);
+  });
+
+  describe("while the chat's pool can't be read", () => {
+    /** The project's pool settings can't be read: a directory is not a database, so every read throws. */
+    const poolUnread = () => {
+      setPlayerOneDbPathForTests(process.env.PLAYER_ONE_STATE_DIR ?? null);
+      const route = resolveRoute({ cfg: {}, context: {} });
+      expect(route.poolStoreUnavailableFenced).toBe(true);
+      return route;
+    };
+
+    afterEach(() => setPlayerOneDbPathForTests(null));
+
+    it("is not restored to a stopped route", () => {
+      arrange(accounts(), { default: { models: [FLAGSHIP] } });
+      markRouteModelUnavailable(API, "l7-flagship");
+      flushRouterCaches();
+      prime();
+      const route = poolUnread();
+      expect(route).toMatchObject({
+        source: "none",
+        poolRefused: true,
+        reason: ROUTING_STORE_UNAVAILABLE_POOL_REFUSAL,
+      });
+      expect(route.primary).toBeUndefined();
+      expect(route.restoredQuarantined).toBeUndefined();
+    });
+
+    it("is not restored behind a model that needs no sign-in", () => {
+      const store = accounts();
+      delete store.profiles[`${PLAN}:key`];
+      arrange(store, { default: { models: [STRONG, FLAGSHIP] } });
+      markRouteModelUnavailable(API, "l7-flagship");
+      flushRouterCaches();
+      prime();
+      const route = poolUnread();
+      expect(chainOf(route)).toEqual([STRONG]);
+      expect(route.restoredQuarantined).toBeUndefined();
+    });
   });
 });
 

@@ -17,6 +17,9 @@ export type {
 } from "../gateway/local-runtime-capability.js";
 export {
   createOperatorApprovalsGatewayClient,
+  DISCORD_EXEC_APPROVALS_CLIENT_DISPLAY_NAME,
+  resolveOperatorChannelExecApproval,
   startExecApprovalHandlerSafely,
 } from "../gateway/operator-approvals-client.js";
 export type { EventFrame } from "../gateway/protocol/index.js";
+export { isChannelOperatorIdentity, isGroupChannelConversation } from "../infra/exec-approval-chat-approver.js";

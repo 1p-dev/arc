@@ -730,7 +730,8 @@ function extractRepoFromSpec(raw: string): TouchedRepo | null {
  * commands (`cat`/`grep`/`rg`/`sed`/etc.), or ACP `read`/`edit`/`search` tool calls, using explicit path conventions
  * only (zero filesystem I/O, zero `git` spawns, no arbitrary basename guessing):
  * 1. Worktree layouts: `<repo>/.worktrees/...`, `<repo>/.git/worktrees/...`, `<repo>/worktrees/...`,
- *    `<repo>-worktrees/...`, `<repo>-wt/...`.
+ *    `<repo>-worktrees/...`, `<repo>-wt/...` (the two suffixes not under `/tmp` or `/var/tmp`, where a worktree is
+ *    named for its task).
  * 2. Known clone roots: `.../repos/<repo>(/...)`, `.../git/<org>/<repo>(/...)`, and `.../git/<repo>(/...)`
  *    (excluding `/tmp`, `/var/tmp`, `NON_REPO_BASENAMES`, and `wt-*`).
  */
@@ -759,6 +760,8 @@ export function extractRepoFromPath(rawPath: string): TouchedRepo | null {
     return null;
   }
 
+  const inScratch = /^\/(?:var\/)?tmp(?:\/|$)/.test(normalized);
+
   // Pass 1: explicit worktree directory markers.
   for (let i = 0; i < parts.length; i += 1) {
     const seg = parts[i];
@@ -769,6 +772,10 @@ export function extractRepoFromPath(rawPath: string): TouchedRepo | null {
       const parent = parts[i - 1] === ".git" && i > 1 ? parts[i - 2] : parts[i - 1];
       return toBareTouched(parent);
     }
+    // A scratch worktree is named for its task (`/tmp/billing-wt`), so its suffix says nothing about the repository.
+    if (inScratch) {
+      continue;
+    }
     if (seg.endsWith("-worktrees") && seg.length > "-worktrees".length) {
       return toBareTouched(seg.slice(0, -"-worktrees".length));
     }
@@ -778,12 +785,7 @@ export function extractRepoFromPath(rawPath: string): TouchedRepo | null {
   }
 
   // Skip scratch paths under `/tmp/...` and `/var/tmp/...` when no explicit worktree marker was present.
-  if (
-    normalized === "/tmp" ||
-    normalized.startsWith("/tmp/") ||
-    normalized === "/var/tmp" ||
-    normalized.startsWith("/var/tmp/")
-  ) {
+  if (inScratch) {
     return null;
   }
 

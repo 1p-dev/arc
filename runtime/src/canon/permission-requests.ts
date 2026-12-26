@@ -15,7 +15,9 @@
  *   Not for a sandboxed agent, whose commands run in its jail.
  * - `tools`: tools an agent may use (`allow`) or may not (`deny`), and its tool
  *   group. This is also how a sandboxed agent is configured: another agent (its
- *   owner) raises the request on its behalf.
+ *   owner) raises the request on its behalf. Or, on its own, the agent's type
+ *   (`profile`, `agent-types.ts`): its tools, skills and record change together,
+ *   and the card says what it loses and keeps.
  * - `workspaces`: named workspaces shared read-only with a sandboxed agent, or
  *   no longer shared. A share is access to the operator's files, so it is a
  *   permission like any other.
@@ -34,7 +36,9 @@
  *   card carries (`route`), as the routing tool would have. And for a
  *   PROVIDER ORDER that puts a provider billing per use ahead of the
  *   providers in the operator's plan (setting `provider-order`): approving
- *   writes the order the card carries (`order`).
+ *   writes the order the card carries (`order`). And for a CODING HARNESS'S
+ *   ACCOUNTS put in an order where one that can bill comes ahead of one that
+ *   cannot (setting `harness-order`, `permission-requests-harness-order.ts`).
  * - `model-pin`: an agent pinning itself, or what it starts, to a model the
  *   operator keeps out of automatic use (routable model lists plan, phase 3).
  *   Instance-wide like a model default, and raised only by the `models` tool's
@@ -49,7 +53,12 @@
  *   a kind although it is outside routing (its account kept out, or blocked):
  *   approving writes the model's "always" switch (canon/model-routability.ts),
  *   as the kind's page does. Raised only by the `models` tool's `allow`, while
- *   the operator lets agents ask (canon/agent-model-choice.ts).
+ *   the operator lets agents ask (canon/agent-model-choice.ts). With `accounts`
+ *   it is the runtime asking for one Pay per use model on accounts that
+ *   otherwise add nothing to a bill, when a coding harness would use it
+ *   (gateway/harness-pool/model-yes.ts): approving records the yes for that
+ *   model on those accounts and writes no switch. That is the operator's yes to
+ *   a bill, so it is not behind the switch for models outside routing.
  * - `account-place`: an agent asking for an account to be used automatically
  *   for one or more kinds that can bill (its place up): approving writes the
  *   places as the last step of adding the account does, or its Used for panel
@@ -94,20 +103,36 @@
  * commands run there, so it has no `tools` or `mode` request.
  */
 
+import type { ProviderPlanWords } from "../catalog/catalogue-format.js";
 import { ACCOUNT_KINDS, type AccountKind } from "./account-kind.js";
-import { BILLING_PHRASE_LABELS, isBillingPhrase } from "./billing-phrase.js";
+import {
+  AGENT_TYPE_NOUNS,
+  CHANGEABLE_AGENT_TYPES,
+  type ChangeableAgentType,
+  isChangeableAgentType,
+} from "./agent-types.js";
+import { BILLING_PHRASE_LABELS, isBillingPhrase, phraseCanBill } from "./billing-phrase.js";
 import {
   PERMISSION_APPROVAL_WINDOW_MS,
   PERMISSION_MODE_LABELS,
   isPermissionMode,
   type PermissionMode,
 } from "./exec-permission-modes.js";
+import { type AccountGoesOn, accountGoesOnWords, isAccountGoesOn } from "./permission-requests-account-goes-on.js";
+import { describeAgentTypeRequest, describeAgentTypeRequestOutcome } from "./permission-requests-agent-type.js";
 import {
   type AccountBillingRequestChange,
   describeAccountBillingChangeAsked,
   describeAccountBillingRequestOutcome,
   normalizeAccountBillingRequestChange,
 } from "./permission-requests-billing.js";
+import {
+  describeHarnessOrderChangeAsked,
+  describeHarnessOrderOutcome,
+  HARNESS_ORDER_SETTING,
+  type HarnessOrderRequestChange,
+  normalizeHarnessOrderChange,
+} from "./permission-requests-harness-order.js";
 import {
   describeHarnessBindingChangeAsked,
   describeHarnessBindingRequestOutcome,
@@ -297,7 +322,7 @@ export function describeChatRouteTarget(target: string): string {
 /** What one request asks for. Lists are deduplicated and sorted by `normalizePermissionRequestChange`. */
 export type PermissionRequestChange =
   | { kind: "mode"; mode: PermissionMode }
-  | { kind: "tools"; group?: string; allow: string[]; deny: string[] }
+  | { kind: "tools"; group?: string; profile?: ChangeableAgentType; allow: string[]; deny: string[] }
   | { kind: "workspaces"; share: string[]; unshare: string[] }
   | { kind: "sandbox-admin"; enabled: boolean }
   | {
@@ -336,6 +361,8 @@ export type PermissionRequestChange =
        * Absent: the card is about a row that bills put ahead of the plan's.
        */
       outsideRouting?: string[];
+      /** With `outsideRouting`: no account behind those rows can add to a bill. Absent: one can, or nothing tells. */
+      cannotBill?: true;
     }
   | {
       kind: "model-default";
@@ -350,6 +377,7 @@ export type PermissionRequestChange =
       /** The whole provider order approving writes, provider ids as the routing tool writes them. Empty: cleared. */
       order: string[];
     }
+  | HarnessOrderRequestChange
   | {
       kind: "model-pin";
       /** The catalogue provider id. */
@@ -363,6 +391,8 @@ export type PermissionRequestChange =
       routingKind?: string;
       rowKey?: string;
       page?: string;
+      /** With `routingKind`: no account behind the row can add to a bill. Absent: one can, or nothing tells. */
+      cannotBill?: true;
     }
   | {
       kind: "model-allow";
@@ -374,6 +404,14 @@ export type PermissionRequestChange =
       /** The model's name as the catalogue gives it. */
       label: string;
       accountKind?: AccountKind;
+      /** The accounts the model is Pay per use on, when the yes is for the model on exactly these. */
+      accounts?: ModelAllowAccount[];
+      /** With `accounts`: approving writes the model's "always" switch too, as the `models` tool's card does. */
+      modelSwitch?: "always";
+      /** No account behind the model can add to a bill. Absent: one can, or nothing tells. */
+      cannotBill?: true;
+      /** Approving also switches the model's account on for the kind. Absent: it switches none on. */
+      accountGoesOn?: AccountGoesOn;
     }
   | ({
       kind: "account-place";
@@ -399,6 +437,34 @@ export type PermissionRequestChange =
   | OutsideRelayTargetsRequestChange
   | TrustedRelayHooksRequestChange;
 
+/** One account a `model-allow` card names: its id and name, and when the model's billing on it was set, as shown. */
+export type ModelAllowAccount = {
+  profileId: string;
+  label: string;
+  setAt?: string;
+  /** A local Ollama that passes the model on to Ollama Cloud, which bills for it. */
+  ollamaCloud?: true;
+};
+
+/** The most accounts one `model-allow` card names. */
+const MODEL_ALLOW_MAX_ACCOUNTS = 64;
+
+/**
+ * How an account's uses bill when it is on a plan, and when it is not: billing phrase ids (canon/billing-phrase.ts).
+ * `onKinds` and `offKinds` are the uses that go on with each answer. Not on a plan, a use another plan covers already
+ * stays off, as when the operator adds the account themselves; that can be every use. `coveredBy`: the plan accounts
+ * that cover each of those, by kind, as an account's Used for rows give them.
+ */
+export type PlanQuestion = {
+  on: string;
+  off: string;
+  onKinds: string[];
+  offKinds: string[];
+  coveredBy?: Record<string, string[]>;
+  /** The provider's own words for the question, from its catalogue entry. Absent: the screens' own. */
+  words?: ProviderPlanWords;
+};
+
 /**
  * What an `account-place` card shows beside the question, as the last step of adding an account shows it: every kind
  * it switches on, how the uses bill, a typical cost, what the account receives, the provider's own pages, and the
@@ -418,6 +484,17 @@ export type AccountPlaceTerms = {
   dataUse?: string;
   /** The account's other kinds, which stay only when picked. */
   stayOff?: string[];
+  /**
+   * The card also asks whether the account is on a plan, answered yes to start with. Its Allow carries the answer
+   * (`accountPlan`), and every use of the account waits until then. Here: what either answer switches on, and how it
+   * bills.
+   */
+  planQuestion?: PlanQuestion;
+  /**
+   * Switching Chat on for this account ends the Player One free trial. The card says so while Chat is among the uses
+   * Allow would switch on, which with `planQuestion` follows the answer.
+   */
+  endsTrial?: true;
 };
 
 /** How long the operator's yes to a model pin stays good, in minutes (agents/model-pin-approval.ts). */
@@ -485,10 +562,28 @@ const NAME = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/u;
 /** A model id as a catalogue row carries it: no spaces, and it may hold a slash or a colon (`hf:<org>/<model>`). */
 const MODEL_ID = /^[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,255}$/u;
 
+/** Kept only when it is stated outright: a card that says nothing of it warns that the model may bill. */
+function cannotBillField(raw: Record<string, unknown>): { cannotBill?: true } {
+  return raw.cannotBill === true ? { cannotBill: true } : {};
+}
+
+/** What a card says of a model used only when picked, with the bill it may add to unless none can. */
+function onlyWhenPickedWords(change: { cannotBill?: true }): string {
+  return change.cannotBill ? "is used only when picked" : "is used only when picked and may bill per use";
+}
+
+/** Where a model with a yes of its own bills: set so by the operator, or run on Ollama Cloud by their local Ollama. */
+function modelBillsOnAccountsWords(accounts: readonly ModelAllowAccount[]): string {
+  const on = ` on ${list(accounts.map((account) => account.label))}`;
+  return accounts.every((account) => account.ollamaCloud)
+    ? `${on}, which ${accounts.length > 1 ? "run" : "runs"} it on Ollama Cloud, where it can add to your bill`
+    : `${on}, where it is set to Pay per use and adds to your bill`;
+}
+
 /** A one-call card's fields (`model-pin` with `routingKind`): absent for a pin, the fields, or why they are wrong. */
 function normalizeOneCallFields(
   raw: Record<string, unknown>,
-): { routingKind: string; rowKey: string; page?: string } | { reason: string } | undefined {
+): { routingKind: string; rowKey: string; page?: string; cannotBill?: true } | { reason: string } | undefined {
   if (raw.routingKind === undefined) {
     return undefined;
   }
@@ -501,7 +596,7 @@ function normalizeOneCallFields(
   if (page && (page.length > 80 || /[\r\n]/u.test(page))) {
     return { reason: "page is the kind's page, one short line" };
   }
-  return { routingKind, rowKey, ...(page ? { page } : {}) };
+  return { routingKind, rowKey, ...(page ? { page } : {}), ...cannotBillField(raw) };
 }
 
 /** An effort level's shape; the host checks it against the row's own levels. */
@@ -569,7 +664,9 @@ function normalizeChatRouteChange(
       label,
       ...(accountKind ? { accountKind } : {}),
       route: { target, models: models as string[] },
-      ...(Array.isArray(outside) && outside.length > 0 ? { outsideRouting: outside as string[] } : {}),
+      ...(Array.isArray(outside) && outside.length > 0
+        ? { outsideRouting: outside as string[], ...cannotBillField(raw) }
+        : {}),
     },
   };
 }
@@ -636,9 +733,32 @@ function normalizeOutsideRoutingChange(
   const extra = accountKind ? { accountKind } : {};
   if (raw.kind === "model-allow") {
     const rowKey = typeof raw.rowKey === "string" ? raw.rowKey.trim() : "";
-    return MODEL_ID.test(rowKey)
-      ? { ok: true, change: { kind: "model-allow", routingKind, provider, rowKey, label, ...extra } }
-      : { ok: false, reason: "rowKey is the row's key as the kind's list keys it" };
+    if (!MODEL_ID.test(rowKey)) {
+      return { ok: false, reason: "rowKey is the row's key as the kind's list keys it" };
+    }
+    // Refused, never dropped: a card that left it out would switch an account on without saying so.
+    if (raw.accountGoesOn !== undefined && !isAccountGoesOn(raw.accountGoesOn)) {
+      return { ok: false, reason: "accountGoesOn says whether the account that goes on can bill" };
+    }
+    const accounts = normalizeModelAllowAccounts(raw.accounts);
+    if (accounts === null) {
+      return { ok: false, reason: "accounts are the accounts the model bills on, each with its name" };
+    }
+    return {
+      ok: true,
+      change: {
+        kind: "model-allow",
+        routingKind,
+        provider,
+        rowKey,
+        label,
+        ...extra,
+        ...(accounts ? { accounts } : {}),
+        ...(accounts && raw.modelSwitch === "always" ? { modelSwitch: "always" as const } : {}),
+        ...cannotBillField(raw),
+        ...(isAccountGoesOn(raw.accountGoesOn) ? { accountGoesOn: raw.accountGoesOn } : {}),
+      },
+    };
   }
   const profileId = typeof raw.profileId === "string" ? raw.profileId.trim() : "";
   if (!NAME.test(profileId)) {
@@ -653,6 +773,38 @@ function normalizeOutsideRoutingChange(
       };
 }
 
+/** The accounts a `model-allow` card names: undefined when it names none, null when what it carries is not a list of them. */
+function normalizeModelAllowAccounts(value: unknown): ModelAllowAccount[] | undefined | null {
+  if (value === undefined) {
+    return undefined;
+  }
+  if (!Array.isArray(value) || value.length === 0 || value.length > MODEL_ALLOW_MAX_ACCOUNTS) {
+    return null;
+  }
+  const accounts: ModelAllowAccount[] = [];
+  for (const item of value) {
+    const { profileId, label, setAt, ollamaCloud } = (item && typeof item === "object" ? item : {}) as Record<
+      string,
+      unknown
+    >;
+    if (
+      typeof profileId !== "string" ||
+      !/^\S{1,200}$/u.test(profileId) ||
+      !SHORT_LINE(label, 120) ||
+      (setAt !== undefined && (typeof setAt !== "string" || !Number.isFinite(Date.parse(setAt))))
+    ) {
+      return null;
+    }
+    accounts.push({
+      profileId,
+      label,
+      ...(setAt !== undefined ? { setAt } : {}),
+      ...(ollamaCloud === true ? { ollamaCloud } : {}),
+    });
+  }
+  return accounts;
+}
+
 const SHORT_LINE = (value: unknown, max: number): value is string =>
   typeof value === "string" && value.trim().length > 0 && value.length <= max && !/[\r\n]/u.test(value);
 const HTTPS = (value: unknown): value is string => {
@@ -665,6 +817,11 @@ const HTTPS = (value: unknown): value is string => {
     return false;
   }
 };
+
+const PLAN_WORDS = ["label", "on", "off", "fact", "answeredOn", "answeredOff", "asks"] as const satisfies ReadonlyArray<
+  keyof ProviderPlanWords
+>;
+const PLAN_WORDS_MAX = 160;
 
 /** The terms an `account-place` card carries, checked once here; a field that is not one is refused, never dropped. */
 function normalizeAccountPlaceTerms(
@@ -691,6 +848,50 @@ function normalizeAccountPlaceTerms(
       return { reason: "stayOff are routing kinds" };
     }
     terms.stayOff = kinds;
+  }
+  if (raw.planQuestion !== undefined) {
+    const { on, off, ...kindsRaw } = (raw.planQuestion ?? {}) as Record<string, unknown>;
+    const onKinds = kindList(kindsRaw.onKinds);
+    const offKinds = kindList(kindsRaw.offKinds);
+    const onCard = (kinds: string[] | undefined): kinds is string[] =>
+      kinds?.every((kind) => (terms.routingKinds ?? [routingKind]).includes(kind)) === true;
+    if (!isBillingPhrase(on) || !isBillingPhrase(off)) {
+      return { reason: "planQuestion says how the uses bill with either answer, on and off" };
+    }
+    if (!onCard(onKinds) || !onCard(offKinds)) {
+      return { reason: "planQuestion.onKinds and offKinds are the card's routing kinds that go on with each answer" };
+    }
+    const coveredBy = Object.entries((kindsRaw.coveredBy ?? {}) as Record<string, unknown>);
+    if (
+      !coveredBy.every(
+        ([kind, ids]) =>
+          onCard([kind]) && Array.isArray(ids) && ids.length <= 50 && ids.every((id) => SHORT_LINE(id, 300)),
+      )
+    ) {
+      return { reason: "planQuestion.coveredBy names, by routing kind, the plan accounts that cover it" };
+    }
+    const words = kindsRaw.words as Record<string, unknown> | undefined;
+    if (words !== undefined && !(words && PLAN_WORDS.every((field) => SHORT_LINE(words[field], PLAN_WORDS_MAX)))) {
+      return { reason: `planQuestion.words are short lines: ${PLAN_WORDS.join(", ")}` };
+    }
+    terms.planQuestion = {
+      on,
+      off,
+      onKinds,
+      offKinds,
+      ...(coveredBy.length > 0 ? { coveredBy: Object.fromEntries(coveredBy) as Record<string, string[]> } : {}),
+      ...(words
+        ? {
+            words: Object.fromEntries(PLAN_WORDS.map((field) => [field, words[field]])) as unknown as ProviderPlanWords,
+          }
+        : {}),
+    };
+  }
+  if (raw.endsTrial !== undefined) {
+    if (raw.endsTrial !== true || !(terms.routingKinds ?? [routingKind]).includes("chat")) {
+      return { reason: "endsTrial is true, on a card that switches chat on" };
+    }
+    terms.endsTrial = true;
   }
   if (raw.phrase !== undefined) {
     if (!isBillingPhrase(raw.phrase)) {
@@ -749,6 +950,16 @@ export function normalizePermissionRequestChange(
       if (group !== undefined && !NAME.test(group)) {
         return { ok: false, reason: "group is a tool group's name" };
       }
+      if (raw.profile !== undefined) {
+        if (!isChangeableAgentType(raw.profile)) {
+          return { ok: false, reason: `profile is an agent type: ${CHANGEABLE_AGENT_TYPES.join(" or ")}` };
+        }
+        // The card names the type alone, so nothing else may ride on its yes.
+        if (group !== undefined || allow.length > 0 || deny.length > 0) {
+          return { ok: false, reason: "a change of type is asked for on its own, without tools or a group" };
+        }
+        return { ok: true, change: { kind: "tools", profile: raw.profile, allow, deny } };
+      }
       if (allow.some((tool) => deny.includes(tool))) {
         return { ok: false, reason: "a tool cannot be both allowed and denied" };
       }
@@ -780,6 +991,9 @@ export function normalizePermissionRequestChange(
       }
       if (raw.setting === PROVIDER_ORDER_SETTING) {
         return normalizeProviderOrderChange(raw);
+      }
+      if (raw.setting === HARNESS_ORDER_SETTING) {
+        return normalizeHarnessOrderChange(raw);
       }
       if (!isModelDefaultSetting(raw.setting)) {
         return { ok: false, reason: `setting must be one of ${MODEL_DEFAULT_SETTINGS.join(", ")}` };
@@ -880,6 +1094,9 @@ export function describePermissionChangeAsked(change: PermissionRequestChange): 
     case "mode":
       return `use ${PERMISSION_MODE_LABELS[change.mode]}`;
     case "tools": {
+      if (change.profile) {
+        return `become ${AGENT_TYPE_NOUNS[change.profile]}`;
+      }
       const parts: string[] = [];
       if (change.allow.length > 0) {
         parts.push(`use ${list(change.allow)}`);
@@ -907,7 +1124,7 @@ export function describePermissionChangeAsked(change: PermissionRequestChange): 
     case "model-default":
       if (change.setting === CHAT_ROUTE_SETTING) {
         if (change.outsideRouting) {
-          return `use ${change.label}, which is used only when picked and may bill per use, in ${describeChatRouteTarget(change.route.target)}, so that it reads ${change.route.models.join(", ")}`;
+          return `use ${change.label}, which ${onlyWhenPickedWords(change)}, in ${describeChatRouteTarget(change.route.target)}, so that it reads ${change.route.models.join(", ")}`;
         }
         return `put ${change.label}, which bills per use, ahead of the models in your plan in ${describeChatRouteTarget(change.route.target)}, so that it reads ${change.route.models.join(", ")}`;
       }
@@ -915,6 +1132,9 @@ export function describePermissionChangeAsked(change: PermissionRequestChange): 
         return change.order.length > 0
           ? `put ${change.label}, which bills per use, ahead of the providers in your plan in the provider order, so that it reads ${change.order.join(", ")}`
           : `clear the provider order, which puts ${change.label}, which bills per use, ahead of the providers in your plan`;
+      }
+      if (change.setting === HARNESS_ORDER_SETTING) {
+        return describeHarnessOrderChangeAsked(change);
       }
       // A new first embedding model rebuilds an index that is built on another model; the operator reads that before approving,
       // and approving is the confirmation (routable model lists plan, phase 7).
@@ -925,12 +1145,18 @@ export function describePermissionChangeAsked(change: PermissionRequestChange): 
       }`;
     case "model-pin":
       return change.routingKind
-        ? `use ${change.label} once for ${routingKindWords(change.routingKind)}, although it is used only when picked and may bill per use`
+        ? `use ${change.label} once for ${routingKindWords(change.routingKind)}, although it ${onlyWhenPickedWords(change)}`
         : `use ${change.label}, which is used only when picked, for itself or for what it starts`;
     case "model-allow":
-      return `let Player One use ${change.label} by itself for ${routingKindWords(change.routingKind)}, although it is used only when picked and may bill per use`;
+      return `let Arc use ${change.label} by itself for ${routingKindWords(change.routingKind)}${change.accounts ? modelBillsOnAccountsWords(change.accounts) : `, although it ${onlyWhenPickedWords(change)}`}${accountGoesOnWords(change.accountGoesOn, routingKindWords(change.routingKind))}`;
     case "account-place":
-      return `let Player One use the account ${change.label} by itself for ${accountPlaceKindWords(change)}, which ${accountPlaceBillingWords(change)}`;
+      if (change.planQuestion) {
+        return `let Arc use the account ${change.label} by itself`;
+      }
+      // One that can't bill is asked about for the free trial's sake: how it bills stands beside the account's name.
+      return isBillingPhrase(change.phrase) && !phraseCanBill(change.phrase)
+        ? `let Arc use the account ${change.label}, which ${accountPlaceBillingWords(change)}, by itself for ${accountPlaceKindWords(change)}`
+        : `let Arc use the account ${change.label} by itself for ${accountPlaceKindWords(change)}, which ${accountPlaceBillingWords(change)}`;
     case "account-billing":
       return describeAccountBillingChangeAsked(change);
     case "memory":
@@ -963,6 +1189,31 @@ function accountPlaceKindWords(change: Extract<PermissionRequestChange, { kind: 
   return list((change.routingKinds ?? [change.routingKind]).map(routingKindWords));
 }
 
+/** What the agent is told once a card that asked whether an account is on a plan is settled. */
+function describePlanQuestionOutcome(
+  change: Extract<PermissionRequestChange, { kind: "account-place" }>,
+  question: PlanQuestion,
+  status: Exclude<PermissionRequestStatus, "pending">,
+  onPlan: boolean,
+): string {
+  const subject = `the account ${change.label}`;
+  switch (status) {
+    case "approved": {
+      const kinds = onPlan ? question.onKinds : question.offKinds;
+      return kinds.length > 0
+        ? `The operator answered: Arc now uses ${subject} by itself for ${list(kinds.map(routingKindWords))}. Continue the task.`
+        : `The operator answered: Arc uses ${subject} only when the operator picks it. Continue the task.`;
+    }
+    case "denied":
+      return `The operator said no to using ${subject} by itself. Nothing changed. Continue the task without it.`;
+    case "expired":
+      return (
+        `Nobody answered the request to use ${subject} by itself in time, so nothing changed. ` +
+        "Continue the task without it, and ask again only if you still need it."
+      );
+  }
+}
+
 /** How an `account-place` card's uses bill, as the end of "..., which <this>". */
 function accountPlaceBillingWords(change: Extract<PermissionRequestChange, { kind: "account-place" }>): string {
   return isBillingPhrase(change.phrase) && change.phrase !== "pay_per_use"
@@ -972,10 +1223,10 @@ function accountPlaceBillingWords(change: Extract<PermissionRequestChange, { kin
       : "may bill per use";
 }
 
-/** A routing kind in a card's words: its label, lower case ("chat", "making images"). */
+/** A routing kind in a card's words: its label with a small first letter ("chat", "reading PDFs"). */
 function routingKindWords(kind: string): string {
   const label = (ROUTING_KIND_LABELS as Readonly<Record<string, string>>)[kind];
-  return label ? label.toLowerCase() : kind;
+  return label ? `${label.charAt(0).toLowerCase()}${label.slice(1)}` : kind;
 }
 
 /** The model a `model-default` change names, with the effort a pick carries: "GPT-6 Luna at low". */
@@ -1035,6 +1286,13 @@ export type PermissionRequestParties = {
 
 /** The card's question: "Nova asks to let Helper use Everything", or "Nova asks to use web_fetch". */
 export function describePermissionRequest(parties: PermissionRequestParties, change: PermissionRequestChange): string {
+  if (change.kind === "tools" && change.profile) {
+    return describeAgentTypeRequest(parties, change.profile);
+  }
+  if (change.kind === "account-place" && change.planQuestion) {
+    // True whichever way they answer: which uses go on follows from it, and the card's rows name them.
+    return `${parties.requester} asks how Arc may use the account ${change.label}`;
+  }
   const asked = describePermissionChangeAsked(change);
   return parties.self
     ? `${parties.requester} asks to ${asked}`
@@ -1045,7 +1303,7 @@ export function describePermissionRequest(parties: PermissionRequestParties, cha
  * What the asking agent is told once the request is settled: one line, then
  * what to do next, in the quiet style of the approval follow-up.
  *
- * `outcomeData` is what an approved apply answered; only the share,
+ * `outcomeData` is what an approved apply answered; only the plan question, share,
  * trash-purge, and harness-binding kinds read it, by field (the id of a share
  * it made, the agent a joined chat is spoken to through, how many chats a purge
  * deleted, or a legacy binding no-op reason), never its `copy`.
@@ -1056,6 +1314,9 @@ export function describePermissionRequestOutcome(
   status: Exclude<PermissionRequestStatus, "pending">,
   outcomeData?: Record<string, unknown>,
 ): string {
+  if (change.kind === "tools" && change.profile) {
+    return describeAgentTypeRequestOutcome(parties, change.profile, status);
+  }
   if (change.kind === "share") {
     return describeShareRequestOutcome(change, status, outcomeData);
   }
@@ -1098,6 +1359,9 @@ export function describePermissionRequestOutcome(
     }
     if (change.setting === PROVIDER_ORDER_SETTING) {
       return describeProviderOrderOutcome(change, status);
+    }
+    if (change.setting === HARNESS_ORDER_SETTING) {
+      return describeHarnessOrderOutcome(change, status);
     }
     // About the instance, not an agent: "X is now the default speech model", never "you can now make".
     const subject = modelDefaultSubject(change);
@@ -1150,13 +1414,19 @@ export function describePermissionRequestOutcome(
         );
     }
   }
+  if (change.kind === "model-allow" && change.accounts && status === "approved") {
+    return `The operator approved your request: Arc now uses ${change.label} by itself for ${routingKindWords(change.routingKind)} on the accounts the card named, except any that changed since. Continue the task.`;
+  }
+  if (change.kind === "account-place" && change.planQuestion) {
+    return describePlanQuestionOutcome(change, change.planQuestion, status, outcomeData?.accountPlan !== false);
+  }
   if (change.kind === "model-allow" || change.kind === "account-place") {
     const subject = change.kind === "model-allow" ? change.label : `the account ${change.label}`;
     const kindWords =
       change.kind === "model-allow" ? routingKindWords(change.routingKind) : accountPlaceKindWords(change);
     switch (status) {
       case "approved":
-        return `The operator approved your request: Player One now uses ${subject} by itself for ${kindWords}. Continue the task.`;
+        return `The operator approved your request: Arc now uses ${subject} by itself for ${kindWords}. Continue the task.`;
       case "denied":
         return `The operator said no to using ${subject} by itself for ${kindWords}. Nothing changed. Continue the task without it.`;
       case "expired":

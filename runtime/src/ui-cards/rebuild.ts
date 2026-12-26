@@ -317,10 +317,11 @@ export function rebuildSessionCards(params: {
     }
     if (message.role === "toolResult") {
       const toolCallId = typeof message.toolCallId === "string" ? message.toolCallId : "";
-      const payload = toolResultPayload(message);
       const show = shows.get(toolCallId);
       if (show) {
         shows.delete(toolCallId);
+        // Read only for a card's own result: a long chat holds tens of megabytes of other tools' JSON.
+        const payload = toolResultPayload(message);
         const uiId = payload && typeof payload.uiId === "string" ? payload.uiId : null;
         if (!uiId || (payload && typeof payload.error === "string")) {
           continue;
@@ -347,6 +348,7 @@ export function rebuildSessionCards(params: {
       const update = updates.get(toolCallId);
       if (update) {
         updates.delete(toolCallId);
+        const payload = toolResultPayload(message);
         const card = cards.get(update.uiId);
         if (!card || !payload || typeof payload.error === "string") {
           continue;

@@ -38,9 +38,16 @@ export interface FlowRuntimeGrant {
   enforceAskAgentGrant: boolean;
   limits: Required<FlowRuntimeGrantLimits>;
   usage: {
+    /** Every agent call the run made on this grant, `callAgent` and `askAgent` alike. */
     agentCalls: number;
+    /** The part of `agentCalls` that were asks on an operator-made run, which never use up `callAgent`'s allowance. */
+    openAskCalls: number;
   };
+  /** Limits an operator-made run has already been warned about, so each is said once per grant. */
+  warnedLimits: Set<FlowRuntimeAgentLimit>;
 }
+
+type FlowRuntimeAgentLimit = "maxAgentCalls" | "maxPromptChars";
 
 export interface CreateFlowRuntimeGrantOptions {
   allowedMethods?: string[];
@@ -69,8 +76,15 @@ export interface FlowRuntimeGrantRefusal {
   agentId: string;
 }
 
+/** A call this grant let through past one of its limits. The bridge notes it on the run. */
+export interface FlowRuntimeGrantWarning {
+  runId: string;
+  method: string;
+  message: string;
+}
+
 export type FlowRuntimeGrantCheck =
-  | { ok: true; grant: FlowRuntimeGrant }
+  | { ok: true; grant: FlowRuntimeGrant; warning?: FlowRuntimeGrantWarning }
   | { ok: false; status: number; message: string; refusal?: FlowRuntimeGrantRefusal };
 
 const DEFAULT_ALLOWED_METHODS = [
@@ -206,7 +220,9 @@ export function createFlowRuntimeGrant(run: FlowRun, options: CreateFlowRuntimeG
     limits,
     usage: {
       agentCalls: 0,
+      openAskCalls: 0,
     },
+    warnedLimits: new Set(),
   };
   grantMap().set(grant.id, grant);
   return grant;
@@ -269,14 +285,9 @@ export function validateFlowRuntimeGrant(params: {
         refusal: { runId: grant.runId, method: params.method, agentId },
       };
     }
-    if (grant.usage.agentCalls >= grant.limits.maxAgentCalls) {
-      return { ok: false, status: 429, message: "runtime grant agent call limit reached" };
-    }
-    const prompt = typeof params.payload.prompt === "string" ? params.payload.prompt : "";
-    if (prompt.length > grant.limits.maxPromptChars) {
-      return { ok: false, status: 413, message: "runtime grant prompt size limit exceeded" };
-    }
-    grant.usage.agentCalls += 1;
+  }
+  if (params.method === "flow.runtime.callAgent" || params.method === "flow.runtime.askAgent") {
+    return meterAgentCall(grant, params.method, params.payload);
   }
 
   if (params.method === "flow.runtime.saveResult") {
@@ -287,6 +298,53 @@ export function validateFlowRuntimeGrant(params: {
   }
 
   return { ok: true, grant };
+}
+
+/**
+ * Counts an agent call and holds it to the grant's limits. An ask on an
+ * operator-made run is counted and warned about, never refused: the owner's own
+ * flow keeps going. Every other agent call is refused at the limit.
+ */
+function meterAgentCall(
+  grant: FlowRuntimeGrant,
+  method: string,
+  payload: Record<string, unknown>,
+): FlowRuntimeGrantCheck {
+  const promptChars = typeof payload.prompt === "string" ? payload.prompt.length : 0;
+  if (method === "flow.runtime.askAgent" && !grant.enforceAskAgentGrant) {
+    const message = openAskWarning(grant, promptChars);
+    grant.usage.agentCalls += 1;
+    grant.usage.openAskCalls += 1;
+    return { ok: true, grant, ...(message ? { warning: { runId: grant.runId, method, message } } : {}) };
+  }
+  if (grant.usage.agentCalls - grant.usage.openAskCalls >= grant.limits.maxAgentCalls) {
+    return { ok: false, status: 429, message: "runtime grant agent call limit reached" };
+  }
+  if (promptChars > grant.limits.maxPromptChars) {
+    return { ok: false, status: 413, message: "runtime grant prompt size limit exceeded" };
+  }
+  grant.usage.agentCalls += 1;
+  return { ok: true, grant };
+}
+
+/** The limits this ask passes that the run has not been warned about yet, in one message. */
+function openAskWarning(grant: FlowRuntimeGrant, promptChars: number): string | null {
+  const { maxAgentCalls, maxPromptChars } = grant.limits;
+  const passed: Array<[FlowRuntimeAgentLimit, string]> = [];
+  if (grant.usage.agentCalls >= maxAgentCalls) {
+    passed.push(["maxAgentCalls", `more than ${maxAgentCalls} agent calls since it last started or resumed`]);
+  }
+  if (promptChars > maxPromptChars) {
+    passed.push(["maxPromptChars", `an ask of ${promptChars} characters, over the usual ${maxPromptChars}`]);
+  }
+  const fresh = passed.filter(([limit]) => !grant.warnedLimits.has(limit));
+  if (fresh.length === 0) {
+    return null;
+  }
+  for (const [limit] of fresh) {
+    grant.warnedLimits.add(limit);
+  }
+  return `This run has made ${fresh.map(([, text]) => text).join(" and ")}. It continues, because the operator made this flow.`;
 }
 
 /**

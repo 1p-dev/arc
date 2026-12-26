@@ -200,9 +200,10 @@ describe("an edit keeps a queued message's model stamp only for an editor that c
   });
 
   it("a same-kind editor that could not mint it edits the row: the stamp is cleared, the model ask stays", async () => {
-    // Queued by a write-scoped connection the runtime allows model overrides (`internal.allowModelOverride`), then
-    // edited by an ordinary write-only connection: the same kind of row (no stated provenance, no owner steer stamp).
-    const minter = browserClient([READ_SCOPE, WRITE_SCOPE], { allowModelOverride: true });
+    // Queued by a write-scoped internal runtime connection allowed model overrides (`internal.allowModelOverride`),
+    // then edited by a same-kind internal runtime connection without `allowModelOverride` (same stated provenance,
+    // no owner steer stamp).
+    const minter = browserClient([READ_SCOPE, WRITE_SCOPE], { syntheticOperator: true, allowModelOverride: true });
     expect((await enqueueWithModel("m-writer", minter)).ok).toBe(true);
     expect(storedPayload("m-writer").modelOverrideAuthorized).toBe(true);
     expect(
@@ -210,7 +211,7 @@ describe("an edit keeps a queued message's model stamp only for an editor that c
         await call(
           "chat.queue.edit",
           { idempotencyKey: "m-writer", text: "rewritten" },
-          browserClient([READ_SCOPE, WRITE_SCOPE]),
+          browserClient([READ_SCOPE, WRITE_SCOPE], { syntheticOperator: true }),
         )
       ).ok,
     ).toBe(true);

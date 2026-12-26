@@ -3,6 +3,7 @@ import type { SessionEntry } from "../../config/sessions/types.js";
 import { EMPTY_ALREADY_HAVE } from "./plan.js";
 import {
   alreadyHaveFrom,
+  clearedHydratedRecord,
   contentChanged,
   contentDigest,
   dropChangedSkills,
@@ -55,12 +56,29 @@ describe("alreadyHaveFrom", () => {
   });
 
   it("reads a record from before the current compaction as empty, and keeps the tools", () => {
-    for (const count of [0, 1, 3]) {
-      const have = alreadyHaveFrom(entry({ hydrated: RECORD, loadedTools: ["web_search"] }), count);
-      expect(have.skills.size).toBe(0);
-      expect(have.notes.size).toBe(0);
-      expect(have.tools).toEqual(new Set(["web_search"]));
-    }
+    const have = alreadyHaveFrom(entry({ hydrated: RECORD, loadedTools: ["web_search"] }), 3);
+    expect(have.skills.size).toBe(0);
+    expect(have.notes.size).toBe(0);
+    expect(have.tools).toEqual(new Set(["web_search"]));
+  });
+
+  it("holds a record stamped ahead of a row that has not counted the compaction yet", () => {
+    expect(alreadyHaveFrom(entry({ hydrated: RECORD }), 1).skills).toEqual(new Set(["skill-a", "skill-b"]));
+  });
+});
+
+describe("clearedHydratedRecord", () => {
+  it("is empty, one past the row's count or the record's, whichever is further", () => {
+    expect(clearedHydratedRecord(undefined, 4)).toEqual(emptyHydratedRecord(5));
+    expect(clearedHydratedRecord(RECORD, 2)).toEqual(emptyHydratedRecord(3));
+    expect(clearedHydratedRecord(RECORD, 1)).toEqual(emptyHydratedRecord(3));
+  });
+
+  it("gives back a record that is already cleared, so one compaction moves it once", () => {
+    const cleared = clearedHydratedRecord(RECORD, 2);
+    expect(clearedHydratedRecord(cleared, 2)).toBe(cleared);
+    // Once the row has counted it, the next compaction moves it again.
+    expect(clearedHydratedRecord(cleared, 3)).toEqual(emptyHydratedRecord(4));
   });
 });
 
@@ -76,6 +94,11 @@ describe("mergeHydratedRecord", () => {
 
   it("replaces a record from before the compaction instead of extending it", () => {
     const merged = mergeHydratedRecord(RECORD, 3, { skills: { "skill-c": "d-c" } });
+    expect(merged).toEqual({ compactionCount: 3, skills: { "skill-c": "d-c" }, notes: {} });
+  });
+
+  it("extends a record stamped ahead of the row, and keeps its count", () => {
+    const merged = mergeHydratedRecord(emptyHydratedRecord(3), 2, { skills: { "skill-c": "d-c" } });
     expect(merged).toEqual({ compactionCount: 3, skills: { "skill-c": "d-c" }, notes: {} });
   });
 

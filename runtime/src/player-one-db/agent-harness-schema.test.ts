@@ -41,6 +41,7 @@ describe("the agent_harness schema", () => {
         "effort",
         "model_set_by",
         "routing_profile",
+        "routing_profile_set_by",
         "seat_json",
         "sign_in_home",
       ]);

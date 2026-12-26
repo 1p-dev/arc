@@ -16,6 +16,7 @@
  * A check that cannot run refuses.
  */
 
+import { distinctAccountName } from "../../agents/auth-profiles/account-page-name.js";
 import { virtualAccountConnectionOf } from "../../agents/auth-profiles/adapter-sync.js";
 import { isManagedInfrastructureCredential } from "../../agents/auth-profiles/credential-state.js";
 import { loadAuthProfileStore } from "../../agents/auth-profiles/store.js";
@@ -36,9 +37,15 @@ import {
 } from "../../agents/providers/retarget/retarget.js";
 import { liveRetargetStores } from "../../agents/providers/retarget/stores.js";
 import { listAccountPools, listAgentPools } from "../../agents/routing/pools-store.js";
+import { providerPageName } from "../../canon/provider-page-name.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { listProjects } from "../../projects/store.js";
 import { countLiveApiKeysByPool } from "../api-keys-store.js";
+import {
+  accountlessAnswerText,
+  accountlessChatProviders,
+  type AccountlessChatProvider,
+} from "./accountless-chat-providers.js";
 
 const log = createSubsystemLogger("gateway/providers");
 
@@ -81,6 +88,8 @@ export type DisconnectGateDeps = {
   viaAccounts?: (from: string) => string[];
   /** The removal leaves no account on the install (`leavesNoAccount`): what would refuse is only listed. */
   noAccountLeft?: boolean;
+  /** What may still answer without an account (`accountlessChatProviders` by default). */
+  accountless?: (leaving: Iterable<string>) => AccountlessChatProvider[];
 };
 
 /**
@@ -111,27 +120,46 @@ export function viaAccountsOf(from: string, store: ProfilesView = loadAuthProfil
   return out.toSorted();
 }
 
-/** The confirm when nothing could take their place: no account is left on the install after this removal. */
-function noAccountLeftMessage(counts: string, name: string): string {
-  return `${counts} still name ${name}, and no account is left after this, so nothing can take their place. No account can serve them until you connect one and change them. Confirm to remove ${name}.`;
+/** Whether the counts come to one thing: it "names" the connection, several "name" it. */
+function isOneThing(counts: Readonly<Record<string, number>>): boolean {
+  return Object.values(counts).reduce((sum, n) => sum + n, 0) === 1;
+}
+
+/**
+ * The confirm when no account could take their place: none is left on the install after this removal. A provider that
+ * runs without an account is named, with what it bills.
+ */
+function noAccountLeftMessage(
+  counted: { line: string; one: boolean },
+  name: string,
+  accountless: readonly AccountlessChatProvider[],
+): string {
+  const stillAnswers = accountlessAnswerText(accountless);
+  const them = counted.one ? "it" : "them";
+  const left = stillAnswers
+    ? `and no account is left after this. On the Default Pool, ${stillAnswers}. No account can serve ${them} until you connect one.`
+    : `and no account is left after this, so no account can serve ${them} until you connect one.`;
+  return `${counted.line} still ${counted.one ? "names" : "name"} ${name}, ${left} Then check each one listed: until you change it, it may stop, or go on with another model. Confirm to remove ${name}.`;
 }
 
 /** The answer's sentence: what still names it, and how to fix it. */
 export function referencesLeftMessage(check: Pick<DisconnectCheck, "from" | "counts" | "unread">): string {
+  const name = providerPageName(check.from);
+  const stillNames = `${disconnectCountsLine(check)} still ${isOneThing(check.counts) ? "names" : "name"} ${name}`;
   const unread = check.unread.length > 0 ? ` (not all read: ${check.unread.join("; ")})` : "";
   if (check.unread.length > 0 && !refusesDisconnect(check)) {
-    return `What still names ${check.from} could not all be read (${check.unread.join("; ")}), so it was not disconnected. Try again; if it keeps failing, the gateway log says why.`;
+    return `What still names ${name} could not all be read (${check.unread.join("; ")}), so it was not disconnected. Try again; if it keeps failing, the gateway log says why.`;
   }
   if (refusesDisconnect(check)) {
-    return `${disconnectCountsLine(check)} still name ${check.from}${unread}, so it was not disconnected. Change each one listed to another connection, or clear it (or retarget them all onto one), first; then disconnect it.`;
+    return `${stillNames}${unread}, so it was not disconnected. Change each one listed to another connection, or clear it (or retarget them all onto one), first; then disconnect it.`;
   }
-  return `${disconnectCountsLine(check)} still name ${check.from}${unread}. Nothing stops these chats yet. On its next turn, a chat on one of its models gets no answer until it is changed; a chat whose model was picked on one of its router accounts moves to the same model elsewhere or to the default model. A different account may pay. Confirm to disconnect it.`;
+  return `${stillNames}${unread}. On its next turn, a chat pinned to one of its accounts stops and asks you to pick another. A chat with only one of its models picked gets no answer until it is changed, or moves to the default model. If a chat moves, a different account may pay. Confirm to disconnect it.`;
 }
 
 function checkFailedPayload(from: string): ReferencesLeftPayload {
   return {
     error: REFERENCES_LEFT,
-    message: `What still uses ${from} could not be checked, so it was not disconnected. Try again; if it keeps failing, the gateway log says why.`,
+    message: `What still uses ${providerPageName(from)} could not be checked, so it was not disconnected. Try again; if it keeps failing, the gateway log says why.`,
     refuses: true,
     check: {
       from,
@@ -183,8 +211,12 @@ export async function disconnectGate(
     payload: {
       error: REFERENCES_LEFT,
       message:
-        deps.noAccountLeft === true && !refuses && refusesDisconnect(check)
-          ? noAccountLeftMessage(disconnectCountsLine(check), check.from)
+        deps.noAccountLeft === true && !refuses
+          ? noAccountLeftMessage(
+              { line: disconnectCountsLine(check), one: isOneThing(check.counts) },
+              providerPageName(check.from),
+              (deps.accountless ?? accountlessChatProviders)([from]),
+            )
           : referencesLeftMessage(check),
       refuses,
       check: {
@@ -226,6 +258,17 @@ export function leavesNoAccount(going: Iterable<string>, store?: ProfilesView): 
 function providerOfProfile(profileId: string, entry: { provider?: unknown } | undefined): string {
   const explicit = typeof entry?.provider === "string" ? entry.provider.trim() : "";
   return (explicit || profileId.slice(0, Math.max(0, profileId.indexOf(":")))).toLowerCase();
+}
+
+/** The providers of `profileIds`: as stored, else by the id's own prefix. */
+function providersOfAccounts(profileIds: Iterable<string>): string[] {
+  let profiles: ProfilesView["profiles"] = {};
+  try {
+    profiles = (loadAuthProfileStore() as ProfilesView).profiles;
+  } catch {
+    // The ids' prefixes answer.
+  }
+  return [...new Set([...profileIds].map((id) => providerOfProfile(id, profiles[id])))].filter(Boolean);
 }
 
 /**
@@ -291,6 +334,8 @@ export type AccountDependentsGateDeps = {
   keepsOtherAccounts?: AccountDependentsExtras["keepsOtherAccounts"];
   /** Whether the removal leaves no account on the install (`leavesNoAccount` by default). */
   noAccountLeft?: (accounts: readonly string[]) => boolean;
+  /** What may still answer without an account (`accountlessChatProviders` by default). */
+  accountless?: (leaving: Iterable<string>) => AccountlessChatProvider[];
 };
 
 /** Whether `provider` has a stored account outside `going` (read once per check). */
@@ -315,11 +360,42 @@ function refusesAccountRemoval(check: Pick<AccountDependentsCheck, "counts">): b
   );
 }
 
-/** The answer's sentence: what depends on the accounts, and how to fix it. */
-export function accountDependentsMessage(
-  check: Pick<AccountDependentsCheck, "accounts" | "counts" | "unread">,
+/** The accounts as the Accounts page calls them. One that is not stored, or a store that cannot be read, keeps its id. */
+function accountNames(accounts: readonly string[]): string {
+  try {
+    const store = loadAuthProfileStore();
+    return accounts.map((id) => (store.profiles[id] ? distinctAccountName(store, id) : id)).join(", ");
+  } catch {
+    return accounts.join(", ");
+  }
+}
+
+/**
+ * What happens to the chats once this removal leaves no account: there is no other one to pick or move to. Only a chat
+ * that needs an account is spoken for: a local server in any pool, or a coding harness on a sign-in of its own, may
+ * still answer without one.
+ */
+function noAccountLeftForChats(
+  counts: AccountDependentsCheck["counts"],
+  accountless: readonly AccountlessChatProvider[],
 ): string {
-  const names = check.accounts.join(", ");
+  const stillAnswers = accountlessAnswerText(accountless);
+  const left = stillAnswers
+    ? `No account is left after this. On the Default Pool, ${stillAnswers}. Any chat that needs an account gets no answer until you connect one.`
+    : "No account is left after this, so a chat that needs one gets no answer until you connect one.";
+  const pinned = counts.chats + counts.spawnedChats > 0;
+  return pinned ? `${left} A chat pinned to this account may then ask you to pick the new one.` : left;
+}
+
+/**
+ * The answer's sentence: what depends on the accounts, called `names`, and how to fix it. `accountless` is what may
+ * still answer when the removal leaves no account on the install; absent while another account remains.
+ */
+export function accountDependentsMessage(
+  check: Pick<AccountDependentsCheck, "counts" | "unread">,
+  names: string,
+  accountless?: readonly AccountlessChatProvider[],
+): string {
   const unread = check.unread.length > 0 ? ` (not all read: ${check.unread.join("; ")})` : "";
   if (check.unread.length > 0 && !refusesAccountRemoval(check)) {
     return `What still uses ${names} could not all be read (${check.unread.join("; ")}), so it was not removed. Try again; if it keeps failing, the gateway log says why.`;
@@ -327,17 +403,20 @@ export function accountDependentsMessage(
   if (refusesAccountRemoval(check)) {
     return `${names} is still used by ${accountDependentsCountsLine(check)}${unread}, so it was not removed. Removing it would leave them on an account that no longer exists. Change each one listed to another account, or clear it, first; then remove it.`;
   }
+  if (accountless) {
+    return `${accountDependentsCountsLine(check)}. ${noAccountLeftForChats(check.counts, accountless)} Confirm to remove ${names}.`;
+  }
   const pool =
     check.counts.emptiedPools > 0
       ? " A chat on a pool this leaves empty gets no answer until the pool has an account again or the chat is moved to another pool."
       : "";
-  return `${accountDependentsCountsLine(check)}${unread}. Nothing stops these chats yet. On its next turn, a chat set to this account moves to another account of the same provider, and nothing in the chat says so. A chat whose model was picked on this account may move to another account or to the default model. A different account may pay.${pool} Confirm to remove ${names}.`;
+  return `${accountDependentsCountsLine(check)}${unread}. On its next turn, a chat pinned to this account stops and asks you to pick another.${pool} Confirm to remove ${names}.`;
 }
 
 function accountCheckFailedPayload(accounts: readonly string[]): AccountDependentsPayload {
   return {
     error: ACCOUNT_DEPENDENTS_LEFT,
-    message: `What still uses ${accounts.join(", ")} could not be checked, so it was not removed. Try again; if it keeps failing, the gateway log says why.`,
+    message: `What still uses ${accountNames(accounts)} could not be checked, so it was not removed. Try again; if it keeps failing, the gateway log says why.`,
     refuses: true,
     check: {
       accounts: [...accounts],
@@ -396,6 +475,10 @@ export async function accountDependentsGate(
     );
     return { go: true, check };
   }
+  const accountless = noAccountLeft
+    ? (deps.accountless ?? accountlessChatProviders)(providersOfAccounts(accounts))
+    : undefined;
+  const names = accountNames(check.accounts);
   const { references, ...rest } = check;
   const listed = references.filter((ref) => ref.group !== "spawnedChats");
   const bySpawner = new Map<string, Set<string>>();
@@ -412,9 +495,13 @@ export async function accountDependentsGate(
     payload: {
       error: ACCOUNT_DEPENDENTS_LEFT,
       message:
-        noAccountLeft && !refuses && refusesAccountRemoval(check)
-          ? noAccountLeftMessage(accountDependentsCountsLine(check), check.accounts.join(", "))
-          : accountDependentsMessage(check),
+        accountless && !refuses && refusesAccountRemoval(check)
+          ? noAccountLeftMessage(
+              { line: accountDependentsCountsLine(check), one: isOneThing(check.counts) },
+              names,
+              accountless,
+            )
+          : accountDependentsMessage(check, names, accountless),
       refuses,
       check: {
         ...rest,
@@ -520,6 +607,8 @@ export type EmptiedPoolsDeps = {
   apiKeysByPool?: () => Map<string, number>;
   /** Every account id the credential store holds now. */
   storedAccounts?: () => string[];
+  /** What may still answer without an account (`accountlessChatProviders` by default). */
+  accountless?: (leaving: Iterable<string>) => AccountlessChatProvider[];
 };
 
 /**
@@ -527,7 +616,8 @@ export type EmptiedPoolsDeps = {
  * - a named pool something is bound to (an agent, a project's default or allowed pools, an API key) refuses, naming it;
  * - a named pool nothing is bound to only goes in the confirm;
  * - the Default Pool refuses while any other account remains on the install (everything not bound elsewhere runs on it),
- *   and only goes in the confirm when no account remains at all (removing the only account is always possible).
+ *   and only goes in the confirm when no account remains at all (removing the only account is always possible),
+ *   naming a provider that may still answer there without one.
  * Each answer is a place line, `account pool <name> (<why>)`.
  */
 export function judgeEmptiedPools(
@@ -551,7 +641,13 @@ export function judgeEmptiedPools(
       if (othersRemain) {
         out.refusing.push(`account pool ${pool.name} (every chat not bound to another pool runs on it)`);
       } else {
-        out.informing.push(`account pool ${pool.name} (no AI is left until you connect an account)`);
+        const stillAnswers = accountlessAnswerText(
+          (deps.accountless ?? accountlessChatProviders)(providersOfAccounts(going)),
+        );
+        const why = stillAnswers
+          ? `no account is left; ${stillAnswers}`
+          : "no account is left in it until you connect one";
+        out.informing.push(`account pool ${pool.name} (${why})`);
         out.informingPoolIds.push(pool.id);
       }
       continue;

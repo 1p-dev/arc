@@ -1,6 +1,11 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
 import type { ProviderAccountTest } from "../../agents/providers/account-test/contract.js";
+import {
+  type AccountModelList,
+  recordAccountModelList,
+  resetAccountModelListsForTests,
+} from "../../agents/providers/router-account-lists.js";
 import { accountTestHandlers } from "./account-test.js";
 
 const mocks = vi.hoisted(() => ({
@@ -154,6 +159,10 @@ beforeEach(() => {
   });
 });
 
+afterEach(() => {
+  resetAccountModelListsForTests();
+});
+
 describe("providers.testAccount", () => {
   it("runs Brave's own test on the Brave account, where the old Test found no models", async () => {
     mocks.findProviderOwnTest.mockReturnValue(async (ctx) => ({
@@ -278,6 +287,27 @@ describe("providers.testAccount", () => {
       method: "Sent a one-line chat to openai/gpt-cheap",
     });
     expect(mocks.findProviderOwnTest).not.toHaveBeenCalled();
+  });
+
+  it("talks to the cheapest chat row the account's own list carries", async () => {
+    await recordAccountModelList("openai", "openai:default", {
+      models: [{ id: "gpt-dear", name: "GPT Dear" }] as AccountModelList["models"],
+      fetchedAt: 1,
+    });
+    mocks.probeProviderAccount.mockResolvedValue({
+      provider: "openai",
+      model: "openai/gpt-dear",
+      profileId: "openai:default",
+      status: "ok",
+      latencyMs: 12,
+    });
+    await invoke({ provider: "openai", account: "openai:default" }, [
+      { provider: "openai", id: "gpt-cheap", name: "GPT Cheap", cost: { input: 0.1, output: 0.2 } },
+      { provider: "openai", id: "gpt-dear", name: "GPT Dear", cost: { input: 5, output: 15 } },
+    ]);
+    expect(mocks.probeProviderAccount).toHaveBeenCalledWith(
+      expect.objectContaining({ provider: "openai", model: "gpt-dear", profileId: "openai:default" }),
+    );
   });
 
   it("tests a memory account by its memory provider's own check", async () => {

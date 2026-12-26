@@ -3,7 +3,8 @@ import { isSentryActionWakeReason, normalizeSentryWakeReason, resolveSentryReaso
 export type SentryRunResult =
   | { status: "ran"; durationMs: number; outsideEventsOnly?: boolean }
   | { status: "skipped"; reason: string }
-  | { status: "failed"; reason: string };
+  /** `acted`: the failed run had already made a tool call that may have changed something. */
+  | { status: "failed"; reason: string; acted?: true };
 
 export type SentryWakeHandler = (opts: {
   reason?: string;

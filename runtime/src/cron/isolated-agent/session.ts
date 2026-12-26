@@ -12,6 +12,7 @@ import {
   resetSessionConversationAccounting,
   type SessionEntry,
 } from "../../config/sessions.js";
+import { noteFastModeAccount } from "../../config/sessions/fast-mode-account.js";
 import { isAcpSessionKey, isSubagentSessionKey } from "../../routing/session-key.js";
 import { moreOutsideOrigin, type MessageOrigin } from "../../sessions/message-origin.js";
 import { normalizeSessionKey, parseAgentSessionKey } from "../../sessions/session-key-utils.js";
@@ -138,10 +139,22 @@ export function resolveCronSession(params: {
       }),
   };
   const sessionEntry = isNewSession ? resetSessionConversationAccounting(resolvedEntry) : resolvedEntry;
+  if (params.forceNew) {
+    // An isolated job starts over on every run, which nobody asked for as a reset: its row keeps its own switch.
+    sessionEntry.fastMode = entry?.fastMode;
+    sessionEntry.fastModeCostShown = entry?.fastModeCostShown;
+    // It was turned on for the account this run no longer has (above).
+    const before: Partial<SessionEntry> = { ...entry };
+    if (before.authProfileOverride?.trim()) {
+      noteFastModeAccount(before, before.authProfileOverride.trim(), params.nowMs);
+    }
+    sessionEntry.fastModeFor = before.fastModeFor;
+  }
   // This row is what the scheduled run pays from: every read of its pool
   // judges the chat by this key, with its parents read fresh, so the pool the
   // run picks and the notice it gives agree (even after a reset gave it a new
   // session id the store doesn't hold yet).
   bindPayingSessionRowKey(sessionEntry, params.sessionKey);
-  return { storePath, sessionEntry, systemSent, isNewSession };
+  // `storedEntry` is the row as read: the run writes back only what it changed since (`config/sessions/run-changes.ts`).
+  return { storePath, sessionEntry, storedEntry: entry, systemSent, isNewSession };
 }

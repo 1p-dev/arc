@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { resetSubagentRegistryForTests } from "../../agents/subagent-registry.js";
 import type { SpawnSubagentResult } from "../../agents/subagent-spawn.js";
 import type { PlayerOneConfig } from "../../config/config.js";
+import { SUBAGENTS_COMMAND_SOURCE_TOOL } from "../../sessions/input-provenance.js";
 import { installSubagentsCommandCoreMocks } from "./commands-subagents.test-mocks.js";
 
 const hoisted = vi.hoisted(() => {
@@ -85,6 +86,28 @@ describe("/subagents spawn command", () => {
     return { spawnParams, spawnCtx, commandParams, commandResult: result };
   }
 
+  it("counts a model the operator typed as their pick, and nobody else's", async () => {
+    const commandText = "/subagents spawn beta do the thing --model anthropic/claude-opus-5-5@anthropic:work";
+    const sentBy = async (senderIsOwner: boolean, InputProvenance?: { kind: "inter_session" }) => {
+      spawnSubagentDirectMock.mockClear();
+      const { spawnCtx } = await runSuccessfulSpawn({
+        commandText,
+        context: { Provider: "webchat", Surface: "webchat" },
+        mutateParams: (commandParams) => {
+          commandParams.command.senderIsOwner = senderIsOwner;
+          commandParams.command.ownerAuthoritySource = "connection";
+          if (InputProvenance) {
+            commandParams.ctx.InputProvenance = InputProvenance;
+          }
+        },
+      });
+      return (spawnCtx as { modelNamedByOperator?: true }).modelNamedByOperator;
+    };
+    expect(await sentBy(true)).toBe(true);
+    expect(await sentBy(false)).toBeUndefined();
+    expect(await sentBy(true, { kind: "inter_session" })).toBeUndefined();
+  });
+
   it("shows usage when agentId is missing", async () => {
     const params = buildCommandTestParams("/subagents spawn", baseCfg);
     params.command.senderIsOwner = true;
@@ -114,6 +137,12 @@ describe("/subagents spawn command", () => {
     expect(spawnParams.mode).toBe("run");
     expect(spawnParams.cleanup).toBe("keep");
     expect(spawnParams.expectsCompletionMessage).toBe(true);
+    // The task is what the person typed, so its source says a command, not an agent's spawn.
+    expect(spawnParams.inputProvenance).toEqual({
+      kind: "inter_session",
+      sourceSessionKey: spawnCtx.agentSessionKey,
+      sourceTool: SUBAGENTS_COMMAND_SOURCE_TOOL,
+    });
     expect(spawnCtx.agentSessionKey).toBeDefined();
   });
 

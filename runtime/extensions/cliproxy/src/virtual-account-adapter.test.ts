@@ -6,7 +6,7 @@ import {
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createCliProxyVirtualAccountAdapter } from "./virtual-account-adapter.js";
 import { clearCliProxyConnectionHealth, CLIPROXY_CONNECTION_UNREACHABLE_HOLD_MS } from "./virtual-account-errors.js";
-import { mapCliProxyUpstreamAccount } from "./virtual-account-mapping.js";
+import { cliProxyAccountListing, mapCliProxyUpstreamAccount } from "./virtual-account-mapping.js";
 
 function jsonResponse(body: unknown, status = 200, headers?: Record<string, string>): Response {
   return new Response(JSON.stringify(body), {
@@ -101,6 +101,36 @@ describe("CLIProxyAPI strict upstream mapping", () => {
 });
 
 describe("CLIProxyAPI VirtualAccountAdapter — listAccounts & nameAccounts", () => {
+  it("reports every account the router lists, also those it leaves out", async () => {
+    const files = [
+      { auth_index: "1111111111111111", name: "claude-1.json", provider: "claude", account_type: "oauth" },
+      { auth_index: "2222222222222222", name: "unknown.json", provider: "not a type" },
+    ];
+    const onListing = vi.fn();
+    const snapshots = await createCliProxyVirtualAccountAdapter().listAccounts(
+      baseConn({
+        fetchFn: vi.fn(async (input: string | URL | Request) => {
+          const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+          return jsonResponse(url.endsWith("/credentials") ? { files } : { models: [] });
+        }) as unknown as typeof fetch,
+        onListing,
+      }),
+    );
+    expect(snapshots.map((snapshot) => snapshot.ref)).toEqual(["1111111111111111"]);
+    expect(onListing.mock.calls).toEqual([[{ refs: ["1111111111111111", "2222222222222222"], complete: true }]]);
+  });
+
+  it("says when the list can't show that an account is gone", () => {
+    const files = (count: number) => Array.from({ length: count }, (_, index) => ({ auth_index: `ref-${index}` }));
+    expect(cliProxyAccountListing({ files: files(64) }).complete).toBe(true);
+    expect(cliProxyAccountListing({ files: files(65) }).complete).toBe(false);
+    expect(cliProxyAccountListing({ files: [...files(1), { name: "no-ref.json" }] })).toEqual({
+      refs: ["ref-0"],
+      complete: false,
+    });
+    expect(cliProxyAccountListing({}).complete).toBe(false);
+  });
+
   it("lists normalized upstream accounts, strips raw keys, respects PII boundaries, and keeps Antigravity efforts", async () => {
     const adapter = createCliProxyVirtualAccountAdapter();
     const fetchMock = vi.fn(async (input: string | URL | Request) => {

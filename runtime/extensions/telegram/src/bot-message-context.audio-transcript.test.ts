@@ -9,6 +9,20 @@ vi.mock("./media-understanding.runtime.js", () => ({
   transcribeFirstAudio: (...args: unknown[]) => transcribeFirstAudioMock(...args),
 }));
 
+/** The turn entered around a call, while it is entered. */
+let inboundTurn: { sessionKey?: string; ctx?: { SenderId?: string } } | undefined;
+vi.mock("player-one/plugin-sdk/reply-runtime", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("player-one/plugin-sdk/reply-runtime")>()),
+  withInboundTurnUseScope: async (params: typeof inboundTurn, fn: () => Promise<unknown>) => {
+    inboundTurn = params;
+    try {
+      return await fn();
+    } finally {
+      inboundTurn = undefined;
+    }
+  },
+}));
+
 let buildTelegramMessageContextForTest: typeof import("./bot-message-context.test-harness.js").buildTelegramMessageContextForTest;
 
 async function buildGroupVoiceContext(params: {
@@ -94,6 +108,29 @@ describe("buildTelegramMessageContext audio transcript body", () => {
 
     expect(transcribeFirstAudioMock).toHaveBeenCalledTimes(1);
     expectTranscriptRendered(ctx, "hey bot please help");
+  });
+
+  it("transcribes in the turn of the message's own chat, so that chat's account pool decides", async () => {
+    let turn: typeof inboundTurn;
+    transcribeFirstAudioMock.mockImplementationOnce(async () => {
+      turn = inboundTurn;
+      return "hey bot please help";
+    });
+
+    const ctx = await buildGroupVoiceContext({
+      messageId: 4,
+      chatId: -1001234567893,
+      title: "Test Group 4",
+      date: 1700000300,
+      fromId: 45,
+      firstName: "Dan",
+      fileId: "voice-4",
+      mediaPath: "/tmp/voice4.ogg",
+    });
+
+    expect(turn?.sessionKey).toBeTruthy();
+    expect(turn?.sessionKey).toBe(ctx?.ctxPayload?.SessionKey);
+    expect(turn?.ctx?.SenderId).toBe("45");
   });
 
   it("skips preflight transcription when disableAudioPreflight is true", async () => {

@@ -38,8 +38,12 @@ async function resolveNotesAgentId(
   explicitAgentId: string,
   workspaceDir: string | undefined,
 ): Promise<string | undefined> {
-  if (explicitAgentId) return explicitAgentId;
-  if (!workspaceDir) return undefined;
+  if (explicitAgentId) {
+    return explicitAgentId;
+  }
+  if (!workspaceDir) {
+    return undefined;
+  }
   const roster = await listConfiguredAgentWorkspaces();
   return roster.find((entry) => entry.workspaceDir === workspaceDir)?.agentId;
 }
@@ -96,7 +100,9 @@ export function registerSkillNotesRpc(register: RegisterGatewayMethod, deps: Ski
         }),
         name,
       );
-      if (overlay) sources.project = overlay;
+      if (overlay) {
+        sources.project = overlay;
+      }
     }
 
     const notesAgentId = await resolveNotesAgentId(explicitAgentId, wsDir);

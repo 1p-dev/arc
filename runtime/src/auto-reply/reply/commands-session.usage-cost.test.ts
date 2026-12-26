@@ -97,6 +97,7 @@ describe("/usage cost command (T-4bb04879d29b)", () => {
         sessionKey: "agent:main:current",
         sessionEntry: { sessionId: "current", sessionFile, updatedAt: now },
         command: {
+          channel: "webchat",
           commandBodyNormalized: "/usage cost",
           isAuthorizedSender: true,
           senderId: "operator",

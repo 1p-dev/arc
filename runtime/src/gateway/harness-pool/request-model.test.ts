@@ -1,8 +1,17 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { holdHarnessSessionKey, resetHarnessSessionKeysForTests } from "../../seat-keys/harness-session-registry.js";
 import { ProtocolRequestError } from "../protocol-proxy-errors.js";
 import type { ProtocolProxyModel } from "../protocol-proxy-inference.js";
+import type { HarnessCaller } from "./caller.js";
 import { resolveHarnessRequestModel } from "./request-model.js";
+
+const account = vi.hoisted(() => ({ usable: false }));
+const session = vi.hoisted(() => ({ origin: "operator" }));
+vi.mock("../../sessions/session-origin.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../sessions/session-origin.js")>()),
+  readSessionOrigin: () => session.origin,
+}));
+vi.mock("./pool.js", () => ({ openHarnessPool: () => ({ entryUsable: () => account.usable }) }));
 
 // The safety net on the OpenAI surface, chat completions and Responses alike (2026-11-18: Kimi Code and OpenCode
 // speak chat completions, where a harness's unserved id was a 404): a harness session's key naming a model the
@@ -37,6 +46,7 @@ function holdKimi(): void {
 const caller = { keyId: "ak_kimi", sessionKey: "agent:kimi:acp:s1", harness: "kimi" };
 
 afterEach(() => {
+  session.origin = "operator";
   resetHarnessSessionKeysForTests();
 });
 
@@ -65,6 +75,54 @@ describe("a harness's key naming a model the endpoint does not serve", () => {
       resolve: resolver([]),
     });
     expect(named.id).toBe("kimi/k3");
+  });
+
+  it("is served the model named with an account, not the one its session started on", async () => {
+    holdKimi();
+    const served = await resolveHarnessRequestModel({
+      request: { model: "kimi/kimi-k2-old" },
+      caller: { ...caller, named: { provider: "kimi", id: "k3" } },
+      keyId: "ak_kimi",
+      cfg: undefined,
+      resolve: resolver([]),
+    });
+    expect(served.id).toBe("kimi/k3");
+  });
+
+  it("stops at the routing entry that names an account when neither its model nor the session's is served", async () => {
+    const entryAccounts = [{ model: "kimi/gone", profileId: "kimi:work" }, { model: "kimi/other" }];
+    holdHarnessSessionKey({
+      keyId: "ak_kimi",
+      sessionKey: "agent:kimi:acp:s1",
+      harness: "kimi",
+      access: {
+        token: "ek_kimi", // secret-scan-ok: a test fixture
+        endpoints: {},
+        models: { main: "gone", provider: "kimi", served: [], entryAccounts },
+      },
+    });
+    const refused = (model: string, by: HarnessCaller = caller) =>
+      resolveHarnessRequestModel({
+        request: { model },
+        caller: by,
+        keyId: "ak_kimi",
+        cfg: undefined,
+        resolve: resolver([]),
+      });
+    const stop = { status: 403, message: expect.stringContaining("The routing entry for kimi/gone") };
+    await expect(refused("kimi/gone")).rejects.toMatchObject(stop);
+    // The session's own model was tried in its place.
+    await expect(refused("kimi/kimi-k2-old")).rejects.toMatchObject(stop);
+    // An entry that names no account, a person's pick, and an account that could serve keep the 404.
+    await expect(refused("kimi/other")).rejects.toMatchObject({ status: 404 });
+    const picked = { ...caller, picked: { provider: "kimi", profileId: "kimi:mine" } };
+    await expect(refused("kimi/gone", picked)).rejects.toMatchObject({ status: 404 });
+    account.usable = true;
+    try {
+      await expect(refused("kimi/gone")).rejects.toMatchObject({ status: 404 });
+    } finally {
+      account.usable = false;
+    }
   });
 
   it("keeps its 404 for another provider's model, a key this gateway holds no session for, and a caller no harness is", async () => {
@@ -195,6 +253,26 @@ describe("a harness's key naming a model the endpoint does not serve", () => {
     });
     expect(served.id).toBe("openai-codex/gpt-6-luna");
     expect(asked).toEqual(["openai-codex/gpt-5.6-terra", "openai-codex/gpt-6-luna"]);
+  });
+
+  it("gives a refusal's reason to the operator's own chat, and one neutral sentence to someone from outside", async () => {
+    const off = new ProtocolRequestError(403, 'Provider "kimi" is switched off. Re-enable it under Admin.');
+    const ask = async () =>
+      await resolveHarnessRequestModel({
+        request: { model: "kimi/k3" },
+        caller,
+        keyId: "ak_kimi",
+        cfg: undefined,
+        resolve: async () => {
+          throw off;
+        },
+      });
+    await expect(ask()).rejects.toBe(off);
+    session.origin = "direct";
+    await expect(ask()).rejects.toMatchObject({
+      status: 403,
+      message: "This chat can't be answered right now. Please contact the person who runs it.",
+    });
   });
 
   it("passes any other failure through untouched", async () => {

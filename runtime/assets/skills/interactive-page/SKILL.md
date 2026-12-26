@@ -79,7 +79,7 @@ hosting({ action: "mount", workspaceId: id })
 panels({ action: "open", kind: "url", title: "Colour picker", url: "/__files__/<guid>/", workspaceId: id })
 ```
 
-Passing `workspaceId` makes the tab **live-reload**: when you edit any file in that workspace, the tab refreshes so the operator sees your changes without clicking anything. Always pass it for hosting mounts. The tab survives a reload of the operator's page, and the `panels` skill has the rest (titles, reusing the tab for the next page, closing it once answered).
+Passing `workspaceId` makes the tab **live-reload**: when you edit the page, or a stylesheet, script or picture it links, the tab refreshes so the operator sees your changes without clicking anything. After a change to anything else it loads (data it fetches, a module it imports), reload the tab with `panels` action `update` and `reload: true`. Always pass it for hosting mounts. The tab survives a reload of the operator's page, and the `panels` skill has the rest (titles, reusing the tab for the next page, closing it once answered).
 
 ### Say the link is private
 

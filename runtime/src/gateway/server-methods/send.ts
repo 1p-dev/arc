@@ -26,6 +26,7 @@ import {
   validateSendParams,
 } from "../protocol/index.js";
 import { formatForLog } from "../ws-log.js";
+import { isInternalGatewayRuntimeCaller, isOwnerOperatorCaller } from "./agent-config-writer.js";
 import {
   duplicateMessageIdErrorShape,
   findDuplicateClientMessageId,
@@ -93,7 +94,15 @@ async function resolveRequestedChannel(params: {
 }
 
 export const sendHandlers: GatewayRequestHandlers = {
-  send: async ({ params, respond, context }) => {
+  send: async ({ params, respond, context, client }) => {
+    if (client && !isOwnerOperatorCaller(client) && !isInternalGatewayRuntimeCaller(client)) {
+      respond(
+        false,
+        undefined,
+        errorShape(ErrorCodes.INVALID_REQUEST, "send requires an owner connection or internal runtime caller"),
+      );
+      return;
+    }
     const p = params;
     if (!validateSendParams(p)) {
       respond(
@@ -370,7 +379,15 @@ export const sendHandlers: GatewayRequestHandlers = {
       inflightMap.delete(dedupeKey);
     }
   },
-  poll: async ({ params, respond, context }) => {
+  poll: async ({ params, respond, context, client }) => {
+    if (client && !isOwnerOperatorCaller(client) && !isInternalGatewayRuntimeCaller(client)) {
+      respond(
+        false,
+        undefined,
+        errorShape(ErrorCodes.INVALID_REQUEST, "poll requires an owner connection or internal runtime caller"),
+      );
+      return;
+    }
     const p = params;
     if (!validatePollParams(p)) {
       respond(

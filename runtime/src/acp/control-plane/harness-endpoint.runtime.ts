@@ -1,5 +1,7 @@
 // The heavy half of a harness session's endpoint route, loaded on the first harness that routes: it reaches the
 // accounts, the routing table, the key store and the seat listener, which no other session needs.
+import { formatProviderSwitchedOffRefusal, readOperatorDisabledProviderIds } from "../../agents/model-selection.js";
+import { normalizeProviderIdForAuth } from "../../agents/provider-id.js";
 import { type HarnessId, isHarnessId } from "../../canon/harnesses/index.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import type { HarnessSessionTarget, SessionEntry } from "../../config/sessions/types.js";
@@ -7,6 +9,8 @@ import {
   checkBoundHarnessSessionPoolPolicy,
   type PoolHarnessAllowance,
 } from "../../gateway/harness-pool/allowed-harnesses.js";
+import type { HarnessPoolScope } from "../../gateway/harness-pool/effective-pool.js";
+import type { StartAccountSource } from "../../gateway/harness-pool/no-account-text.js";
 import { parseAgentSessionKey } from "../../routing/session-key.js";
 import type { OwnSignInAccountFacts } from "./own-sign-in-account.js";
 export { harnessPoolRoutingAccount } from "../../gateway/harness-pool/plan-account.js";
@@ -67,6 +71,8 @@ type OwnSignInAccountDeps = readonly [
   typeof import("../../canon/availability.js"),
   typeof import("../../agents/harnesses/sign-in.js"),
   typeof import("../../gateway/harness-pool/machine-quota-store.js"),
+  typeof import("../../gateway/harness-pool/sign-in-identity-recheck.js"),
+  typeof import("../../gateway/harness-pool/settings-fault.js"),
 ];
 
 let ownSignInAccountDepsPromise: Promise<OwnSignInAccountDeps> | null = null;
@@ -82,6 +88,8 @@ function loadOwnSignInAccountDeps(): Promise<OwnSignInAccountDeps> {
     import("../../canon/availability.js"),
     import("../../agents/harnesses/sign-in.js"),
     import("../../gateway/harness-pool/machine-quota-store.js"),
+    import("../../gateway/harness-pool/sign-in-identity-recheck.js"),
+    import("../../gateway/harness-pool/settings-fault.js"),
   ]).catch((err: unknown) => {
     ownSignInAccountDepsPromise = null;
     throw err;
@@ -89,16 +97,17 @@ function loadOwnSignInAccountDeps(): Promise<OwnSignInAccountDeps> {
   return ownSignInAccountDepsPromise;
 }
 
-/** Enforce the settled pool's `allowedHarnesses` (and bound sign-in membership for switched sessions) on start and resume. */
-export async function checkHarnessSessionPoolAllowed(params: {
-  harness: string;
+type SessionPoolParams = {
+  harness: HarnessId;
   cfg: PlayerOneConfig;
   sessionKey: string;
   entry?: SessionEntry;
-}): Promise<PoolHarnessAllowance> {
-  if (!isHarnessId(params.harness)) {
-    return { ok: true };
-  }
+  /** The scope of a start whose chat's row does not carry its pool yet; the session's own when left out. */
+  poolScope?: HarnessPoolScope;
+};
+
+/** The pool that pays for a session on `harness`, and what its row binds it to. */
+async function settleSessionPool(params: SessionPoolParams) {
   const [
     { readSessionTarget },
     { readAcpSessionEntry },
@@ -122,19 +131,57 @@ export async function checkHarnessSessionPoolAllowed(params: {
       isOrdinaryHarnessSession = true;
     }
   }
-  const scope = resolveHarnessScopeForSession({ sessionKey: params.sessionKey });
-  const effective = resolveEffectiveHarnessPool({
+  const scope = params.poolScope ?? resolveHarnessScopeForSession({ sessionKey: params.sessionKey });
+  const effectivePool = resolveEffectiveHarnessPool({
     harness: params.harness,
     ...(isOrdinaryHarnessSession ? { poolHarness: "arc" } : {}),
     ...(scope ? { scope } : {}),
     cfg: params.cfg,
   });
+  // As the pool settled it (`resolveEffectiveHarnessPool`): the agent's own harness, a fresh start's too.
+  const agentHarness = scope?.agentId ? getAgentHarness(scope.agentId)?.harness : undefined;
+  return { effectivePool, boundTarget, rowHarness, agentHarness };
+}
+
+/** Enforce the settled pool's `allowedHarnesses` (and bound sign-in membership for switched sessions) on start and resume. */
+export async function checkHarnessSessionPoolAllowed(
+  params: Omit<SessionPoolParams, "harness"> & { harness: string },
+): Promise<PoolHarnessAllowance> {
+  const { harness } = params;
+  if (!isHarnessId(harness)) {
+    return { ok: true };
+  }
+  const { effectivePool, boundTarget, rowHarness } = await settleSessionPool({ ...params, harness });
   return checkBoundHarnessSessionPoolPolicy({
-    effectivePool: effective,
-    harness: params.harness,
+    effectivePool,
+    harness,
     ...(boundTarget ? { boundTarget } : {}),
     ...(rowHarness ? { rowHarness } : {}),
   });
+}
+
+/** What pays for the session: its account pool, or with none set the list of its agent's own harness. */
+export async function harnessSessionPayer(
+  params: Omit<SessionPoolParams, "harness"> & { harness: string },
+): Promise<StartAccountSource | undefined> {
+  const { harness } = params;
+  if (!isHarnessId(harness)) {
+    return undefined;
+  }
+  const { effectivePool, agentHarness } = await settleSessionPool({ ...params, harness });
+  if (effectivePool.unreadable) {
+    return undefined;
+  }
+  return effectivePool.source === "legacy" ? { listOf: agentHarness ?? harness } : { pool: effectivePool.pool.name };
+}
+
+/** The refusal when the provider of a harness's own sign-in is switched off on Accounts, else undefined. */
+export async function ownSignInProviderOffRefusal(harness: string): Promise<string | undefined> {
+  const deps = await loadOwnSignInAccountDeps();
+  const provider = deps[7].harnessSignIn(harness)?.provider;
+  return provider && readOperatorDisabledProviderIds().has(normalizeProviderIdForAuth(provider))
+    ? formatProviderSwitchedOffRefusal(provider)
+    : undefined;
 }
 
 /** The halt standing on a harness session's row, with its lead; none when it is not stopped or will not read. */
@@ -154,40 +201,70 @@ export async function harnessSessionStop(sessionKey: string): Promise<{ haltedAt
 export async function readOwnSignInAccountFacts(params: {
   harness: string;
   machine: string;
+  /** That computer's node, when the caller holds it: the name is then not looked up. */
+  nodeId?: string;
   /** The sign-in's own home on that computer; none for the account's own home. */
   home?: string;
   now: number;
   pinnedModel?: string;
+  /** The start's identity recheck after a restore; the gateway's bound probe when absent (tests give their own). */
+  recheckIdentity?: (target: {
+    harness: string;
+    machineName: string;
+    nodeId: string;
+    home?: string;
+  }) => Promise<"checked" | "unreachable">;
 }): Promise<OwnSignInAccountFacts | undefined> {
   const [
     { readMachine },
     { loadAuthProfileStore },
-    { isMachineSignInCredential, sameAccountSignIns },
-    { readHarnessPoolRecord, readHarnessQuotaHoldPercent },
+    { isMachineSignInCredential, sameAccountSignIns, signInNameAmongSeveral },
+    { readHarnessQuotaHoldPercent, readHarnessTakenOut },
     { harnessDefinitionOf },
-    { machineSignInProfileId },
+    { MACHINE_SIGN_IN_METADATA, machineSignInProfileId },
     { isOperatorDisableActive, isUsageCooldownActive },
     { harnessSignIn },
     { evaluateMachineQuotaStartHold },
+    { recheckBoundSignInIdentity },
+    { harnessSettingsFaultWords },
   ] = await loadOwnSignInAccountDeps();
   const signIn = harnessSignIn(params.harness);
   const definition = harnessDefinitionOf(params.harness);
-  const machine = readMachine(params.machine);
+  const machine = params.nodeId
+    ? { kind: "sidekick" as const, name: params.machine, nodeId: params.nodeId }
+    : readMachine(params.machine);
   if (!signIn || !definition || machine?.kind !== "sidekick") {
     return undefined;
   }
   const profileId = machineSignInProfileId(machine.nodeId, signIn.provider, params.home);
   // A sign-in in a home of its own is named with it, so two on one computer read apart.
   const where = params.home ? `${machine.name} (~/${params.home})` : machine.name;
+  const named = {
+    profileId,
+    accountWords: signIn.accountWords,
+    ...(signIn.expiredRefusalPrefix ? { expiredRefusalPrefix: signIn.expiredRefusalPrefix } : {}),
+    computerName: where,
+  };
+  // Before the accounts are read: these refuse whatever that read finds, or when it finds none or fails.
+  const takenOut = readHarnessTakenOut(definition.id);
+  if (takenOut.fault) {
+    return { ...named, settingsFault: harnessSettingsFaultWords(definition.id, takenOut.fault) };
+  }
+  if (takenOut.ids.has(profileId)) {
+    return { ...named, takenOut: true };
+  }
   const store = loadAuthProfileStore();
   // The same account signed in elsewhere (the same email a probe saw): its quota and its rest are this one's too.
   const sameAccount = sameAccountSignIns(store, profileId);
+  const name = signInNameAmongSeveral(store, profileId);
+  const namedSignIn = name ? `"${name}" on ${machine.name}` : undefined;
   const hold = evaluateMachineQuotaStartHold({
     harness: definition.id,
     displayName: definition.displayName,
     nodeId: machine.nodeId,
     ...(params.home ? { home: params.home } : {}),
     computerName: where,
+    ...(namedSignIn ? { namedSignIn } : {}),
     ...(params.pinnedModel ? { pinnedModel: params.pinnedModel } : {}),
     thresholdPercent: readHarnessQuotaHoldPercent(definition.id),
     now: params.now,
@@ -202,18 +279,34 @@ export async function readOwnSignInAccountFacts(params: {
       : {}),
   });
   const facts: OwnSignInAccountFacts = {
-    profileId,
-    accountWords: signIn.accountWords,
-    ...(signIn.expiredRefusalPrefix ? { expiredRefusalPrefix: signIn.expiredRefusalPrefix } : {}),
-    setupSkill: definition.setupSkill,
-    computerName: where,
-    ...(hold.held ? { quotaHold: { message: hold.message } } : {}),
+    ...named,
+    ...(namedSignIn ? { namedSignIn } : {}),
+    ...(hold.held
+      ? { quotaHold: { message: hold.message, ...(hold.namedMessage ? { namedMessage: hold.namedMessage } : {}) } }
+      : {}),
   };
-  const account = store.profiles[profileId];
+  let account = store.profiles[profileId];
   if (!isMachineSignInCredential(account)) {
     return facts;
   }
   const harness = definition.id;
+  // Restored here and not yet read: the start reads it itself, once, bounded by the probe's own timeout. A match clears
+  // the mark and the start goes on; another account is a drift; no answer refuses, to be tried again.
+  let identityRecheckFailed = false;
+  if (account.metadata?.[MACHINE_SIGN_IN_METADATA.identityRecheckDue] === "1") {
+    const recheck = await (params.recheckIdentity ?? recheckBoundSignInIdentity)({
+      harness,
+      machineName: machine.name,
+      nodeId: machine.nodeId,
+      ...(params.home ? { home: params.home } : {}),
+    });
+    const reread = loadAuthProfileStore().profiles[profileId];
+    if (isMachineSignInCredential(reread)) {
+      account = reread;
+    }
+    identityRecheckFailed =
+      recheck !== "checked" || account.metadata?.[MACHINE_SIGN_IN_METADATA.identityRecheckDue] === "1";
+  }
   // Resting until the latest rest of this sign-in or any other of the same account.
   let restingUntil: number | undefined;
   for (const id of [profileId, ...sameAccount.map((other) => other.profileId)]) {
@@ -227,8 +320,12 @@ export async function readOwnSignInAccountFacts(params: {
     account: {
       status: account.status,
       parked: isOperatorDisableActive(store.operatorDisabled?.[profileId], params.now),
-      removed: readHarnessPoolRecord(harness)?.out?.includes(profileId) === true,
       ...(restingUntil !== undefined ? { restingUntil } : {}),
+      ...(account.email ? { expectedEmail: account.email } : {}),
+      ...(account.metadata?.[MACHINE_SIGN_IN_METADATA.identityDriftAt]
+        ? { identityDrift: { seen: account.metadata[MACHINE_SIGN_IN_METADATA.seenEmail] ?? "another account" } }
+        : {}),
+      ...(identityRecheckFailed ? { identityRecheckFailed: true } : {}),
     },
   };
 }

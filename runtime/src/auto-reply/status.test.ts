@@ -181,21 +181,25 @@ describe("buildStatusMessage", () => {
     expect(normalized).toContain("Reasoning: on");
   });
 
-  it("shows fast mode when enabled", () => {
-    const text = buildStatusMessage({
-      agent: {
-        model: "openai/gpt-5.4",
-      },
-      sessionEntry: {
-        sessionId: "fast",
-        updatedAt: 0,
-        fastMode: true,
-      },
-      sessionKey: "agent:main:main",
-      queue: { mode: "collect", depth: 0 },
-    });
+  it("shows fast mode when enabled, and not when it was turned on before its cost was shown", () => {
+    const status = (entry: { fastMode: boolean; fastModeCostShown?: true }) =>
+      normalizeTestText(
+        buildStatusMessage({
+          agent: {
+            model: "openai/gpt-5.4",
+          },
+          sessionEntry: {
+            sessionId: "fast",
+            updatedAt: 0,
+            ...entry,
+          },
+          sessionKey: "agent:main:main",
+          queue: { mode: "collect", depth: 0 },
+        }),
+      );
 
-    expect(normalizeTestText(text)).toContain("Fast: on");
+    expect(status({ fastMode: true, fastModeCostShown: true })).toContain("Fast: on");
+    expect(status({ fastMode: true })).not.toContain("Fast: on");
   });
 
   it("notes channel model overrides in status output", () => {

@@ -67,8 +67,14 @@ beforeEach(() => {
       userId: "583231",
     },
   });
-  mocks.upsert.mockResolvedValue({ profileId: "github-copilot:octocat", created: true, store: { profiles: {} } });
+  mocks.upsert.mockImplementation(async (params: { settleCreated?: (store: unknown, profileId: string) => void }) => {
+    params.settleCreated?.({ profiles: {} }, "github-copilot:octocat");
+    return { profileId: "github-copilot:octocat", created: true, store: { profiles: {} } };
+  });
 });
+/** The next sign-ins land on the account already there. */
+const reconnects = () =>
+  mocks.upsert.mockResolvedValue({ profileId: "github-copilot:octocat", created: false, store: { profiles: {} } });
 
 describe("completeDeviceSignIn", () => {
   it("proves the token with Copilot, then stores an OAuth profile of Arc's app named for the GitHub login", async () => {
@@ -100,7 +106,39 @@ describe("completeDeviceSignIn", () => {
     expect(mocks.flush).toHaveBeenCalledOnce();
   });
 
-  it("writes the account's facts, and clears a served-models answer GitHub did not give this time", async () => {
+  it("saves a new account with its facts and places in one write", async () => {
+    const settled: string[] = [];
+    await completeDeviceSignIn({
+      provider: "github-copilot",
+      deviceSignIn: copilotDeviceSignIn,
+      tokens: TOKENS,
+      stateDir: "/state",
+      settleNewAccount: (_store, profileId) => {
+        expect(mocks.placements).toHaveBeenCalledTimes(1);
+        settled.push(profileId);
+      },
+    });
+    expect(mocks.upsert.mock.calls[0]?.[0]).toMatchObject({
+      newProfileMetadata: { paidExtra: "off", [COPILOT_MODELS_METADATA_KEY]: "gpt-4.1" },
+    });
+    expect(settled).toEqual(["github-copilot:octocat"]);
+    expect(mocks.updateStore).not.toHaveBeenCalled();
+  });
+
+  it("is no sign-in when that write fails", async () => {
+    mocks.upsert.mockRejectedValue(new Error("Unable to update OAuth auth profile for github-copilot"));
+    const result = await completeDeviceSignIn({
+      provider: "github-copilot",
+      deviceSignIn: copilotDeviceSignIn,
+      tokens: TOKENS,
+      stateDir: "/state",
+    });
+    expect(result.ok).toBe(false);
+    expect(mocks.settle).not.toHaveBeenCalled();
+  });
+
+  it("writes a reconnected account's facts, and clears a served-models answer GitHub did not give this time", async () => {
+    reconnects();
     await completeDeviceSignIn({
       provider: "github-copilot",
       deviceSignIn: copilotDeviceSignIn,
@@ -147,6 +185,29 @@ describe("completeDeviceSignIn", () => {
       stateDir: "/state",
     });
     expect(mocks.placements).not.toHaveBeenCalled();
+  });
+
+  it("preserves a standing operator disable when preserveOperatorDisable is set and reports accountStayedOff", async () => {
+    mocks.upsert.mockResolvedValueOnce({
+      profileId: "github-copilot:octocat",
+      created: false,
+      accountStayedOff: true,
+      store: { profiles: {} },
+    });
+    const result = await completeDeviceSignIn({
+      provider: "github-copilot",
+      deviceSignIn: copilotDeviceSignIn,
+      tokens: TOKENS,
+      originProfileId: "github-copilot:octocat",
+      preserveOperatorDisable: true,
+      stateDir: "/state",
+    });
+    expect(mocks.upsert).toHaveBeenCalledWith(expect.objectContaining({ preserveOperatorDisable: true }));
+    expect(result).toMatchObject({
+      ok: true,
+      profileId: "github-copilot:octocat",
+      accountStayedOff: true,
+    });
   });
 
   it("stores nothing for a GitHub account Copilot refuses, and says why in Copilot's words", async () => {

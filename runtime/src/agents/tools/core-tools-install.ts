@@ -1,6 +1,7 @@
 import { provisionCoreAgentMemory } from "../../agents/memory/core-provision.js";
 import { createSaveMemoryTool } from "../../agents/memory/save-memory.js";
 import { createAgentCreateTool } from "../../agents/registry/create.js";
+import { withFailureTextForChat } from "../../agents/run-failure-for-chat.js";
 import { createSandboxAgentEditTool } from "../../agents/sandbox/tools/agent-edit.js";
 import { createAgentSuggestionsTool } from "../../agents/sandbox/tools/agent-suggestions.js";
 import { createSandboxNudgeTool } from "../../agents/sandbox/tools/nudge.js";
@@ -59,6 +60,7 @@ import { createFlowdownPrepareLocalTestsTool } from "../../agents/tools/flowdown
 import { createFlowdownScanScriptsTool } from "../../agents/tools/flowdown/flowdown-scan-scripts.js";
 import { createForgePackOpenTool } from "../../agents/tools/forge-pack-open.js";
 import { createHarnessAgentUpdateTool } from "../../agents/tools/harness-agent-update-tool.js";
+import { createHarnessComputerConsentTool } from "../../agents/tools/harness-computer-consent.js";
 import { createHarnessPoolsTool } from "../../agents/tools/harness-pools.js";
 import { createHostSiteTool } from "../../agents/tools/host-site.js";
 import { createInstructionsTool } from "../../agents/tools/instructions-tool.js";
@@ -489,7 +491,9 @@ export function installCoreAgentTools(): void {
   api.registerTool((ctx: any) => createTeammateInboxTool(ctx.agentId));
 
   // --- Operator channel: ask / notify / open-chat / configure ---
-  api.registerTool((ctx: any) => createOperatorAskTool(ctx.agentId, ctx.sessionKey, workspaceCallerContext(ctx)));
+  api.registerTool((ctx: any) =>
+    createOperatorAskTool(ctx.agentId, ctx.sessionKey, workspaceCallerContext(ctx), undefined, ctx.runId),
+  );
   api.registerTool((ctx: any) =>
     createOperatorAnswerTool(ctx.sessionKey, {
       cfg: ctx.config,
@@ -499,6 +503,7 @@ export function installCoreAgentTools(): void {
       senderIsOwner: ctx.senderIsOwner,
       runId: ctx.runId,
       groupId: ctx.groupId,
+      sessionId: ctx.sessionId,
     }),
   );
   api.registerTool((ctx: any) =>
@@ -515,7 +520,7 @@ export function installCoreAgentTools(): void {
         inputProvenanceKind: ctx.inputProvenanceKind,
         telephonyTurn: ctx.telephonyTurn,
       },
-      { runId: ctx.runId },
+      { runId: ctx.runId, sessionId: ctx.sessionId },
     ),
   );
   api.registerTool((ctx: any) => createOperatorNotifyTool(ctx.agentId, ctx.sessionKey, workspaceCallerContext(ctx)));
@@ -558,6 +563,22 @@ export function installCoreAgentTools(): void {
   api.registerTool((_ctx: any) => createAgentDeleteTool());
   api.registerTool((_ctx: any) => createAgentProfileUpdateTool());
   api.registerTool((ctx) => createHarnessAgentUpdateTool({ sessionKey: ctx.sessionKey, runId: ctx.runId }));
+  api.registerTool((ctx) =>
+    createHarnessComputerConsentTool({
+      agentId: ctx.agentId,
+      sessionKey: ctx.sessionKey,
+      sessionId: ctx.sessionId,
+      runId: ctx.runId,
+      senderIsOwner: ctx.senderIsOwner,
+      sandboxed: ctx.sandboxed,
+      operatorDeviceTurn: ctx.operatorDeviceTurn,
+      messageChannel: ctx.messageChannel,
+      ownerAuthoritySource: ctx.ownerAuthoritySource,
+      primaryOperatorTurn: ctx.primaryOperatorTurn,
+      inputProvenanceKind: ctx.inputProvenanceKind,
+      telephonyTurn: ctx.telephonyTurn,
+    }),
+  );
   api.registerTool((ctx: any) => createAgentForgeTool(ctx.sessionKey, { refreshSkillIndex, runId: ctx.runId }));
   api.registerTool((_ctx: any) => createForgePackOpenTool());
   // Avatar self-serve: the caller's agentId makes avatar_set default to
@@ -571,12 +592,22 @@ export function installCoreAgentTools(): void {
   // skill points agents here and tells them to tools_load these when needed.
   // The whole tool context: whoami reads the session, model and account of the attempt that built it.
   api.registerTool((ctx: any) => createWhoamiTool(ctx));
-  api.registerTool(() => createProvidersInfoTool());
+  api.registerTool((ctx: any) => createProvidersInfoTool({ sandboxed: ctx?.sandboxed === true }));
   api.registerTool((ctx: any) =>
-    createModelsTool({ sessionKey: ctx?.sessionKey, operatorDeviceTurn: ctx?.operatorDeviceTurn }),
+    createModelsTool({
+      sessionKey: ctx?.sessionKey,
+      operatorDeviceTurn: ctx?.operatorDeviceTurn,
+      sandboxed: ctx?.sandboxed === true,
+    }),
   );
   api.registerTool((ctx: any) =>
-    createRoutingTool({ sessionKey: ctx?.sessionKey, operatorDeviceTurn: ctx?.operatorDeviceTurn }),
+    createRoutingTool({
+      sessionKey: ctx?.sessionKey,
+      runId: ctx?.runId,
+      senderIsOwner: ctx?.senderIsOwner,
+      operatorDeviceTurn: ctx?.operatorDeviceTurn,
+      sandboxed: ctx?.sandboxed === true,
+    }),
   );
   api.registerTool((ctx: any) => createProvidersTool(ctx));
   // A coding harness's own list of accounts, through Admin, Harnesses' own runtime methods.
@@ -842,7 +873,9 @@ export function installCoreAgentTools(): void {
 
   // --- Debug / session inspection (registration only; role policy decides reachability) ---
   api.registerTool((ctx: any) => createDebugSessionListTool(ctx.agentId));
-  api.registerTool((ctx: any) => createDebugSessionReadTool(ctx.agentId));
+  api.registerTool((ctx: any) =>
+    createDebugSessionReadTool(ctx.agentId, { senderIsOwner: ctx?.senderIsOwner, runId: ctx?.runId }),
+  );
   // Identity of the CURRENT chat (session key + id, channel) -- the session id
   // is not visible to the agent any other way. Passes ctx.sessionKey like whoami.
   api.registerTool((ctx: any) => createChatInfoTool({ sessionKey: ctx?.sessionKey }));
@@ -864,7 +897,9 @@ export function installCoreAgentTools(): void {
   api.registerTool((ctx: any) => createCliMirrorTool(ctx));
 
   // --- Session digest (clean transcript for Engram) ---
-  api.registerTool((ctx: any) => createSessionDigestTool(ctx.sessionKey, ctx.agentId));
+  api.registerTool((ctx: any) =>
+    createSessionDigestTool(ctx.sessionKey, ctx.agentId, { senderIsOwner: ctx?.senderIsOwner, runId: ctx?.runId }),
+  );
 
   // --- Skills search & refresh ---
   api.registerTool((ctx: any) => createSkillsSearchTool(ctx.workspaceDir, ctx.agentId, ctx.sessionKey));
@@ -927,11 +962,11 @@ export function installCoreAgentTools(): void {
   api.registerTool(() => createFoldStatusTool());
   api.registerTool(() => createFoldIndexingTool());
   api.registerTool((ctx: any) => createMemorySystemCreateTool(ctx.workspaceDir, ctx.sessionKey));
-  api.registerTool(() => createMemorySystemListTool());
-  api.registerTool(() => createMemorySystemGetTool());
+  api.registerTool((ctx) => withFailureTextForChat(createMemorySystemListTool(), ctx));
+  api.registerTool((ctx) => withFailureTextForChat(createMemorySystemGetTool(), ctx));
   api.registerTool(() => createMemorySystemSettingsGetTool());
   api.registerTool(() => createMemorySystemSettingsSetTool());
-  api.registerTool(() => createEngramStatusTool());
+  api.registerTool((ctx) => withFailureTextForChat(createEngramStatusTool(), ctx));
   // Read-only backup, restore and move status with deep links (private-repo/1p/plans/backup-restore/,
   // decision 9; D-1208-backup-status-for-every-importing-agent). Owner-only, any active agent
   // (TOOLS_IMPORT_EXPORT); nothing that moves data or secrets.

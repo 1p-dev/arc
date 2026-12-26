@@ -1,5 +1,6 @@
 import { Buffer } from "node:buffer";
 import type { AgentExecutionKind } from "../canon/agent-execution-kind.js";
+import type { KeptMissingSource } from "../context-sources/kept-source.js";
 import { sourceKindManageableAsProjectConnection } from "../knowledge/context-source-resolver.js";
 import { resolveMemorySystemAccess } from "../knowledge/memory-system-access.js";
 import { unreachableResourceIssues } from "./caller-reach.js";
@@ -208,6 +209,8 @@ export type ContextConnectionsServiceDependencies = {
   /** Delete every source row the availability sweep has found missing, and the
    *  project links that go with it (#700). Returns what it removed. */
   removeStaleSources(): Awaitable<ContextConnectionsRemovedSource[]>;
+  /** The missing sources that stay, with the Workspace or Memory Space each is the index of. */
+  listKeptMissingSources?(): Awaitable<KeptMissingSource[]>;
   /**
    * Project parents (private-repo/1p/plans/projects/sections/07-project-parents.md). Every item that
    * reaches the project from above, removed ones included, nearest first.
@@ -239,6 +242,7 @@ export type ContextConnectionsRemovedSource = {
 
 export type ContextConnectionsRemoveStaleResult = {
   removed: ContextConnectionsRemovedSource[];
+  kept: KeptMissingSource[];
 };
 
 export type ContextConnectionsService = {
@@ -1886,7 +1890,8 @@ export function createContextConnectionsService(
    * instance-wide: leaving it in place for one project while removing it from
    * another is not a state the store can hold. `unreachable` rows are never
    * touched -- the endpoint could not be asked, which is not evidence of
-   * anything.
+   * anything. A missing one that is the index of a Workspace or a Memory Space
+   * stays, and is listed with that reason.
    */
   async function removeStaleSources(
     context: ContextConnectionsCallContext,
@@ -1905,7 +1910,7 @@ export function createContextConnectionsService(
     if (removed.length > 0) {
       await deps.emitUpdated(projectIds, { projectIds, removedSourceIds: removed.map((source) => source.id) });
     }
-    return { removed };
+    return { removed, kept: (await deps.listKeptMissingSources?.()) ?? [] };
   }
 
   /**

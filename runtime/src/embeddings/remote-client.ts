@@ -10,6 +10,7 @@ import { buildRemoteBaseUrlPolicy } from "./remote-http.js";
 export type EmbeddingConnection = {
   apiKey: string;
   baseUrl: string;
+  /** The id a router takes the model by, when the connection goes through one. */
   wireModelId?: string;
   fetch?: typeof fetch;
 };
@@ -20,6 +21,7 @@ export function remoteEmbeddingBearerClient(connection: EmbeddingConnection): {
   headers: Record<string, string>;
   ssrfPolicy?: SsrFPolicy;
   fetchFn?: typeof fetch;
+  wireModelId?: string;
 } {
   const baseUrl = connection.baseUrl.trim();
   const headers: Record<string, string> = {
@@ -31,5 +33,6 @@ export function remoteEmbeddingBearerClient(connection: EmbeddingConnection): {
     headers,
     ssrfPolicy: buildRemoteBaseUrlPolicy(baseUrl),
     ...(connection.fetch ? { fetchFn: connection.fetch } : {}),
+    ...(connection.wireModelId ? { wireModelId: connection.wireModelId } : {}),
   };
 }

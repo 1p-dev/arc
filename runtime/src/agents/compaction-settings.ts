@@ -1,7 +1,7 @@
 import {
   type CompactionSummarySetting,
   type CompactionTriggerSetting,
-  DEFAULT_ARC_OPERATOR_COMPACTION_IDLE_PERCENT,
+  DEFAULT_ARC_OPERATOR_COMPACTION_TRIGGER,
   DEFAULT_COMPACTION_IDLE_PERCENT,
   DEFAULT_COMPACTION_SUMMARY,
   DEFAULT_COMPACTION_TRIGGER,
@@ -26,7 +26,8 @@ import { type IdleOwnerEntry, isLastTurnFromOutside, isOperatorsOwnLastTurn } fr
 // The turn, the compactor and the idle timer read the settings through it and
 // nowhere else. The session's own value wins field by field; a field it does not
 // set takes the configuration's default, and a field neither sets takes the
-// built-in one. Idle's built-in default depends on the kind of session.
+// built-in one. The trigger's and idle's built-in defaults depend on the kind of
+// session.
 
 /** The role skill pinned to an arc's operator chat (`arc-setup`, `arc-operator-chat`). */
 export const ARC_OPERATOR_CHAT_SKILL = "arc-operator-chat";
@@ -118,18 +119,12 @@ export function isArcOperatorChat(sessionKey: string | undefined, entry: Compact
   return hasPinnedArcOperatorSkill(entry);
 }
 
-/**
- * Built-in idle compaction percent for this session: 60% for an arc's operator
- * chat, 30% for every other session (ordinary operator chats, the Admin Help
- * assistant chat, and sessions where idle is turned on explicitly).
- */
-export function defaultCompactionIdlePercent(
+/** The built-in trigger for this session: 65% for an arc's operator chat, 95% for every other. */
+function defaultCompactionTrigger(
   sessionKey: string | undefined,
   entry: CompactionSettingsEntry | undefined,
-): number {
-  return isArcOperatorChat(sessionKey, entry)
-    ? DEFAULT_ARC_OPERATOR_COMPACTION_IDLE_PERCENT
-    : DEFAULT_COMPACTION_IDLE_PERCENT;
+): CompactionTriggerSetting {
+  return isArcOperatorChat(sessionKey, entry) ? DEFAULT_ARC_OPERATOR_COMPACTION_TRIGGER : DEFAULT_COMPACTION_TRIGGER;
 }
 
 /**
@@ -197,18 +192,14 @@ export function resolveCompactionSettings(params: {
 }): EffectiveCompactionSettings {
   const configured = readCompactionSettings(params.config?.agents?.defaults?.compaction);
   const own = readCompactionSettings(params.entry?.compaction);
-  const trigger = pick(own?.trigger, configured?.trigger, DEFAULT_COMPACTION_TRIGGER);
+  const trigger = pick(own?.trigger, configured?.trigger, defaultCompactionTrigger(params.sessionKey, params.entry));
   const summary = pick(own?.summary, configured?.summary, DEFAULT_COMPACTION_SUMMARY);
   const idleEnabled = pick(
     own?.idle?.enabled,
     configured?.idle?.enabled,
     isCompactionIdleOnByDefault(params.sessionKey, params.entry),
   );
-  const idlePercent = pick(
-    own?.idle?.percent,
-    configured?.idle?.percent,
-    defaultCompactionIdlePercent(params.sessionKey, params.entry),
-  );
+  const idlePercent = pick(own?.idle?.percent, configured?.idle?.percent, DEFAULT_COMPACTION_IDLE_PERCENT);
   return {
     trigger: trigger.value,
     summary: summary.value,

@@ -1,7 +1,8 @@
 import * as fs from "node:fs/promises";
 import * as nodePath from "node:path";
 import { resolvePlayerOneBundledContentDir } from "../../canon/bundled-content-dir.js";
-import type { GatewayRequestHandlers } from "../../gateway/server-methods/types.js";
+import { isOwnerOperatorCaller } from "../../gateway/server-methods/agent-config-writer.js";
+import type { GatewayClient, GatewayRequestHandlers } from "../../gateway/server-methods/types.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import {
   copyProjectSkill,
@@ -42,6 +43,7 @@ export type RegisterGatewayMethod = (
   handler: (ctx: {
     params?: Record<string, unknown>;
     respond: (ok: boolean, data: unknown) => void;
+    client?: GatewayClient | null;
   }) => Promise<void> | void,
 ) => void;
 
@@ -95,7 +97,9 @@ export function registerSkillsRpcs(register: RegisterGatewayMethod, deps: Skills
     const results: Array<{ name: string; content: string; charCount: number }> = [];
     for (const name of requested) {
       // Sanitise: only allow alphanumeric, dashes, underscores
-      if (!/^[a-zA-Z0-9_-]+$/.test(name)) continue;
+      if (!/^[a-zA-Z0-9_-]+$/.test(name)) {
+        continue;
+      }
 
       let content =
         (
@@ -114,7 +118,9 @@ export function registerSkillsRpcs(register: RegisterGatewayMethod, deps: Skills
           // try next directory
         }
       }
-      if (!content) continue;
+      if (!content) {
+        continue;
+      }
 
       // Strip YAML frontmatter
       const stripped = content.replace(/^---\n[\s\S]*?\n---\n*/, "");
@@ -255,7 +261,9 @@ export function registerSkillsRpcs(register: RegisterGatewayMethod, deps: Skills
     const MAX_FILES = 200;
     const MAX_DEPTH = 3;
     const walk = async (current: string, depth: number): Promise<void> => {
-      if (depth > MAX_DEPTH || files.length >= MAX_FILES) return;
+      if (depth > MAX_DEPTH || files.length >= MAX_FILES) {
+        return;
+      }
       let entries: Array<{ name: string; isDirectory: () => boolean; isFile: () => boolean }>;
       try {
         entries = await fs.readdir(current, { withFileTypes: true });
@@ -264,8 +272,12 @@ export function registerSkillsRpcs(register: RegisterGatewayMethod, deps: Skills
       }
       entries.sort((a, b) => a.name.localeCompare(b.name));
       for (const e of entries) {
-        if (files.length >= MAX_FILES) return;
-        if (e.name.startsWith(".") || e.name === "node_modules") continue;
+        if (files.length >= MAX_FILES) {
+          return;
+        }
+        if (e.name.startsWith(".") || e.name === "node_modules") {
+          continue;
+        }
         const full = nodePath.join(current, e.name);
         if (e.isDirectory()) {
           await walk(full, depth + 1);
@@ -283,8 +295,12 @@ export function registerSkillsRpcs(register: RegisterGatewayMethod, deps: Skills
     await walk(dir, 0);
     // SKILL.md first, then alphabetical.
     files.sort((a, b) => {
-      if (a.path === "SKILL.md") return -1;
-      if (b.path === "SKILL.md") return 1;
+      if (a.path === "SKILL.md") {
+        return -1;
+      }
+      if (b.path === "SKILL.md") {
+        return 1;
+      }
       return a.path.localeCompare(b.path);
     });
     respond(true, { ...(resolved?.projectId ? {} : { dir }), files });
@@ -350,7 +366,7 @@ export function registerSkillsRpcs(register: RegisterGatewayMethod, deps: Skills
       const needle = typeof query === "string" ? query.trim().toLowerCase() : "";
       const matches = (await listProjectSkills(projectId))
         .filter((skill) => !needle || skill.name.toLowerCase().includes(needle))
-        .sort((a, b) => a.name.localeCompare(b.name) || a.library.localeCompare(b.library));
+        .toSorted((a, b) => a.name.localeCompare(b.name) || a.library.localeCompare(b.library));
       const items = matches.slice(offset, offset + pageSize);
       const nextOffset = offset + items.length;
       respond(true, {
@@ -364,7 +380,9 @@ export function registerSkillsRpcs(register: RegisterGatewayMethod, deps: Skills
 
   const parseRef = (value: unknown): ProjectSkillRef => {
     const ref = value as Partial<ProjectSkillRef> | null;
-    if (!ref || typeof ref !== "object") throw new Error("project skill reference is required");
+    if (!ref || typeof ref !== "object") {
+      throw new Error("project skill reference is required");
+    }
     if (typeof ref.projectId !== "string" || typeof ref.name !== "string") {
       throw new Error("projectId and name are required");
     }
@@ -375,7 +393,9 @@ export function registerSkillsRpcs(register: RegisterGatewayMethod, deps: Skills
   };
 
   const parseFiles = (value: unknown): ProjectSkillFileInput[] => {
-    if (!Array.isArray(value) || value.length === 0) throw new Error("files must be a non-empty array");
+    if (!Array.isArray(value) || value.length === 0) {
+      throw new Error("files must be a non-empty array");
+    }
     return value.map((raw) => {
       const file = raw as { path?: unknown; filePath?: unknown; content?: unknown; encoding?: unknown };
       const filePath = typeof file.path === "string" ? file.path : file.filePath;
@@ -396,7 +416,11 @@ export function registerSkillsRpcs(register: RegisterGatewayMethod, deps: Skills
     ["project.skills.create", createProjectSkill],
     ["project.skills.update", updateProjectSkill],
   ] as const) {
-    register(method, async ({ params, respond }: any) => {
+    register(method, async ({ params, respond, client }: any) => {
+      if (client && !isOwnerOperatorCaller(client)) {
+        respond(false, { error: "owner_only", message: "Only an owner connection may modify project skills." });
+        return;
+      }
       try {
         const ref = parseRef(params);
         const skill = await mutate({ ...ref, files: parseFiles(params?.files) });
@@ -407,14 +431,20 @@ export function registerSkillsRpcs(register: RegisterGatewayMethod, deps: Skills
     });
   }
 
-  register("project.skills.visibility", async ({ params, respond }: any) => {
+  register("project.skills.visibility", async ({ params, respond, client }: any) => {
+    if (client && !isOwnerOperatorCaller(client)) {
+      respond(false, { error: "owner_only", message: "Only an owner connection may modify project skill visibility." });
+      return;
+    }
     try {
       const { projectId, name, visibility } = (params ?? {}) as {
         projectId?: string;
         name?: string;
         visibility?: ProjectSkillVisibility;
       };
-      if (!projectId || !name || !visibility) throw new Error("projectId, name and visibility are required");
+      if (!projectId || !name || !visibility) {
+        throw new Error("projectId, name and visibility are required");
+      }
       const config = await setProjectSkillVisibility({ projectId, name, visibility });
       const skill = (await listProjectSkills(projectId)).find((item) => item.name === name) ?? null;
       respond(true, { config, skill });
@@ -423,7 +453,11 @@ export function registerSkillsRpcs(register: RegisterGatewayMethod, deps: Skills
     }
   });
 
-  register("project.skills.trash", async ({ params, respond }: any) => {
+  register("project.skills.trash", async ({ params, respond, client }: any) => {
+    if (client && !isOwnerOperatorCaller(client)) {
+      respond(false, { error: "owner_only", message: "Only an owner connection may trash project skills." });
+      return;
+    }
     try {
       const trash = await trashProjectSkill(parseRef(params));
       respond(true, { trash });
@@ -436,7 +470,11 @@ export function registerSkillsRpcs(register: RegisterGatewayMethod, deps: Skills
     ["project.skills.copy", copyProjectSkill],
     ["project.skills.move", moveProjectSkill],
   ] as const) {
-    register(method, async ({ params, respond }: any) => {
+    register(method, async ({ params, respond, client }: any) => {
+      if (client && !isOwnerOperatorCaller(client)) {
+        respond(false, { error: "owner_only", message: "Only an owner connection may copy or move project skills." });
+        return;
+      }
       try {
         const skill = await mutate({
           source: parseRef(params?.source),
@@ -449,10 +487,16 @@ export function registerSkillsRpcs(register: RegisterGatewayMethod, deps: Skills
     });
   }
 
-  register("project.skills.restore", async ({ params, respond }: any) => {
+  register("project.skills.restore", async ({ params, respond, client }: any) => {
+    if (client && !isOwnerOperatorCaller(client)) {
+      respond(false, { error: "owner_only", message: "Only an owner connection may restore project skills." });
+      return;
+    }
     try {
       const trashId = typeof params?.trashId === "string" ? params.trashId : "";
-      if (!trashId) throw new Error("trashId is required");
+      if (!trashId) {
+        throw new Error("trashId is required");
+      }
       const skill = await restoreTrashedProjectSkill({
         trashId,
         ...(params?.destination ? { destination: parseRef(params.destination) } : {}),
@@ -463,7 +507,14 @@ export function registerSkillsRpcs(register: RegisterGatewayMethod, deps: Skills
     }
   });
 
-  register("project.skills.delete_permanently", async ({ params, respond }: any) => {
+  register("project.skills.delete_permanently", async ({ params, respond, client }: any) => {
+    if (client && !isOwnerOperatorCaller(client)) {
+      respond(false, {
+        error: "owner_only",
+        message: "Only an owner connection may permanently delete project skills.",
+      });
+      return;
+    }
     try {
       await deleteProjectSkillPermanently(parseRef(params));
       respond(true, { ok: true });
@@ -472,7 +523,11 @@ export function registerSkillsRpcs(register: RegisterGatewayMethod, deps: Skills
     }
   });
 
-  register("skills.refresh", async ({ respond }: any) => {
+  register("skills.refresh", async ({ respond, client }: any) => {
+    if (client && !isOwnerOperatorCaller(client)) {
+      respond(false, { error: "owner_only", message: "Only an owner connection may refresh the skills index." });
+      return;
+    }
     const { refreshSkillIndex: refreshSkillIndexWithRoots } = await import("./sync.js");
     const result = await refreshSkillIndexWithRoots(deps.log, deps.bundledRoots());
     respond(true, { message: `Skills index refreshed`, count: result.count });

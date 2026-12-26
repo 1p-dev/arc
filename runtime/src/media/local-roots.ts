@@ -97,7 +97,7 @@ export function resolveSessionMediaLocalRoots(params: {
     resolveAgentWorkspaceDirSync(agentId, { runtimeWorkspaceDir: params.runtimeWorkspaceDir, config: params.cfg }),
   );
   const projectWorkspaceDir =
-    sessionKey && !isAgentJailed(agentId)
+    sessionKey && !isAgentJailed(agentId, { sessionKey })
       ? resolvedDir(() => resolveSessionProjectWorkspace(sessionKey)?.workspaceDir)
       : undefined;
   for (const dir of [agentWorkspaceDir, projectWorkspaceDir]) {

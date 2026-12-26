@@ -3,12 +3,14 @@
  * (`default-model-gate.ts`; review of lane W, finding 1): the profile's first model is the agent's choice on purpose,
  * so one the operator keeps out of automatic use needs their yes (`pin-gate.ts`, spent once, after the last check that
  * can refuse); its later models run automatically, so none may be kept out at all; and a profile that puts a model that
- * bills per use ahead of the plan's models where the agent's sessions ran before is the operator's to give. The
+ * bills per use ahead of the plan's models where the agent's sessions ran before is the operator's to give. So is a
+ * profile that names an account used only when picked, since an agent's choice of it is no person's pick. The
  * operator's own choice, on the agent's page or the Profiles tab, is not gated.
  */
 
 import { splitTrailingThinkingLevel } from "../../canon/chain-entry.js";
 import { harnessDefinition, type HarnessId } from "../../canon/harnesses/index.js";
+import { agentNamedAccountRefusal } from "../auth-profiles/agent-named-account.js";
 import {
   harnessKeptOut,
   harnessPinRefusal,
@@ -17,6 +19,7 @@ import {
 } from "../harness-chat-model/pin-gate.js";
 import { splitTrailingAuthProfile } from "../model-ref-profile.js";
 import type { HarnessCreationRefusal, HarnessCreator } from "./creation.js";
+import type { AgentHarnessRow, HarnessModelSetter } from "./store.js";
 
 export type ProfileChoiceDeps = {
   /** A profile's chain entries; undefined when there is none of that id. */
@@ -24,11 +27,28 @@ export type ProfileChoiceDeps = {
   /** The rows that bill per use `after` puts ahead of the plan's models, against `before`, as `provider/model`. */
   profileBillingAhead?: (before: readonly string[], after: readonly string[]) => Promise<string[]>;
   pinGate?: HarnessPinGate;
+  /** Why an agent may not name an account; the accounts' own answer when left out (`agent-named-account.ts`). */
+  namedAccountRefusal?: (profileId: string) => string | undefined;
 };
 
 /** A chain entry as the pin gate reads a model: `provider/model`, its level and account off. */
 function refOf(entry: string): string {
   return splitTrailingAuthProfile(splitTrailingThinkingLevel(entry).ref).model.trim();
+}
+
+/**
+ * Who attached a row's routing profile, written by the runtime from who made the change and never from input: a new
+ * profile is its editor's; one kept stays whoever attached it; none has none.
+ */
+export function harnessRoutingProfileSetBy(
+  editor: HarnessCreator,
+  routingProfile: string | null,
+  before: Pick<AgentHarnessRow, "routingProfile" | "routingProfileSetBy"> | undefined,
+): HarnessModelSetter | undefined {
+  if (routingProfile === null) {
+    return undefined;
+  }
+  return before && before.routingProfile === routingProfile ? (before.routingProfileSetBy ?? undefined) : editor.kind;
 }
 
 /**
@@ -50,7 +70,15 @@ export async function routingProfileChoice(params: {
   const refuse = (error: string, message: string) => ({
     refusal: { ok: false as const, error, message: `${message} Nothing was ${params.done}.` },
   });
-  const models = (deps.routingProfileModels(after) ?? []).map(refOf).filter((ref) => ref.includes("/"));
+  const entries = deps.routingProfileModels(after) ?? [];
+  for (const entry of entries) {
+    const account = splitTrailingAuthProfile(splitTrailingThinkingLevel(entry).ref).profile;
+    const refused = account ? (deps.namedAccountRefusal ?? agentNamedAccountRefusal)(account) : undefined;
+    if (refused) {
+      return refuse("operator_only", `The routing profile ${after} names an account. ${refused}`);
+    }
+  }
+  const models = entries.map(refOf).filter((ref) => ref.includes("/"));
   // Kept out at all, grant or not: a yes is for a model chosen on purpose, and a later one runs by itself.
   for (const ref of models.slice(1)) {
     if (harnessKeptOut(ref, deps.pinGate)) {

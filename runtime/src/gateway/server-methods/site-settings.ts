@@ -22,6 +22,7 @@
 import { readBrandingIndex } from "../../branding/materialise.js";
 import { resolvePlayerOneStateDir } from "../../canon/paths.js";
 import { readSiteSettings, toClientSettings, writeSiteSettings } from "../../platform/site-settings.js";
+import { isOwnerOperatorCaller } from "./agent-config-writer.js";
 import type { GatewayRequestHandlers } from "./types.js";
 
 export const siteSettingsHandlers: GatewayRequestHandlers = {
@@ -38,7 +39,14 @@ export const siteSettingsHandlers: GatewayRequestHandlers = {
     }
   },
 
-  "site.settings.set": async ({ params, respond }) => {
+  "site.settings.set": async ({ params, respond, client }) => {
+    if (client && !isOwnerOperatorCaller(client)) {
+      respond(false, undefined, {
+        code: "owner_only",
+        message: "Only an owner connection may update site settings.",
+      });
+      return;
+    }
     const stateDir = resolvePlayerOneStateDir();
     try {
       const next = await writeSiteSettings(stateDir, (params?.settings ?? params ?? {}) as never);

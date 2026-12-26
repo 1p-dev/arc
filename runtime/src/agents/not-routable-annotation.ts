@@ -21,7 +21,7 @@ import { needsOkAccountOf, providerRoutability } from "./auth-profiles/routabili
 import { ensureAuthProfileStore } from "./auth-profiles/store.js";
 import { billingPhraseServingKind } from "./model-billing.js";
 import { modelKey } from "./model-key.js";
-import { normalizeProviderIdForAuth } from "./provider-id.js";
+import { normalizeProviderId } from "./provider-id.js";
 import { readAllowedModelKeys, readNotRoutableModelKeys } from "./routing/store.js";
 
 export type NotRoutableAnnotation =
@@ -59,7 +59,8 @@ export function collectNotRoutableAnnotations(params?: { agentDir?: string; now?
     const store = ensureAuthProfileStore(params?.agentDir);
     const memo = new Map<string, AccountAnswer | undefined>();
     accountFor = (provider, modelId) => {
-      const key = `${normalizeProviderIdForAuth(provider)}\u0000${modelId ?? ""}`;
+      // By the model's own provider: a coding plan and the per-use models on the same key get different answers.
+      const key = `${normalizeProviderId(provider)}\u0000${modelId ?? ""}`;
       if (memo.has(key)) {
         return memo.get(key);
       }
@@ -72,7 +73,7 @@ export function collectNotRoutableAnnotations(params?: { agentDir?: string; now?
           ...(modelId ? { modelId } : {}),
           now: params?.now,
         });
-        const okAccount = needsOkAccountOf(store, answer, modelId);
+        const okAccount = needsOkAccountOf(store, answer, modelId, provider);
         annotation = answer.routable
           ? undefined
           : {
@@ -139,7 +140,7 @@ export function collectChatRowDecisions(params?: {
   }
   const billing = new Map<string, BillingPhrase>();
   const phraseOf = (provider: string, modelId: string): BillingPhrase => {
-    const key = `${normalizeProviderIdForAuth(provider)}\u0000${modelId}`;
+    const key = `${normalizeProviderId(provider)}\u0000${modelId}`;
     let phrase = billing.get(key);
     if (!phrase) {
       phrase = billingPhraseServingKind(provider, "chat", modelId);

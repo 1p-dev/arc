@@ -4,6 +4,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type WebSocket from "ws";
+import { ensureAuthProfileStore, isProfileInCooldown, saveAuthProfileStore } from "../../agents/auth-profiles.js";
 import type { AccountUseStore } from "../../agents/auth-profiles/account-use-refusal.js";
 import { currentTurnUseScope } from "../../agents/turn-use-scope.js";
 import type { GatewayRequestHandlerOptions } from "../../gateway/server-methods/types.js";
@@ -12,6 +13,7 @@ import {
   resolveDictationTurnUseContext,
 } from "../../gateway/server-methods/voice-dictation.js";
 import { AUDIO_SILENCE_SAMPLE_RATE, encodePcm16Wav } from "../../media-understanding/audio-silence.js";
+import { withStateDirEnv } from "../../test-helpers/state-dir-env.js";
 import * as ElevenLabsMod from "./providers-elevenlabs.js";
 const { buildElevenLabsSttUrl, ElevenLabsLiveSttSession } = ElevenLabsMod;
 const ELEVENLABS_MAX_COALESCED_MS = ElevenLabsMod.ELEVENLABS_MAX_COALESCED_MS ?? 250;
@@ -1283,6 +1285,42 @@ describe("account failure fall-through (T-1207)", () => {
       }),
     );
   }
+
+  it("records the account that is out of credit, and not the one the take moved to", async () => {
+    await withStateDirEnv("dictation-account-failure-", async () => {
+      const key = (provider: string) => ({ type: "api_key" as const, provider, key: `test-${provider}` }); // secret-scan-ok: inert fixture
+      saveAuthProfileStore({
+        version: 1,
+        profiles: { "openai:default": key("openai"), "elevenlabs:default": key("elevenlabs") },
+      });
+      const opened: FakeLive[] = [];
+      const started = await startDictationSession(
+        { connId: "conn-account-recorded", cfg: {}, emit: () => {} },
+        {
+          resolveLanguage: () => "en",
+          createLiveSession: (p) => {
+            const live = fakeLive(p);
+            opened.push(live);
+            return live;
+          },
+          routing: routingFor([
+            { provider: "openai", model: "gpt-transcribe" },
+            { provider: "elevenlabs", model: "scribe_v2_realtime" },
+          ]),
+        },
+      );
+      expect(started.provider).toBe("openai");
+      opened[0].params.callbacks.onError({ code: "credit_balance_exhausted", message: "broke", fatal: false });
+
+      await vi.waitFor(() =>
+        expect(ensureAuthProfileStore().usageStats?.["openai:default"]?.disabledReason).toBe("billing"),
+      );
+      // What the next start's account choice reads.
+      expect(isProfileInCooldown(ensureAuthProfileStore(), "openai:default")).toBe(true);
+      expect(isProfileInCooldown(ensureAuthProfileStore(), "elevenlabs:default")).toBe(false);
+      closeDictationSessionsForConn("conn-account-recorded");
+    });
+  });
 
   it("moves an OpenAI take that is out of credit to the next live candidate and replays its audio", async () => {
     const sockOai = new FakeSocket();

@@ -97,7 +97,7 @@ function directAgentProjectIds(context: WorkspaceCallerContext): string[] {
     context.sandboxed !== false ||
     // An ORDINARY local agent, and nothing else: a jailed one is scoped to its
     // jail and a remote one holds nothing here at all.
-    resolveAgentLocalResourcePrincipal(agentId) !== "local" ||
+    resolveAgentLocalResourcePrincipal(agentId, { sessionKey: context.sessionKey }) !== "local" ||
     agentId === "main" ||
     isRequiredSystemAgentId(agentId) ||
     getAgentTags(agentId).some(isSystemAgentTag)
@@ -204,7 +204,9 @@ function workspaceConnectionMap(context: WorkspaceCallerContext): Map<string, Re
 function confirmableCaller(context: WorkspaceCallerContext): boolean {
   const agentId = clean(context.agentId);
   return (
-    context.sandboxed === false && Boolean(agentId) && resolveAgentLocalResourcePrincipal(agentId as string) === "local"
+    context.sandboxed === false &&
+    Boolean(agentId) &&
+    resolveAgentLocalResourcePrincipal(agentId as string, { sessionKey: context.sessionKey }) === "local"
   );
 }
 
@@ -430,7 +432,7 @@ async function accessibleMemorySpaceContainers(
   if (
     !agentHasLocalResourcePrincipal(context.agentId) ||
     context.sandboxed === true ||
-    isAgentJailed(context.agentId)
+    isAgentJailed(context.agentId, { sessionKey: context.sessionKey })
   ) {
     return [];
   }

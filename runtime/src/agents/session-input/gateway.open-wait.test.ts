@@ -21,7 +21,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { checkOpenWaitsAtRunEnd, storeLiveness, type OpenWaitCheckDeps } from "../../gateway/open-wait-check.js";
+import { checkOpenWaitsAtRunEnd, wakeableLiveness, type OpenWaitCheckDeps } from "../../gateway/open-wait-check.js";
 import {
   sweepStaleJournalWaits,
   type StaleWaitSessionMeta,
@@ -160,7 +160,7 @@ function makeOpenWaitDeps(service: ReturnType<typeof createGatewaySessionInputDe
     now: () => now,
     readOpenWaits: (sessionKey, nowMs) =>
       readOpenWaits(getJournalDb(), { sessionKey, nowMs, maxAgeMs: OPEN_WAIT_MAX_AGE_MS, limit: OPEN_WAIT_SCAN }),
-    liveness: (sessionKey, wait, nowMs) => storeLiveness(sessionKey, wait, nowMs),
+    liveness: (sessionKey, wait, nowMs) => wakeableLiveness(sessionKey, wait, nowMs),
     readMarks: (sessionKey, waits) => readOpenWaitMarks(getJournalDb(), sessionKey, waits),
     markTold: (sessionKey, entryIds, at) =>
       runJournalDbWrite(() =>
@@ -239,6 +239,42 @@ afterEach(() => {
   setJournalDbPathForTests(null);
   setPlayerOneDbPathForTests(null);
   fs.rmSync(scratch, { recursive: true, force: true });
+});
+
+describe("a wait on a task that is still open", () => {
+  it("is turned back to its session once its one wake has been delivered, and not before", async () => {
+    const { service, store, runFromStoredAuthority } = createService();
+    await writeJournal(() => now - 120_000, { taskId: "T-peer", status: "active", note: "working" }, LEAD);
+    const entryId = await writeJournal(() => now - 60_000, {
+      taskId: "T-waits",
+      note: "waiting for the peer",
+      waitsOn: { kind: "task", ref: "T-peer" },
+    });
+    const checkDeps = makeOpenWaitDeps(service);
+    const endOfRun = () =>
+      checkOpenWaitsAtRunEnd(
+        { sessionKey: WORKER, row: { spawnedBy: LEAD, label: "worker-one" }, runStartedAt: now - 2_000 },
+        checkDeps,
+      );
+    expect((await endOfRun()).tell).toEqual([]);
+
+    await service.deliver({
+      sessionKey: WORKER,
+      idempotencyKey: `wait-ended:${entryId}`,
+      input: { kind: "system", type: "wait-ended", text: "The wait ended." },
+    });
+    expect((await endOfRun()).tell).toEqual([]);
+    service.start();
+    await service.drainNow();
+    await service.waitForIdle();
+    expect(runFromStoredAuthority).toHaveBeenCalledTimes(1);
+    expect(store.countQueued()).toBe(0);
+
+    now += 60_000;
+    expect((await endOfRun()).tell.map((wait) => [wait.entryId, wait.liveness])).toEqual([
+      [entryId, { alive: false, why: "woken" }],
+    ]);
+  });
 });
 
 describe("open-wait and 4h stale-wait pre-delivery superseding guard", () => {

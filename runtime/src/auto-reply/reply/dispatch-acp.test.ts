@@ -3,9 +3,12 @@ import os from "node:os";
 import path from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AcpRuntimeError } from "../../acp/runtime/errors.js";
+import { resumeHeldError } from "../../acp/runtime/resume-held.js";
 import type { AcpSessionStoreEntry } from "../../acp/runtime/session-meta.js";
+import type { HarnessAgentUseFacts } from "../../agents/harness-permissions/index.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import type { SessionBindingRecord } from "../../infra/outbound/session-binding-service.js";
+import { resetShareFilesHooksForTests, setShareFilesHooks } from "../../sharing/files-hooks.js";
 import type { ReplyDispatcher } from "./reply-dispatcher.js";
 import { buildTestCtx } from "./test-ctx.js";
 import { createAcpSessionMeta, createAcpTestConfig } from "./test-fixtures/acp-runtime.js";
@@ -14,6 +17,7 @@ const managerMocks = vi.hoisted(() => ({
   resolveSession: vi.fn(),
   runTurn: vi.fn(),
   hasRunningTurn: vi.fn((_sessionKey: string) => false),
+  isSettingUpTurn: vi.fn((_sessionKey: string) => false),
   getObservabilitySnapshot: vi.fn(() => ({
     turns: { queueDepth: 0 },
     runtimeCache: { activeSessions: 0 },
@@ -23,6 +27,7 @@ const managerMocks = vi.hoisted(() => ({
 const policyMocks = vi.hoisted(() => ({
   resolveAcpDispatchPolicyError: vi.fn<(cfg: PlayerOneConfig) => AcpRuntimeError | null>(() => null),
   resolveAcpAgentPolicyError: vi.fn<(cfg: PlayerOneConfig, agent: string) => AcpRuntimeError | null>(() => null),
+  agentUseFacts: null as HarnessAgentUseFacts | null,
 }));
 
 const routeMocks = vi.hoisted(() => ({
@@ -70,11 +75,32 @@ vi.mock("../../acp/control-plane/manager.js", () => ({
   getAcpSessionManager: () => managerMocks,
 }));
 
-vi.mock("../../agents/harness-permissions/index.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../agents/harness-permissions/index.js")>()),
-  resolveAcpDispatchPolicyError: (cfg: PlayerOneConfig) => policyMocks.resolveAcpDispatchPolicyError(cfg),
-  resolveAcpAgentPolicyError: (cfg: PlayerOneConfig, agent: string) =>
-    policyMocks.resolveAcpAgentPolicyError(cfg, agent),
+vi.mock("../../agents/harness-permissions/index.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../agents/harness-permissions/index.js")>();
+  return {
+    ...actual,
+    resolveAcpDispatchPolicyError: (cfg: PlayerOneConfig) => policyMocks.resolveAcpDispatchPolicyError(cfg),
+    resolveAcpAgentPolicyError: (cfg: PlayerOneConfig, agent: string) =>
+      policyMocks.resolveAcpAgentPolicyError(cfg, agent),
+    harnessAgentUseRefusal: (
+      params: Parameters<typeof actual.harnessAgentUseRefusal>[0],
+      deps?: Parameters<typeof actual.harnessAgentUseRefusal>[1],
+    ) => {
+      const facts = policyMocks.agentUseFacts;
+      return facts
+        ? actual.harnessAgentUseRefusal(params, { readFacts: async () => facts })
+        : actual.harnessAgentUseRefusal(params, deps);
+    },
+  };
+});
+
+const cardMocks = vi.hoisted(() => ({
+  persistChatRequestFailureInSessionLane: vi.fn(async (_params: Record<string, unknown>) => ({ ok: true })),
+}));
+
+vi.mock("../../gateway/chat-request-failure.js", () => ({
+  persistChatRequestFailureInSessionLane: (params: Record<string, unknown>) =>
+    cardMocks.persistChatRequestFailureInSessionLane(params),
 }));
 
 vi.mock("./route-reply.js", () => ({
@@ -228,6 +254,8 @@ describe("tryDispatchAcpReply", () => {
     managerMocks.runTurn.mockReset();
     managerMocks.hasRunningTurn.mockReset();
     managerMocks.hasRunningTurn.mockReturnValue(false);
+    managerMocks.isSettingUpTurn.mockReset();
+    managerMocks.isSettingUpTurn.mockReturnValue(false);
     steerMocks.steerIntoHarnessTurn.mockReset();
     steerMocks.steerIntoHarnessTurn.mockResolvedValue("no-turn");
     managerMocks.getObservabilitySnapshot.mockReset();
@@ -239,6 +267,7 @@ describe("tryDispatchAcpReply", () => {
     policyMocks.resolveAcpDispatchPolicyError.mockReturnValue(null);
     policyMocks.resolveAcpAgentPolicyError.mockReset();
     policyMocks.resolveAcpAgentPolicyError.mockReturnValue(null);
+    policyMocks.agentUseFacts = null;
     routeMocks.routeReply.mockReset();
     routeMocks.routeReply.mockResolvedValue({ ok: true, messageId: "mock" });
     messageActionMocks.runMessageAction.mockReset();
@@ -251,6 +280,7 @@ describe("tryDispatchAcpReply", () => {
     bindingServiceMocks.listBySession.mockReset();
     bindingServiceMocks.listBySession.mockReturnValue([]);
     secretMocks.values = [];
+    cardMocks.persistChatRequestFailureInSessionLane.mockClear();
   });
 
   it("routes ACP block output to originating channel", async () => {
@@ -275,6 +305,28 @@ describe("tryDispatchAcpReply", () => {
       }),
     );
     expect(dispatcher.sendBlockReply).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { body: "please look", text: "please look\n\nFILES WAIT", taken: 1 },
+    { body: "/compact", text: "/compact", taken: 0 },
+  ])("sends $body with what waits in a share: $taken", async ({ body, text, taken }) => {
+    setReadyAcpResolution();
+    const sent = vi.fn(async () => {});
+    setShareFilesHooks({ readHarnessTakeIn: () => ({ note: "FILES WAIT", sent }) });
+    try {
+      managerMocks.runTurn.mockImplementationOnce(
+        async (turn: { onPromptSending?: () => Promise<void>; onEvent: (event: unknown) => Promise<void> }) => {
+          await turn.onPromptSending?.();
+          await turn.onEvent({ type: "done" });
+        },
+      );
+      await runDispatch({ bodyForAgent: body });
+      expect(managerMocks.runTurn.mock.calls[0]?.[0]).toMatchObject({ text });
+      expect(sent).toHaveBeenCalledTimes(taken);
+    } finally {
+      resetShareFilesHooksForTests();
+    }
   });
 
   it("edits ACP tool lifecycle updates in place when supported", async () => {
@@ -552,6 +604,261 @@ describe("tryDispatchAcpReply", () => {
     );
   });
 
+  describe("who reads why a message failed", () => {
+    const CONTACT = { SessionOwnerAuthority: false, SenderId: "discord:9999", SenderIsExternalUser: true };
+    const SENTENCE = "Sorry, I can't answer right now. Please try again later.";
+    const refuseByPolicy = () =>
+      policyMocks.resolveAcpDispatchPolicyError.mockReturnValue(
+        new AcpRuntimeError("ACP_DISPATCH_DISABLED", "ACP dispatch is disabled by policy."),
+      );
+
+    async function finalReplies(ctxOverrides?: Record<string, unknown>) {
+      setReadyAcpResolution();
+      const { dispatcher } = createDispatcher();
+      await runDispatch({
+        bodyForAgent: "hello",
+        dispatcher,
+        runId: "run-1",
+        ...(ctxOverrides ? { ctxOverrides } : {}),
+      });
+      return vi.mocked(dispatcher.sendFinalReply).mock.calls.map(([payload]) => payload.text);
+    }
+
+    it("tells a contact one sentence and puts the reason on the owner's card, for a message from outside", async () => {
+      expect(await finalReplies(CONTACT)).toEqual([SENTENCE]);
+      expect(managerMocks.runTurn).not.toHaveBeenCalled();
+      expect(cardMocks.persistChatRequestFailureInSessionLane).toHaveBeenCalledTimes(1);
+      expect(cardMocks.persistChatRequestFailureInSessionLane).toHaveBeenCalledWith(
+        expect.objectContaining({
+          sessionKey,
+          idempotencyKey: "run-1",
+          message: "",
+          cardOnly: true,
+          rawError: expect.stringContaining("ACP_TURN_FAILED"),
+        }),
+      );
+    });
+
+    it("does the same for a failure before the message's origin is read", async () => {
+      refuseByPolicy();
+      expect(await finalReplies(CONTACT)).toEqual([SENTENCE]);
+      expect(cardMocks.persistChatRequestFailureInSessionLane).toHaveBeenCalledTimes(1);
+      expect(cardMocks.persistChatRequestFailureInSessionLane).toHaveBeenCalledWith(
+        expect.objectContaining({ rawError: expect.stringContaining("ACP dispatch is disabled by policy.") }),
+      );
+    });
+
+    it("tells the owner the reason on a channel and in web chat, with no card", async () => {
+      refuseByPolicy();
+      for (const surface of ["discord", "webchat"]) {
+        const replies = await finalReplies({ Provider: surface, Surface: surface });
+        expect(replies, surface).toEqual([expect.stringContaining("ACP dispatch is disabled by policy.")]);
+      }
+      expect(cardMocks.persistChatRequestFailureInSessionLane).not.toHaveBeenCalled();
+    });
+  });
+
+  it("uses general words for the agent-use refusal when delivered to a chat", async () => {
+    setReadyAcpResolution();
+    policyMocks.agentUseFacts = {
+      kind: "fixed",
+      accountWords: "Google Antigravity account",
+      computer: "workstation1-wsl",
+      home: "work-home",
+      allowed: false,
+    };
+    const { dispatcher } = createDispatcher();
+
+    await runDispatch({
+      bodyForAgent: "continue",
+      dispatcher,
+      ctxOverrides: {
+        InputProvenance: {
+          kind: "inter_session",
+          sourceSessionKey: "agent:main:main",
+          origin: "operator",
+        },
+      },
+    });
+
+    expect(managerMocks.runTurn).not.toHaveBeenCalled();
+    const sent = (dispatcher.sendFinalReply as ReturnType<typeof vi.fn>).mock.calls[0]?.[0] as
+      | { text?: string }
+      | undefined;
+    expect(sent?.text).toContain("on a paired computer");
+    expect(sent?.text).toContain('whose "Let my agents use it" switch is off');
+    expect(sent?.text).not.toContain("workstation1-wsl");
+    expect(sent?.text).not.toContain("work-home");
+  });
+
+  it("uses general words for running-chat errors on channels while keeping detail in the operator's dashboard chat", async () => {
+    setReadyAcpResolution();
+    const offlineError = new AcpRuntimeError(
+      "ACP_SESSION_INIT_FAILED",
+      "workstation1-wsl is not connected now, so Claude Code cannot start there. Open Sidekick on it, then send again.",
+    );
+
+    // External channel: general words, no computer name.
+    managerMocks.runTurn.mockRejectedValueOnce(offlineError);
+    const channel = createDispatcher();
+    await runDispatch({
+      bodyForAgent: "status",
+      dispatcher: channel.dispatcher,
+    });
+    const channelSent = (channel.dispatcher.sendFinalReply as ReturnType<typeof vi.fn>).mock.calls[0]?.[0] as
+      | { text?: string }
+      | undefined;
+    expect(channelSent?.text).toContain("ACP_SESSION_INIT_FAILED");
+    expect(channelSent?.text).toContain("could not be started right now");
+    expect(channelSent?.text).not.toContain("workstation1-wsl");
+
+    // External channel turn failure: general words, no computer name.
+    managerMocks.runTurn.mockRejectedValueOnce(
+      new AcpRuntimeError("ACP_TURN_FAILED", "the link to Sidekick on workstation1-wsl was lost"),
+    );
+    const channelTurnFail = createDispatcher();
+    await runDispatch({
+      bodyForAgent: "status",
+      dispatcher: channelTurnFail.dispatcher,
+    });
+    const turnFailSent = (channelTurnFail.dispatcher.sendFinalReply as ReturnType<typeof vi.fn>).mock.calls[0]?.[0] as
+      | { text?: string }
+      | undefined;
+    expect(turnFailSent?.text).toContain("ACP_TURN_FAILED");
+    expect(turnFailSent?.text).toContain("could not be completed");
+    expect(turnFailSent?.text).not.toContain("workstation1-wsl");
+
+    // Dashboard turn routed to an external originating channel: general words.
+    managerMocks.runTurn.mockRejectedValueOnce(offlineError);
+    await runDispatch({
+      bodyForAgent: "status",
+      shouldRouteToOriginating: true,
+      ctxOverrides: { Provider: "webchat", Surface: "webchat" },
+    });
+    const routed = routeMocks.routeReply.mock.calls[0]?.[0] as { payload?: { text?: string } } | undefined;
+    expect(routed?.payload?.text).toContain("could not be started right now");
+    expect(routed?.payload?.text).not.toContain("workstation1-wsl");
+
+    // Operator's own dashboard chat: keeps the detailed computer message.
+    managerMocks.runTurn.mockRejectedValueOnce(offlineError);
+    const dashboard = createDispatcher();
+    await runDispatch({
+      bodyForAgent: "status",
+      dispatcher: dashboard.dispatcher,
+      ctxOverrides: { Provider: "webchat", Surface: "webchat" },
+    });
+    const dashboardSent = (dashboard.dispatcher.sendFinalReply as ReturnType<typeof vi.fn>).mock.calls[0]?.[0] as
+      | { text?: string }
+      | undefined;
+    expect(dashboardSent?.text).toContain("workstation1-wsl is not connected now");
+  });
+
+  it("gives a person's own dashboard chat a refusal Arc understands alone, and marks it", async () => {
+    const sentence =
+      "Antigravity CLI was not started: its Google Antigravity account on work-pc is at its limit until 2026-12-23T16:30:00.000Z, as Accounts & Pools shows. It can run again after that time.";
+    const known = new AcpRuntimeError("ACP_SESSION_INIT_FAILED", sentence, { knownRefusal: true });
+    const replyTo = async (error: AcpRuntimeError, ctxOverrides?: Record<string, unknown>) => {
+      setReadyAcpResolution();
+      managerMocks.runTurn.mockRejectedValueOnce(error);
+      const { dispatcher } = createDispatcher();
+      await runDispatch({ bodyForAgent: "status", dispatcher, ...(ctxOverrides ? { ctxOverrides } : {}) });
+      return vi.mocked(dispatcher.sendFinalReply).mock.calls[0]?.[0];
+    };
+    const dashboard = { Provider: "webchat", Surface: "webchat" };
+
+    expect(await replyTo(known, dashboard)).toMatchObject({ text: sentence, isError: true, isHarnessRefusal: true });
+    const held = await replyTo(resumeHeldError(known), dashboard);
+    expect(held?.isHarnessRefusal).toBe(true);
+    expect(held?.text).toContain(sentence);
+    expect(held?.text).not.toMatch(/ACP_|next:/u);
+
+    // An error Arc doesn't know keeps its code, and a channel keeps its general words: neither is marked.
+    const unknown = await replyTo(new AcpRuntimeError("ACP_SESSION_INIT_FAILED", "adapter gone"), dashboard);
+    expect(unknown?.text).toContain("ACP_SESSION_INIT_FAILED");
+    const channel = await replyTo(known);
+    expect(channel?.text).toContain("ACP_SESSION_INIT_FAILED");
+    expect(channel?.text).not.toContain("work-pc");
+    // Another agent's message in the same chat is no person's.
+    const agent = await replyTo(known, {
+      ...dashboard,
+      InputProvenance: { kind: "inter_session", sourceSessionKey: "agent:main:main", origin: "operator" },
+    });
+    expect(agent?.text).toContain("ACP_SESSION_INIT_FAILED");
+    for (const reply of [unknown, channel, agent]) {
+      expect(reply).not.toHaveProperty("isHarnessRefusal");
+    }
+  });
+
+  it("tells the owner in a direct chat which limit a turn met and when it resets, and a group or a routed reply only that it failed", async () => {
+    const reset = "2026-12-23T09:00:00.000Z";
+    const limitError = new AcpRuntimeError(
+      "ACP_TURN_FAILED",
+      `Antigravity CLI on workstation1-wsl (~/work-home) is at its Google limit until ${reset}.`,
+      { limitText: `Antigravity CLI is at its Google limit until ${reset}.` },
+    );
+    const replyTo = async (error: AcpRuntimeError, ctxOverrides: Record<string, unknown>) => {
+      setReadyAcpResolution();
+      managerMocks.runTurn.mockRejectedValueOnce(error);
+      const { dispatcher } = createDispatcher();
+      await runDispatch({ bodyForAgent: "status", dispatcher, ctxOverrides });
+      return vi.mocked(dispatcher.sendFinalReply).mock.calls[0]?.[0].text ?? "";
+    };
+    const telegram = { Provider: "telegram", Surface: "telegram" };
+
+    const direct = await replyTo(limitError, { ...telegram, ChatType: "direct" });
+    expect(direct).toContain(`Antigravity CLI is at its Google limit until ${reset}.`);
+    expect(direct).not.toMatch(/workstation1-wsl|work-home/u);
+
+    // A failed resume keeps the limit it met.
+    const held = await replyTo(resumeHeldError(limitError), { ...telegram, ChatType: "direct" });
+    expect(held).toContain(`Antigravity CLI is at its Google limit until ${reset}.`);
+    expect(held).not.toContain("workstation1-wsl");
+
+    for (const ChatType of ["group", "channel", undefined]) {
+      const others = await replyTo(limitError, { ...telegram, ChatType });
+      expect(others, String(ChatType)).toContain("could not be completed");
+      expect(others, String(ChatType)).not.toMatch(/limit|2026-12-23|workstation1-wsl/u);
+    }
+
+    // A dashboard message whose reply goes on to a channel.
+    managerMocks.runTurn.mockRejectedValueOnce(limitError);
+    await runDispatch({
+      bodyForAgent: "status",
+      shouldRouteToOriginating: true,
+      ctxOverrides: { Provider: "webchat", Surface: "webchat", ChatType: "direct" },
+    });
+    const routed = routeMocks.routeReply.mock.calls[0]?.[0] as { payload?: { text?: string } } | undefined;
+    expect(routed?.payload?.text).toContain("could not be completed");
+    expect(routed?.payload?.text).not.toContain("limit");
+  });
+
+  it("tells the owner in a direct chat when a harness that waits for its accounts can run again", async () => {
+    const until = Date.now() + 3_600_000;
+    const replyWith = async (since: number) => {
+      setReadyAcpResolution();
+      sessionMetaMocks.readAcpSessionEntry.mockReturnValue({
+        cfg: createAcpTestConfig(),
+        storePath: "/tmp/dispatch-acp-wait/sessions.json",
+        sessionKey,
+        storeSessionKey: sessionKey,
+        acp: { ...createAcpSessionMeta(), waiting: { until, since, reason: "all-accounts-resting" } },
+      });
+      managerMocks.runTurn.mockRejectedValueOnce(new AcpRuntimeError("ACP_TURN_FAILED", "Internal error"));
+      const { dispatcher } = createDispatcher();
+      await runDispatch({
+        bodyForAgent: "status",
+        dispatcher,
+        ctxOverrides: { Provider: "telegram", Surface: "telegram", ChatType: "direct" },
+      });
+      return vi.mocked(dispatcher.sendFinalReply).mock.calls[0]?.[0].text ?? "";
+    };
+    expect(await replyWith(Date.now() + 60_000)).toContain(
+      `This chat's harness is at its limit. It can run again at ${new Date(until).toISOString()}.`,
+    );
+    // A wait an earlier turn recorded is not this turn's.
+    expect(await replyWith(1)).toContain("could not be completed");
+  });
+
   /**
    * A harness turn that comes through the reply dispatcher (`chat.send`, a channel's message) is written by the writer
    * the `agent` RPC's turn has: its message, its steps and its reply, masked (lane M's live check, 22 Nov 2026: such a
@@ -728,6 +1035,35 @@ describe("tryDispatchAcpReply", () => {
       expect(managerMocks.runTurn).toHaveBeenCalledTimes(1);
       expect(managerMocks.runTurn.mock.calls[0]?.[0]).not.toHaveProperty("queuedAt");
     });
+
+    it.each([false, true])(
+      "waits for a turn that is being set up (its process there: %s), and joins it when it takes messages",
+      async (running) => {
+        setReadyAcpResolution();
+        managerMocks.isSettingUpTurn.mockReturnValue(true);
+        managerMocks.hasRunningTurn.mockReturnValue(running);
+        steerMocks.steerIntoHarnessTurn.mockResolvedValue("injected");
+        managerMocks.runTurn.mockImplementationOnce(
+          async (input: { joinRunningTurn?: { join: () => Promise<boolean>; onJoined: () => void } }) => {
+            expect(steerMocks.steerIntoHarnessTurn).not.toHaveBeenCalled();
+            expect(await input.joinRunningTurn?.join()).toBe(true);
+            input.joinRunningTurn?.onJoined();
+          },
+        );
+        const { dispatcher, counts } = createDispatcher();
+        const onTurnWritten = vi.fn();
+        const recordProcessed = vi.fn();
+
+        const result = await runDispatch({ bodyForAgent: "and the docs", dispatcher, onTurnWritten, recordProcessed });
+
+        expect(steerMocks.steerIntoHarnessTurn).toHaveBeenCalledWith(
+          expect.objectContaining({ sessionKey, text: "and the docs", waitedForTurn: true }),
+        );
+        expect(onTurnWritten).toHaveBeenCalledTimes(1);
+        expect(recordProcessed).toHaveBeenCalledWith("completed", { reason: "acp_steered" });
+        expect(result).toEqual({ queuedFinal: false, counts });
+      },
+    );
 
     it("never steers a message with attachments: it takes a turn of its own", async () => {
       setReadyAcpResolution();

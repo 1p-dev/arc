@@ -10,6 +10,7 @@ import * as acpSessionManager from "../../acp/control-plane/manager.js";
 import { clearRuntimeConfigSnapshot, type PlayerOneConfig, setRuntimeConfigSnapshot } from "../../config/config.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
 import * as gatewayCall from "../../gateway/call.js";
+import { changeMachine } from "../../machines/store.js";
 import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../../player-one-db/database.js";
 import { spawnAcpDirect } from "../acp-spawn.js";
 import { saveAuthProfileStore } from "../auth-profiles/store.js";
@@ -45,6 +46,8 @@ const HARNESS_AGENT = "coder-a";
 const ORDINARY_AGENT = "planner";
 const HARNESS_CHAT = "agent:coder-a:acp:11111111-1111-4111-8111-111111111111";
 const ORDINARY_CHAT = "agent:planner:chat:22222222-2222-4222-8222-222222222222";
+/** A chat of the harness agent that would run on Arc. */
+const HARNESS_AGENT_ARC_CHAT = "agent:coder-a:chat:33333333-3333-4333-8333-333333333333";
 const STARTER = "agent:main:main";
 
 const ENV_KEYS = ["PLAYER_ONE_HOME", "PLAYER_ONE_STATE_DIR", "PLAYER_ONE_CONFIG_PATH"] as const;
@@ -155,10 +158,10 @@ function expectNamesTheEntry(text: string | undefined, agentId: string): void {
 }
 
 describe("a new chat routed by an entry that names an account on another harness", () => {
-  function open(sessionKey: string, entry?: SessionEntry) {
+  function open(sessionKey: string, entry?: SessionEntry, byPerson = true) {
     const initialize = vi.fn(async () => {});
     const opening = openHarnessAgentChat(
-      { cfg, sessionKey, readEntry: () => entry, byPerson: true },
+      { cfg, sessionKey, readEntry: () => entry, byPerson },
       { initialize, stampOperatorOrigin: async () => {}, store: makeStore() },
     );
     return { initialize, opening };
@@ -188,6 +191,63 @@ describe("a new chat routed by an entry that names an account on another harness
     const { initialize, opening } = open(chat);
     expect(await opening).toMatchObject({ kind: "opened" });
     expect(initialize).toHaveBeenCalledWith(expect.objectContaining({ sessionKey: chat, agent: "codex" }));
+  });
+
+  it("tells the person in a harness agent's chat on Arc which entry ended the start", async () => {
+    const onArc = "anthropic/claude-opus-4-6[harness=arc]";
+    cfg = { ...cfg, acp: { enabled: true, allowedAgents: ["claude", "codex"] } };
+    routeBothAgents(["anthropic/claude-opus-4-6@anthropic:plan[harness=kimi]", onArc]);
+    const refused = await open(HARNESS_AGENT_ARC_CHAT).opening;
+    expect(refused).toMatchObject({
+      kind: "refused",
+      message: expect.stringMatching(
+        /^ACP agent "kimi" is not allowed by policy\. The routing entry .* names an account, so no later entry was tried/,
+      ),
+      diagnostics: [{ harness: "kimi", code: "acp_harness_not_allowed" }],
+    });
+    expect(refused).toMatchObject({ message: expect.not.stringContaining("anthropic:plan") });
+
+    routeBothAgents([ACCOUNT_ENTRY, onArc]);
+    const moved = await open(HARNESS_AGENT_ARC_CHAT).opening;
+    expectNamesTheEntry(moved.kind === "refused" ? moved.message : undefined, HARNESS_AGENT);
+
+    routeBothAgents(["anthropic/claude-opus-4-6[harness=kimi]", onArc]);
+    expect(await open(HARNESS_AGENT_ARC_CHAT).opening).toEqual({ kind: "opened" });
+  });
+
+  it("names the agent's paired computer in that refusal to the operator only", async () => {
+    await changeMachine("box-alpha", () => ({
+      write: {
+        kind: "sidekick",
+        name: "box-alpha",
+        nodeId: "node-box-alpha-0001",
+        setup: [],
+        notes: "",
+        provenance: { createdBy: "operator", createdAt: 1, updatedBy: "operator", updatedAt: 1 },
+      },
+      result: undefined,
+    }));
+    await setAgentHarness({
+      ...defaultAgentHarnessRow(HARNESS_AGENT, "claude"),
+      machine: "box-alpha",
+      reach: "computer",
+    });
+    routeBothAgents([
+      "anthropic/claude-opus-4-6@anthropic:plan[harness=kimi]",
+      "anthropic/claude-opus-4-6[harness=arc]",
+    ]);
+    const refusedFor = async (byPerson: boolean) => {
+      const refused = await open(HARNESS_AGENT_ARC_CHAT, undefined, byPerson).opening;
+      expect(refused).toMatchObject({
+        kind: "refused",
+        diagnostics: [{ harness: "kimi", code: "harness_sidekick_session_isolation_unsupported" }],
+      });
+      return JSON.stringify(refused);
+    };
+    expect(await refusedFor(true)).toContain("cannot run on it on box-alpha.");
+    const hidden = await refusedFor(false);
+    expect(hidden).toContain("cannot run on it on that computer.");
+    expect(hidden).not.toContain("box-alpha");
   });
 
   it("leaves a chat that is already running as it is", async () => {

@@ -7,6 +7,7 @@ import { createChannelTestPluginBase, createTestRegistry } from "../../test-util
 import { createInternalHookEventPayload } from "../../test-utils/internal-hook-event-payload.js";
 import type { MsgContext } from "../templating.js";
 import type { GetReplyOptions, ReplyPayload } from "../types.js";
+import { CONTACT_FAILURE_TEXT } from "./failure-reply.js";
 import type { ReplyDispatcher } from "./reply-dispatcher.js";
 import { buildTestCtx } from "./test-ctx.js";
 
@@ -98,6 +99,15 @@ const ttsMocks = vi.hoisted(() => {
     resolveTtsConfig: vi.fn((_cfg: PlayerOneConfig) => ({ mode: "final" })),
   };
 });
+
+const cardMocks = vi.hoisted(() => ({
+  persistChatRequestFailureInSessionLane: vi.fn(async (_params: Record<string, unknown>) => ({ ok: true })),
+}));
+
+vi.mock("../../gateway/chat-request-failure.js", () => ({
+  persistChatRequestFailureInSessionLane: (params: Record<string, unknown>) =>
+    cardMocks.persistChatRequestFailureInSessionLane(params),
+}));
 
 vi.mock("./route-reply.runtime.js", () => ({
   isRoutableChannel: (channel: string | undefined) =>
@@ -312,6 +322,7 @@ async function dispatchTwiceWithFreshDispatchers(params: Omit<DispatchReplyArgs,
 describe("dispatchReplyFromConfig", () => {
   beforeEach(async () => {
     vi.resetModules();
+    cardMocks.persistChatRequestFailureInSessionLane.mockClear();
     ({ dispatchReplyFromConfig } = await import("./dispatch-from-config.js"));
     ({ resetInboundDedupe } = await import("./inbound-dedupe.js"));
     ({ __testing: acpManagerTesting } = await import("../../acp/control-plane/manager.js"));
@@ -616,6 +627,7 @@ describe("dispatchReplyFromConfig", () => {
       expect.objectContaining({
         session: {
           agentId: "main",
+          sessionKey: "agent:main:main",
           modelProvider: "anthropic",
           model: "claude-chat",
           authProfileOverride: "anthropic:work",
@@ -623,6 +635,45 @@ describe("dispatchReplyFromConfig", () => {
       }),
     );
     read.mockRestore();
+  });
+
+  it("tells TTS when the chat that started this one cannot be read to confirm its pool", async () => {
+    setNoAbort();
+    ttsMocks.maybeApplyTtsToPayload.mockClear();
+    const { SessionStore } = await import("../../config/sessions/session-store.js");
+    const { setInheritedOperatorPoolProver } = await import("../../agents/routing/session-pool-rule.js");
+    const parent = "agent:main:aa:parent";
+    const read = vi.spyOn(SessionStore, "get").mockReturnValue({
+      sessionId: "child",
+      updatedAt: 0,
+      spawnedBy: parent,
+      poolId: "client-b",
+      poolAssignedBy: "inherited",
+    } as never);
+    setInheritedOperatorPoolProver({
+      prove: (row) => (row.spawnedBy === parent ? { kind: "unreadable" } : { kind: "unproven", cause: "no_parent" }),
+    });
+    try {
+      const dispatcher = createDispatcher();
+      const ctx = buildTestCtx({ Provider: "webchat", Surface: "webchat", SessionKey: "agent:main:subagent:child" });
+      const replyResolver = async () => ({ text: "hi" }) satisfies ReplyPayload;
+      await dispatchReplyFromConfig({ ctx, cfg: emptyConfig, dispatcher, replyResolver });
+
+      expect(ttsMocks.maybeApplyTtsToPayload).toHaveBeenCalledWith(
+        expect.objectContaining({
+          session: expect.objectContaining({
+            sessionPool: {
+              sessionPoolId: "client-b",
+              sessionPoolAssignedBy: "inherited",
+              sessionPoolProofUnreadable: true,
+            },
+          }),
+        }),
+      );
+    } finally {
+      setInheritedOperatorPoolProver(undefined);
+      read.mockRestore();
+    }
   });
 
   // T-1207: a reply is spoken after its run has returned, by the turn the run read, never by a second read.
@@ -1955,6 +2006,7 @@ describe("dispatchReplyFromConfig", () => {
     } as PlayerOneConfig;
     const dispatcher = createDispatcher();
     const ctx = buildTestCtx({
+      ...OPERATOR_IN_HARNESS_THREAD,
       Provider: "discord",
       Surface: "discord",
       SessionKey: "agent:codex-acp:session-1",
@@ -1984,6 +2036,7 @@ describe("dispatchReplyFromConfig", () => {
     } as PlayerOneConfig;
     const dispatcher = createDispatcher();
     const ctx = buildTestCtx({
+      ...OPERATOR_IN_HARNESS_THREAD,
       Provider: "discord",
       Surface: "discord",
       SessionKey: "agent:codex:acp:session-1",
@@ -2056,7 +2109,7 @@ describe("dispatchReplyFromConfig", () => {
       "somebody outside in the operator's own harness thread",
       { ...OPERATOR_IN_HARNESS_THREAD, SenderIsExternalUser: true },
     ],
-  ])("gives a coding harness no turn from %s: it is told why, and the harness never sees it", async (_label, who) => {
+  ])("gives a coding harness no turn from %s: one sentence back, nothing to the harness", async (_label, who) => {
     setNoAbort();
     const runtime = createAcpRuntime([{ type: "text_delta", text: "should not run" }, { type: "done" }]);
     acpMocks.readAcpSessionEntry.mockReturnValue({
@@ -2093,7 +2146,16 @@ describe("dispatchReplyFromConfig", () => {
     const finalPayload = (dispatcher.sendFinalReply as ReturnType<typeof vi.fn>).mock.calls[0]?.[0] as
       | ReplyPayload
       | undefined;
-    expect(finalPayload?.text).toContain("the harness was not given it");
+    expect(dispatcher.sendFinalReply).toHaveBeenCalledTimes(1);
+    expect(finalPayload?.text).toBe(CONTACT_FAILURE_TEXT);
+    expect(cardMocks.persistChatRequestFailureInSessionLane).toHaveBeenCalledTimes(1);
+    expect(cardMocks.persistChatRequestFailureInSessionLane).toHaveBeenCalledWith(
+      expect.objectContaining({
+        sessionKey: "agent:codex-acp:session-1",
+        cardOnly: true,
+        rawError: expect.stringContaining("the harness was not given it"),
+      }),
+    );
   });
 
   it("deduplicates inbound messages by MessageSid and origin", async () => {
@@ -2692,14 +2754,15 @@ describe("dispatchReplyFromConfig", () => {
     const firstDispatcher = createDispatcher();
     await dispatchReplyFromConfig({
       ctx: buildTestCtx({
+        ...OPERATOR_IN_HARNESS_THREAD,
         Provider: "discord",
         Surface: "discord",
         OriginatingChannel: "discord",
-        OriginatingTo: "discord:channel:missing-plugin",
-        To: "discord:channel:missing-plugin",
+        OriginatingTo: "discord:user:owner-1",
+        To: "discord:user:owner-1",
         AccountId: "default",
         MessageSid: "msg-missing-plugin-1",
-        SessionKey: "agent:main:discord:channel:missing-plugin",
+        SessionKey: "agent:main:main",
         CommandBody: "hello",
         RawBody: "hello",
         Body: "hello",
@@ -2712,7 +2775,7 @@ describe("dispatchReplyFromConfig", () => {
     const firstNotice = (firstDispatcher.sendToolResult as ReturnType<typeof vi.fn>).mock.calls[0]?.[0] as
       | ReplyPayload
       | undefined;
-    expect(firstNotice?.text).toContain("Routing this message to Player One instead.");
+    expect(firstNotice?.text).toContain("Routing this message to Arc instead.");
     expect(firstNotice?.text).toContain("/codex_detach");
     expect(replyResolver).toHaveBeenCalledTimes(1);
     expect(hookMocks.runner.runInboundClaim).not.toHaveBeenCalled();
@@ -2723,14 +2786,15 @@ describe("dispatchReplyFromConfig", () => {
     const secondDispatcher = createDispatcher();
     await dispatchReplyFromConfig({
       ctx: buildTestCtx({
+        ...OPERATOR_IN_HARNESS_THREAD,
         Provider: "discord",
         Surface: "discord",
         OriginatingChannel: "discord",
-        OriginatingTo: "discord:channel:missing-plugin",
-        To: "discord:channel:missing-plugin",
+        OriginatingTo: "discord:user:owner-1",
+        To: "discord:user:owner-1",
         AccountId: "default",
         MessageSid: "msg-missing-plugin-2",
-        SessionKey: "agent:main:discord:channel:missing-plugin",
+        SessionKey: "agent:main:main",
         CommandBody: "still there?",
         RawBody: "still there?",
         Body: "still there?",
@@ -2784,14 +2848,15 @@ describe("dispatchReplyFromConfig", () => {
       const dispatcher = createDispatcher();
       await dispatchReplyFromConfig({
         ctx: buildTestCtx({
+          ...OPERATOR_IN_HARNESS_THREAD,
           Provider: "discord",
           Surface: "discord",
           OriginatingChannel: "discord",
-          OriginatingTo: "discord:channel:core-owned",
-          To: "discord:channel:core-owned",
+          OriginatingTo: "discord:user:owner-1",
+          To: "discord:user:owner-1",
           AccountId: "default",
           MessageSid: "msg-core-owned-1",
-          SessionKey: "agent:main:discord:channel:core-owned",
+          SessionKey: "agent:main:main",
           CommandBody: "hello",
           RawBody: "hello",
           Body: "hello",
@@ -2807,7 +2872,7 @@ describe("dispatchReplyFromConfig", () => {
       const notice = (dispatcher.sendToolResult as ReturnType<typeof vi.fn>).mock.calls[0]?.[0] as
         | ReplyPayload
         | undefined;
-      expect(notice?.text).toContain("Routing this message to Player One instead.");
+      expect(notice?.text).toContain("Routing this message to Arc instead.");
       expect(replyResolver).toHaveBeenCalledTimes(1);
     } finally {
       hookMocks.runner.runInboundClaimForPluginOutcome = savedOutcomeMethod;
@@ -2846,14 +2911,15 @@ describe("dispatchReplyFromConfig", () => {
 
     await dispatchReplyFromConfig({
       ctx: buildTestCtx({
+        ...OPERATOR_IN_HARNESS_THREAD,
         Provider: "discord",
         Surface: "discord",
         OriginatingChannel: "discord",
-        OriginatingTo: "discord:channel:no-handler",
-        To: "discord:channel:no-handler",
+        OriginatingTo: "discord:user:owner-1",
+        To: "discord:user:owner-1",
         AccountId: "default",
         MessageSid: "msg-no-handler-1",
-        SessionKey: "agent:main:discord:channel:no-handler",
+        SessionKey: "agent:main:main",
         CommandBody: "hello",
         RawBody: "hello",
         Body: "hello",
@@ -2866,12 +2932,12 @@ describe("dispatchReplyFromConfig", () => {
     const notice = (dispatcher.sendToolResult as ReturnType<typeof vi.fn>).mock.calls[0]?.[0] as
       | ReplyPayload
       | undefined;
-    expect(notice?.text).toContain("Routing this message to Player One instead.");
+    expect(notice?.text).toContain("Routing this message to Arc instead.");
     expect(replyResolver).toHaveBeenCalledTimes(1);
     expect(hookMocks.runner.runInboundClaim).not.toHaveBeenCalled();
   });
 
-  it("notifies the user when a bound plugin declines the turn and keeps the binding attached", async () => {
+  it("notifies the owner when a bound plugin declines the turn, and sends the fixed sentence in a channel", async () => {
     setNoAbort();
     hookMocks.runner.hasHooks.mockImplementation(
       ((hookName?: string) => hookName === "inbound_claim" || hookName === "message_received") as () => boolean,
@@ -2899,9 +2965,36 @@ describe("dispatchReplyFromConfig", () => {
         detachHint: "/codex_detach",
       },
     } satisfies SessionBindingRecord);
-    const dispatcher = createDispatcher();
+    const ownerDispatcher = createDispatcher();
     const replyResolver = vi.fn(async () => ({ text: "should not run" }) satisfies ReplyPayload);
 
+    await dispatchReplyFromConfig({
+      ctx: buildTestCtx({
+        ...OPERATOR_IN_HARNESS_THREAD,
+        Provider: "discord",
+        Surface: "discord",
+        OriginatingChannel: "discord",
+        OriginatingTo: "discord:user:owner-1",
+        To: "discord:user:owner-1",
+        AccountId: "default",
+        MessageSid: "msg-declined-1",
+        SessionKey: "agent:main:main",
+        CommandBody: "hello",
+        RawBody: "hello",
+        Body: "hello",
+      }),
+      cfg: emptyConfig,
+      dispatcher: ownerDispatcher,
+      replyResolver,
+    });
+
+    const ownerNotice = (ownerDispatcher.sendFinalReply as ReturnType<typeof vi.fn>).mock.calls[0]?.[0] as
+      | ReplyPayload
+      | undefined;
+    expect(ownerNotice?.text).toContain("did not handle this message");
+    expect(ownerNotice?.text).toContain("/codex_detach");
+
+    const channelDispatcher = createDispatcher();
     await dispatchReplyFromConfig({
       ctx: buildTestCtx({
         Provider: "discord",
@@ -2910,27 +3003,25 @@ describe("dispatchReplyFromConfig", () => {
         OriginatingTo: "discord:channel:declined",
         To: "discord:channel:declined",
         AccountId: "default",
-        MessageSid: "msg-declined-1",
+        MessageSid: "msg-declined-2",
         SessionKey: "agent:main:discord:channel:declined",
         CommandBody: "hello",
         RawBody: "hello",
         Body: "hello",
       }),
       cfg: emptyConfig,
-      dispatcher,
+      dispatcher: channelDispatcher,
       replyResolver,
     });
-
-    const finalNotice = (dispatcher.sendFinalReply as ReturnType<typeof vi.fn>).mock.calls[0]?.[0] as
+    const channelNotice = (channelDispatcher.sendFinalReply as ReturnType<typeof vi.fn>).mock.calls[0]?.[0] as
       | ReplyPayload
       | undefined;
-    expect(finalNotice?.text).toContain("did not handle this message");
-    expect(finalNotice?.text).toContain("/codex_detach");
+    expect(channelNotice?.text).toBe(CONTACT_FAILURE_TEXT);
     expect(replyResolver).not.toHaveBeenCalled();
     expect(hookMocks.runner.runInboundClaim).not.toHaveBeenCalled();
   });
 
-  it("notifies the user when a bound plugin errors and keeps raw details out of the reply", async () => {
+  it("notifies the owner when a bound plugin errors, and sends the fixed sentence in a channel", async () => {
     setNoAbort();
     hookMocks.runner.hasHooks.mockImplementation(
       ((hookName?: string) => hookName === "inbound_claim" || hookName === "message_received") as () => boolean,
@@ -2958,9 +3049,36 @@ describe("dispatchReplyFromConfig", () => {
         pluginRoot: "/Users/operator/github/player-one-app-server",
       },
     } satisfies SessionBindingRecord);
-    const dispatcher = createDispatcher();
+    const ownerDispatcher = createDispatcher();
     const replyResolver = vi.fn(async () => ({ text: "should not run" }) satisfies ReplyPayload);
 
+    await dispatchReplyFromConfig({
+      ctx: buildTestCtx({
+        ...OPERATOR_IN_HARNESS_THREAD,
+        Provider: "discord",
+        Surface: "discord",
+        OriginatingChannel: "discord",
+        OriginatingTo: "discord:user:owner-1",
+        To: "discord:user:owner-1",
+        AccountId: "default",
+        MessageSid: "msg-error-1",
+        SessionKey: "agent:main:main",
+        CommandBody: "hello",
+        RawBody: "hello",
+        Body: "hello",
+      }),
+      cfg: emptyConfig,
+      dispatcher: ownerDispatcher,
+      replyResolver,
+    });
+
+    const ownerNotice = (ownerDispatcher.sendFinalReply as ReturnType<typeof vi.fn>).mock.calls[0]?.[0] as
+      | ReplyPayload
+      | undefined;
+    expect(ownerNotice?.text).toContain("hit an error handling this message");
+    expect(ownerNotice?.text).not.toContain("boom");
+
+    const channelDispatcher = createDispatcher();
     await dispatchReplyFromConfig({
       ctx: buildTestCtx({
         Provider: "discord",
@@ -2969,22 +3087,20 @@ describe("dispatchReplyFromConfig", () => {
         OriginatingTo: "discord:channel:error",
         To: "discord:channel:error",
         AccountId: "default",
-        MessageSid: "msg-error-1",
+        MessageSid: "msg-error-2",
         SessionKey: "agent:main:discord:channel:error",
         CommandBody: "hello",
         RawBody: "hello",
         Body: "hello",
       }),
       cfg: emptyConfig,
-      dispatcher,
+      dispatcher: channelDispatcher,
       replyResolver,
     });
-
-    const finalNotice = (dispatcher.sendFinalReply as ReturnType<typeof vi.fn>).mock.calls[0]?.[0] as
+    const channelNotice = (channelDispatcher.sendFinalReply as ReturnType<typeof vi.fn>).mock.calls[0]?.[0] as
       | ReplyPayload
       | undefined;
-    expect(finalNotice?.text).toContain("hit an error handling this message");
-    expect(finalNotice?.text).not.toContain("boom");
+    expect(channelNotice?.text).toBe(CONTACT_FAILURE_TEXT);
     expect(replyResolver).not.toHaveBeenCalled();
     expect(hookMocks.runner.runInboundClaim).not.toHaveBeenCalled();
   });

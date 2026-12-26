@@ -11,11 +11,15 @@ import {
   normaliseMessageReceivedEvent,
 } from "../../flowdown/ingress/trigger-matching.js";
 import { getAllFlowTriggerSubscriptions, listFlows } from "../../flowdown/list.js";
+import {
+  maskCommandTextForResponse,
+  maskFlowTriggerForResponse,
+} from "../../flowdown/runtime/artifact-response-mask.js";
 import { publishEvent } from "../../flowdown/runtime/event-bus.js";
 import { fireCompiledTrigger } from "../../flowdown/runtime/trigger-fire.js";
 import {
-  defaultFlowTriggerRegistrationState,
   disableFlowTriggers,
+  getFlowTriggerState,
   setFlowTriggerState,
   unregisterFlowTriggerStatesForFlow,
 } from "../../flowdown/store/trigger-registry.js";
@@ -32,6 +36,8 @@ import type { FlowTriggerRuntimeState, FlowTriggerSubscription } from "../../flo
  */
 import type { PlayerOnePluginApi } from "../../plugins/types.js";
 import { textFromUnknown } from "../../shared/unknown-text.js";
+import { isOwnerOperatorCaller } from "../server-methods/agent-config-writer.js";
+import type { GatewayClient } from "../server-methods/types.js";
 import { type FlowGatewayClient, flowRunStarterOrigin, gatewayRuntimeParams } from "./flow-run-starter.js";
 
 /** A three-line generic guard, kept local rather than exported across the seam. */
@@ -52,13 +58,16 @@ export function registerFlowTriggerGateway(api: PlayerOnePluginApi): void {
   api.registerGatewayMethod(
     "flowdown.triggers.list",
     withResponse(async () => ({
-      subscriptions: await getAllFlowTriggerSubscriptions(),
+      subscriptions: (await getAllFlowTriggerSubscriptions()).map(maskFlowTriggerForResponse),
     })),
   );
 
   api.registerGatewayMethod(
     "flowdown.triggers.setState",
-    withResponse(async (params) => {
+    withResponse(async (params, client) => {
+      if (client && !isOwnerOperatorCaller(client as GatewayClient | null | undefined)) {
+        throw new Error("flowdown.triggers.setState requires an owner connection");
+      }
       const id = requiredString(params.id, "id");
       const state = parseState(params.state);
       const subscription = await requireSubscription(id);
@@ -72,13 +81,16 @@ export function registerFlowTriggerGateway(api: PlayerOnePluginApi): void {
       api.logger.info(
         `[flowdown] trigger_admin action=set_state id=${subscription.id} workspaceId=${subscription.workspaceId} flowName=${subscription.flowName} state=${state}`,
       );
-      return { subscription: { ...subscription, state } };
+      return { subscription: maskFlowTriggerForResponse({ ...subscription, state }) };
     }),
   );
 
   api.registerGatewayMethod(
     "flowdown.triggers.killAll",
-    withResponse(async () => {
+    withResponse(async (_params, client) => {
+      if (client && !isOwnerOperatorCaller(client as GatewayClient | null | undefined)) {
+        throw new Error("flowdown.triggers.killAll requires an owner connection");
+      }
       const subscriptions = await getAllFlowTriggerSubscriptions();
       return { disabled: disableFlowTriggers(subscriptions) };
     }),
@@ -107,13 +119,21 @@ export function registerFlowTriggerGateway(api: PlayerOnePluginApi): void {
         agentId: !restrictedStarter && typeof runtimeParams.agentId === "string" ? runtimeParams.agentId : undefined,
         starterOrigin,
       });
-      return { outcome };
+      return {
+        outcome:
+          typeof outcome.error === "string"
+            ? { ...outcome, error: maskCommandTextForResponse(outcome.error) }
+            : outcome,
+      };
     }),
   );
 
   api.registerGatewayMethod(
     "flowdown.triggers.reregisterFlow",
-    withResponse(async (params) => {
+    withResponse(async (params, client) => {
+      if (client && !isOwnerOperatorCaller(client as GatewayClient | null | undefined)) {
+        throw new Error("flowdown.triggers.reregisterFlow requires an owner connection");
+      }
       const workspaceId = requiredString(params.workspaceId, "workspaceId");
       const flowName = requiredString(params.flowName, "flowName");
       const requestedState = params.state == null ? null : parseState(params.state);
@@ -124,19 +144,21 @@ export function registerFlowTriggerGateway(api: PlayerOnePluginApi): void {
       }
       const flows = await listFlows({ workspaceId, includeUnregisteredTriggers: true });
       const flow = flows.find((entry) => entry.name === flowName);
-      const subscriptions = (flow?.triggers ?? []).map((subscription) =>
-        setFlowTriggerState({
+      const subscriptions = (flow?.triggers ?? []).map((subscription) => {
+        const persisted = getFlowTriggerState(subscription.id)?.state;
+        const state = requestedState ?? (persisted === "active" ? "active" : "disabled");
+        return setFlowTriggerState({
           subscription,
-          state: requestedState ?? defaultFlowTriggerRegistrationState(subscription),
-        }),
-      );
+          state,
+        });
+      });
       api.logger.info(
         `[flowdown] trigger_admin action=reregister workspaceId=${workspaceId} flowName=${flowName} registered=${subscriptions.length} state=${requestedState ?? "staged"}`,
       );
       return {
         flowName,
         registered: subscriptions.length,
-        subscriptions,
+        subscriptions: subscriptions.map(maskFlowTriggerForResponse),
         errors: flow?.parseError ? [flow.parseError] : [],
       };
     }),
@@ -144,7 +166,10 @@ export function registerFlowTriggerGateway(api: PlayerOnePluginApi): void {
 
   api.registerGatewayMethod(
     "flowdown.triggers.unregisterFlow",
-    withResponse(async (params) => {
+    withResponse(async (params, client) => {
+      if (client && !isOwnerOperatorCaller(client as GatewayClient | null | undefined)) {
+        throw new Error("flowdown.triggers.unregisterFlow requires an owner connection");
+      }
       const flowName = requiredString(params.flowName, "flowName");
       const workspaceId = typeof params.workspaceId === "string" ? params.workspaceId : undefined;
       const subscriptions = (await getAllFlowTriggerSubscriptions({ workspaceId })).filter(
@@ -173,7 +198,10 @@ export function registerFlowTriggerGateway(api: PlayerOnePluginApi): void {
 
   api.registerGatewayMethod(
     "flowdown.dispatch_channel_event",
-    withResponse(async (params) => {
+    withResponse(async (params, client) => {
+      if (client && !isOwnerOperatorCaller(client as GatewayClient | null | undefined)) {
+        throw new Error("flowdown.dispatch_channel_event requires an owner connection");
+      }
       const message = isPlainObject(params.message) ? params.message : {};
       // Real inbound paths fire BOTH dispatchers via the message_received hook
       // (v3 trigger subscriptions + v4 open waits). The plugin SDK has no emit

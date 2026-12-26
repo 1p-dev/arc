@@ -79,7 +79,7 @@ import {
   peekOrchestrationDb,
   sqlParams,
 } from "../../player-one-db/orchestration-store.js";
-import { projectIdForOperatorRequest } from "../../projects/notification-projects.js";
+import { isInstallationWideSource, projectIdForOperatorRequest } from "../../projects/notification-projects.js";
 import type { MessageOrigin } from "../../sessions/message-origin.js";
 import { deriveSessionChatType } from "../../sessions/session-key-utils.js";
 import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
@@ -134,7 +134,7 @@ import type {
   OperatorInboxThreadResult,
   OperatorReplyAttachmentRef,
 } from "./inbox-conversation-contract.js";
-import { summarizeRecentThreadForPrompt } from "./inbox-thread.js";
+import { readRecentInboxThreadLines } from "./inbox-thread.js";
 import { announceQuestionChange, asksForAnswer, quietReminderDelayMs } from "./question.js";
 import {
   AGENT_ASK_DEFAULT_TTL_MS,
@@ -188,8 +188,11 @@ export type OperatorRequestSource =
    */
   | { kind: "harness"; contactId: string; displayName: string }
   | { kind: "contact"; contactId: string; displayName?: string }
-  /** Arc itself. `projectId` is the project whose Inbox holds the entry; without one it shows under all projects only. */
-  | { kind: "system"; id?: string; label?: string; projectId?: string };
+  /**
+   * Arc itself. `projectId` is the project whose Inbox holds the entry; `installationWide` puts an entry with no
+   * project in every real project's Inbox; with neither it shows under all projects only.
+   */
+  | { kind: "system"; id?: string; label?: string; projectId?: string; installationWide?: true };
 
 export type OperatorRequestSenderKind = "agent" | "flow" | "harness" | "contact" | "system";
 
@@ -270,9 +273,15 @@ export function normalizeOperatorRequestSender(source: OperatorRequestSource): O
   }
 }
 
+export type OperatorAnswerPerson = {
+  id: string;
+  name: string;
+};
+
 /**
  * Who answered a request, when the channel knows: a conversation and sender on
- * an external channel, or a harness's contact and name (`via: "mcp"`).
+ * an external channel, a harness's contact and name (`via: "mcp"`), or the
+ * signed-in person (`person`) on multi-user installs.
  * `sessionKey` is the chat the reply itself landed in, when it came through a
  * channel conversation: an answer made in the asking chat is not delivered
  * back to it a second time.
@@ -282,6 +291,7 @@ export type OperatorAnswerSender = {
   senderId?: string;
   displayName?: string;
   sessionKey?: string;
+  person?: OperatorAnswerPerson;
 };
 
 /**
@@ -422,7 +432,10 @@ export type OperatorRequest = {
   dismissedAt?: string;
   dismissedVia?: string;
   dismissedFrom?: OperatorAnswerSender;
-  /** Set when an agent closed this entry with an outcome line (`questions` `close`). */
+  /**
+   * Set when an agent closed this entry with an outcome line (`questions` `close`). An answered entry of Arc's own
+   * carries an `outcome` too: what Arc did with the answer.
+   */
   closedAt?: string;
   outcome?: string;
   /** Monotonically increasing revision number (starts at 1; incremented on every update/replace). */
@@ -552,6 +565,15 @@ export type OperatorSourceCallback = (
 ) => Promise<{ handled: boolean; error?: string }>;
 
 /**
+ * What acting on an entry of Arc's own came to: the sentence the answered entry keeps, or why nothing was done, which
+ * leaves the entry open to be answered again.
+ */
+export type OperatorOwnEntryResult = { ok: true; outcome: string } | { ok: false; error: string; message: string };
+
+/** Does what the operator chose on an entry of Arc's own. Called with one of the entry's options, once at a time. */
+export type OperatorOwnEntryHandler = (request: OperatorRequest, answer: string) => Promise<OperatorOwnEntryResult>;
+
+/**
  * What a source callback is told about an answer beyond the request row. `answeredAsOperator`: the answer came over
  * the operator's own connection (`gateway/server-methods/operator-answer-origin.ts`), so the turn it starts carries
  * the operator's origin. Never stored: the delivery the callback makes carries it.
@@ -585,11 +607,15 @@ type OperatorRegistryState = {
   configReader: (() => OperatorConfig) | null;
   configReaderIsCardBacked: boolean;
   sourceCallbacks: Map<string, OperatorSourceCallback>;
+  /** Entries of Arc's own whose choices Arc acts on, by their `system` source id. */
+  ownEntries: Map<string, OperatorOwnEntryHandler>;
+  /** Entries of Arc's own being acted on now: neither a second answer nor a dismissal may land in between. */
+  ownEntriesInHand: Set<string>;
   channelAdapters: Map<string, OperatorChannelReturnAdapter>;
   /** Test seam: overrides how notifyOpenChat checks a target agent's existence. */
   openChatAgentExists: ((agentId: string) => boolean) | null;
-  /** Requests an `operator_ask` call is still waiting on, so it returns their answer itself. */
-  inlineWaits: Set<string>;
+  /** Requests an `operator_ask` call still waits on and returns the answer of; true once `answeredAsOperator`. */
+  inlineWaits: Map<string, boolean>;
   /** Request ids that already got one bounded retry after an escalation throw (P3-3). */
   escalationRetriedIds: Set<string>;
   /** How a request is told to be a pretend project's (`pretend-origin.ts`); none until setup wires it. */
@@ -609,9 +635,11 @@ const state = resolveGlobalSingleton<OperatorRegistryState>(Symbol.for("player-o
   configReader: null,
   configReaderIsCardBacked: false,
   sourceCallbacks: defaultSourceCallbacks(),
+  ownEntries: new Map(),
+  ownEntriesInHand: new Set(),
   channelAdapters: new Map(),
   openChatAgentExists: null,
-  inlineWaits: new Set(),
+  inlineWaits: new Map(),
   escalationRetriedIds: new Set(),
 }));
 
@@ -778,6 +806,46 @@ function raisedInPretendProject(source: OperatorRequestSource): boolean {
 
 export function registerOperatorSourceCallback(kind: OperatorRequestSource["kind"], cb: OperatorSourceCallback): void {
   state.sourceCallbacks.set(kind, cb);
+}
+
+/**
+ * Act on the operator's answer to Arc's own entries of `source: { kind: "system", id }`. The handler runs before the
+ * entry is settled, so a choice Arc could not carry out leaves the entry open. Only the operator settles such an
+ * entry, from their own page or app: an answer, a dismissal, a cancel or a close from anywhere else, Arc's own code
+ * included, is refused before anything is written.
+ */
+export function registerOperatorOwnEntry(id: string, handler: OperatorOwnEntryHandler): void {
+  state.ownEntries.set(id, handler);
+}
+
+function ownEntryHandler(source: OperatorRequestSource): OperatorOwnEntryHandler | undefined {
+  return source.kind === "system" && source.id ? state.ownEntries.get(source.id) : undefined;
+}
+
+const OWN_ENTRY_OPERATOR_ONLY = {
+  ok: false,
+  error: "operator_only",
+  message: "Only the operator can settle this entry, in the Inbox.",
+} as const;
+
+const OWN_ENTRY_IN_HAND = {
+  ok: false,
+  error: "answer_in_progress",
+  message: "This entry is being answered now.",
+} as const;
+
+/** Why this caller may not settle the entry now, when it is one of Arc's own. */
+function ownEntryRefusal(
+  request: Pick<OperatorRequest, "id" | "source">,
+  asOperator: boolean,
+): typeof OWN_ENTRY_OPERATOR_ONLY | typeof OWN_ENTRY_IN_HAND | undefined {
+  if (!ownEntryHandler(request.source)) {
+    return undefined;
+  }
+  if (!asOperator) {
+    return OWN_ENTRY_OPERATOR_ONLY;
+  }
+  return state.ownEntriesInHand.has(request.id) ? OWN_ENTRY_IN_HAND : undefined;
 }
 
 // --- per-channel return adapters ---
@@ -1617,6 +1685,7 @@ function rowToRequest(row: Row, contactNames?: ReadonlyMap<string, string>): Ope
       recipientRole: "operator",
       channels,
       projectId: deriveRequestProjectId(source, action),
+      installationWide: isInstallationWideSource(source),
     });
   return {
     id: row.id,
@@ -1843,9 +1912,12 @@ export type AskOperatorParams = {
  * Stop waiting inline for a request's answer. From here on an answer goes to
  * the asking chat. Read the row AFTER calling this: an answer recorded while
  * the wait was open was not delivered, and that read is what returns it.
+ * Returns whether the operator answered it as themselves (`answeredAsOperator`).
  */
-export function endOperatorInlineWait(requestId: string): void {
+export function endOperatorInlineWait(requestId: string): boolean {
+  const answeredAsOperator = state.inlineWaits.get(requestId) === true;
   state.inlineWaits.delete(requestId);
+  return answeredAsOperator;
 }
 
 export type AskOperatorResult = {
@@ -1968,6 +2040,7 @@ export async function askOperator(params: AskOperatorParams): Promise<AskOperato
     channels: initialChannels,
     flowName,
     projectId,
+    installationWide: isInstallationWideSource(params.source),
     customTags: params.tags,
   });
 
@@ -2058,7 +2131,7 @@ export async function askOperator(params: AskOperatorParams): Promise<AskOperato
     };
   }
   if (params.inlineWait) {
-    state.inlineWaits.add(id);
+    state.inlineWaits.set(id, false);
   }
   announceQuestionChange({ source: params.source, action: params.action, expectReply });
 
@@ -2168,6 +2241,7 @@ export async function askOperator(params: AskOperatorParams): Promise<AskOperato
     channels: notified,
     flowName,
     projectId,
+    installationWide: isInstallationWideSource(params.source),
     customTags: params.tags,
   });
   const escalationStep =
@@ -2780,6 +2854,12 @@ export type RespondParams = {
    */
   answeredAsOperator?: true;
   /**
+   * Set only by `operator.respondToRequest`, when the connection itself is the operator's own page or app. Narrower than
+   * `answeredAsOperator`, which their own verified chat on a channel carries too: an entry of Arc's own needs this one
+   * (`registerOperatorOwnEntry`), because anyone who can post in that chat can put a button under the operator's finger.
+   */
+  overOperatorConnection?: true;
+  /**
    * Explicit non-operator origin for answers that did not come over the operator's own connection
    * (`operatorAnswerOrigin`). Never widens to `"operator"` without `answeredAsOperator: true`.
    */
@@ -2894,12 +2974,43 @@ export async function respondToOperatorRequest(params: RespondParams): Promise<R
     }
   }
 
+  // One of Arc's own entries: the choice is carried out first, so the entry is settled only with what came of it.
+  const ownHandler = ownEntryHandler(existing.source);
+  let outcome: string | undefined;
+  if (ownHandler) {
+    const refused = ownEntryRefusal(existing, params.overOperatorConnection === true);
+    if (refused) {
+      return { ...refused, sourceHandled: false, request: existing };
+    }
+    if (!existing.options?.includes(params.answer)) {
+      return {
+        ok: false,
+        sourceHandled: false,
+        error: "not_an_option",
+        message: "This entry takes one of its choices.",
+        request: existing,
+      };
+    }
+    state.ownEntriesInHand.add(existing.id);
+    let done: OperatorOwnEntryResult;
+    try {
+      done = await ownHandler(existing, params.answer);
+    } finally {
+      // Nothing is awaited from here to the write below, so nothing lands in between.
+      state.ownEntriesInHand.delete(existing.id);
+    }
+    if (!done.ok) {
+      return { ...done, sourceHandled: false, request: existing };
+    }
+    outcome = done.outcome;
+  }
+
   const answeredAt = new Date().toISOString();
   const expectedRevision = params.revision ?? null;
   const written = db
     .prepare(
       `UPDATE operator_requests
-     SET status = 'answered', answer = ?, answeredAt = ?, answeredVia = ?, answeredFrom = ?, updatedAt = ?, noticeUnread = 0, heldUntil = NULL
+     SET status = 'answered', answer = ?, answeredAt = ?, answeredVia = ?, answeredFrom = ?, updatedAt = ?, outcome = ?, noticeUnread = 0, heldUntil = NULL
      WHERE id = ? AND status = 'pending' AND pendingDismissAt IS NULL
        AND (? IS NULL OR COALESCE(revision, 1) = ?)`,
     )
@@ -2910,6 +3021,7 @@ export async function respondToOperatorRequest(params: RespondParams): Promise<R
         params.via,
         params.from ? JSON.stringify(params.from) : null,
         answeredAt,
+        outcome ?? null,
         existing.id,
         expectedRevision,
         expectedRevision,
@@ -2952,6 +3064,9 @@ export async function respondToOperatorRequest(params: RespondParams): Promise<R
   // read after it stops waiting); one no longer waiting has already read the
   // row as pending, so the answer has to be delivered to its chat.
   const answeredInline = state.inlineWaits.has(existing.id);
+  if (answeredInline) {
+    state.inlineWaits.set(existing.id, params.answeredAsOperator === true);
+  }
 
   const updated: OperatorRequest = {
     ...existing,
@@ -2963,6 +3078,7 @@ export async function respondToOperatorRequest(params: RespondParams): Promise<R
     updatedAt: answeredAt,
     answeredVia: params.via,
     answeredFrom: params.from,
+    ...(outcome ? { outcome } : {}),
   };
 
   // Let adapters clean up their channel-native return plumbing
@@ -2974,7 +3090,7 @@ export async function respondToOperatorRequest(params: RespondParams): Promise<R
 
   // Route to source-specific callback.
   const cb = state.sourceCallbacks.get(updated.source.kind);
-  let sourceHandled = false;
+  let sourceHandled = ownHandler !== undefined;
   if (cb) {
     try {
       const result = await cb(updated.source, updated, {
@@ -3030,6 +3146,8 @@ export type ExplainParams = {
   /** Where the press was made: a channel id, `in-app`, an app's own channel or `mcp`. */
   via: string;
   from?: OperatorAnswerSender;
+  /** Explicit turn origin when the press did not come from an operator chat connection. */
+  explainOrigin?: "api";
 };
 
 /** `explained` is false for a press within a minute of the last, which writes nothing. */
@@ -3094,6 +3212,7 @@ export async function explainOperatorRequest(params: ExplainParams): Promise<Exp
     requestedAt: explainRequestedAt,
     via: params.via,
     from: params.from,
+    ...(params.explainOrigin ? { origin: params.explainOrigin } : {}),
   });
   return { ok: true, explained: true };
 }
@@ -3113,8 +3232,10 @@ const INTERNAL_NON_WITHDRAWAL_CANCEL_REASONS: ReadonlySet<string> = new Set([
 export const VAULT_DECISION_CANCEL_REASONS = Object.freeze({
   accessApprove: "access_request_approve",
   accessDeny: "access_request_deny",
+  accessExpired: "access_request_expired",
   capabilityApprove: "capability_request_approve",
   capabilityDeny: "capability_request_deny",
+  capabilityExpired: "capability_request_expired",
 } as const);
 
 export type VaultDecisionCancelReason =
@@ -3135,7 +3256,9 @@ export async function cancelOperatorRequest(params: {
   notifyReplyTarget?: boolean;
   /** Explicit outside origin for non-operator RPC callers (e.g. CLI, non-owner app, API key). */
   cancelOrigin?: MessageOrigin;
-}): Promise<{ ok: boolean; error?: string }> {
+  /** Set only by `operator.cancelRequest`, when the connection is the operator's own page or app. */
+  cancelledAsOperator?: true;
+}): Promise<{ ok: boolean; error?: string; message?: string }> {
   const db = getDb();
   const row = db.prepare("SELECT * FROM operator_requests WHERE id = ?").get(...sqlParams(params.requestId)) as
     | Row
@@ -3145,6 +3268,10 @@ export async function cancelOperatorRequest(params: {
   }
   if (row.status !== "pending") {
     return { ok: false, error: `already_${row.status}` };
+  }
+  const ownRefusal = ownEntryRefusal(rowToRequest(row), params.cancelledAsOperator === true);
+  if (ownRefusal) {
+    return ownRefusal;
   }
 
   const cancelledAt = new Date().toISOString();
@@ -3319,6 +3446,11 @@ export async function dismissOperatorRequest(params: DismissParams): Promise<Dis
   const isUnreadInfoOrNotice = existing.unread === true;
   if (existing.status !== "pending" && !isUnreadInfoOrNotice) {
     return { ok: false, error: `already_${existing.status}`, request: existing };
+  }
+
+  const ownRefusal = ownEntryRefusal(existing, params.dismissedAsOperator === true);
+  if (ownRefusal) {
+    return { ...ownRefusal, request: existing };
   }
 
   const nowMs = Date.now();
@@ -3710,6 +3842,8 @@ export async function replyToOperatorRequest(params: ReplyToRequestParams): Prom
     ...(projectId ? { projectId } : {}),
     label: `Inbox: ${existing.question.slice(0, 60)}`,
     ...(preferFresh ? { preferFresh: true } : {}),
+    operatorText: text,
+    ...(attachments ? { attachments } : {}),
   });
   if (!resolved.ok) {
     return {
@@ -3721,8 +3855,11 @@ export async function replyToOperatorRequest(params: ReplyToRequestParams): Prom
   }
 
   // Record the new session as `replyTo` BEFORE delivering so outcomes and any
-  // concurrent reads immediately see the target session.
+  // concurrent reads immediately see the target session, and so an entry settled
+  // in the meantime stops before queueing. If delivery refuses on a reused
+  // session (no fresh chat created), `replyTo` is rolled back below.
   let entryForDelivery = existing;
+  let updatedReplyTo = false;
   if (resolved.changed || existing.replyTo?.trim() !== resolved.sessionKey) {
     const updatedTarget = db
       .prepare(
@@ -3735,17 +3872,14 @@ export async function replyToOperatorRequest(params: ReplyToRequestParams): Prom
       const current = getOperatorRequest(existing.id) ?? existing;
       return { ok: false, error: `already_${current.status}`, request: current };
     }
+    updatedReplyTo = true;
     entryForDelivery = { ...existing, replyTo: resolved.sessionKey };
   }
 
   // Collect bounded recent thread lines so a busy, compacted, or fresh session
   // always receives the entry and recent conversation in its queued turn.
-  const priorMessages: InboxThreadMessage[] = [];
-  for (const ptr of (entryForDelivery.thread ?? []).slice(-6)) {
-    const msgs = await readInboxThreadTurn(ptr);
-    priorMessages.push(...msgs);
-  }
-  const recentThreadLines = summarizeRecentThreadForPrompt(priorMessages);
+  // The queue reads them again just before the turn runs (gateway/inbox-reply-thread-refresh.ts).
+  const recentThreadLines = await readRecentInboxThreadLines(entryForDelivery.thread ?? []);
 
   const replyTurnAt = new Date().toISOString();
   const delivered = await deliverInboxReplyTurn({
@@ -3761,6 +3895,16 @@ export async function replyToOperatorRequest(params: ReplyToRequestParams): Prom
     explicitOutsideOrigin: true,
     ...(resolved.createdFresh ? { seededFreshSession: true } : {}),
   });
+  if (delivered.refusal) {
+    if (updatedReplyTo && !resolved.createdFresh) {
+      db.prepare(
+        `UPDATE operator_requests
+         SET replyTo = ?
+         WHERE id = ? AND replyTo = ? AND replyTurnAt IS ?`,
+      ).run(...sqlParams(existing.replyTo ?? null, existing.id, resolved.sessionKey, existing.replyTurnAt ?? null));
+    }
+    return { ok: false, error: delivered.refusalError ?? "attachment_refused", message: delivered.refusal };
+  }
   if (!delivered.delivered || !delivered.userMessageId) {
     return {
       ok: false,
@@ -3929,6 +4073,12 @@ export async function closeOperatorRequest(params: CloseParams): Promise<CloseRe
   const isUnreadInfoOrNotice = existing.unread === true;
   if (existing.status !== "pending" && !isUnreadInfoOrNotice) {
     return { ok: false, error: `already_${existing.status}`, request: existing };
+  }
+
+  // Only the asking chat's agent closes an entry, and one of Arc's own has no such chat.
+  const ownRefusal = ownEntryRefusal(existing, false);
+  if (ownRefusal) {
+    return { ok: false, error: ownRefusal.error, request: existing };
   }
 
   const closedAt = new Date().toISOString();
@@ -4130,6 +4280,7 @@ export function updateOperatorQuestionText(params: {
       channels: existing.channels,
       flowName: deriveRequestFlowName(existing.source, undefined, existing.tags),
       projectId: deriveRequestProjectId(existing.source, existing.action),
+      installationWide: isInstallationWideSource(existing.source),
       customTags: params.tags,
     });
     sets.push("tags = ?");
@@ -4337,6 +4488,18 @@ export function findOpenOperatorEntryByDedupeKey(
 }
 
 /**
+ * The first entry ever raised under this dedupe key, whatever became of it. For an entry that is raised once and never
+ * again: the entry is its own record, so nothing can settle it before it is remembered. No index covers settled rows, so
+ * ask it only when about to raise one, or about one entry, never on a path a chat or a page waits for.
+ */
+export function findOperatorEntryEverRaised(dedupeKey: string): string | undefined {
+  const row = getDb()
+    .prepare(`SELECT id FROM operator_requests WHERE dedupeKey = ? ORDER BY createdAt, id LIMIT 1`)
+    .get(...sqlParams(dedupeKey)) as { id: string } | undefined;
+  return row?.id;
+}
+
+/**
  * Cancel the pending request carrying this dedupe key.
  *
  * A notification raised for something that is now settled has to leave the
@@ -4473,6 +4636,8 @@ export function syncOperatorRequestTags(db: DatabaseSync, requestId: string, tag
 export function buildOperatorRequestTagFilterSql(
   filter: NotificationTagFilter | undefined,
   tableAlias = "operator_requests",
+  /** True when another clause already leads with a tag lookup: every term here then only checks the rows it found. */
+  afterLeadingTagIn = false,
 ): { clause: string; params: string[] } {
   if (!filter) {
     return { clause: "", params: [] };
@@ -4485,13 +4650,16 @@ export function buildOperatorRequestTagFilterSql(
   }
   const parts: string[] = [];
   const params: string[] = [];
-  let usedLeadingIn = false;
+  let usedLeadingIn = afterLeadingTagIn;
 
   if (filter.all && filter.all.length > 0) {
-    const [first, ...rest] = filter.all;
-    parts.push(`${tableAlias}.id IN (SELECT requestId FROM operator_request_tags WHERE tag = ?)`);
-    params.push(first);
-    usedLeadingIn = true;
+    let rest = filter.all;
+    if (!usedLeadingIn) {
+      parts.push(`${tableAlias}.id IN (SELECT requestId FROM operator_request_tags WHERE tag = ?)`);
+      params.push(rest[0]);
+      rest = rest.slice(1);
+      usedLeadingIn = true;
+    }
     for (const tag of rest) {
       parts.push(`EXISTS (SELECT 1 FROM operator_request_tags t WHERE t.tag = ? AND t.requestId = ${tableAlias}.id)`);
       params.push(tag);
@@ -5173,6 +5341,7 @@ async function releaseHeldRow(db: DatabaseSync, row: Row, nowDate: Date): Promis
       channels: claimedChannels,
       flowName,
       projectId,
+      installationWide: isInstallationWideSource(existing.source),
       customTags,
     });
     runInSavepoint(db, "op_req_release_pretend_tags", () => {
@@ -5234,6 +5403,7 @@ async function releaseHeldRow(db: DatabaseSync, row: Row, nowDate: Date): Promis
       channels: notified,
       flowName,
       projectId,
+      installationWide: isInstallationWideSource(existing.source),
       customTags,
     });
     const escalationStep =
@@ -5528,6 +5698,7 @@ export async function escalateDueReminders(): Promise<{ escalated: number }> {
         channels: mergedChannels,
         flowName: deriveRequestFlowName(existing.source, undefined, existing.tags),
         projectId: deriveRequestProjectId(existing.source, existing.action),
+        installationWide: isInstallationWideSource(existing.source),
         customTags: extractFreeFormNotificationTags(existing.tags),
       });
 

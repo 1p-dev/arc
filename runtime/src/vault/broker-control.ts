@@ -1,7 +1,7 @@
 import net, { type Socket } from "node:net";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import { getVaultService } from "./runtime.js";
-import { type VaultOpenedUseSession, VaultService } from "./service.js";
+import { VaultAccessDeniedError, type VaultOpenedUseSession, VaultService } from "./service.js";
 import {
   type VaultAuthorizationContext,
   type VaultPrincipalType,
@@ -10,6 +10,7 @@ import {
   type VaultUsePolicy,
   type VaultUseSession,
 } from "./types.js";
+import { VaultUseSessionError } from "./use-sessions.js";
 
 const MAGIC = Buffer.from("EVLT", "ascii");
 const PROTOCOL_VERSION = 1;
@@ -285,6 +286,20 @@ function refusalReason(error: unknown): string {
     return `${error.code}: ${error.message}`;
   }
   return error instanceof Error ? error.message : String(error);
+}
+
+/**
+ * Why an authorization was refused, as a code for the log. Never an unknown
+ * error's message: one thrown over the material can quote it.
+ */
+export function authorizationDenialReason(error: unknown): string {
+  if (error instanceof VaultAccessDeniedError) {
+    return error.reason ?? "access_denied";
+  }
+  if (error instanceof VaultUseSessionError) {
+    return error.reason;
+  }
+  return error instanceof Error ? error.name : "unknown";
 }
 
 function encodeFrame(kind: number, streamId: bigint, payload: Uint8Array): Buffer {
@@ -671,7 +686,11 @@ export class VaultBrokerControlClient {
         ),
         encodeFrame(KIND.secret, streamId, material),
       ]);
-    } catch {
+    } catch (error) {
+      // The caller reads only that it was refused, so the reason is kept here.
+      this.#logger?.warn?.(
+        `[vault] evt=broker_authorization_denied reason=${authorizationDenialReason(error)} session=${request.sessionId} item=${request.itemId}`,
+      );
       await this.#writeFrames([
         encodeJsonFrame(
           KIND.authorizeResult,

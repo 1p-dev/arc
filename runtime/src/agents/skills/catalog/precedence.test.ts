@@ -32,7 +32,7 @@ describe("rankEntry", () => {
   it("ranks project strongest, then workspace, role, custom, bundled, child", () => {
     const ctx = { agentId: "blake", projectIds: ["A"] };
     const ranks = [projA, wsBlake, roleMain, custom, bundled, child].map((e) => rankEntry(e, ctx));
-    expect([...ranks].sort((a, b) => a - b)).toEqual(ranks);
+    expect(ranks.toSorted((a, b) => a - b)).toEqual(ranks);
   });
 
   it("excludes another agent's workspace body entirely", () => {

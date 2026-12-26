@@ -35,6 +35,10 @@ const CENSUS: Record<string, { branches: number; machine: string }> = {
   "extensions/github-copilot/index.ts": { branches: 3, machine: "keys and tokens only" },
   "extensions/openai-codex/codex-cli-projection.ts": { branches: 1, machine: "OAuth only (Codex default slot pin)" },
   "extensions/player-one-models/auth-state.ts": { branches: 3, machine: "allow-list of the three types skips it" },
+  "src/agents/agent-harness/no-usable-account.ts": {
+    branches: 1,
+    machine: "returned before it, never offered as a way through; the branch is for a key its provider never uses",
+  },
   "src/agents/auth-health.ts": { branches: 5, machine: "filtered out before health is built" },
   "src/agents/auth-profiles/account-identity.ts": { branches: 2, machine: "OAuth only" },
   "src/agents/auth-profiles/adapter-sync.ts": {
@@ -50,9 +54,9 @@ const CENSUS: Record<string, { branches: number; machine: string }> = {
   "src/agents/auth-profiles/auth-refresh.ts": { branches: 1, machine: "refreshes OAuth only" },
   "src/agents/auth-profiles/credential-state.ts": { branches: 4, machine: "never eligible; no environment reference" },
   "src/agents/auth-profiles/extension-ready.ts": {
-    branches: 9,
+    branches: 13,
     machine:
-      'handles `type === "machine"` explicitly for extension-installed check and missing hint; skipped in direct subscription and sign-in mode checks; the Player One Voice platform-key case (T-1207) matches `api_key` only',
+      'handles `type === "machine"` explicitly, before the OAuth and token branches, for the extension-installed check, the installed/not installed/unknown state and the missing hint; skipped in direct subscription and sign-in mode checks; the Player One Voice platform-key cases and the reason a provider never uses a saved key match `api_key` only, so a machine sign-in keeps its own missing-extension hint. It answers whether an extension is there, never whether an account may serve',
   },
   "src/agents/auth-profiles/external-cli-sync.ts": { branches: 2, machine: "syncs OAuth only" },
   "src/agents/auth-profiles/machine-sign-in-credential.ts": { branches: 3, machine: "its own case: no secret ref" },
@@ -68,9 +72,9 @@ const CENSUS: Record<string, { branches: number; machine: string }> = {
       "resolveApiKeyForProfile returns null first; apiKeySourceForProfile and isRouterConnectionParentForAdapter accept api_key only so a machine sign-in returns no source",
   },
   "src/agents/auth-profiles/onboard-status.ts": {
-    branches: 7,
+    branches: 8,
     machine:
-      'its own row before key preview; both resolveRowExtensionMetadata checks run strictly after `row.type === "machine"` fail-closed branches',
+      'its own row before key preview; in resolveRowExtensionMetadata the never-used-key check matches `api_key` only, so a machine sign-in gets no such reason, and the other two checks run strictly after `row.type === "machine"` fail-closed branches',
   },
   "src/agents/auth-profiles/order.ts": {
     branches: 3,
@@ -85,7 +89,14 @@ const CENSUS: Record<string, { branches: number; machine: string }> = {
     machine: "stored as is; nothing to vault; syncDerivedVirtualAccountCredentials skips non-api_key credentials",
   },
   "src/agents/auth-profiles/repair.ts": { branches: 3, machine: "OAuth only" },
-  "src/agents/auth-profiles/routability.ts": { branches: 3, machine: "serves no kind; no stand-in key" },
+  "src/agents/auth-profiles/routability.ts": {
+    branches: 4,
+    machine: "serves no kind; no stand-in key; no saved answer about a plan, which only a key has",
+  },
+  "src/agents/auth-profiles/router-moved.ts": {
+    branches: 1,
+    machine: "API-key router connections only; a machine sign-in is no router connection, so it is skipped",
+  },
   "src/agents/auth-profiles/store-sidecar.ts": {
     branches: 2,
     machine:
@@ -113,6 +124,11 @@ const CENSUS: Record<string, { branches: number; machine: string }> = {
       "its provider serves no kind; machine is not a sign-in; isStandInKeyCredential accepts api_key only, so it never counts as a stand-in key",
   },
   "src/agents/models-config.providers.ts": { branches: 3, machine: "skipped as a provider's auth" },
+  "src/agents/no-answer/accounts.ts": {
+    branches: 2,
+    machine:
+      "display-only no-answer card wording: availability evaluation skips machine sign-ins before verdicts reach here, and both api_key checks only distinguish API keys from sign-in accounts (nothing routes, refuses, or reads secrets)",
+  },
   "src/agents/pi-auth-credentials.ts": { branches: 7, machine: "converts to nothing" },
   "src/agents/pi-embedded-runner/run/attempt.ts": { branches: 1, machine: "API key only" },
   "src/agents/pi-model-discovery.ts": { branches: 3, machine: "API keys only" },
@@ -146,9 +162,9 @@ const CENSUS: Record<string, { branches: number; machine: string }> = {
   },
   "src/backup/pack-instance.ts": { branches: 1, machine: "OAuth only" },
   "src/canon/provider-account-subject.ts": {
-    branches: 3,
+    branches: 4,
     machine:
-      'display-only plainAccountKindLabel maps subscription/oauth/token/machine to "sign-in", api/api_key to "API key", and included to "included" for notice/refusal wording; nothing routes, refuses or chooses on it',
+      'display-only plainAccountKindLabel maps subscription/oauth/token/machine to "sign-in", api/api_key to "API key", and included to "included" for notice/refusal wording; accountNamingKind renames api_key only, so a machine sign-in keeps its subscription kind and reads "sign-in"; nothing routes, refuses or chooses on it',
   },
   "src/commands/auth-choice.apply.api-key-providers.ts": { branches: 1, machine: "API key only" },
   "src/commands/daemon-install-helpers.ts": { branches: 2, machine: "key and token refs only" },
@@ -158,6 +174,14 @@ const CENSUS: Record<string, { branches: number; machine: string }> = {
   "src/commands/models/list.status-command.ts": { branches: 2, machine: "absent from health" },
   "src/commands/onboard-non-interactive/api-keys.ts": { branches: 1, machine: "API key only" },
   "src/gateway/harness-pool/credential-identity.ts": { branches: 4, machine: "its computer is its identity" },
+  "src/gateway/harness-pool/none-serves.ts": {
+    branches: 1,
+    machine: "ineligible, so never in the standing it reads; only words and a status follow from it",
+  },
+  "src/gateway/harness-pool/pool.ts": {
+    branches: 1,
+    machine: "never kept for a pick (only-when-picked.ts), so never among the accounts it reads; words only",
+  },
   "src/gateway/protocol-proxy-account-walk.ts": {
     branches: 5,
     machine:
@@ -270,11 +294,19 @@ const MACHINE_MENTION = /\.type [!=]== "machine"|case "machine":|isMachineSignIn
 
 const MACHINE_CENSUS: Record<string, { mentions: number; does: string }> = {
   "src/acp/control-plane/harness-endpoint.runtime.ts": {
-    mentions: 1,
-    does: "THE READ: the sign-in routeOwnSignInSession checks before its harness starts on that computer",
+    mentions: 2,
+    does: "THE READ: the sign-in routeOwnSignInSession checks before its harness starts on that computer, read again after a restored sign-in's identity recheck",
   },
   "src/agents/account-plan-predicate.ts": { mentions: 1, does: "its kind: a subscription that never bills" },
   "src/agents/auth-health.ts": { mentions: 1, does: "filtered out before health is built" },
+  "src/agents/agent-harness/no-usable-account.ts": {
+    mentions: 1,
+    does: "never offered as an account that a change would let serve (words of a refusal only; no call path)",
+  },
+  "src/agents/agent-harness/session-target-decision.ts": {
+    mentions: 1,
+    does: "checks a listed sign-in's stored state when choosing the first usable one in pool order (no call path)",
+  },
   "src/agents/auth-profiles/account-use-refusal.ts": {
     mentions: 1,
     does: "carries no Use in Arc switch, so is never refused",
@@ -282,16 +314,23 @@ const MACHINE_CENSUS: Record<string, { mentions: number; does: string }> = {
   "src/agents/auth-profiles/account-use.ts": { mentions: 1, does: "carries no Use in Arc switch" },
   "src/agents/auth-profiles/agent-use.ts": { mentions: 2, does: "its own agent-use switch" },
   "src/agents/auth-profiles/credential-state.ts": { mentions: 1, does: "never eligible" },
-  "src/agents/auth-profiles/extension-ready.ts": { mentions: 2, does: "whether its extension is installed" },
+  "src/agents/auth-profiles/extension-ready.ts": {
+    mentions: 3,
+    does: "whether its extension is installed (yes or no, and the state that can also be unknown), and the hint when it is not",
+  },
   "src/agents/auth-profiles/machine-sign-in-credential.ts": {
-    mentions: 7,
-    does: "parses and resolves the record; no secret ref; lists stored sign-in homes (node and home only); pairs sign-ins of one account by the email a probe saw, to share its quota and rest",
+    mentions: 9,
+    does: "parses and resolves the record; no secret ref; lists stored sign-in homes (node and home only); pairs sign-ins of one account by the email a probe saw, to share its quota and rest; names one of several on a computer in the operator's own refusal (its label or email, for display only)",
   },
   "src/agents/auth-profiles/migrate-saved-choices.ts": { mentions: 1, does: "skipped" },
   "src/agents/auth-profiles/oauth.ts": { mentions: 1, does: "resolves no key" },
   "src/agents/auth-profiles/onboard-status.ts": { mentions: 3, does: "its own Accounts row" },
   "src/agents/auth-profiles/owner-billing-read.ts": { mentions: 1, does: "no owner billing" },
   "src/agents/auth-profiles/paid-extra.ts": { mentions: 1, does: "skipped" },
+  "src/agents/auth-profiles/picked-account-hold.ts": {
+    mentions: 1,
+    does: "skipped: never counts as an account left on that keeps a chat on its picked model",
+  },
   "src/agents/auth-profiles/pool-members.ts": {
     mentions: 2,
     does: "excluded from pool candidates and collected for one-time pool cleanup",
@@ -309,17 +348,25 @@ const MACHINE_CENSUS: Record<string, { mentions: number; does: string }> = {
   "src/agents/model-auth-label.ts": { mentions: 1, does: "its own label" },
   "src/agents/models-config.providers.ts": { mentions: 1, does: "skipped as a provider's auth" },
   "src/agents/providers/player-one-plans-own-chat.ts": { mentions: 2, does: "ineligible" },
+  "src/agents/routing/pool-accounts-left.ts": {
+    mentions: 1,
+    does: "left out of the accounts that deleting or changing a pool would leave in no pool",
+  },
   "src/agents/routing/pool-operator-write.ts": {
     mentions: 1,
     does: "filtered out when seeding or synthesizing Default Pool",
   },
-  "src/agents/routing/pool-users.ts": {
-    mentions: 1,
-    does: "left out of the accounts that deleting a pool would leave in no pool",
-  },
   "src/agents/routing/router.ts": { mentions: 3, does: "skipped" },
   "src/agents/tools/account-usage-load.ts": { mentions: 1, does: "listed apart; no read" },
+  "src/agents/tools/providers-set-order.ts": {
+    mentions: 1,
+    does: "left out of the accounts whose pool order it shows: a sign-in on a computer is in no pool's order",
+  },
   "src/auto-reply/reply/directive-handling.auth.ts": { mentions: 2, does: "its own label" },
+  "src/backup/apply-instance.ts": {
+    mentions: 1,
+    does: "marks each restored sign-in for an identity recheck (metadata only); reads no field of it",
+  },
   "src/backup/fresh-check.ts": {
     mentions: 2,
     does: "skipped in providerVaultItemIdsFromProfiles and hasUsableProviderCredentials (type check only; never reads machine sign-in fields)",
@@ -330,17 +377,18 @@ const MACHINE_CENSUS: Record<string, { mentions: number; does: string }> = {
     does: 'display-only plainAccountKindLabel maps machine to "sign-in" for notice/refusal wording; nothing routes, refuses or chooses on it',
   },
   "src/commands/models/list.auth-overview.ts": { mentions: 1, does: "its own line" },
-  "src/gateway/harness-pool/allowed-harnesses.ts": {
-    mentions: 1,
-    does: "checks machine sign-in expiry when selecting the first usable pool sign-in in list order (no quota or call path)",
-  },
   "src/gateway/harness-pool/credential-identity.ts": { mentions: 1, does: "its computer is its identity" },
+  "src/gateway/harness-pool/edits.ts": { mentions: 1, does: "named as one on the card that asks to add it" },
   "src/gateway/harness-pool/effective-pool.ts": { mentions: 1, does: "skipped" },
   "src/gateway/harness-pool/list.ts": { mentions: 1, does: "a machine-signed-in harness lists only these" },
   "src/gateway/harness-pool/machine-sessions.ts": { mentions: 2, does: "the computers on the harness page" },
   "src/gateway/harness-pool/sign-in-home-forget.ts": {
     mentions: 1,
     does: "that a home's sign-in exists before its record is forgotten; nothing on the computer is touched",
+  },
+  "src/gateway/harness-pool/only-when-picked.ts": {
+    mentions: 1,
+    does: "never marked as kept for a pick: it serves no kind, and the account order drops it whatever this answers",
   },
   "src/gateway/harness-pool/pool-binding.ts": { mentions: 1, does: "filtered out" },
   "src/gateway/harness-pool/pool.ts": { mentions: 2, does: "skipped" },

@@ -1,9 +1,13 @@
+import { randomUUID } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { hasOutboundReplyContent, resolveSendableOutboundReplyParts } from "player-one/plugin-sdk/reply-payload";
 import { resolveAgentConfig, resolveAgentWorkspaceDir, resolveDefaultAgentId } from "../agents/agent-scope.js";
+import { markCliOwnerRun } from "../agents/cli-owner-runs.js";
 import { appendCronStyleCurrentTimeLine } from "../agents/current-time.js";
+import { isHarnessSession } from "../agents/harness-permissions/index.js";
 import { resolveEffectiveMessagesConfig } from "../agents/identity.js";
+import { isCliProvider } from "../agents/model-selection.js";
 import { operatorTimeZoneForTurn } from "../agents/prompt/operator-section.js";
 import { scheduledEventProvenance } from "../agents/turn-origin.js";
 import { DEFAULT_SENTRY_FILENAME, LEGACY_SENTRY_FILENAME } from "../agents/workspace.js";
@@ -35,8 +39,11 @@ import { getQueueSize } from "../process/command-queue.js";
 import { CommandLane } from "../process/lanes.js";
 import { normalizeAgentId, parseAgentSessionKey } from "../routing/session-key.js";
 import { defaultRuntime, type RuntimeEnv } from "../runtime.js";
+import { tellOperatorChatIsDamaged } from "../sessions/damaged-chat-notice.js";
+import { readDamagedChat } from "../sessions/damaged-chat.js";
 import type { InputProvenance } from "../sessions/input-provenance.js";
 import { type MessageOrigin, moreOutsideOrigin } from "../sessions/message-origin.js";
+import { sessionSettingsSlot } from "../sessions/settings-change.js";
 import { escapeRegExp } from "../utils.js";
 import { formatErrorMessage, hasErrnoCode } from "./errors.js";
 import type { OutboundSendDeps } from "./outbound/deliver.js";
@@ -289,7 +296,10 @@ type SentryReasonFlags = {
   isOutsideEventsReason: boolean;
 };
 
-type SentrySkipReason = "empty-sentry-file" | "no-outside-events";
+/** The skip of a run that only outside events start, while the agent's main chat runs on a coding harness. */
+const HARNESS_CHAT_SKIP_REASON = "harness-chat";
+
+type SentrySkipReason = "empty-sentry-file" | "no-outside-events" | typeof HARNESS_CHAT_SKIP_REASON;
 
 type SentryPreflight = SentryReasonFlags & {
   session: ReturnType<typeof resolveSentrySession>;
@@ -313,12 +323,33 @@ function resolveSentryReasonFlags(reason?: string): SentryReasonFlags {
   };
 }
 
-async function resolveSentryPreflight(params: {
+type SentryPreflightParams = {
   cfg: PlayerOneConfig;
   agentId: string;
   sentry?: SentryConfig;
   reason?: string;
-}): Promise<SentryPreflight> {
+};
+
+/**
+ * What this heartbeat runs, or why it does not. In a chat on a coding harness, outside events start no run: they stay
+ * queued on the chat. Judged by the main chat's key, so an isolated heartbeat follows the chat its events were sent to.
+ */
+async function resolveSentryPreflight(params: SentryPreflightParams): Promise<SentryPreflight> {
+  const preflight = await classifySentryRun(params);
+  if (preflight.skipReason || !preflight.runOutsideEvents) {
+    return preflight;
+  }
+  const { sessionKey } = preflight.session;
+  if (!isHarnessSession(params.cfg, sessionKey)) {
+    return preflight;
+  }
+  log.warn(
+    `sentry: no heartbeat started for outside events in ${sessionKey}: the chat runs on a coding harness (${preflight.outsideEventEntries.length} waiting)`,
+  );
+  return { ...preflight, skipReason: HARNESS_CHAT_SKIP_REASON };
+}
+
+async function classifySentryRun(params: SentryPreflightParams): Promise<SentryPreflight> {
   const reasonFlags = resolveSentryReasonFlags(params.reason);
   const session = resolveSentrySession(params.cfg, params.agentId);
   const pendingEventEntries = peekSystemEventEntries(session.sessionKey);
@@ -453,6 +484,11 @@ function appendSentryWorkspacePathHint(prompt: string, workspaceDir: string): st
   return `${prompt}\n${hint}`;
 }
 
+/** A scheduled job's event: what a cron wake builds its prompt from. */
+function isCronWakeEvent(event: SystemEvent, isCronEventReason: boolean): boolean {
+  return (isCronEventReason || event.contextKey?.startsWith("cron:") === true) && isCronSystemEvent(event.text);
+}
+
 function resolveSentryRunPrompt(params: {
   cfg: PlayerOneConfig;
   sentry?: SentryConfig;
@@ -475,9 +511,8 @@ function resolveSentryRunPrompt(params: {
   const pendingEvents = params.preflight.shouldInspectPendingEvents
     ? pendingEventEntries.map((event) => event.text)
     : [];
-  const candidateCronEventEntries = pendingEventEntries.filter(
-    (event) =>
-      (params.preflight.isCronEventReason || event.contextKey?.startsWith("cron:")) && isCronSystemEvent(event.text),
+  const candidateCronEventEntries = pendingEventEntries.filter((event) =>
+    isCronWakeEvent(event, params.preflight.isCronEventReason),
   );
   const trustedCronEventEntries = candidateCronEventEntries.filter((event) => event.runAuthority === "owner");
   const hasExecCompletion = pendingEvents.some(isExecCompletionEvent);
@@ -528,6 +563,33 @@ export function resolvePendingWakeOutsideOrigin(
   return wakeOutsideOrigin;
 }
 
+function isSameSystemEvent(a: SystemEvent, b: SystemEvent): boolean {
+  return (
+    a.ts === b.ts &&
+    a.text === b.text &&
+    a.contextKey === b.contextKey &&
+    a.origin === b.origin &&
+    a.runAuthority === b.runAuthority
+  );
+}
+
+/**
+ * Give main back those of the events it moved to `<main>:sentry` that the run has not drained. The run's own drain
+ * empties that queue, so what is left of them is what it did not reach, and no later wake looks for it. Anything else
+ * queued there is not touched.
+ */
+function returnUndrainedInsideEvents(params: {
+  mainSessionKey: string;
+  isolatedSessionKey: string;
+  moved: readonly SystemEvent[];
+}): void {
+  const undrained = drainSystemEventEntries(params.isolatedSessionKey, {
+    originClass: "inside",
+    where: (event) => params.moved.some((movedEvent) => isSameSystemEvent(event, movedEvent)),
+  });
+  enqueueMovedSystemEvents(params.mainSessionKey, undrained);
+}
+
 function enqueueMovedSystemEvents(targetSessionKey: string, events: readonly SystemEvent[]): void {
   for (const event of events) {
     enqueueSystemEvent(event.text, {
@@ -573,6 +635,10 @@ function shouldAdvanceAgentSchedule(reason: string | undefined, res: SentryRunRe
     return false;
   }
   if (res.status === "skipped") {
+    // Like an outside-events run, one that stays waiting moves the schedule only when the interval itself was due.
+    if (res.reason === HARNESS_CHAT_SKIP_REASON) {
+      return resolveSentryReasonKind(reason) === "interval";
+    }
     return res.reason !== "disabled" && res.reason !== "no-outside-events";
   }
   if (resolveSentryReasonKind(reason) !== "interval" && res.status === "ran" && res.outsideEventsOnly === true) {
@@ -588,6 +654,12 @@ export async function runSentryOnce(opts: {
   sentry?: SentryConfig;
   reason?: string;
   deps?: SentryDeps;
+  /**
+   * Called once, the first time the wake's turn may have changed something: a tool call that does not only read, or
+   * a command-line backend chosen for it (its tools are not seen here). A one-time task that woke the chat is marked
+   * then, so a restart mid-turn does not wake it again.
+   */
+  onActed?: () => void;
 }): Promise<SentryRunResult> {
   const cfg = opts.cfg ?? loadConfig();
   const explicitAgentId = typeof opts.agentId === "string" ? opts.agentId.trim() : "";
@@ -630,6 +702,17 @@ export async function runSentryOnce(opts: {
     return { status: "skipped", reason: preflight.skipReason };
   }
   const { entry, sessionKey, storePath } = preflight.session;
+  const checkedSessionKey = sentry?.isolatedSession === true ? `${sessionKey}:sentry` : sessionKey;
+  if (readDamagedChat(storePath, checkedSessionKey, { mainKey: cfg.session?.mainKey })) {
+    log.warn("sentry: skipped, the chat's settings are damaged", { sessionKey: checkedSessionKey });
+    tellOperatorChatIsDamaged(checkedSessionKey, { heartbeat: true });
+    emitSentryEvent({
+      status: "skipped",
+      reason: "chat-settings-damaged",
+      durationMs: Date.now() - startedAt,
+    });
+    return { status: "skipped", reason: "chat-settings-damaged" };
+  }
   const previousUpdatedAt = entry?.updatedAt;
 
   // When isolatedSession is enabled, create a fresh session via the same
@@ -796,6 +879,19 @@ export async function runSentryOnce(opts: {
 
   let ranReply = false;
   let movedOutsideToIsolated = false;
+  let movedInside: readonly SystemEvent[] = [];
+  let acted = false;
+  const markActed = () => {
+    if (acted) {
+      return;
+    }
+    acted = true;
+    try {
+      opts.onActed?.();
+    } catch {
+      // The mark is best effort: the wake goes on.
+    }
+  };
   try {
     if (runOutsideEvents) {
       recordOutsideEventsFollowupRun(sessionKey, startedAt);
@@ -833,8 +929,70 @@ export async function runSentryOnce(opts: {
         movedOutsideToIsolated = true;
       }
     }
-    const replyResult = await getReplyFromConfig(ctx, replyOpts, cfg);
+    if (useIsolatedSession && !runOutsideEvents && (hasExecCompletion || hasCronEvents)) {
+      // The prompt was built from events queued on main (a finished command's, else the scheduled jobs'), and the
+      // run drains `<main>:sentry`. Move the events it was built from, so the run drains them there once and main
+      // no longer holds them: left on main, every later heartbeat read them again and sent the same prompt again.
+      // Only those: inside events that did not build the prompt (notices for main's next ordinary turn) stay. The
+      // filter is the one the prompt was built with, so a cron wake with no owner-authorised event, which builds its
+      // prompt from every actionable inside event on main, as it always did, moves them with it. Each event keeps the authority and origin it was queued with, and the run keeps
+      // the authority it had: the owner-authorised events alone when the prompt took only those, none for a
+      // finished command's.
+      const toMove = drainSystemEventEntries(sessionKey, {
+        originClass: "inside",
+        ...(trustedRunAuthority ? { runAuthority: trustedRunAuthority } : {}),
+        where: (event) =>
+          // A setting's own notice is for main's model, not for this run: it stays on main.
+          sessionSettingsSlot(event.contextKey) === undefined &&
+          (hasExecCompletion ? isExecCompletionEvent(event.text) : isCronWakeEvent(event, preflight.isCronEventReason)),
+      });
+      if (toMove.length > 0) {
+        enqueueMovedSystemEvents(runSessionKey, toMove);
+        movedInside = toMove;
+      }
+    }
+    // The heartbeat in its own session is judged, for a model that runs as a program here, as a heartbeat of the
+    // session it is for (`agents/cli-owner-runs.ts`, read by nothing else). Never one carrying outside events.
+    const heartbeatRunId = randomUUID();
+    const releaseHeartbeatMark =
+      useIsolatedSession && !runOutsideEvents
+        ? markCliOwnerRun(heartbeatRunId, { kind: "isolated-heartbeat", forSessionKey: sessionKey })
+        : undefined;
+    let replyResult: Awaited<ReturnType<typeof getReplyFromConfig>>;
+    try {
+      replyResult = await getReplyFromConfig(
+        ctx,
+        {
+          ...replyOpts,
+          runId: heartbeatRunId,
+          // A run that fails after a call that may have changed something says so: a one-time task is not run again.
+          onToolStart: ({ phase, onlyReads }) => {
+            if (phase === "start" && onlyReads !== true) {
+              markActed();
+            }
+          },
+          // A command-line backend runs its own tools out of sight: choosing it counts as acting.
+          onModelSelected: (selected) => {
+            if (isCliProvider(selected.provider, cfg)) {
+              markActed();
+            }
+          },
+        },
+        cfg,
+      );
+    } finally {
+      releaseHeartbeatMark?.();
+    }
     ranReply = true;
+    if (movedInside.length > 0) {
+      // A reply that comes back without draining (refused, no model to run on) leaves the moved events on
+      // `<main>:sentry`, where no later wake reads them: they go back to main. After a run that drained, nothing is left.
+      returnUndrainedInsideEvents({
+        mainSessionKey: sessionKey,
+        isolatedSessionKey: runSessionKey,
+        moved: movedInside,
+      });
+    }
     const replyPayload = resolveSentryReplyPayload(replyResult);
     const includeReasoning = sentry?.includeReasoning === true;
     const reasoningPayloads = includeReasoning
@@ -1049,6 +1207,15 @@ export async function runSentryOnce(opts: {
         enqueueMovedSystemEvents(sessionKey, [...undrainedOnIsolated, ...newerOnMain]);
       }
     }
+    if (!ranReply && movedInside.length > 0) {
+      // The reply failed before draining `<main>:sentry`: give the events back to main, so the next wake handles
+      // them, and only once.
+      returnUndrainedInsideEvents({
+        mainSessionKey: sessionKey,
+        isolatedSessionKey: runSessionKey,
+        moved: movedInside,
+      });
+    }
     const reason = formatErrorMessage(err);
     emitSentryEvent({
       status: "failed",
@@ -1059,7 +1226,7 @@ export async function runSentryOnce(opts: {
       indicatorType: visibility.useIndicator ? resolveIndicatorType("failed") : undefined,
     });
     log.error(`sentry failed: ${reason}`, { error: reason });
-    return { status: "failed", reason };
+    return { status: "failed", reason, ...(acted ? { acted: true as const } : {}) };
   } finally {
     if (ranReply) {
       const remainingOutside = peekSystemEventEntries(sessionKey, { originClass: "outside" });

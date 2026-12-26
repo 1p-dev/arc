@@ -98,4 +98,28 @@ describe("flowdown build-patch safe workspace file operations", () => {
       expect(readFileSync(outsideInfo, "utf8")).toBe('{"untouched":true}\n');
     },
   );
+
+  it("appendReviewAmendment writes a note exactly as given, dollar signs included", () => {
+    const flowDir = join(workspace, "flows", "demo");
+    mkdirSync(flowDir, { recursive: true });
+    const review = "# Review\n\n## Amendments (authoritative \u2014 honour over/with FLOW.md)\n- older\n";
+    writeFileSync(join(flowDir, "REVIEW.md"), review, "utf8");
+
+    appendReviewAmendment(flowDir, "cost $$5, $& and $'", ["price"]);
+
+    const updated = readFileSync(join(flowDir, "REVIEW.md"), "utf8");
+    expect(updated).toContain("cost $$5, $& and $'\n- older\n");
+    expect(updated.match(/- older/g)).toHaveLength(1);
+  });
+
+  it("appendReviewAmendment leaves a REVIEW.md that is not UTF-8 as it was", () => {
+    const flowDir = join(workspace, "flows", "demo");
+    mkdirSync(flowDir, { recursive: true });
+    const bytes = Buffer.from("# Review\n\ncaf\u00e9\n", "latin1");
+    writeFileSync(join(flowDir, "REVIEW.md"), bytes);
+
+    appendReviewAmendment(flowDir, "updated threshold", ["threshold"]);
+
+    expect(readFileSync(join(flowDir, "REVIEW.md")).equals(bytes)).toBe(true);
+  });
 });

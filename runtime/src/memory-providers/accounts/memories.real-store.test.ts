@@ -94,6 +94,7 @@ const { listStoredMemorySpaces, readStoredMemorySpace } = await import("../../me
 const { saveStoredMemoryAccount } = await import("./store.js");
 const { connectMemory, connectMigratedSpace, disconnectMemory, updateMemoryConnection } = await import("./memories.js");
 const { listConnectAgainMemories, listConnectedMemories } = await import("./connected.js");
+const { listMemoryAccountSpaces } = await import("./service.js");
 const { readNamedOnlyItemIds } = await import("../../projects/knowledge-inheritance.js");
 
 const QUERY = "https://query.fold.example";
@@ -409,6 +410,11 @@ describe("a memory kept to be connected again", () => {
     await expect(updateMemoryConnection({ source: memory.id, projects: [one.id] })).rejects.toMatchObject({
       code: "memory_connect_again",
     });
+
+    // The account's list says where it is used, though no source here reaches the space any more.
+    expect(await listMemoryAccountSpaces(id)).toEqual([
+      expect.objectContaining({ id: SPACE, keeps: { projectIds: [one.id], everyProject: true } }),
+    ]);
 
     // Its every-project use and update was given its yes already, and is kept without asking again.
     const again = await connectMemory({ account: id, space: SPACE });

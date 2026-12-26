@@ -537,7 +537,7 @@ describe("local router health projection", () => {
       actionLabel: "Review provider setup",
       attention: true,
       stateReason: "local_router_stopped",
-      title: "Cliproxy local router is stopped",
+      title: "CLIProxyAPI local router is stopped",
       message: "The local router at 127.0.0.1:8317 is stopped. Start it again from Hosting, or check its setup.",
       detail: "Local router cliproxyapi-local is stopped (port 8317 is not listening).",
     });
@@ -564,7 +564,7 @@ describe("local router health projection", () => {
       actionLabel: "Review provider setup",
       attention: true,
       stateReason: "local_router_failed",
-      title: "Cliproxy local router is down",
+      title: "CLIProxyAPI local router is down",
       message:
         "The local router at 127.0.0.1:8317 stopped responding (failed). Check its logs in Hosting, or restart it.",
       detail: "gave up after 5 rapid crashes within the window",
@@ -582,7 +582,7 @@ describe("local router health projection", () => {
     const crashedSnap = buildProviderHealthSnapshot(routerStore(), NOW, [], [crashedNoError]);
     expect(crashedSnap.issues[0]).toMatchObject({
       stateReason: "local_router_crashed",
-      title: "Cliproxy local router is down",
+      title: "CLIProxyAPI local router is down",
       message:
         "The local router at 127.0.0.1:8317 stopped responding (crashed). Check its logs in Hosting, or restart it.",
       detail: "Local router cliproxyapi-local is crashed (port 8317 is not listening).",
@@ -611,7 +611,7 @@ describe("local router health projection", () => {
       actionLabel: "Review provider setup",
       attention: true,
       stateReason: "local_router_unreachable",
-      title: "Cliproxy local router is unreachable",
+      title: "CLIProxyAPI local router is unreachable",
       message: "Could not connect to the local router at 127.0.0.1:8317. Check that it is running.",
       detail: "Connection refused on 127.0.0.1:8317.",
     });
@@ -652,7 +652,7 @@ describe("local router health projection", () => {
       profileId: "cliproxy:default",
       source: "local_router",
       stateReason: "local_router_failed",
-      title: "Cliproxy local router is down",
+      title: "CLIProxyAPI local router is down",
     });
 
     // Now bind the port: providers.health must report zero issues and skip listHostApps.

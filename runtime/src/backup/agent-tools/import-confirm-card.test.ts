@@ -6,6 +6,7 @@ import {
   countsByKind,
   formatLeftOutChatKinds,
   importConfirmCard,
+  planWarningLines,
   IMPORT_CONFIRM_ACTION,
   quoted,
   type ImportOrganisation,
@@ -74,6 +75,108 @@ describe("importConfirmCard", () => {
     expect(expected.data).toEqual({ importId: "imp-1", planDigest: "digest-1" });
     expect(expected.title).toBe("Import these chats?");
     expect(expected.summary).toBe("Adds **12 chats**. Leaves 2 items as they are.");
+  });
+
+  it("says which lists and providers are here under another id, in the page's words, and counts the ones past five", () => {
+    const base = { importId: "i", planDigest: "d", kinds: { flow: { create: 1, overwrite: 0 } }, untouched: 0 };
+    const other = (code: string, sourceName: string) => ({ code, sourceName });
+    const card = importConfirmCard({
+      ...base,
+      includesSecrets: false,
+      warnings: [
+        other("contact_list_other_id", "Event **guests**"),
+        other("flow_provider_other_id", "Bookings"),
+        other("flow_provider_new_id", "Alerts"),
+        { ...other("contact_list_other_id", "Staff"), neverBuilt: true as const },
+        other("agent_files_replaced", "Nova"),
+        { ...other("flow_replaces_other", "Invites"), replacedFlows: ["Digest"] },
+        other("fold_source_missing", "Notes"),
+      ],
+    });
+    expect(card.summary).toContain(
+      "The contact list ‘Event guests’ is already here under another id. A flow from this backup that uses it won't find it. Ask an agent to set the flow to the list that's here and build it again.",
+    );
+    expect(card.summary).toContain(
+      "The flow provider ‘Bookings’ is already here under another id. A flow from this backup that uses it by its id won't find it. Ask an agent to set the flow to the provider that's here and build it again.",
+    );
+    expect(card.summary).toContain(
+      "The flow provider ‘Alerts’ gets a new id here, because another provider already has its id. A flow from this backup that uses it by its id won't find it. Ask an agent to set the flow to ‘Alerts’ and build it again.",
+    );
+    expect(card.summary).toContain(
+      "The contact list ‘Staff’ is already here under another id. A flow from this backup that uses it won't find it. Ask an agent to set the flow to the list that's here and build it.",
+    );
+    expect(card.summary).toContain(
+      "Nova's own files, such as its role, and its skills are replaced by the backup's. That includes any file at the top of its workspace with the same name. Everything else in the workspace stays.",
+    );
+    expect(card.summary).toContain(
+      "The flow ‘Invites’ from this backup uses the same folder as another flow here, ‘Digest’, and will replace it. To keep ‘Digest’, choose “Keep what's here” for ‘Invites’.",
+    );
+    expect(card.summary).not.toContain("Notes");
+
+    const lists = (length: number) =>
+      importConfirmCard({
+        ...base,
+        includesSecrets: false,
+        warnings: Array.from({ length }, (_, index) => other("contact_list_other_id", `List ${index}`)),
+      });
+    expect(lists(5).summary).not.toContain("The same is true");
+    expect(lists(6).summary).toContain("The same is true of 1 more.");
+    const many = lists(7);
+    expect(many.summary).toContain("‘List 4’");
+    expect(many.summary).not.toContain("‘List 5’");
+    expect(many.summary).toContain("The same is true of 2 more.");
+  });
+
+  it("says where the files of a workspace go that comes in beside the agent's own", () => {
+    expect(planWarningLines([{ code: "workspace_beside", sourceName: "Main files", agentName: "Main" }])).toEqual([
+      "The backup's workspace ‘Main files’ comes in as a workspace of its own, beside the one Main uses here. Look there for the files it brings.",
+    ]);
+  });
+
+  it("says when a new agent comes into a workspace that is already here", () => {
+    expect(
+      planWarningLines([
+        { code: "agent_joins_folder", sourceName: "Main" },
+        { code: "agent_joins_replaced", sourceName: "Kai" },
+      ]),
+    ).toEqual([
+      "Main will work in a workspace that is already here. Of Main's own files, such as its role, and its skills, only what is missing there is added. Flows and Memory Spaces you import into that workspace are added or replaced as you chose for each.",
+      "Kai will work in a workspace that is already here. Files in it that are also in the backup are replaced, except where something else here stays.",
+    ]);
+  });
+
+  it("names the other agent whose files go when two agents share a folder", () => {
+    expect(planWarningLines([{ code: "agent_shares_folder", sourceName: "Nova", agentName: "Kai" }])).toEqual([
+      "Nova and Kai use the same folder here. Overwriting Nova also replaces Kai's role and other files of its own.",
+    ]);
+  });
+
+  it("says when nothing is written into a folder that is a Memory Space the import leaves as it is", () => {
+    expect(
+      planWarningLines([
+        { code: "workspace_is_memory", sourceName: "Nova files", memoryName: "Notes" },
+        { code: "agent_in_memory", sourceName: "Nova", memoryName: "Notes" },
+      ]),
+    ).toEqual([
+      "‘Nova files’ is also the Memory Space ‘Notes’ here, which this import doesn't replace. So no files from the backup are written there.",
+      "Nova works in the folder of the Memory Space ‘Notes’, which this import doesn't replace. So Nova's role, other files and skills from the backup aren't written there.",
+    ]);
+  });
+
+  it("says what stays when a workspace is overwritten and its agent isn't", () => {
+    expect(planWarningLines([{ code: "agent_stays", sourceName: "Nova files", agentName: "Nova" }])).toEqual([
+      "Nova stays as it is. So the backup's files for its role, knowledge and skills aren't written, nor any other file at the top of its workspace. The backup's other files for this workspace are written, except where something else here stays.",
+    ]);
+  });
+
+  it("names the agent and the way out when a Memory Space would fail the import", () => {
+    expect(
+      planWarningLines([
+        { code: "agent_memory_taken", sourceName: "Nova memory", agentName: "Nova", memoryName: "Notes" },
+      ]),
+    ).toEqual([
+      "Nova already has its own Memory Space here, ‘Notes’, and an agent can have only one. To import the rest, leave out the Memory Space ‘Nova memory’ from this backup.",
+    ]);
   });
 
   it("names every kind an archive adds or replaces, and says when secrets come with it", () => {
@@ -714,6 +817,42 @@ describe("importConfirmCard full restore wording and cross-mode refusal", () => 
       includesSecrets: false,
     });
     expect(noSourceCard.summary).toContain("Full restore: this Arc becomes a copy of this backup.");
+  });
+
+  it.each([
+    { includesSecrets: true, hasProviderKeys: true },
+    { includesSecrets: true, hasProviderKeys: false },
+    { includesSecrets: false, hasProviderKeys: true },
+    { includesSecrets: false, hasProviderKeys: false },
+  ])("says to stop the old Arc right before it says that this one goes live (%o)", (facts) => {
+    const { summary, components } = importConfirmCard({
+      importId: "imp-full-stop",
+      planDigest: "digest-stop",
+      kinds: { instance: { create: 1, overwrite: 0 } },
+      untouched: 0,
+      fullRestore: true,
+      source: "old.example.test",
+      sourceKind: "pull",
+      ...facts,
+    });
+    const otherwise = facts.includesSecrets
+      ? "Otherwise both can answer on the same bots and run the same scheduled tasks. An account can also be signed out of one of them."
+      : "Otherwise both can run the same scheduled tasks.";
+    expect(summary).toContain(
+      `**If the old Arc is still running, stop it before you press Restore.** ${otherwise} The Arc restarts and goes live on its own`,
+    );
+    expect(components.find((component) => component.id === "confirm")).toMatchObject({ label: "Restore" });
+  });
+
+  it("says nothing about the old Arc on a merge, which keeps its automations switched off", () => {
+    const { summary } = importConfirmCard({
+      importId: "imp-merge",
+      planDigest: "digest-merge",
+      kinds: { chat: { create: 3, overwrite: 0 } },
+      untouched: 0,
+      includesSecrets: true,
+    });
+    expect(summary).not.toContain("old Arc");
   });
 
   it("names a colliding backup chat that is not restored because this chat stays", () => {

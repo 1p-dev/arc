@@ -64,6 +64,8 @@ Operator, 2026-08-20 evening: semantics stay "follow unless picked"; on the prom
 
 When a turn falls over to a fallback model, the session's stored selection is written (promoted) ONLY when the selected model's own failure was durable -- `billing`, `auth`, `auth_permanent`, `model_not_found` -- so a dead primary stops being re-tried on every send and the picker shows what now serves. A TRANSIENT fault (`overloaded`, `rate_limit`, `timeout`, unknown) never promotes: that would be a pin the user did not make, and the chat would never return to its primary on its own (live, 2026-08-20: the main chat fell to kimi-k3 during an overload drill and stayed there). After a transient fallback the selection is untouched and the next turn re-resolves from the chain primary organically. The fallback card (recovery framing, with the explainer) is the whole record of the event.
 
+An account picked for the chat is a pick as well, with a model of its own or without one. A fallback that answers in its place answers that turn alone: the account stays the chat's, and the next turn asks it first.
+
 ## Every account before the next model
 
 Operator, 2026-08-21, verbatim: "all fallovers should check the other accounts if they can obviously.. unless it's provider off, it's meant to fan out to all accounts that could serve the model in the chain before quitting." (Ruling 27.)
@@ -80,6 +82,8 @@ Operator, 2026-08-21, verbatim: "all fallovers should check the other accounts i
 A `GatewayDrainingError` — this instance is draining for a restart — is neither a model fault nor an account fault. It carries the reason `gateway_restarting`, whose policy row is all-false: nothing is benched, nothing is skipped, nothing is probed, because no account did anything wrong.
 
 The walk STOPS on it rather than trying the next model. That is consistent with ruling 27 rather than an exception to it: ruling 27 says every usable account is tried before the next model, and a draining runtime makes no account and no model usable. Walking the chain anyway only manufactures "All models failed (N)" for a condition that is not about models, which is exactly what a customer read as a broken configuration (#542).
+
+It also names the end of a walk whose earlier models were skipped or failed: the refusal is what ended the turn, so the card names the restart and not the first model's trouble. Whether the message may run again is a separate fact (`nothingRan` on the refused attempt), true only when the walk had started no model.
 
 Detection is by error CLASS (`isGatewayDrainingError`, beside the class in `process/command-queue.ts`), never by matching the message text, and the card names no provider: nothing about this failure is about a provider, and naming one sent a customer looking for a Groq account they never had.
 

@@ -76,6 +76,56 @@ export type ProviderUsageLimitReached = {
   resetAt?: number;
 };
 
+/** Why a limit reset can't be used now. Absent on an unusable reset when the provider gives no reason Arc knows. */
+export type ProviderLimitResetReason = "not_at_limit" | "paused" | "wait" | "not_eligible";
+
+/** One reset the provider granted the account: using it refills usage windows before their own reset time. */
+export type ProviderLimitReset = {
+  /** The provider's own id, opaque to Arc. */
+  id: string;
+  /** The provider's own name for it. */
+  label?: string;
+  /** Epoch ms; absent when the provider gives no expiry. */
+  expiresAt?: number;
+  /** How many times it can still be used, always above 0. */
+  left: number;
+  /** Labels of this snapshot's windows it refills; empty when the provider doesn't say. */
+  refills: string[];
+  usableNow: boolean;
+  reason?: ProviderLimitResetReason;
+  /** With `reason: "wait"`: when it can be used (epoch ms). */
+  waitUntil?: number;
+};
+
+/** A use of a reset whose outcome the provider never confirmed: repeating it with the same id can't spend a second. */
+export type ProviderLimitResetUnconfirmed = { resetId: string; attemptId: string; retryUntil: number };
+
+export type ProviderLimitResets = {
+  /** How many the account has. `resets` may list fewer. 0 only beside `unconfirmed`. */
+  count: number;
+  /** Whether Arc can use them, or only the provider's own site can. One answer for the whole account. */
+  use: "arc" | "link";
+  /** The provider's page where they are used. */
+  linkUrl?: string;
+  /** Soonest expiry first, those without one last. */
+  resets: ProviderLimitReset[];
+  /** When the provider gave this answer (epoch ms). It can be older or newer than the usage figures beside it. */
+  readAt: number;
+  unconfirmed?: ProviderLimitResetUnconfirmed;
+};
+
+/**
+ * What came of using a reset. `unknown` means the provider may have used it: only a repeat with the same attempt id is
+ * safe. Every other outcome is the provider's own answer, or a request it never took.
+ */
+export type ProviderLimitResetOutcome =
+  | "used"
+  | "already_used"
+  | "nothing_to_reset"
+  | "none_left"
+  | "not_usable"
+  | "unknown";
+
 export type ProviderUsageRefreshIssue = {
   message: string;
   /** Time the failed refresh completed. */
@@ -149,6 +199,11 @@ export type ProviderUsageSnapshot = {
    * Absent when the provider reports no such flag.
    */
   limitsReached?: ProviderUsageLimitReached[];
+  /**
+   * Resets of its usage limits the provider granted this account. Absent when it has none, the provider offers none,
+   * or they weren't read: a reader shows nothing then, never 0.
+   */
+  limitResets?: ProviderLimitResets;
   /**
    * `"cpa-key-billing"`: per-key allowance read from a `cpa-key-billing` endpoint (e.g. Player One Provider). The UI
    * keys its remaining-% meters, "No plan" / "Unlimited" states, per-key plan tag and per-key tile fan-out on this

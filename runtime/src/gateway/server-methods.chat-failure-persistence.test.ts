@@ -1,4 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { DamagedSessionRowError } from "../config/sessions/damaged-row.js";
+import { chatStartRefusedError } from "./chat-start-refusal.js";
 import type {
   GatewayRequestContext,
   GatewayRequestHandlers,
@@ -100,6 +102,25 @@ describe("chat request rejection persistence", () => {
     );
   });
 
+  it("records a refused chat start as one, and keeps its reason in the response", async () => {
+    state.persist.mockResolvedValueOnce({ ok: true, recorded: true });
+    const respond = vi.fn();
+    const options = requestOptions(respond);
+    options.extraHandlers.agent = ({ respond: reject }) => {
+      reject(false, undefined, chatStartRefusedError("Approval is missing. Nothing was started."));
+    };
+
+    await handleGatewayRequest(options);
+    await vi.waitFor(() => expect(respond).toHaveBeenCalledTimes(1));
+
+    expect(state.persist).toHaveBeenCalledWith(
+      expect.objectContaining({ rawError: "Approval is missing. Nothing was started.", startRefused: true }),
+    );
+    expect(respond.mock.calls[0]?.[2]).toMatchObject({
+      details: { reason: "chat_start_refused", chatFailurePersisted: true },
+    });
+  });
+
   it("marks a response when the gateway could not create the transcript row", async () => {
     state.persist.mockResolvedValueOnce({ ok: false, error: "session id not resolved" });
     const respond = vi.fn();
@@ -167,6 +188,66 @@ describe("chat request rejection persistence", () => {
       expect.objectContaining({ details: { reason: "no_return_channel" } }),
       undefined,
     );
+  });
+
+  it("never persists a press its card refused, and still persists one that failed for another reason", async () => {
+    const respond = vi.fn();
+    const options = requestOptions(respond);
+    const params = { ...(options.req.params as object), uiResponse: { uiId: "ui_abcdefghijklmnopqrst" } };
+    const details = { reason: "not_open", uiId: "ui_abcdefghijklmnopqrst" };
+    options.extraHandlers.agent = ({ respond: reject }) => {
+      reject(false, undefined, { code: "INVALID_REQUEST", message: "This card is closed.", details });
+    };
+    await handleGatewayRequest({ ...options, req: { ...options.req, params } });
+    expect(state.persist).not.toHaveBeenCalled();
+    expect(respond).toHaveBeenCalledWith(false, undefined, expect.objectContaining({ details }), undefined);
+
+    state.persist.mockResolvedValue({ ok: true });
+    options.extraHandlers.agent = ({ respond: reject }) => {
+      reject(false, undefined, { code: "UNAVAILABLE", message: "request rejected" });
+    };
+    await handleGatewayRequest({ ...options, req: { ...options.req, params } });
+    expect(state.persist).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ["the model", { reason: "picked_model_refused", model: "kimi/kimi-for-coding" }],
+    ["the account pool", { reason: "picks_refused", pick: "poolId" }],
+    ["every pick, while a reply runs", { reason: "picks_refused" }],
+  ])("never persists a message refused for what was picked with it: %s", async (_name, details) => {
+    const respond = vi.fn();
+    const options = requestOptions(respond);
+    options.extraHandlers.agent = ({ respond: reject }) => {
+      reject(false, undefined, { code: "INVALID_REQUEST", message: "This chat can't start on it.", details });
+    };
+
+    await handleGatewayRequest(options);
+
+    expect(state.persist).not.toHaveBeenCalled();
+    expect(respond).toHaveBeenCalledWith(false, undefined, expect.objectContaining({ details }), undefined);
+  });
+
+  it.each([
+    ["refused by the method", false],
+    ["turned away by the store", true],
+  ])("never persists a message to a chat whose stored settings are damaged, %s", async (_what, thrown) => {
+    // A record of it would need a row of its own in that chat, over the damaged one.
+    const respond = vi.fn();
+    const options = requestOptions(respond);
+    const details = { reason: "chat_settings_damaged", replaceable: true };
+    options.extraHandlers.agent = ({ respond: reject }) => {
+      if (thrown) {
+        throw new DamagedSessionRowError("agent:main:aa:test");
+      }
+      reject(false, undefined, { code: "INVALID_REQUEST", message: "refused", details });
+    };
+
+    await handleGatewayRequest(options);
+
+    expect(state.persist).not.toHaveBeenCalled();
+    expect(respond).toHaveBeenCalledTimes(1);
+    expect(respond.mock.calls[0]?.[0]).toBe(false);
+    expect(respond.mock.calls[0]?.[2]).toMatchObject({ code: "INVALID_REQUEST", details });
   });
 
   it("never persists an oversized body even when an earlier failure is untyped", async () => {

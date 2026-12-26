@@ -8,18 +8,24 @@ import { sendA2aConversationMessage } from "../../a2a/conversation/outbound.js";
 import { describeA2aExecutionRefusal, resolveA2aExecution } from "../../a2a/dispatch/remote-execution.js";
 import { prepareA2aOutgoingFiles } from "../../a2a/files/conversation-files-offer.js";
 import { type AbortReason, makeAbortReason } from "../../agents/abort-reason.js";
+import { keepStartAuto, startRowOf } from "../../agents/agent-harness/auto-before-start.js";
 import { openHarnessAgentChat } from "../../agents/agent-harness/open-chat.js";
-import { parseRequestedRunOn } from "../../agents/agent-harness/session-target-decision.js";
+import { noticePassedOverHarness } from "../../agents/agent-harness/passed-over-harness-notice.js";
 import { resolveSessionAgentId } from "../../agents/agent-scope.js";
 import { stampSessionOwnerAuthority } from "../../agents/command/session-store.js";
 import { harnessTurnModel } from "../../agents/harness-chat-model/chat-models.js";
+import { isModelFallbackFailureError } from "../../agents/model-fallback-failure.js";
 import {
   discardPendingChatAbortPersistence,
   queuePendingChatAbortPersistence,
 } from "../../agents/pi-embedded-runner/chat-abort-persistence.js";
 import { resolveSessionLane } from "../../agents/pi-embedded-runner/lanes.js";
 import { isSessionRunQueued } from "../../agents/pi-embedded-runner/queued-runs.js";
-import { abortEmbeddedPiRunFor, findActiveEmbeddedRunForChat } from "../../agents/pi-embedded-runner/runs.js";
+import {
+  abortEmbeddedPiRunFor,
+  findActiveEmbeddedRunForChat,
+  isEmbeddedPiRunActive,
+} from "../../agents/pi-embedded-runner/runs.js";
 import { rewriteTranscriptEntriesInSessionFile } from "../../agents/pi-embedded-runner/transcript-rewrite.js";
 import { aliasGatewayEntry, dropGatewayEntry, markGatewayEntry } from "../../agents/pi-embedded-runner/turn-timing.js";
 import { chatRoutingContext } from "../../agents/routing/chat-context.js";
@@ -28,6 +34,7 @@ import { buildSessionRouteDecision, resolveSessionTemporaryFallback } from "../.
 import { resolveRoute } from "../../agents/routing/router.js";
 import { resolvedPoolOfRoute } from "../../agents/routing/session-pool-rule.js";
 import { isAuthorizedSessionAgent } from "../../agents/session-agent-authority.js";
+import { isSessionWaitingForComputer } from "../../agents/session-input/computer-wait.js";
 import {
   countSessionInputQueueRows,
   hasActiveQueuedSessionInput,
@@ -41,6 +48,7 @@ import {
 import { resolveAgentTimeoutMs } from "../../agents/timeout.js";
 import { resolveRunWorkspaceDir } from "../../agents/workspace-run.js";
 import { appCascadeFilter, appIsTheOperator, appSenderFields } from "../../apps/permissions/index.js";
+import { isControlCommandMessage } from "../../auto-reply/command-detection.js";
 import { resolveTextCommand } from "../../auto-reply/commands-registry.js";
 import { dispatchInboundMessage } from "../../auto-reply/dispatch.js";
 import { stopSubagentsForRequesterYielding } from "../../auto-reply/reply/abort.js";
@@ -49,9 +57,11 @@ import { cancelPendingFollowupRuns, isQueuedFollowupCancelledError } from "../..
 import { createReplyDispatcher } from "../../auto-reply/reply/reply-dispatcher.js";
 import type { MsgContext } from "../../auto-reply/templating.js";
 import type { ReplyPayload } from "../../auto-reply/types.js";
+import { CONTACT_FAILURE_TEXT } from "../../canon/contact-failure.js";
 import { recordExternalUserActivity } from "../../chat-catalog/store.js";
 import { loadConfig } from "../../config/config.js";
 import { mergeSessionEntry, updateSessionStoreKeys } from "../../config/sessions.js";
+import { shownChatFastMode } from "../../config/sessions/chat-fast-mode.js";
 import { isEngramAgentId } from "../../engram/runtime-policy.js";
 import { attachChatUiConnToSessionRuns, registerAgentRunContext } from "../../infra/agent-events.js";
 import { traceChat } from "../../logging/chat-trace.js";
@@ -68,6 +78,8 @@ import {
 import { getTurnHoldForSession, isSessionWaitingInTurnBudget } from "../../process/turn-budget.js";
 import { isAcpSessionKey } from "../../routing/session-key.js";
 import { extractAttachmentManifestFromText } from "../../sessions/chat-attachment-manifest-codec.js";
+import { chatRowHasStarted } from "../../sessions/chat-started.js";
+import { HARNESS_REFUSAL_FIELD } from "../../sessions/harness-refusal-row.js";
 import { harnessSubagentSendRefusal } from "../../sessions/harness-subagent.js";
 import {
   HARNESS_DRIVER_NOT_STATED,
@@ -79,9 +91,11 @@ import {
 import { placeJailedChatWebUploads } from "../../sessions/jailed-chat-web-uploads.js";
 import { upgradeLegacySessionVersion } from "../../sessions/legacy-session-version.js";
 import { splitExplicitModelRef } from "../../sessions/model-overrides.js";
+import { hasModelWalkErrorText } from "../../sessions/owner-failure-redaction.js";
+import { picksRefusedDetails } from "../../sessions/picked-model-refused.js";
 import { reconcileSessionModelPin } from "../../sessions/reconcile-model-pin.js";
 import { resolveSendPolicy } from "../../sessions/send-policy.js";
-import { parseAgentSessionKey } from "../../sessions/session-key-utils.js";
+import { isA2aSessionKeyShape, parseAgentSessionKey } from "../../sessions/session-key-utils.js";
 import { openTranscriptSync, refuseTranscriptLink } from "../../sessions/transcript-file.js";
 import { SCHEDULED_JOB_MAKERS_NOT_STATED } from "../../sessions/turn-scheduled-jobs.js";
 import { resolveVerifiedWebUploadAttachmentPaths } from "../../sessions/web-upload-attachment-paths.js";
@@ -116,18 +130,29 @@ import { type ChatImageContent, parseMessageWithAttachments } from "../chat-atta
 import { readHistoryPageAsync } from "../chat-history-index.js";
 import { buildChatRequestFailureMessage, persistChatRequestFailureInSessionLane } from "../chat-request-failure.js";
 import { stripEnvelopeFromMessage } from "../chat-sanitize.js";
+import { chatStartRefusedError } from "../chat-start-refusal.js";
 import {
   clearCooldownWaitOnStopForSession,
   getGatewayComposerQueueService,
   readComposerQueueSnapshotForSession,
 } from "../composer-queue-runtime.js";
+import { findDamagedChatTranscript } from "../damaged-chat-history.js";
+import { damagedChatOf, damagedChatRefusal } from "../damaged-chat-refusal.js";
+import { holdingChatStart } from "../first-message-order.js";
 import {
   appendInlineUserTurnRejectionSystemEntry,
   buildInlineUserTurnRejectionDetails,
+  extractInlineUserTextForLimit,
   formatInlineUserTurnRejection,
   getInlineUserTurnRejection,
 } from "../inline-user-turn-limit.js";
 import { ADMIN_SCOPE } from "../method-scopes.js";
+import {
+  filterMessagesForClient,
+  isOwnerVisibilityClient,
+  markOwnerFailureChatErrorPayload,
+  redactDedupeEntryForClient,
+} from "../owner-failure-visibility.js";
 import { ensurePlatformCallerNewSessionEntry } from "../platform-caller-session.js";
 import {
   checkPlatformCallerSessionAccess,
@@ -155,6 +180,7 @@ import {
   validateChatInjectParams,
   validateChatSendParams,
 } from "../protocol/index.js";
+import type { SessionOverrides } from "../protocol/schema/agent.js";
 import { CHAT_SEND_SESSION_KEY_MAX_LENGTH } from "../protocol/schema/primitives.js";
 import { resolveSessionActivity } from "../session-activity.js";
 import { resolveCooldownAccountDisplayName } from "../session-cooldown-release.js";
@@ -168,13 +194,15 @@ import {
 } from "../session-utils.js";
 import { formatForLog } from "../ws-log.js";
 import { transcribeAudioAttachments, webchatTranscribableAttachments } from "./agent-audio-transcription.js";
+import { isDirectOwnerOperatorCaller } from "./agent-config-writer.js";
 import { ensureAgentRunTracking, readAgentRunTerminalOutcome } from "./agent-job.js";
 import { injectTimestamp, timestampOptsFromConfig } from "./agent-timestamp.js";
 import { setGatewayDedupeEntry } from "./agent-wait-dedupe.js";
 import { normalizeRpcAttachmentsToChatAttachments } from "./attachment-normalize.js";
 import { acpBridgeProvenanceRefusal } from "./chat-acp-bridge.js";
+import { recordChatGeneration } from "./chat-generation.js";
 import { sendHarnessChatMessage } from "./chat-send-harness.js";
-import { chatSendReplyIsHarnessTurn, chatSendReplyText } from "./chat-send-reply-text.js";
+import { chatReplyIsHarnessRefusal, chatSendReplyIsHarnessTurn, chatSendReplyText } from "./chat-send-reply-text.js";
 import { sanitizeChatSendMessageInput } from "./chat-send-sanitize.js";
 import { chatAccountBilling } from "./chat-served-billing.js";
 import {
@@ -189,7 +217,12 @@ import {
   recordAcceptedClientMessageIds,
   resolveIdempotencyTranscriptPath,
 } from "./client-message-idempotency.js";
+import { firstModelCheck } from "./first-model-refusal.js";
+import { resolvePickedPoolId } from "./new-chat-pool.js";
+import { isNonOwnerDeviceConnection, nonOwnerDeviceTurnProvenance } from "./non-owner-device.js";
 import { rejectReservedEngramSessionMutation } from "./reserved-engram-session.js";
+import { announceStartPicks, type StartPicksAnswer, startPicksAnswer, storeStartPicks } from "./start-picks-store.js";
+import { openingPicks, picksChangeRow, readChatSendPicks, requestNamesPicks, startPickRights } from "./start-picks.js";
 import type { GatewayRequestContext, GatewayRequestHandlerOptions, GatewayRequestHandlers } from "./types.js";
 import { resolveDictationTurnUseContext } from "./voice-dictation.js";
 
@@ -559,7 +592,9 @@ function stopChatRunNoClientStarted(params: {
   if (!connectionStopsAsOperator(params.client, params.requester)) {
     return undefined;
   }
-  const run = findActiveEmbeddedRunForChat([params.sessionKey, params.canonicalKey]);
+  const run = findActiveEmbeddedRunForChat([params.sessionKey, params.canonicalKey], {
+    orWaiting: true,
+  });
   if (!run?.runId || params.context.chatAbortControllers.has(run.runId) || params.alreadyStopped?.includes(run.runId)) {
     return undefined;
   }
@@ -791,6 +826,7 @@ function broadcastChatError(params: {
   runId: string;
   sessionKey: string;
   errorMessage?: string;
+  ownerFailure?: boolean;
 }) {
   const seq = nextChatSeq({ agentRunSeq: params.context.agentRunSeq }, params.runId);
   const payload = {
@@ -800,8 +836,15 @@ function broadcastChatError(params: {
     state: "error" as const,
     errorMessage: params.errorMessage,
   };
+  if (params.ownerFailure) {
+    markOwnerFailureChatErrorPayload(payload);
+  }
   params.context.broadcast("chat", payload);
-  params.context.nodeSendToSession(params.sessionKey, "chat", payload);
+  params.context.nodeSendToSession(
+    params.sessionKey,
+    "chat",
+    params.ownerFailure ? { ...payload, errorMessage: CONTACT_FAILURE_TEXT } : payload,
+  );
   params.context.agentRunSeq.delete(params.runId);
 }
 
@@ -827,7 +870,8 @@ function resolveQueuedRunPending(sessionKey: string, canonicalKey?: string, sess
         getQueuedCommandCount(resolveSessionLane(key)) > 0 ||
         isSessionRunQueued({ sessionKey: key }) ||
         isSessionWaitingInTurnBudget(key) ||
-        hasActiveQueuedSessionInput(getPlayerOneDb(), key, now),
+        // A queue that stands still until its paired computer connects runs nothing, for up to a day.
+        (!isSessionWaitingForComputer(key) && hasActiveQueuedSessionInput(getPlayerOneDb(), key, now)),
     ) || isSessionRunQueued({ sessionId })
   );
 }
@@ -934,8 +978,15 @@ function resolveWireModelOverride(entry?: { providerOverride?: string; modelOver
   return { providerOverride: null, modelOverride: rawModel };
 }
 
-export async function resolveChatActivitySnapshot(sessionKey: string, context: GatewayRequestContext) {
-  const { cfg, storePath, entry, canonicalKey } = loadSessionEntry(sessionKey);
+export async function resolveChatActivitySnapshot(
+  sessionKey: string,
+  context: GatewayRequestContext,
+  opts?: { ownerVisibility?: boolean },
+) {
+  const ownerVisibility = opts?.ownerVisibility === true;
+  const loaded = loadSessionEntry(sessionKey);
+  const { cfg, storePath, entry, canonicalKey } = loaded;
+  const settingsDamaged = damagedChatOf(loaded);
   const agentId = resolveSessionAgentId({ sessionKey, config: cfg });
   const resolvedRoute = resolveRoute({
     cfg,
@@ -1017,11 +1068,14 @@ export async function resolveChatActivitySnapshot(sessionKey: string, context: G
     if (untilMs === null) {
       return null;
     }
-    const account = resolveCooldownAccountDisplayName({
-      entry,
-      provider:
-        wireOverride.providerOverride ?? (resolvedRoute.source !== "none" ? resolvedRoute.primary.provider : undefined),
-    });
+    const account = ownerVisibility
+      ? resolveCooldownAccountDisplayName({
+          entry,
+          provider:
+            wireOverride.providerOverride ??
+            (resolvedRoute.source !== "none" ? resolvedRoute.primary.provider : undefined),
+        })
+      : undefined;
     return {
       until: new Date(untilMs).toISOString(),
       ...(account ? { account } : {}),
@@ -1055,6 +1109,8 @@ export async function resolveChatActivitySnapshot(sessionKey: string, context: G
 
   return {
     sessionKey,
+    // The chat's stored settings can't be read: it doesn't run, and every setting below is a default, not the chat's.
+    ...(settingsDamaged ? { settingsDamaged } : {}),
     activity: sessionActivity,
     sessionActivity,
     status,
@@ -1085,7 +1141,7 @@ export async function resolveChatActivitySnapshot(sessionKey: string, context: G
     thinkingLevelSource: activityThinking.source,
     thinkingLevelRuleId: activityThinking.ruleId ?? null,
     routeThinking: activityThinking.routeThinking ?? null,
-    fastMode: entry?.fastMode ?? null,
+    fastMode: shownChatFastMode(entry) ?? null,
     // Until when this chat still expects a reply from another instance, so the
     // chat can say it is waiting and stop saying so. Stop leaves nothing in the
     // transcript and nothing fires when the window passes, so this timestamp is
@@ -1112,18 +1168,37 @@ export async function resolveChatActivitySnapshot(sessionKey: string, context: G
   };
 }
 
-function pauseComposerQueueOnAbort(canonicalKey: string, isSoftware: boolean | undefined): void {
+/**
+ * What a person's Stop does to the queue: messages the reply has not read come back, and the queue goes on at once,
+ * ahead of what other sessions, timers and the system have waiting in the chat. A queue that was paused before the
+ * Stop, by the person or by an error, stays as it was.
+ */
+function settleComposerQueueOnStop(
+  canonicalKey: string,
+): ReturnType<typeof readComposerQueueSnapshotForSession> | undefined {
+  const service = getGatewayComposerQueueService();
+  if (!service) {
+    return undefined;
+  }
+  const before = service.getComposerQueueSnapshot(canonicalKey);
+  // Otherwise paused only while the unread messages are taken back, so none starts before its place in line is set.
+  const { queue } = service.pauseComposerQueue({
+    sessionKey: canonicalKey,
+    pauseReason: before.pauseReason ?? "user",
+    revertUnread: true,
+    ...(before.paused ? {} : { unannounced: true }),
+  });
+  return before.paused ? queue : service.resumeComposerQueue({ sessionKey: canonicalKey, keepFailed: true }).queue;
+}
+
+function settleComposerQueueOnAbort(canonicalKey: string, isSoftware: boolean | undefined): void {
   if (isSoftware) {
     return;
   }
   try {
-    getGatewayComposerQueueService()?.pauseComposerQueue({
-      sessionKey: canonicalKey,
-      pauseReason: "user",
-      revertUnread: true,
-    });
+    settleComposerQueueOnStop(canonicalKey);
   } catch {
-    // Pausing composer queue on Stop is best-effort so abort never fails.
+    // Settling the composer queue on Stop is best-effort so abort never fails.
   }
 }
 
@@ -1134,7 +1209,12 @@ export function abortSessionRunsForComposerStop(params: {
   canonicalKey: string;
 }):
   | { ok: false; error: ReturnType<typeof errorShape> }
-  | { ok: true; aborted: boolean; runIds: string[]; queue: ReturnType<typeof readComposerQueueSnapshotForSession> } {
+  | {
+      ok: true;
+      aborted: boolean;
+      runIds: string[];
+      queue: ReturnType<typeof readComposerQueueSnapshotForSession>;
+    } {
   const { context, client, sessionKey: rawSessionKey, canonicalKey } = params;
   const requester = resolveChatAbortRequester(client);
   const harnessRefusal = acpSessionStopAdminRefusal(
@@ -1178,12 +1258,7 @@ export function abortSessionRunsForComposerStop(params: {
     canonicalKey,
     alreadyStopped: res.runIds,
   });
-  const paused = getGatewayComposerQueueService()?.pauseComposerQueue({
-    sessionKey: canonicalKey,
-    pauseReason: "user",
-    revertUnread: true,
-  });
-  const queue = paused?.queue ?? readComposerQueueSnapshotForSession(canonicalKey);
+  const queue = settleComposerQueueOnStop(canonicalKey) ?? readComposerQueueSnapshotForSession(canonicalKey);
   const runIds = stoppedRunId ? [...res.runIds, stoppedRunId] : res.runIds;
   deferAbortedRunCleanup(
     requester.isSoftware
@@ -1210,7 +1285,7 @@ export function abortSessionRunsForComposerStop(params: {
 }
 
 export const chatHandlers: GatewayRequestHandlers = {
-  "chat.activity": async ({ params, respond, context }) => {
+  "chat.activity": async ({ params, respond, context, client }) => {
     if (!validateChatActivityParams(params)) {
       respond(
         false,
@@ -1223,9 +1298,14 @@ export const chatHandlers: GatewayRequestHandlers = {
       return;
     }
     const { sessionKey } = params as { sessionKey: string };
-    respond(true, await resolveChatActivitySnapshot(sessionKey, context));
+    respond(
+      true,
+      await resolveChatActivitySnapshot(sessionKey, context, {
+        ownerVisibility: isOwnerVisibilityClient(client),
+      }),
+    );
   },
-  "chat.history": async ({ params, respond, context }) => {
+  "chat.history": async ({ params, respond, context, client }) => {
     if (!validateChatHistoryParams(params)) {
       respond(
         false,
@@ -1243,7 +1323,10 @@ export const chatHandlers: GatewayRequestHandlers = {
     };
     const perfLog = process.env.PLAYER_ONE_CHAT_HISTORY_PERF === "1";
     const perfStart = perfLog ? Date.now() : 0;
-    const { cfg, storePath, entry, canonicalKey } = loadSessionEntry(sessionKey);
+    const loaded = loadSessionEntry(sessionKey);
+    const { cfg, storePath, entry, canonicalKey } = loaded;
+    const settingsDamaged = damagedChatOf(loaded);
+    const damagedTranscript = settingsDamaged ? findDamagedChatTranscript(storePath, canonicalKey) : undefined;
     const agentId = resolveSessionAgentId({ sessionKey, config: cfg });
     const historyRoute = resolveRoute({
       cfg,
@@ -1265,25 +1348,28 @@ export const chatHandlers: GatewayRequestHandlers = {
       persistRepin: false,
     });
     upgradeLegacySessionVersion({ entry, storePath, sessionKey: canonicalKey ?? sessionKey });
-    const sessionId = entry?.sessionId;
+    const sessionId = settingsDamaged ? damagedTranscript?.sessionId : entry?.sessionId;
     const hardMax = 1000;
     const defaultLimit = 200;
     const requested = typeof limit === "number" ? limit : defaultLimit;
     const max = Math.min(hardMax, requested);
     const readStart = perfLog ? Date.now() : 0;
-    const transcriptPath = sessionId
-      ? resolveSessionTranscriptCandidates(sessionId, storePath, entry?.sessionFile).find((candidate) =>
-          fs.existsSync(candidate),
-        )
-      : undefined;
+    const transcriptPath =
+      damagedTranscript?.filePath ??
+      (sessionId
+        ? resolveSessionTranscriptCandidates(sessionId, storePath, entry?.sessionFile).find((candidate) =>
+            fs.existsSync(candidate),
+          )
+        : undefined);
+    const playerOneSessionVersion = settingsDamaged
+      ? damagedTranscript?.playerOneSessionVersion
+      : entry?.playerOneSessionVersion;
     const historyPage =
       sessionId && transcriptPath
         ? await readHistoryPageAsync(sessionId, transcriptPath, {
             limit: max,
             // The entry is the version's authority, not the transcript header.
-            ...(entry?.playerOneSessionVersion !== undefined
-              ? { playerOneSessionVersion: entry.playerOneSessionVersion }
-              : {}),
+            ...(playerOneSessionVersion !== undefined ? { playerOneSessionVersion } : {}),
           })
         : undefined;
     const rawMessages = historyPage?.messages ?? [];
@@ -1362,14 +1448,15 @@ export const chatHandlers: GatewayRequestHandlers = {
       // Distinguishes "no such session" from "session exists with an empty
       // transcript" -- messages is [] either way, which previously made a
       // typo'd or stale key indistinguishable from a genuinely empty chat.
-      found: Boolean(entry),
-      messages: rawMessages,
+      found: Boolean(entry) || damagedTranscript !== undefined,
+      ...(settingsDamaged ? { settingsDamaged } : {}),
+      messages: filterMessagesForClient(rawMessages, client),
       thinkingLevel: thinking.level,
       thinkingLevelIsOverride: thinking.isOverride,
       thinkingLevelSource: thinking.source,
       thinkingLevelRuleId: thinking.ruleId ?? null,
       routeThinking: thinking.routeThinking ?? null,
-      fastMode: entry?.fastMode,
+      fastMode: shownChatFastMode(entry),
       a2aRepliesAllowedUntil: entry?.a2aRepliesAllowedUntil ?? null,
       verboseLevel,
       status,
@@ -1466,11 +1553,16 @@ export const chatHandlers: GatewayRequestHandlers = {
       // A session waiting for an account reset has no run to stop: Stop clears
       // the waiting state (without marking the session killed), drops only
       // regenerable advisory nudges, unparks surviving non-composer deliveries,
-      // pauses the person's own composer items, and broadcasts the change so
+      // lets the person's own composer items go on, and broadcasts the change so
       // the UI leaves waiting immediately.
       const clearedQueue = !requester.isSoftware
         ? clearCooldownWaitOnStopForSession(abortQueueKey)
-        : { droppedCount: 0, unparkedNonComposerCount: 0, unparkedComposerCount: 0, cleared: false };
+        : {
+            droppedCount: 0,
+            unparkedNonComposerCount: 0,
+            unparkedComposerCount: 0,
+            cleared: false,
+          };
       const endedWait = await import("../session-cooldown-wake.runtime.js")
         .then(({ clearSessionCooldownWait }) => clearSessionCooldownWait(abortQueueKey))
         .catch(() => false);
@@ -1484,7 +1576,7 @@ export const chatHandlers: GatewayRequestHandlers = {
         canonicalKey: abortQueueKey,
         alreadyStopped: res.runIds,
       });
-      pauseComposerQueueOnAbort(abortQueueKey, requester.isSoftware);
+      settleComposerQueueOnAbort(abortQueueKey, requester.isSoftware);
       if (clearedCooldownWait) {
         const connIds = context.getSessionEventSubscriberConnIds?.();
         if (connIds && connIds.size > 0) {
@@ -1529,7 +1621,12 @@ export const chatHandlers: GatewayRequestHandlers = {
       // or the session may be parked in a cooldown wait with no active run.
       const clearedQueue = !requester.isSoftware
         ? clearCooldownWaitOnStopForSession(abortQueueKey)
-        : { droppedCount: 0, unparkedNonComposerCount: 0, unparkedComposerCount: 0, cleared: false };
+        : {
+            droppedCount: 0,
+            unparkedNonComposerCount: 0,
+            unparkedComposerCount: 0,
+            cleared: false,
+          };
       const endedWait = await import("../session-cooldown-wake.runtime.js")
         .then(({ clearSessionCooldownWait }) => clearSessionCooldownWait(abortQueueKey))
         .catch(() => false);
@@ -1543,7 +1640,7 @@ export const chatHandlers: GatewayRequestHandlers = {
         canonicalKey: abortQueueKey,
         runId,
       });
-      pauseComposerQueueOnAbort(abortQueueKey, requester.isSoftware);
+      settleComposerQueueOnAbort(abortQueueKey, requester.isSoftware);
       if (clearedCooldownWait) {
         const connIds = context.getSessionEventSubscriberConnIds?.();
         if (connIds && connIds.size > 0) {
@@ -1618,7 +1715,7 @@ export const chatHandlers: GatewayRequestHandlers = {
     if (!res.aborted) {
       discardPendingChatAbortPersistence(runId);
     }
-    pauseComposerQueueOnAbort(abortQueueKey, requester.isSoftware);
+    settleComposerQueueOnAbort(abortQueueKey, requester.isSoftware);
     respond(true, {
       ok: true,
       aborted: res.aborted,
@@ -1645,7 +1742,8 @@ export const chatHandlers: GatewayRequestHandlers = {
       );
     }
   },
-  "chat.send": async ({ params, respond: respondToClient, context, client }) => {
+  "chat.send": holdingChatStart(async (opts, chatStart) => {
+    const { params, respond: respondToClient, context, client } = opts;
     // A CARD PRESS holds the card's answer lock from the moment it is accepted
     // (private-repo/1p/plans/ui-cards/, seam S5). A refusal answered after that point gives
     // the lock back through this wrapper; the paths that drop the turn after
@@ -1702,6 +1800,8 @@ export const chatHandlers: GatewayRequestHandlers = {
       extraSystemPrompt?: string;
       /** Start-time-only harness selection for a new chat (`ChatSendParamsSchema`). */
       runOn?: string;
+      /** The message's picks for its chat (`ChatSendParamsSchema`). */
+      sessionOverrides?: SessionOverrides;
     };
     if ((p.systemInputProvenance || p.systemProvenanceReceipt) && !isAcpBridgeClient(client)) {
       respond(
@@ -1750,6 +1850,17 @@ export const chatHandlers: GatewayRequestHandlers = {
     // branch below builds a turn as the operator.
     const callerIdentity = resolveCallerIdentity(client);
     if (callerIdentity.kind === "api-key") {
+      if (requestNamesPicks(p)) {
+        respond(
+          false,
+          undefined,
+          errorShape(
+            ErrorCodes.INVALID_REQUEST,
+            "A coding harness can't pick the account pool, the model or anything else for the chat it writes to. Nothing was sent. Send the message without picks.",
+          ),
+        );
+        return;
+      }
       const outcome = await sendHarnessChatMessage(
         {
           caller: callerIdentity.caller,
@@ -1776,6 +1887,13 @@ export const chatHandlers: GatewayRequestHandlers = {
     const loadedSession = loadSessionEntry(rawSessionKey);
     const { cfg, storePath, canonicalKey: sessionKey } = loadedSession;
     let { entry } = loadedSession;
+    // Only a plain typed stop (no card response and no attachments) bypasses the damaged-chat refusal.
+    const stopRequest = !p.uiResponse && !p.attachments?.length && isChatStopCommandText(p.message);
+    const damagedChat = stopRequest ? undefined : damagedChatOf(loadedSession);
+    if (damagedChat) {
+      respond(false, undefined, damagedChatRefusal(damagedChat));
+      return;
+    }
     const isSoftwareCaller = isPlatformCallerClient(client);
     const softwareActor = client?.internal?.platformCaller?.actor;
     let softwareNewSession = false;
@@ -1822,28 +1940,72 @@ export const chatHandlers: GatewayRequestHandlers = {
         ...appSenderFields(client).ownerConnection,
         ...platformSender.ownerConnection,
       });
-    const parsedRunOn = parseRequestedRunOn(p.runOn);
-    if (!parsedRunOn.ok) {
-      respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, parsedRunOn.error));
-      return;
-    }
-    if (parsedRunOn.value !== undefined && !operatorDashboardConnection) {
+    if (requestNamesPicks(p) && resolveA2aExecution(sessionAgentId).kind === "remote") {
       respond(
         false,
         undefined,
-        errorShape(ErrorCodes.INVALID_REQUEST, "runOn is only available to operator connections."),
+        errorShape(
+          ErrorCodes.INVALID_REQUEST,
+          "This agent runs on another installation, which chooses its account pool and model. Nothing was sent. Clear the picks and send the message again.",
+        ),
       );
       return;
     }
-    const harnessChat = await openHarnessAgentChat({
-      cfg: authorityCfg,
-      sessionKey,
-      readEntry: () => entry,
-      byPerson: p.systemInputProvenance === undefined && operatorDashboardConnection,
-      ...(parsedRunOn.value ? { requestedHarness: parsedRunOn.value } : {}),
+    const readPicks = readChatSendPicks(p, {
+      ...startPickRights(client),
+      runOn: operatorDashboardConnection,
     });
+    if (!readPicks.ok) {
+      respond(false, undefined, readPicks.error);
+      return;
+    }
+    const { picks } = readPicks;
+    // A message sent while a reply runs joins that turn, which its own account pool pays for: picks can't ride with it.
+    const picksMeetRunningReply = () =>
+      picksChangeRow(picks) &&
+      !isChatStopCommandText(p.message) &&
+      !context.dedupe.get(`chat:${p.idempotencyKey}`) &&
+      !context.chatAbortControllers.get(p.idempotencyKey) &&
+      (Boolean(findActiveChatRunId(context, sessionKey) ?? findActiveChatRunId(context, rawSessionKey)) ||
+        Boolean(peekAcceptPending(sessionKey)) ||
+        resolveQueuedRunPending(rawSessionKey, sessionKey, entry?.sessionId) ||
+        // The messages that wait for the chat's computer run on the picks they were sent with.
+        isSessionWaitingForComputer(sessionKey) ||
+        Boolean(entry?.sessionId && isEmbeddedPiRunActive(entry.sessionId)));
+    const runningReplyRefusal = () =>
+      errorShape(
+        ErrorCodes.INVALID_REQUEST,
+        "Another message in this chat is still running or waiting, so the picks sent with this one can't be used yet. Nothing was sent. Queue the message, or send it again when that one is done.",
+        { details: picksRefusedDetails() },
+      );
+    if (picksMeetRunningReply()) {
+      respond(false, undefined, runningReplyRefusal());
+      return;
+    }
+    const harnessChat = stopRequest
+      ? ({ kind: "not_applicable" } as const)
+      : await openHarnessAgentChat({
+          cfg: authorityCfg,
+          sessionKey,
+          readEntry: () => entry,
+          byPerson: p.systemInputProvenance === undefined && operatorDashboardConnection,
+          ...openingPicks(picks),
+          startedOnAuto: picks.onAuto,
+          // A command is no request to choose a model for.
+          ...(isControlCommandMessage(p.message, authorityCfg)
+            ? {}
+            : { prompt: extractInlineUserTextForLimit(p.message ?? "").trim() }),
+          refuseStartOnArc: firstModelCheck({
+            client,
+            cfg: authorityCfg,
+            sessionKey,
+            picks: picks.patch,
+            readEntry: () => entry,
+            loadGatewayModelCatalog: context.loadGatewayModelCatalog,
+          }),
+        });
     if (harnessChat.kind === "refused") {
-      respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, harnessChat.message));
+      respond(false, undefined, chatStartRefusedError(harnessChat.message, harnessChat.details));
       return;
     }
     if (harnessChat.kind === "opened") {
@@ -1990,7 +2152,11 @@ export const chatHandlers: GatewayRequestHandlers = {
         sessionKey,
         candidateIds: [p.idempotencyKey],
       });
-      respond(true, { status: "started" as const, sessionKey, contextKey: sent.context.contextKey });
+      respond(true, {
+        status: "started" as const,
+        sessionKey,
+        contextKey: sent.context.contextKey,
+      });
       return;
     }
     // THE OTHER SIDE OF THE SAME CHAT, and it is refused rather than run. This
@@ -2014,7 +2180,9 @@ export const chatHandlers: GatewayRequestHandlers = {
       return;
     }
     const authoritySessionKey = rawSessionKey.toLowerCase().startsWith("agent:") ? rawSessionKey : sessionKey;
+    const stopDamagedChat = stopRequest ? damagedChatOf(loadedSession) : undefined;
     if (
+      !stopDamagedChat &&
       !isAuthorizedSessionAgent({
         cfg: authorityCfg,
         sessionKey: authoritySessionKey,
@@ -2044,6 +2212,63 @@ export const chatHandlers: GatewayRequestHandlers = {
     if (sendPolicy === "deny") {
       respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, "send blocked by session policy"));
       return;
+    }
+    const handleStopCommand = () => {
+      const stopRequester = resolveChatAbortRequester(client);
+      // The same check as `chat.abort` above, for a stop typed into a harness's chat.
+      const harnessRefusal = acpSessionStopAdminRefusal(
+        cfg,
+        rawSessionKey,
+        connectionStopsAsOperator(client, stopRequester),
+      );
+      if (harnessRefusal) {
+        respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, harnessRefusal));
+        return;
+      }
+      if (!stopRequester.isSoftware) {
+        void cancelA2aDirectChatTurns({
+          sessionKey: rawSessionKey,
+          requester: stopRequester,
+        }).catch(() => {
+          // Its own log carries the cause; a person's Stop never fails on this.
+        });
+      }
+      const res = abortChatRunsForSessionKeyWithPartials({
+        context,
+        ops: createChatAbortOps(context),
+        sessionKey: rawSessionKey,
+        queueKey: sessionKey,
+        abortOrigin: "stop-command",
+        stopReason: "stop",
+        requester: stopRequester,
+      });
+      if (res.unauthorized) {
+        respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, "unauthorized"));
+        return;
+      }
+      settleComposerQueueOnAbort(sessionKey, stopRequester.isSoftware);
+      respond(true, { ok: true, aborted: res.aborted, runIds: res.runIds });
+      deferAbortedRunCleanup({
+        context,
+        sessionKey: rawSessionKey,
+        runIds: res.runIds,
+        cascadeSubagents: false,
+      });
+    };
+    if (stopRequest) {
+      const sanitizedStop = sanitizeChatSendMessageInput(p.message);
+      if (!sanitizedStop.ok) {
+        respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, sanitizedStop.error));
+        return;
+      }
+      if (isChatStopCommandText(sanitizedStop.message)) {
+        handleStopCommand();
+        return;
+      }
+      if (stopDamagedChat) {
+        respond(false, undefined, damagedChatRefusal(stopDamagedChat));
+        return;
+      }
     }
     if (p.uiResponse !== undefined) {
       // The press is the operator speaking, so it takes this door like typed
@@ -2085,13 +2310,16 @@ export const chatHandlers: GatewayRequestHandlers = {
             });
             const existing = store[primaryKey];
             const softwareStarter = isSoftwareCaller ? platformCallerSessionStarter(softwareActor) : "";
-            const nonOwnerAppNewSession = !existing && appIsTheOperator(client) === false;
+            const nonOwnerNewSession =
+              !existing && (appIsTheOperator(client) === false || isNonOwnerDeviceConnection(client));
             const merged = mergeSessionEntry(existing, {
               sessionId: existing?.sessionId ?? randomUUID(),
               updatedAt: Date.now(),
+              // Nothing runs: a row made here only keeps the refusal, and the chat has still to start.
+              ...(chatRowHasStarted(existing) ? {} : { startRefused: true as const }),
               ...(isSoftwareCaller && !existing && softwareStarter
                 ? { messageOrigin: "api" as const, startedBy: softwareStarter }
-                : nonOwnerAppNewSession
+                : nonOwnerNewSession
                   ? { messageOrigin: "api" as const }
                   : {}),
             });
@@ -2166,11 +2394,13 @@ export const chatHandlers: GatewayRequestHandlers = {
     // the default says nothing about who sent this turn -- only the declaration
     // does, and only the declaration suppresses the session's owner-authority
     // stamp (planning/oc-cron-owner-only-flip.md, mechanism B).
+    const nonOwnerDevice = isNonOwnerDeviceConnection(client);
     const declaredInputProvenance = normalizeInputProvenance(p.systemInputProvenance);
-    // An Arc app's or software caller's turn is outside, by its connection's server-side mark.
+    // An Arc app's, software caller's, or non-owner device's turn is stamped from its connection.
     const inputProvenance =
       platformSender.turnProvenance ??
       appSenderFields(client).turnProvenance ??
+      (nonOwnerDevice ? nonOwnerDeviceTurnProvenance(declaredInputProvenance) : undefined) ??
       declaredInputProvenance ??
       ({
         kind: "external_user" as const,
@@ -2185,7 +2415,10 @@ export const chatHandlers: GatewayRequestHandlers = {
     // the one where the operator types to a LOCAL agent that answers outward.
     // Best-effort: a chat that resets nothing is every chat on an instance that
     // has never paired, and a failure here must not cost the operator a turn.
-    void resetA2aChainsForLocalTurn({ sessionKey: rawSessionKey, provenance: inputProvenance }).catch((err) => {
+    void resetA2aChainsForLocalTurn({
+      sessionKey: rawSessionKey,
+      provenance: inputProvenance,
+    }).catch((err) => {
       context.logGateway?.warn(
         `a2a chain reset failed for ${rawSessionKey}: ${err instanceof Error ? err.message : String(err)}`,
       );
@@ -2255,7 +2488,17 @@ export const chatHandlers: GatewayRequestHandlers = {
         workspaceRoot: voiceWorkspaceRoot,
         log: context.logGateway,
         // The recording's turn, by the dictation door's rule: the connection's owner authority and the chat (T-1207).
-        turnContext: resolveDictationTurnUseContext({ client, sessionKey, agentId: sessionAgentId }),
+        turnContext: resolveDictationTurnUseContext({
+          client,
+          sessionKey,
+          agentId: sessionAgentId,
+          newChatPoolId: resolvePickedPoolId({
+            picked: picks.patch?.poolId,
+            sessionKey,
+            agentId: sessionAgentId,
+            config: cfg,
+          }),
+        }),
       });
       // A recording's transcript IS the message, so there is nothing useful to
       // deliver without it. Keeping the untranscribed text delivered a silent
@@ -2264,7 +2507,12 @@ export const chatHandlers: GatewayRequestHandlers = {
       // that it cannot hear. Say so instead, on the same terms as the idle
       // send path, and let the operator retry.
       if (audioResult.voiceTranscriptionFailed) {
-        respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, RECORDING_TRANSCRIPTION_FAILED));
+        // A chat whose pool holds no transcriber's account says so (its own pool only), else the generic failure.
+        respond(
+          false,
+          undefined,
+          errorShape(ErrorCodes.UNAVAILABLE, audioResult.refusal ?? RECORDING_TRANSCRIPTION_FAILED),
+        );
         return;
       }
       // Only the message is taken back. Reference audio never reached
@@ -2325,60 +2573,14 @@ export const chatHandlers: GatewayRequestHandlers = {
     });
 
     if (stopCommand) {
-      const stopRequester = resolveChatAbortRequester(client);
-      // The same check as `chat.abort` above, for a stop typed into a harness's chat.
-      const harnessRefusal = acpSessionStopAdminRefusal(
-        cfg,
-        rawSessionKey,
-        connectionStopsAsOperator(client, stopRequester),
-      );
-      if (harnessRefusal) {
-        respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, harnessRefusal));
-        return;
-      }
-      // THE SECOND STOP DOOR, AND IT ASKED THE REMOTE HALF NOTHING. Typing the
-      // stop command is the other way a person stops a turn, and in a chat
-      // whose work is on another instance there is no local run for the abort
-      // below to find: it aborted nothing, asked the other instance nothing,
-      // and the host ran to completion on its operator's money -- the whole of
-      // the defect `a2a/conversation/cancel.ts` exists to close, surviving in
-      // the door beside `chat.abort`. The same call as there, with the same
-      // requester so the two doors cannot disagree about who may stop a remote
-      // turn, and not awaited because a person's Stop must not wait on another
-      // machine. It reads one indexed row and returns for an ordinary chat.
-      // Found by the independent review of C1b (B7).
-      if (!stopRequester.isSoftware) {
-        void cancelA2aDirectChatTurns({ sessionKey: rawSessionKey, requester: stopRequester }).catch(() => {
-          // Its own log carries the cause; a person's Stop never fails on this.
-        });
-      }
-      const res = abortChatRunsForSessionKeyWithPartials({
-        context,
-        ops: createChatAbortOps(context),
-        sessionKey: rawSessionKey,
-        queueKey: sessionKey,
-        abortOrigin: "stop-command",
-        stopReason: "stop",
-        requester: stopRequester,
-      });
-      if (res.unauthorized) {
-        respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, "unauthorized"));
-        return;
-      }
-      pauseComposerQueueOnAbort(sessionKey, stopRequester.isSoftware);
-      respond(true, { ok: true, aborted: res.aborted, runIds: res.runIds });
-      deferAbortedRunCleanup({
-        context,
-        sessionKey: rawSessionKey,
-        runIds: res.runIds,
-        cascadeSubagents: false,
-      });
+      handleStopCommand();
       return;
     }
 
     const cached = context.dedupe.get(`chat:${clientRunId}`);
     if (cached) {
-      respond(cached.ok, cached.payload, cached.error, {
+      const visible = redactDedupeEntryForClient(cached, client);
+      respond(visible.ok, visible.payload, visible.error, {
         cached: true,
       });
       return;
@@ -2414,7 +2616,7 @@ export const chatHandlers: GatewayRequestHandlers = {
           entry = ensured.entry;
         }
       }
-    } else if (appIsTheOperator(client) === false && !entry && storePath) {
+    } else if ((appIsTheOperator(client) === false || nonOwnerDevice) && !entry && storePath) {
       // Match `sessions.create` and `agent`: a brand-new row created by a non-owner app starts with
       // `messageOrigin: "api"` so an unrecorded `dashboard:*`/`aa:*` key cannot read as the operator's.
       const newAppTarget = resolveGatewaySessionStoreTarget({
@@ -2444,6 +2646,55 @@ export const chatHandlers: GatewayRequestHandlers = {
           return created;
         },
       });
+    }
+
+    // The picks are on the chat's row before the message is accepted, so one that can't be used still refuses it.
+    let picksAnswer: Partial<StartPicksAnswer> = p.sessionOverrides ? { appliedOverrides: picks.named } : {};
+    if (picksChangeRow(picks)) {
+      if (picksMeetRunningReply()) {
+        respond(false, undefined, runningReplyRefusal());
+        return;
+      }
+      const stored = await storeStartPicks({
+        cfg,
+        sessionKey: rawSessionKey,
+        picks,
+        autoAnswered: "auto" in harnessChat,
+        loadGatewayModelCatalog: context.loadGatewayModelCatalog,
+      });
+      if (!stored.ok) {
+        respond(false, undefined, stored.error);
+        return;
+      }
+      const { applied } = stored;
+      entry = applied.entry;
+      picksAnswer = startPicksAnswer(applied);
+      recordChatGeneration({
+        sessionKey,
+        agentId: sessionAgentId,
+        sessionId: applied.entry.sessionId,
+        playerOneSessionVersion: applied.entry.playerOneSessionVersion,
+        warn: (message) => context.logGateway.warn(message),
+      });
+      const announced = await announceStartPicks({
+        sessionKey,
+        storePath: stored.storePath,
+        agentId: sessionAgentId,
+        messageId: clientRunId,
+        applied,
+      });
+      if (!announced.ok) {
+        respond(false, undefined, announced.error);
+        return;
+      }
+      if (context.chatAbortControllers.get(clientRunId)) {
+        // The same message, sent again, started while this one stored its picks.
+        respond(true, { runId: clientRunId, status: "in_flight" as const }, undefined, {
+          cached: true,
+          runId: clientRunId,
+        });
+        return;
+      }
     }
 
     const persistServerOwnedFailure = async (failure: unknown): Promise<boolean> => {
@@ -2504,6 +2755,7 @@ export const chatHandlers: GatewayRequestHandlers = {
         runId: clientRunId,
         status: "started" as const,
         sessionKey,
+        ...picksAnswer,
       };
       traceChat("chat.send.acknowledged", {
         sessionKey,
@@ -2546,8 +2798,11 @@ export const chatHandlers: GatewayRequestHandlers = {
       // Only BodyForAgent gets the timestamp — Body stays raw for UI display.
       const stampedMessage = injectTimestamp(messageForAgent, timestampOptsFromConfig(cfg));
 
-      const sessionOwnerAuthorityStamp = entry?.ownerAuthority === true ? true : undefined;
-      const senderIsExternalUser = declaredInputProvenance?.kind === "external_user" ? true : undefined;
+      const hostedChat = isA2aHostedChat(sessionKey) || isA2aSessionKeyShape(sessionKey);
+      const sessionOwnerAuthorityStamp =
+        !nonOwnerDevice && !hostedChat && entry?.ownerAuthority === true ? true : undefined;
+      const senderIsExternalUser =
+        nonOwnerDevice || declaredInputProvenance?.kind === "external_user" ? true : undefined;
       // ...and chat.send MINTS it too. Reading the stamp was only half the fix:
       // the store write that creates one lives on the agent-RPC path
       // (`commands/agent.ts` -> `updateSessionStoreAfterAgentRun`), and
@@ -2566,6 +2821,8 @@ export const chatHandlers: GatewayRequestHandlers = {
       // (`apps/permissions/`).
       const appSender = appSenderFields(client);
       const turnOwnerAuthority = resolveSessionOwnerAuthority({
+        sessionKey,
+        hostedChat,
         sessionOwnerAuthority: sessionOwnerAuthorityStamp,
         senderIsExternalUser,
         connection: {
@@ -2578,7 +2835,7 @@ export const chatHandlers: GatewayRequestHandlers = {
         // belongs to the resolver, not to whichever door happens to be shut.
         ...(declaredInputProvenance ? { senderProvenanceKind: declaredInputProvenance.kind } : {}),
       });
-      const mintsSessionOwnerAuthority = shouldStampSessionOwnerAuthority(turnOwnerAuthority);
+      const mintsSessionOwnerAuthority = !hostedChat && shouldStampSessionOwnerAuthority(turnOwnerAuthority);
       // The operator's own message lifts a halt on this session, whoever
       // stopped it (arc lane F review, re-check 2). Taken at this door because
       // only here is the sender known to be the operator: the connection arm
@@ -2640,6 +2897,7 @@ export const chatHandlers: GatewayRequestHandlers = {
         // Nor non-external_user turns or non-owner Arc apps (`appSender.messageContext` below).
         CommandAuthorized:
           !uiPress &&
+          !nonOwnerDevice &&
           inputProvenanceAllowsCommands(inputProvenance) &&
           appSender.textMayCommand &&
           platformSender.textMayCommand,
@@ -2651,6 +2909,8 @@ export const chatHandlers: GatewayRequestHandlers = {
         SenderName: clientInfo?.displayName,
         SenderUsername: clientInfo?.displayName,
         GatewayClientScopes: client?.connect?.scopes,
+        ...(appSender.turnProvenance ? { GatewayClientIsApp: true } : {}),
+        ...(isDirectOwnerOperatorCaller(client) ? { GatewayClientIsDirectOwnerOperator: true } : {}),
         // Owner authority is a property of the SESSION, resolved through the one
         // resolver every ingress shares (`agents/session-owner-authority.ts`).
         // Before 0.3.209 chat.send never read the stamp at all, so an owner's
@@ -2810,8 +3070,10 @@ export const chatHandlers: GatewayRequestHandlers = {
       // falls through to an agent run that persists its own turn) is left alone.
       if (
         !uiPress &&
+        !nonOwnerDevice &&
         inputProvenanceAllowsCommands(inputProvenance) &&
         appSender.textMayCommand &&
+        platformSender.textMayCommand &&
         resolveTextCommand(rawMessage, cfg)
       ) {
         await persistInboundUserTurn();
@@ -2849,6 +3111,10 @@ export const chatHandlers: GatewayRequestHandlers = {
         });
         broadcastSteerState("steered");
       };
+      if (!chatRowHasStarted(entry)) {
+        // The dispatch writes the new chat's row (`onSessionRowSaved`), or ends without one.
+        chatStart.keep();
+      }
       void dispatchInboundMessage({
         ctx,
         cfg,
@@ -2928,6 +3194,18 @@ export const chatHandlers: GatewayRequestHandlers = {
               });
               broadcastSteerState(state);
             },
+          },
+          onSessionRowSaved: async () => {
+            // First, so a queued message never waits for the line.
+            chatStart.release();
+            if (harnessChat.kind !== "none") {
+              return undefined;
+            }
+            const { storePath, entry: savedRow } = loadSessionEntry(sessionKey);
+            const startRow = startRowOf(harnessChat.auto, savedRow);
+            await keepStartAuto({ storePath, sessionKey, answer: harnessChat.auto });
+            await noticePassedOverHarness({ sessionKey, note: harnessChat.passedOverHarnessNote });
+            return startRow;
           },
           onAgentRunStart: (runId) => {
             agentRunStarted = true;
@@ -3015,12 +3293,16 @@ export const chatHandlers: GatewayRequestHandlers = {
                 const turnModel = chatSendReplyIsHarnessTurn(deliveredReplies, {
                   acpTurn: Boolean(acpMeta) && !acpTurnWritten,
                 })
-                  ? await harnessTurnModel({ cfg, sessionKey, meta: latestEntry?.acp ?? acpMeta }).catch(
-                      () => undefined,
-                    )
+                  ? await harnessTurnModel({
+                      cfg,
+                      sessionKey,
+                      meta: latestEntry?.acp ?? acpMeta,
+                    }).catch(() => undefined)
                   : undefined;
+                const harnessRefusal = chatReplyIsHarnessRefusal(deliveredReplies);
                 const appended = appendAssistantTranscriptMessage({
                   ...(turnModel ? { model: turnModel } : {}),
+                  ...(harnessRefusal ? { harnessRefusal } : {}),
                   message: combinedReply,
                   sessionId,
                   storePath: latestStorePath,
@@ -3037,6 +3319,7 @@ export const chatHandlers: GatewayRequestHandlers = {
                   message = {
                     role: "assistant",
                     content: [{ type: "text", text: combinedReply }],
+                    ...(harnessRefusal ? { [HARNESS_REFUSAL_FIELD]: true } : {}),
                     timestamp: now,
                     // Keep this compatible with Pi stopReason enums even though this message isn't
                     // persisted to the transcript due to the append failure.
@@ -3071,6 +3354,7 @@ export const chatHandlers: GatewayRequestHandlers = {
           });
           if (terminal?.status === "error") {
             const failureMessage = terminal.error ?? "Agent run failed before reply.";
+            const ownerFailure = terminal.ownerFailure === true || hasModelWalkErrorText(failureMessage);
             setGatewayDedupeEntry({
               dedupe: context.dedupe,
               key: `chat:${clientRunId}`,
@@ -3083,6 +3367,7 @@ export const chatHandlers: GatewayRequestHandlers = {
                   summary: failureMessage,
                 },
                 error: errorShape(ErrorCodes.UNAVAILABLE, failureMessage),
+                ...(ownerFailure ? { ownerFailure: true } : {}),
               },
             });
             return;
@@ -3142,6 +3427,7 @@ export const chatHandlers: GatewayRequestHandlers = {
             return;
           }
           const failureMessage = err instanceof Error ? err.message : String(err);
+          const ownerFailure = isModelFallbackFailureError(err);
           const error = errorShape(ErrorCodes.UNAVAILABLE, failureMessage);
           setGatewayDedupeEntry({
             dedupe: context.dedupe,
@@ -3155,6 +3441,7 @@ export const chatHandlers: GatewayRequestHandlers = {
                 summary: failureMessage,
               },
               error,
+              ...(ownerFailure ? { ownerFailure: true } : {}),
             },
           });
           // The run may fail before, after, or without the normal runner
@@ -3176,31 +3463,27 @@ export const chatHandlers: GatewayRequestHandlers = {
             runId: clientRunId,
             sessionKey: rawSessionKey,
             errorMessage: failureMessage,
+            ownerFailure,
           });
         })
         .finally(() => {
           context.chatAbortControllers.delete(clientRunId);
           releaseHeldInputs();
+          chatStart.release();
         });
     } catch (err) {
       releaseHeldInputs();
+      chatStart.release();
       const failureMessage = err instanceof Error ? err.message : String(err);
+      const ownerFailure = isModelFallbackFailureError(err);
       const error = errorShape(ErrorCodes.UNAVAILABLE, failureMessage);
       const payload = {
         runId: clientRunId,
         status: "error" as const,
         summary: failureMessage,
       };
-      setGatewayDedupeEntry({
-        dedupe: context.dedupe,
-        key: `chat:${clientRunId}`,
-        entry: {
-          ts: Date.now(),
-          ok: false,
-          payload,
-          error,
-        },
-      });
+      const failed = { ts: Date.now(), ok: false, payload, error, ...(ownerFailure ? { ownerFailure: true } : {}) };
+      setGatewayDedupeEntry({ dedupe: context.dedupe, key: `chat:${clientRunId}`, entry: failed });
       // Safety net for a genuinely synchronous exception during dispatch
       // setup, before the dispatch promise exists. Persist the attempted turn
       // and typed system error before signalling terminal failure.
@@ -3218,13 +3501,15 @@ export const chatHandlers: GatewayRequestHandlers = {
         runId: clientRunId,
         sessionKey: rawSessionKey,
         errorMessage: failureMessage,
+        ownerFailure,
       });
-      respond(false, payload, error, {
+      const visible = redactDedupeEntryForClient(failed, client);
+      respond(false, visible.payload, visible.error, {
         runId: clientRunId,
         error: formatForLog(err),
       });
     }
-  },
+  }),
   "chat.inject": async ({ params, respond, context }) => {
     if (!validateChatInjectParams(params)) {
       respond(

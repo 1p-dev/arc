@@ -152,6 +152,8 @@ export type ArcHarnessRuntimeDeps = {
     ) => Promise<unknown>;
     releaseAll?: (why: string) => Promise<unknown>;
   };
+  /** Whether a harness on its own sign-in may start a process now; the gateway's check. None checks nothing. */
+  checkOwnSignIn?: LiveSessionDeps["checkOwnSignIn"];
   /** Clock for idle reaping and process-ended notices; `Date.now` when absent. */
   now?: () => number;
   /** Re-ensures Vault key files onto a freshly reopened remote stream; `ensureHarnessKeyFiles` when absent. */
@@ -304,6 +306,7 @@ export class ArcHarnessRuntime implements AcpRuntime {
       ...(deps.ownTurns ? { ownTurns: deps.ownTurns } : {}),
       ...(deps.subagents ? { subagents: deps.subagents } : {}),
       ...(deps.nudge ? { nudge: deps.nudge } : {}),
+      ...(deps.checkOwnSignIn ? { checkOwnSignIn: deps.checkOwnSignIn } : {}),
       ...(deps.isInArc ? { isInArc: deps.isInArc } : {}),
       ...(deps.readConnectedRepos ? { readConnectedRepos: deps.readConnectedRepos } : {}),
       sessionOfProcess: (pid, startedBy) => this.sessionOfProcess(pid, startedBy),
@@ -337,7 +340,8 @@ export class ArcHarnessRuntime implements AcpRuntime {
     // A sign-in of the person's own resting at its provider's limit starts nothing until it resets (its sign-in hook).
     const restingRefusal = this.restingRefusal(sessionKey, definition, input.computer, "start");
     if (restingRefusal) {
-      throw initError(restingRefusal);
+      const { message, ...marks } = restingRefusal;
+      throw new AcpRuntimeError("ACP_SESSION_INIT_FAILED", message, marks);
     }
     // On a paired computer the folder is the agent's own there, found when the session opens.
     const cwd = input.computer ? "" : input.cwd?.trim();
@@ -455,23 +459,34 @@ export class ArcHarnessRuntime implements AcpRuntime {
     return this.handleOf(session);
   }
 
-  /** Why a turn or start is refused while the session's own sign-in rests; none for a harness on none. */
+  /**
+   * Why a turn or start is refused while the session's own sign-in rests, and the same without the computer's name
+   * (`limitText`); none for a harness on none.
+   */
   private restingRefusal(
     sessionKey: string,
     definition: HarnessDefinition,
     computer: HarnessSessionPlan["computer"],
     refused: "start" | "turn",
-  ): string | undefined {
+  ): { message: string; knownRefusal: true; limitText?: string } | undefined {
     const signIn = harnessSignIn(definition.id);
     if (!computer || !signIn) {
       return undefined;
     }
-    return signIn.restingRefusal({
+    const asked = {
       agentId: resolveAgentIdFromSessionKey(sessionKey),
       computer,
       now: this.deps.ownSignIn?.now?.() ?? Date.now(),
       refused,
-    });
+    };
+    const message = signIn.restingRefusal(asked);
+    if (!message) {
+      return undefined;
+    }
+    // A hook that names the place all the same gives no words for a channel.
+    const limitText = signIn.restingRefusal({ ...asked, redactLocations: true });
+    const namesPlace = [computer.name, computer.home].some((name) => name && limitText?.includes(name));
+    return { message, knownRefusal: true, ...(limitText && !namesPlace ? { limitText } : {}) };
   }
 
   /** The session's view of its own sign-in on its computer; none for a harness on none. */
@@ -517,6 +532,9 @@ export class ArcHarnessRuntime implements AcpRuntime {
   }
 
   private async *runTurnOn(session: HarnessLiveSession, input: AcpRuntimeTurnInput): AsyncIterable<AcpRuntimeEvent> {
+    if (input.signal?.aborted) {
+      return;
+    }
     const restingRefusal = this.restingRefusal(
       session.plan.sessionKey,
       session.plan.definition,
@@ -524,7 +542,7 @@ export class ArcHarnessRuntime implements AcpRuntime {
       "turn",
     );
     if (restingRefusal) {
-      yield { type: "error", code: "ACP_TURN_FAILED", message: restingRefusal };
+      yield { type: "error", code: "ACP_TURN_FAILED", ...restingRefusal };
       return;
     }
     const signInWatch = this.signInWatch(session.plan);
@@ -535,7 +553,13 @@ export class ArcHarnessRuntime implements AcpRuntime {
       throw error;
     }
     await this.ensureArcMcpAttached(session, signInWatch, input.signal);
+    if (input.signal?.aborted) {
+      return;
+    }
     await this.reprovisionRemoteKeyFilesIfNeeded(session);
+    if (input.signal?.aborted) {
+      return;
+    }
     const image =
       (session.connection?.capabilities.promptCapabilities as { image?: unknown } | undefined)?.image === true;
     const basePrompt: unknown[] = input.text ? [{ type: "text", text: input.text }] : [];
@@ -580,6 +604,9 @@ export class ArcHarnessRuntime implements AcpRuntime {
       if (attempt === 0 && input.onPromptSending && !input.signal?.aborted) {
         await input.onPromptSending();
       }
+      if (input.signal?.aborted) {
+        return;
+      }
       session.markPrompted();
       let gone = false;
       let failed = false;
@@ -589,7 +616,12 @@ export class ArcHarnessRuntime implements AcpRuntime {
         prompt,
         ...(input.signal ? { signal: input.signal } : {}),
         ...(this.deps.cancelGraceMs !== undefined ? { cancelGraceMs: this.deps.cancelGraceMs } : {}),
-        ...(signInWatch ? { onFailure: (error: unknown) => signInWatch.turnFailed(error) } : {}),
+        ...(signInWatch
+          ? {
+              onFailure: (error: unknown) => signInWatch.turnFailed(error),
+              limitOf: (error: unknown) => signInWatch.limitOf?.(error),
+            }
+          : {}),
       })) {
         if (attempt === 0 && event.type === "error" && session.takeGone()) {
           gone = true;
@@ -615,6 +647,9 @@ export class ArcHarnessRuntime implements AcpRuntime {
       this.mcp.relays.get(session.plan.sessionKey)?.closeAll();
       await session.reopenGone(input.signal);
       await this.ensureArcMcpAttached(session, signInWatch, input.signal);
+      if (input.signal?.aborted) {
+        return;
+      }
       await this.reprovisionRemoteKeyFilesIfNeeded(session);
       // Replace the earlier key-file notice so the retried prompt names only the new stream's paths, not removed ones.
       keyFilesNotice = session.takeKeyFileNotice();
@@ -1016,6 +1051,11 @@ export class ArcHarnessRuntime implements AcpRuntime {
   /** Whether paired computer `nodeId` is currently connected according to this runtime's computer deps. */
   isComputerConnected(nodeId: string): boolean {
     return this.sessionDeps.computer ? this.sessionDeps.computer.facts(nodeId).connected : true;
+  }
+
+  /** Waits until a paired computer connects; undefined when this runtime cannot hear one connect. */
+  get waitForComputerConnected(): AcpRuntime["waitForComputerConnected"] {
+    return this.sessionDeps.computer?.waitForConnected;
   }
 
   /** Per-computer Sidekick process stream cap used for FIFO queue admission (observed refusal > advertised cap > 16). */

@@ -15,10 +15,17 @@
 
 export type ProviderExtensionInstalledCredType = "api_key" | "oauth" | "token" | "device_code" | "machine";
 
+export type ProviderExtensionInstalledState = "installed" | "not_installed" | "unknown";
+
 export type ProviderExtensionInstalledResolver = (
   providerId: string,
   credType?: ProviderExtensionInstalledCredType,
 ) => boolean;
+
+export type ProviderExtensionInstalledStateResolver = (
+  providerId: string,
+  credType?: ProviderExtensionInstalledCredType,
+) => ProviderExtensionInstalledState;
 
 /**
  * Runtime-native built-in providers that connect with an API key and have no
@@ -43,18 +50,48 @@ export function isRuntimeNativeProvider(providerId: string): boolean {
   return normalized.length > 0 && RUNTIME_NATIVE_PROVIDER_IDS.has(normalized);
 }
 
-let installedResolver: ProviderExtensionInstalledResolver | undefined;
+let installedStateResolver: ProviderExtensionInstalledStateResolver | undefined;
 
-/** Wire the manifest-backed implementation from `plugins/providers.ts`. */
+/** Wire the boolean manifest-backed implementation (used by tests and legacy callers). */
 export function setProviderExtensionInstalledResolver(resolver: ProviderExtensionInstalledResolver | undefined): void {
-  installedResolver = resolver;
+  installedStateResolver = resolver
+    ? (providerId, credType) => (resolver(providerId, credType) ? "installed" : "not_installed")
+    : undefined;
+}
+
+/** Wire the 3-state manifest-backed implementation from `plugins/providers.ts`. */
+export function setProviderExtensionInstalledStateResolver(
+  resolver: ProviderExtensionInstalledStateResolver | undefined,
+): void {
+  installedStateResolver = resolver;
+}
+
+/**
+ * 3-state check for whether an active provider extension supplies `providerId` (and optional `credType`):
+ * - `"installed"`: confirmed present (or runtime-native built-in, or no resolver wired in isolated unit tests).
+ * - `"not_installed"`: confirmed absent from a clean manifest discovery pass.
+ * - `"unknown"`: extension list could not be read or checked. Only code that keeps a chat's pick saved reads this
+ *   apart from missing; whoever may pay needs `"installed"`.
+ */
+export function providerExtensionInstalledState(
+  providerId: string,
+  credType?: ProviderExtensionInstalledCredType,
+): ProviderExtensionInstalledState {
+  const normalized = providerId.trim().toLowerCase();
+  if (!normalized) {
+    return "not_installed";
+  }
+  if (!installedStateResolver) {
+    return "installed";
+  }
+  return installedStateResolver(normalized, credType);
 }
 
 /**
  * True when an active provider extension (bundled, trusted operator extension,
  * or enabled non-bundled plugin) owns `providerId` — or `providerId` is a
  * runtime-native built-in with no plugin (`runtimeNative: true` in
- * `known-providers.ts`).
+ * `known-providers.ts`). False when the extension list could not be read (`"unknown"`).
  *
  * When `credType` is specified (e.g. `"oauth"`, `"token"`, `"device_code"`,
  * `"machine"`, `"api_key"`), also checks that an active manifest for
@@ -65,12 +102,5 @@ export function isProviderExtensionInstalled(
   providerId: string,
   credType?: ProviderExtensionInstalledCredType,
 ): boolean {
-  const normalized = providerId.trim().toLowerCase();
-  if (!normalized) {
-    return false;
-  }
-  if (!installedResolver) {
-    return true;
-  }
-  return installedResolver(normalized, credType);
+  return providerExtensionInstalledState(providerId, credType) === "installed";
 }

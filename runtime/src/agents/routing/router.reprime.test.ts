@@ -2,14 +2,23 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { curatedAutoModelRows } from "../../catalog/curated-models.js";
 import { resetLogger, setLoggerOverride } from "../../logging/logger.js";
+import { loadAuthProfileStore, saveAuthProfileStore } from "../auth-profiles.js";
 import { setProvidersDbPathForTests } from "../providers/store.js";
-import { setRoutingDbPathForTests } from "./store.js";
+import {
+  flagModelUnavailable,
+  readUnavailableModelKeys,
+  setRoutingDbPathForTests,
+  writeRoutingTable,
+} from "./store.js";
 
 const loadModelCatalog = vi.fn();
+const resetModelCatalogCache = vi.fn();
 
 vi.mock("../model-catalog.runtime.js", () => ({
   loadModelCatalog: (...args: unknown[]) => loadModelCatalog(...args),
+  resetModelCatalogCache: () => resetModelCatalogCache(),
 }));
 
 const {
@@ -18,6 +27,7 @@ const {
   flushRouterCaches,
   getPrimedContextWindow,
   primeRouterCatalog,
+  resolveRoute,
   scheduleRouterCatalogReprime,
 } = await import("./router.js");
 
@@ -258,5 +268,147 @@ describe("scheduleRouterCatalogReprime (T-1212)", () => {
     await waitForReprimeCount(2);
     expect(loadModelCatalog).toHaveBeenCalledTimes(2);
     expect(getPrimedContextWindow("cliproxy", "claude-sonnet-5-5")).toBe(200_000);
+  });
+});
+
+describe("a provider connected after the catalogue was loaded", () => {
+  const OLD_MODEL = "anthropic/claude-sonnet-5-5";
+  const OLD_ROWS = [{ id: "claude-sonnet-5-5", provider: "anthropic", contextWindow: 200_000 }];
+  const googleId = curatedAutoModelRows("google")[0]?.id ?? "";
+  const GOOGLE_MODEL = `google/${googleId}`;
+  const WITH_GOOGLE = [...OLD_ROWS, { id: googleId, provider: "google", contextWindow: 100_000 }];
+  let scratch = "";
+  /** What `loadModelCatalog` holds: the same array until the catalogue is reset. */
+  let held: unknown[] = [];
+
+  function connect(...providers: string[]): void {
+    saveAuthProfileStore({
+      version: 1,
+      profiles: Object.fromEntries(
+        providers.map((provider) => [
+          `${provider}:key`,
+          { type: "api_key" as const, provider, key: "sample-key" }, // secret-scan-ok: inert fixture
+        ]),
+      ),
+    });
+  }
+  const autoList = () => resolveRoute({ cfg: {}, context: { agentId: "coder" } }).autoPick?.models;
+  const changed = (reason: string) => scheduleRouterCatalogReprime({ cfg: () => ({}), debounceMs: 25, reason });
+
+  beforeEach(async () => {
+    setLoggerOverride({ level: "silent" });
+    scratch = fs.mkdtempSync(path.join(os.tmpdir(), "router-new-provider-"));
+    vi.stubEnv("PLAYER_ONE_STATE_DIR", path.join(scratch, "state"));
+    fs.mkdirSync(path.join(scratch, "state"));
+    setRoutingDbPathForTests(path.join(scratch, "routing.db"));
+    setProvidersDbPathForTests(path.join(scratch, "providers.db"));
+    held = OLD_ROWS;
+    loadModelCatalog.mockReset();
+    loadModelCatalog.mockImplementation(async () => held);
+    resetModelCatalogCache.mockReset();
+    resetModelCatalogCache.mockImplementation(() => {
+      held = WITH_GOOGLE;
+    });
+    flushRouterCaches();
+    _routerInternals.resetReprimeStatsForTests();
+    connect("anthropic");
+    writeRoutingTable({
+      rules: [
+        {
+          id: "coder",
+          when: [{ provider: "agent", value: "coder" }],
+          use: { auto: true, models: [GOOGLE_MODEL, OLD_MODEL] },
+        },
+      ],
+      providerOrder: ["google", "anthropic"],
+    });
+    await primeRouterCatalog({});
+  });
+
+  afterEach(() => {
+    cancelScheduledRouterCatalogReprime();
+    _routerInternals.primedCatalogForTests = null;
+    flushRouterCaches();
+    setRoutingDbPathForTests(null);
+    setProvidersDbPathForTests(null);
+    vi.unstubAllEnvs();
+    fs.rmSync(scratch, { recursive: true, force: true });
+    setLoggerOverride(null);
+    resetLogger();
+  });
+
+  it("is in an Auto list at once, stops the default until its rows are in, and is asked for once", async () => {
+    connect("anthropic", "google");
+    changed("providers.connect");
+    expect(autoList()).toEqual([GOOGLE_MODEL, OLD_MODEL]);
+    expect(resolveRoute({ cfg: {}, context: {} }).source).toBe("none");
+
+    changed("providers.confirmPlaces");
+    await waitForReprimeCount(1);
+    expect(resetModelCatalogCache).toHaveBeenCalledTimes(1);
+    expect(getPrimedContextWindow("google", googleId)).toBe(100_000);
+    expect(autoList()).toEqual([GOOGLE_MODEL, OLD_MODEL]);
+    expect(resolveRoute({ cfg: {}, context: {} }).primary).toMatchObject({ provider: "google" });
+
+    changed("providers.setAccountName");
+    await waitForReprimeCount(2);
+    expect(resetModelCatalogCache).toHaveBeenCalledTimes(1);
+  });
+
+  it("is in the list although a message before the change was announced marked its model as missing", async () => {
+    const refused = "google/refused-by-the-provider";
+    flagModelUnavailable({ modelKey: refused, reason: "model_not_found", catalogSignature: "any" });
+    connect("anthropic", "google");
+    expect(autoList()).toEqual([OLD_MODEL]);
+    expect(readUnavailableModelKeys()).toContain(GOOGLE_MODEL);
+
+    changed("providers.connect");
+    expect(autoList()).toEqual([GOOGLE_MODEL, OLD_MODEL]);
+    // Only the automatic mark goes: what the provider itself refused stays.
+    expect([...readUnavailableModelKeys()]).toEqual([refused]);
+  });
+
+  it("does not stop the default while its only account is kept out of chat", async () => {
+    connect("anthropic", "google");
+    const store = structuredClone(loadAuthProfileStore());
+    saveAuthProfileStore({ ...store, accountPlace: { "google:key": "not_routable" } });
+    changed("providers.connect");
+    expect(resolveRoute({ cfg: {}, context: {} }).primary).toMatchObject({ provider: "anthropic" });
+  });
+
+  it("stays in the list when its load answers no rows, and the next change asks again", async () => {
+    resetModelCatalogCache.mockImplementationOnce(() => {
+      held = [];
+    });
+    connect("anthropic", "google");
+    changed("providers.connect");
+    await waitForReprimeCount(1);
+    expect(autoList()).toEqual([GOOGLE_MODEL, OLD_MODEL]);
+
+    changed("discovery");
+    await waitForReprimeCount(2);
+    expect(resetModelCatalogCache).toHaveBeenCalledTimes(2);
+    expect(getPrimedContextWindow("google", googleId)).toBe(100_000);
+  });
+
+  it("is not lost to a load that began before it was connected", async () => {
+    const earlier = deferred<unknown[]>();
+    loadModelCatalog.mockImplementationOnce(() => earlier.promise);
+    const priming = primeRouterCatalog({});
+    await vi.waitFor(() => expect(loadModelCatalog).toHaveBeenCalledTimes(2));
+
+    connect("anthropic", "google");
+    changed("providers.connect");
+    earlier.resolve([...OLD_ROWS]);
+    await priming;
+    expect(autoList()).toEqual([GOOGLE_MODEL, OLD_MODEL]);
+  });
+
+  it("rebuilds nothing for a change that connects no provider", async () => {
+    changed("providers.setAccountOrder");
+    expect(autoList()).toEqual([OLD_MODEL]);
+    await waitForReprimeCount(1);
+    expect(resetModelCatalogCache).not.toHaveBeenCalled();
+    expect(resolveRoute({ cfg: {}, context: {} }).primary).toMatchObject({ provider: "anthropic" });
   });
 });

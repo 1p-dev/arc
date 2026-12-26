@@ -84,7 +84,9 @@ export async function readAttachedNotes(
       }),
       name,
     );
-    if (overlay) notes.project = overlay;
+    if (overlay) {
+      notes.project = overlay;
+    }
   }
   return notes;
 }
@@ -111,7 +113,9 @@ export function formatNotesSection(
       ? `_Only the owner may clean these ${label} notes; include any proposed cleanup in \`suggestion_record\`._`
       : `_Clean only these ${label} notes with \`save_memory({ skill: "${name}"${scopeArg}, notes: "<full text to keep>" })\`; preserve unrelated entries._`;
   const lines = [`## ${heading}`, ""];
-  if (warning) lines.push(warning, "");
+  if (warning) {
+    lines.push(warning, "");
+  }
   lines.push(limited.content.trim(), "", upkeep, "");
   return lines.join("\n");
 }
@@ -156,7 +160,9 @@ export function formatAttachedNotes(
 
 /** The head followed by the notes sections, or the head alone when none attach. */
 export function appendNoteSections(head: string, content: string, sections: readonly string[]): string {
-  if (sections.length === 0) return head;
+  if (sections.length === 0) {
+    return head;
+  }
   const sep = content.endsWith("\n") ? "" : "\n";
   return `${head}${sep}\n${sections.join("\n")}`;
 }

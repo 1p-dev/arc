@@ -178,6 +178,14 @@ describe("the turn a queued composer message starts", () => {
     expect(run).toMatchObject({ senderIsOwner: true, ownerAuthoritySource: "session-stamp" });
   });
 
+  it("keeps a write-only connection non-owner and stamped api even when the chat carries the owner stamp", async () => {
+    await patchHelper({ ownerAuthority: true });
+    const { run, turn, refused } = await queuedTurn(browserClient([READ_SCOPE, WRITE_SCOPE]));
+    expect(turn.origin).toBe("api");
+    expect(refused).toEqual(["exec", "sessions_list", "timer"]);
+    expect(run).toMatchObject({ senderIsOwner: false, ownerAuthoritySource: "none" });
+  });
+
   const outsideApp = { source: "workspace", name: "org-map", scopeProjectId: "p-1", credential: "cred-1" };
   const others: Array<[string, () => unknown]> = [
     ["a write-only connection", () => browserClient([READ_SCOPE, WRITE_SCOPE])],
@@ -213,4 +221,42 @@ describe("the turn a queued composer message starts", () => {
       expect(refused).toEqual(["exec", "sessions_list", "timer"]);
     },
   );
+
+  it("forwards harnessReplyNote from runGatewaySubagentFromSessionInput through the agent method to agentCommand", async () => {
+    const note = '[Inbox Entry req-1]\nTitle: Approve invoice?\n\nThe attached file "plan.pdf" is no longer there.';
+    await runGatewaySubagentFromSessionInput(
+      {
+        sessionKey: HELPER,
+        message: "Please check this",
+        deliver: false,
+        idempotencyKey: "run-inbox-note-1",
+        clientMessageId: "msg-inbox-note-1",
+      },
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      note,
+    );
+    expect(agentCommand).toHaveBeenCalledTimes(1);
+    const firstOpts = agentCommand.mock.calls[0]?.[0] as { message?: string; harnessReplyNote?: string };
+    expect(firstOpts.message).toBe("Please check this");
+    expect(firstOpts.harnessReplyNote).toBe(note);
+
+    // Without harnessReplyNote, agentCommand receives no note.
+    await runGatewaySubagentFromSessionInput({
+      sessionKey: HELPER,
+      message: "Plain follow-up",
+      deliver: false,
+      idempotencyKey: "run-plain-1",
+      clientMessageId: "msg-plain-1",
+    });
+    expect(agentCommand).toHaveBeenCalledTimes(2);
+    const secondOpts = agentCommand.mock.calls[1]?.[0] as { message?: string; harnessReplyNote?: string };
+    expect(secondOpts.harnessReplyNote).toBeUndefined();
+  });
 });

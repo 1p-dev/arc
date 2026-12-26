@@ -461,6 +461,7 @@ describe("owner workspace folders never leak through shared document keys (T-07e
         ownerKeyId: ownerKeys.keyId,
         ownerPublicKey: ownerKeys.publicKey,
         held: [],
+        heldNumber: 0,
         allowPlainHttp: false,
       }),
     ).toEqual({ ok: false, reason: "bad_roster", detail: "document_name" });

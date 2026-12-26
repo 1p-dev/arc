@@ -15,6 +15,11 @@
 import { countFoldSourceProjectLinks } from "../../context-sources/store.js";
 import { isAccountMemorySpaceKind, type StoredMemorySpace } from "../../memory-space-registry/store.js";
 
+/** The index record a connect of this space takes again, or null when it has none of its own. */
+export function ownIndexRecordOf(row: StoredMemorySpace | null): string | null {
+  return row && indexRecordIsTheMemorys(row, row.indexSource) ? row.indexSource : null;
+}
+
 export function indexRecordIsTheMemorys(row: StoredMemorySpace | null, sourceId: string | null): boolean {
   if (!row || !sourceId || !isAccountMemorySpaceKind(row.kind) || row.indexSource !== sourceId) {
     return false;

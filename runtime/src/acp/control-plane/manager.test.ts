@@ -2595,7 +2595,7 @@ describe("AcpSessionManager", () => {
     hoisted.readAcpSessionEntryMock.mockReturnValue({
       sessionKey: "agent:codex:acp:session-1",
       storeSessionKey: "agent:codex:acp:session-1",
-      acp: { ...readySessionMeta(), runtimeOptions: { model: "operator-typed-model" } },
+      acp: { ...readySessionMeta(), runtimeOptions: { model: "operator-typed-model" }, modelPinned: true },
     });
     const events: Array<{ type: string; text?: string }> = [];
 
@@ -2614,6 +2614,7 @@ describe("AcpSessionManager", () => {
     expect(events[0]).toEqual({
       type: "status",
       text: "The codex agent doesn't offer operator-typed-model, the model pinned for it; used its own default, some-cli-only-model.",
+      modelNotice: true,
     });
     expect(events.map((event) => event.type)).toEqual(["status", "text_delta", "done"]);
     expect(runtimeState.setConfigOption).not.toHaveBeenCalledWith(expect.objectContaining({ key: "model" }));

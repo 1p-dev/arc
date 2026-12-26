@@ -108,7 +108,7 @@ const FILE_CSP = "default-src 'none'; sandbox; frame-ancestors 'none'";
 const PDF_CSP = "default-src 'none'; frame-ancestors 'self'";
 
 const NOT_FOUND_BODY =
-  '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="robots" content="noindex"><title>Not available · Player One</title></head><body><p>This share has ended, or the link is wrong. Ask whoever sent it to you for a new link.</p></body></html>';
+  '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="robots" content="noindex"><title>Not available · Arc</title></head><body><p>This share has ended, or the link is wrong. Ask whoever sent it to you for a new link.</p></body></html>';
 
 // Built on first use, never at module scope: the limiter starts an interval.
 let reads: AuthRateLimiter | null = null;

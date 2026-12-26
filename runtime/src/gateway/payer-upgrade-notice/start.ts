@@ -1,4 +1,4 @@
-/** Tells the operator once per install, in one Inbox entry, which chats another pool or account pays for since an update. */
+/** Tells the operator once per install, in one Inbox entry, which chats and calls another pool or account pays for since an update. */
 
 import { getAgentHarness } from "../../agents/agent-harness/store.js";
 import { resolveAgentName } from "../../agents/agent-name.js";
@@ -27,6 +27,7 @@ import { starterKeyOf } from "../../sessions/session-lineage.js";
 import { resolveEffectiveHarnessPool } from "../harness-pool/effective-pool.js";
 import { readAccountPart } from "./account-part.js";
 import { type ChatRef, walkChats } from "./chat-walk.js";
+import { readPhoneLinePart } from "./phone-line-part.js";
 import {
   type HelperChange,
   helperChange,
@@ -36,7 +37,18 @@ import {
   poolChange,
   type PoolSettings,
 } from "./pool-changes.js";
-import { type EntryText, otherProjectHelpersText, type PayerNames, payerUpgradeText, SHOWN } from "./wording.js";
+import { retireLinesOfOpenEntries } from "./retired-lines.js";
+import { readStaysPart } from "./stays-part.js";
+import { accountsBillingIn, whatStaysText } from "./what-stays.js";
+import {
+  dayText,
+  type EntryText,
+  otherProjectHelpersText,
+  type PayerNames,
+  type Payers,
+  payerUpgradeText,
+  SHOWN,
+} from "./wording.js";
 
 const log = createSubsystemLogger("gateway/payer-upgrade-notice");
 const FIRST_DELAY_MS = 90_000;
@@ -165,6 +177,30 @@ function namesFor(cfg: PlayerOneConfig, settings: PoolSettings): PayerNames {
   };
 }
 
+/** The harness whose own pool settings count for an agent's chats on `harness`; `arc` for an ordinary agent. */
+const poolHarnessOf = (agentId: string, harness: string | undefined) =>
+  getAgentHarness(agentId)?.harness ?? (isHarnessId(agentId) ? harness : "arc");
+
+/** By pool, the coding harnesses whose own yes to an account counts there. */
+type HarnessYes = Map<string, Set<string>>;
+
+function noteHarnessYes(yes: HarnessYes, poolId: string, agentId: string, harness: string | undefined): void {
+  if (harness && poolHarnessOf(agentId, harness) === harness) {
+    yes.set(poolId, (yes.get(poolId) ?? new Set<string>()).add(harness));
+  }
+}
+
+/** What can add to a bill in the pools chats and helpers pay from now. */
+function payersOf(changes: readonly { now: string }[], harnessYes: HarnessYes, say: PayerNames): Payers {
+  const store = ensureAuthProfileStore(undefined, { allowKeychainPrompt: false });
+  const pools = listAccountPools();
+  const now = [...new Set(changes.map((change) => change.now))];
+  return {
+    billing: now.flatMap((id) => accountsBillingIn(id, harnessYes.get(id) ?? [], pools, store)),
+    ownLists: now.filter((id) => !say.isPool(id)).map(say.pool),
+  };
+}
+
 async function readPoolPart(deps: PayerUpgradeDeps): Promise<EntryText | undefined> {
   const since = readMeta(INHERITED_POOL_MARK_SINCE_META_KEY);
   if (!since) {
@@ -174,6 +210,7 @@ async function readPoolPart(deps: PayerUpgradeDeps): Promise<EntryText | undefin
   const { settings, skipped } = readSettings(deps.cfg, since, unread);
   const say = namesFor(deps.cfg, settings);
   const found = new Map<string, ChatChange>();
+  const harnessYes: HarnessYes = new Map();
   const withPools = new Set(
     [...settings.projects.values()].filter((p) => p.defaultPoolId || p.allowedPools).map((p) => p.id),
   );
@@ -185,6 +222,9 @@ async function readPoolPart(deps: PayerUpgradeDeps): Promise<EntryText | undefin
     await walkChats({ ...deps, before: since, wanted, onUnreadable }, (ref, agentId, entry) => {
       const change = readChatChange(ref, agentId, entry, settings);
       found.set(JSON.stringify(change), change);
+      if (change.pool) {
+        noteHarnessYes(harnessYes, change.pool.now, agentId, entry.acp?.agent?.trim().toLowerCase());
+      }
     });
   }
   const pools = [...found.values()].flatMap(({ pool }) => pool ?? []);
@@ -195,14 +235,30 @@ async function readPoolPart(deps: PayerUpgradeDeps): Promise<EntryText | undefin
     );
     log.info(`evt=payer-upgrade-all-changes count=${all.length} changes=${all.join(",")}`);
   }
-  const sinceText = new Date(since).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
-  return payerUpgradeText({ pools, helpers, unread: [...unread], since: sinceText }, say);
+  const text = payerUpgradeText({ pools, helpers, unread: [...unread], since: dayText(since) }, say);
+  return text && { ...text, payers: payersOf([...pools, ...helpers], harnessYes, say) };
 }
 
 const POOLS_KEY = "payer_upgrade_checked:pools";
+const FIRST_LOOK_KEY = "payer_upgrade_first_look";
+
+/** The parts' deps, with the day this install updated to the release whose changes they tell of. */
+type PartDeps = PayerUpgradeDeps & { updatedOn: string };
+
+/**
+ * The first look runs right after the update. It is kept, so that a look that failed gives the same day at the next
+ * start. The pools' part has its own time: an earlier release may have brought that change. A part that a later
+ * release adds needs a day of its own too.
+ */
+function firstLookDay(): string {
+  if (readMeta(FIRST_LOOK_KEY) === undefined) {
+    markOneTimeChecksDone(getPlayerOneDb(), [FIRST_LOOK_KEY]);
+  }
+  return dayText(readMeta(FIRST_LOOK_KEY) ?? new Date().toISOString());
+}
 
 /** Older helpers whose starter is in another project and can still be read. Looked at on every install. */
-async function readOtherProjectHelpers(deps: PayerUpgradeDeps): Promise<EntryText | undefined> {
+async function readOtherProjectHelpers(deps: PartDeps): Promise<EntryText | undefined> {
   if (!listAccountPools().some((pool) => pool.id !== DEFAULT_ACCOUNT_POOL_ID)) {
     return undefined;
   }
@@ -216,6 +272,7 @@ async function readOtherProjectHelpers(deps: PayerUpgradeDeps): Promise<EntryTex
   const say = namesFor(deps.cfg, settings);
   const onUnreadable = (id: string) => unread.add(`Agent **${say.agent(id)}**: chat store couldn't be read.`);
   const found = new Map<string, OtherProjectHelperChange>();
+  const harnessYes: HarnessYes = new Map();
   const wanted = (ref: ChatRef) => ref.depth > 0 && !skipped.has(ref.projectId);
   await walkChats({ ...deps, before, wanted, onUnreadable }, ({ sessionKey, projectId }, agentId, entry) => {
     const { poolId, poolAssignedBy, poolInheritedFromOperator, acp, importedAt } = entry;
@@ -244,12 +301,13 @@ async function readOtherProjectHelpers(deps: PayerUpgradeDeps): Promise<EntryTex
       poolId: read.entry.poolCoversChildren === false ? undefined : read.entry.poolId,
       picked: read.entry.poolAssignedBy === "operator" || rowPoolInheritedFromOperator(read.entry),
     };
-    const poolHarness = getAgentHarness(agentId)?.harness ?? (isHarnessId(agentId) ? harness : "arc");
+    const poolHarness = poolHarnessOf(agentId, harness);
     const helper = { agentId, projectId, harness, poolHarness, poolId, poolAssignedBy, poolInheritedFromOperator };
     try {
       const change = otherProjectHelperChange(helper, starter, settings);
       if (change) {
         found.set(JSON.stringify(change), change);
+        noteHarnessYes(harnessYes, change.now, agentId, harness);
       }
     } catch (error) {
       if (!(error instanceof UnreadableHarness)) {
@@ -262,29 +320,55 @@ async function readOtherProjectHelpers(deps: PayerUpgradeDeps): Promise<EntryTex
     const all = changes.map((c) => `${c.agentId}@${c.projectId}:${c.before}->${c.now}`);
     log.info(`evt=payer-upgrade-other-project-helpers count=${all.length} changes=${all.join(",")}`);
   }
-  return otherProjectHelpersText(changes, [...unread], say);
+  const text = otherProjectHelpersText(changes, deps.updatedOn, [...unread], say);
+  return text && { ...text, payers: payersOf(changes, harnessYes, say) };
 }
 
 const PARTS = [
   { key: POOLS_KEY, read: readPoolPart },
   { key: "payer_upgrade_checked:other-project-helpers", read: readOtherProjectHelpers },
   { key: "payer_upgrade_checked:accounts", read: readAccountPart },
+  { key: "payer_upgrade_checked:chat-stays", read: readStaysPart },
+  { key: "payer_upgrade_checked:phone-line", read: readPhoneLinePart },
 ];
+
+const entryKey = (parts: readonly { key: string }[]): string => parts.map(({ key }) => key).join("+");
+
+/** The keys an entry can have: without the parts told before it, or the ones a later release added at the end. */
+const ENTRY_KEYS = PARTS.flatMap((_, from) =>
+  PARTS.slice(from).map((_, more) => entryKey(PARTS.slice(from, from + more + 1))),
+);
+
+/** The title of the entry: who pays from the start, else what its last part tells. */
+function leadOf(entries: readonly EntryText[]): EntryText | undefined {
+  const told = entries.filter((entry) => !entry.onlyUnread);
+  return told.find(({ question }) => question === "An update changed who pays") ?? told.at(-1) ?? entries[0];
+}
 
 export async function checkPayersOnce(deps: PayerUpgradeDeps): Promise<void> {
   const due = PARTS.filter(({ key }) => readMeta(key) === undefined);
+  if (due.length === 0) {
+    return;
+  }
+  const partDeps: PartDeps = { ...deps, updatedOn: firstLookDay() };
   const entries: EntryText[] = [];
   for (const part of due) {
-    entries.push(...[await part.read(deps)].flatMap((entry) => entry ?? []));
+    entries.push(...[await part.read(partDeps)].flatMap((entry) => entry ?? []));
   }
-  if (due.length === 0 || deps.isStopped?.()) {
+  if (deps.isStopped?.()) {
     return;
   }
   const keys = due.map(({ key }) => key);
-  const lead = entries.find((entry) => !entry.onlyUnread) ?? entries[0];
+  const lead = leadOf(entries);
   if (lead) {
-    const context = entries.map((entry) => entry.context).join("\n\n");
-    await deps.raise({ question: lead.question, context }, keys.join("+"));
+    const stays = whatStaysText(entries, ensureAuthProfileStore(undefined, { allowKeychainPrompt: false }));
+    const texts = entries.map((entry) => entry.context);
+    // A step is true only of its own part, so it stands right after it.
+    const told = entries.flatMap(({ context: text, step }) =>
+      step && !texts.some((other) => other.includes(step)) ? [text, step] : [text],
+    );
+    const context = [...told, ...(stays ? [stays] : [])].join("\n\n");
+    await deps.raise({ question: lead.question, context }, entryKey(due));
   }
   markOneTimeChecksDone(getPlayerOneDb(), keys);
   log.info(`evt=payer-upgrade-checked parts=${keys.join("+")} told=${entries.length}`);
@@ -301,8 +385,11 @@ const raiseInboxEntry: PayerUpgradeDeps["raise"] = async (entry, dedupeKey) => {
 
 export function startPayerUpgradeNotice(): () => void {
   let stopped = false;
-  const look = () => checkPayersOnce({ cfg: loadConfig(), raise: raiseInboxEntry, isStopped: () => stopped });
   const failed = (error: unknown) => log.warn(`evt=payer-upgrade-check-failed error=${String(error)}`);
+  const look = async () => {
+    await retireLinesOfOpenEntries(ENTRY_KEYS).catch(failed);
+    await checkPayersOnce({ cfg: loadConfig(), raise: raiseInboxEntry, isStopped: () => stopped });
+  };
   const timer = setTimeout(() => void runPeriodicTask("payer-upgrade-notice", look, failed), FIRST_DELAY_MS);
   timer.unref?.();
   return () => {

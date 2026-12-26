@@ -202,6 +202,22 @@ describe("a change of a harness chat's effort", () => {
     expect(harnessChatEffortRefusal(models(), "low", B)).toContain("takes no effort setting");
   });
 
+  it("shows only the bare model name when an effort refusal names a model carrying a trailing account suffix", () => {
+    const pinnedA = `${A}@anthropic:kept`;
+    const refusal = harnessChatEffortRefusal(
+      models({
+        models: [pinnedA],
+        running: pinnedA,
+        efforts: { [pinnedA]: ["low", "medium", "high"] },
+      }),
+      "max",
+    );
+    expect(refusal).toBe(
+      `Effort not changed: max is not one of the levels ${A} on Claude Code takes (low, medium, high).`,
+    );
+    expect(refusal).not.toContain("@anthropic:kept");
+  });
+
   it("is refused for a harness that takes none, a level of no level's shape, and a list that cannot be read", () => {
     expect(harnessChatEffortRefusal(models({ harness: "claude", efforts: undefined }), "high")).toBe(
       "Effort not changed: Claude Code takes no effort setting.",

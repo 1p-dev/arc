@@ -34,13 +34,18 @@ import { forgetRootSessionKeys } from "../../sessions/root-session-key.js";
 import { restoreStateDirEnv, setStateDirEnv, snapshotStateDirEnv } from "../../test-helpers/state-dir-env.js";
 import { endVoiceSession, startVoiceSession, updateVoiceSessionMetadata } from "../../voice/sessions.js";
 import { getPromptConfigCached, PROMPT_CONFIG_FILENAME } from "../prompt-config/config.js";
-import { isContactsChat, registerChannelChatOwnerCheck } from "../tools/policy/inside-session.js";
+import {
+  insideSessionPassesOn,
+  isContactsChat,
+  registerChannelChatOwnerCheck,
+} from "../tools/policy/inside-session.js";
 import { installAgentBootstrapHook } from "./bootstrap-hook.js";
 import { buildBootstrapBlock } from "./bootstrap-section.js";
 import {
   buildOperatorPromptBlock,
   buildOperatorTimeZoneLine,
   isUnconfirmedPinHoldingSession,
+  memoryNotesWithheldLine,
   operatorLanguageForTurn,
   operatorTimeZoneForTurn,
   withholdsMemoryNotes,
@@ -263,6 +268,45 @@ describe("who is told the operator's zone and notes", () => {
         senderIsOwner: false,
       }),
     ).toBeUndefined();
+  });
+
+  it("reads the voice-call extension's chats as a caller's, and a browser call's as the operator's", () => {
+    for (const sessionKey of [
+      "voice:15550001111",
+      "voice:",
+      "voice:call:call-123",
+      "agent:main:voice:15550001111",
+      "agent:main:voice:15550001111:thread:42",
+      "agent:main:voice:call:call-123",
+    ]) {
+      expect(withholdsOperatorFacts({ agentId: "main", sessionKey }), sessionKey).toBe(true);
+      expect(withholdsOperatorFacts({ agentId: "main", sessionKey, senderIsOwner: true }), sessionKey).toBe(true);
+      expect(
+        withholdsOperatorFacts({ agentId: "main", sessionKey, telephonyTurn: true, senderIsOwner: true }),
+        sessionKey,
+      ).toBe(true);
+      expect(
+        insideSessionPassesOn(sessionKey, {
+          isHosted: () => false,
+          isLocalAgent: () => true,
+          isSharedChat: () => false,
+          isContactsChat: () => false,
+          leadOf: () => undefined,
+        }),
+        sessionKey,
+      ).toBe(false);
+    }
+    const browserCall = "agent:main:voice:3f2b8c1e-5a4d-4c6b-9e7f-0a1b2c3d4e5f";
+    expect(withholdsOperatorFacts({ agentId: "main", sessionKey: browserCall })).toBe(false);
+    expect(
+      insideSessionPassesOn(browserCall, {
+        isHosted: () => false,
+        isLocalAgent: () => true,
+        isSharedChat: () => false,
+        isContactsChat: () => false,
+        leadOf: () => undefined,
+      }),
+    ).toBe(true);
   });
 
   it("keeps operator card facts on owner webchat, owner Telegram/WhatsApp DMs, and the owner phone line", () => {
@@ -519,6 +563,23 @@ describe("which chats an agent's memory notes go into", () => {
       { agentId: "main", sessionKey: OWN, telephonyTurn: true, senderIsOwner: false },
     ]) {
       expect(withholdsMemoryNotes(params), JSON.stringify(params)).toBe(true);
+    }
+  });
+
+  it("says so in a group or contact chat, and in no other", () => {
+    const line = "Your memory notes (MEMORY.md and your primary Memory Space's READ.md) are not loaded in this chat.";
+    for (const sessionKey of [GROUP, CONTACT_DM]) {
+      expect(memoryNotesWithheldLine(sessionKey), sessionKey).toBe(line);
+    }
+    const others = [
+      OWN,
+      HOSTED,
+      "agent:main:hook:build-1",
+      "agent:main:telephony:line-1:direct:+15550001111",
+      undefined,
+    ];
+    for (const sessionKey of others) {
+      expect(memoryNotesWithheldLine(sessionKey), sessionKey).toBe("");
     }
   });
 

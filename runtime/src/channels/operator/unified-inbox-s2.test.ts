@@ -48,7 +48,7 @@ const REPLY_TARGET_CHAT = "agent:main:aa:s2-lead";
 const WEB_UI_CLIENT = {
   connect: {
     role: "operator",
-    scopes: ["operator.write"],
+    scopes: ["operator.admin", "operator.write"],
     client: {
       id: GATEWAY_CLIENT_IDS.CONTROL_UI,
       mode: "webchat",

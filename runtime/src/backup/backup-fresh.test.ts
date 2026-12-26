@@ -28,9 +28,9 @@ import {
   INSTANCE_ENTITY_KEY,
   effectiveBlockers,
   instancePartBlockers,
-  planAppliesInstance,
   resolveV7Resolution,
 } from "./import-background.js";
+import { planAppliesInstance } from "./import-plan.js";
 import type { EntityDiff } from "./import-types.js";
 import type { EntityType, MasterManifestV2 } from "./manifest.js";
 import type { ListedEntity } from "./pack-types.js";

@@ -18,7 +18,7 @@ import {
   writeAccountPool,
   writeAgentPool,
 } from "../../agents/routing/pools-store.js";
-import { closeRoutingStore, writeHarnessPoolValue } from "../../agents/routing/store.js";
+import { closeRoutingStore, openRoutingStoreHandle, writeHarnessPoolValue } from "../../agents/routing/store.js";
 import { PLATFORM_REFUSAL_CODES } from "../../agents/tools/tool-refusal.js";
 import {
   closeSessionsDb,
@@ -31,6 +31,8 @@ import { ensureAgentCard } from "../../flowdown/runtime/agent-card.js";
 import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../../player-one-db/database.js";
 import { closeOrchestrationDb, setOrchestrationDbPathForTests } from "../../player-one-db/orchestration-store.js";
 import { createProject, getProject, setSessionProjectId } from "../../projects/store.js";
+import { putTrashItem } from "../../trash/store.js";
+import { CHAT_TRASH_TYPE } from "../../trash/types.js";
 import { createApiKey, resolveLiveApiKeyById, revokeApiKey } from "../api-keys-store.js";
 import { ADMIN_SCOPE } from "../method-scopes.js";
 import { GATEWAY_CLIENT_IDS } from "../protocol/client-info.js";
@@ -307,7 +309,7 @@ describe("pools.delete refuses while anything uses the pool", () => {
     expect(readAccountPool("client-x")).toBeDefined();
   });
 
-  it("refuses when a non-ended session settles on the pool, ignores ended sessions, and leaves sessions unchanged", async () => {
+  it("refuses when a non-ended session settles on the pool, ignores finished helpers that inherited it, and leaves sessions unchanged", async () => {
     const storePath = join(stateDir, "agents", "main", "sessions", "sessions.json");
     const liveKey = "agent:main:webchat:live-1";
     const endedKey = "agent:main:subagent:ended-1";
@@ -325,7 +327,8 @@ describe("pools.delete refuses while anything uses the pool", () => {
       endedAt: 2_000,
       status: "done",
       poolId: "client-x",
-      poolAssignedBy: "operator",
+      poolAssignedBy: "inherited",
+      poolInheritedFromOperator: true,
     });
     dbSetTitle({ storePath, sessionKey: endedKey, title: "Finished Subagent", source: "user" });
 
@@ -478,6 +481,79 @@ describe("pools.delete refuses while anything uses the pool", () => {
     expect(readAgentPool("coder")).toBe("client-x");
     expect(readAgentPool("reviewer")).toBe("client-x");
     expect(dbReadEntry(storePath, sessionKey)?.poolId).toBe("client-x");
+  });
+
+  it.each(["done", "failed", "killed", "timeout"] as const)(
+    "refuses and names an idle chat the operator picked the pool for, its last turn %s",
+    async (status) => {
+      const storePath = join(stateDir, "agents", "main", "sessions", "sessions.json");
+      const sessionKey = "agent:main:webchat:idle-1";
+      dbUpsertEntry(storePath, sessionKey, {
+        sessionId: "sess-idle-1",
+        updatedAt: 2_000,
+        endedAt: 2_000,
+        status,
+        poolId: "client-x",
+        poolAssignedBy: "operator",
+      });
+      dbSetTitle({ storePath, sessionKey, title: "Quarter Plan", source: "user" });
+
+      const res = await invokeDelete({ id: "client-x" });
+      expect(res.ok).toBe(false);
+      expect(res.payload).toMatchObject({
+        code: "pool_in_use",
+        users: [{ kind: "session", id: sessionKey, name: "Quarter Plan" }],
+        message: "Client X is still used by Quarter Plan. Move them to another pool first.",
+      });
+      expect(readAccountPool("client-x")).toBeDefined();
+
+      // Moved to another pool, the chat no longer holds this one.
+      dbUpsertEntry(storePath, sessionKey, {
+        sessionId: "sess-idle-1",
+        updatedAt: 3_000,
+        endedAt: 2_000,
+        status,
+        poolId: DEFAULT_ACCOUNT_POOL_ID,
+        poolAssignedBy: "operator",
+      });
+      expect((await invokeDelete({ id: "client-x" })).ok).toBe(true);
+    },
+  );
+
+  it("does not count a chat in the Trash, and counts a newer chat on the same key", async () => {
+    const storePath = join(stateDir, "agents", "main", "sessions", "sessions.json");
+    const sessionKey = "agent:main:webchat:trashed-1";
+    const row = { updatedAt: 2_000, endedAt: 2_000, status: "done" as const, poolId: "client-x" };
+    dbUpsertEntry(storePath, sessionKey, { ...row, sessionId: "sess-newer", poolAssignedBy: "operator" });
+    putTrashItem({
+      entityType: CHAT_TRASH_TYPE,
+      entityKey: sessionKey,
+      parentKey: null,
+      parentRelation: null,
+      projectId: "default",
+      title: "Old Notes",
+      deletedAt: "2026-07-01T12:00:00.000Z",
+      snapshot: {
+        version: 1,
+        capturedAt: "2026-07-01T12:00:00.000Z",
+        sessionKey,
+        agentId: "main",
+        currentSessionId: "sess-trashed",
+        parent: null,
+        generationIds: ["sess-trashed"],
+        generations: [],
+        lineageStatus: "complete",
+        missing: [],
+        probeErrors: [],
+        issues: [],
+      },
+    });
+    expect((await invokeDelete({ id: "client-x" })).payload?.users).toMatchObject([
+      { kind: "session", id: sessionKey },
+    ]);
+
+    dbUpsertEntry(storePath, sessionKey, { ...row, sessionId: "sess-trashed", poolAssignedBy: "operator" });
+    expect((await invokeDelete({ id: "client-x" })).ok).toBe(true);
   });
 
   it("keeps waiting cooldown sessions as active users and ignores sessions whose non-operator pool is fenced out by project", async () => {
@@ -694,6 +770,19 @@ describe("pools.delete refuses while anything uses the pool", () => {
     expect(readAccountPool("client-x")).toBeDefined();
   });
 
+  it("keeps the pool when a harness's settings are not valid JSON", async () => {
+    openRoutingStoreHandle()
+      ?.db.prepare("INSERT INTO routing_settings (key, value_json) VALUES (?, ?)")
+      .run("harnessPool:claude", "example-account");
+    const res = await invokeDelete({ id: "client-x" });
+    expect(res.ok).toBe(false);
+    expect(res.error?.code).toBe(ErrorCodes.UNAVAILABLE);
+    expect(res.error?.message).toBe(
+      "Arc couldn't read Claude Code's saved account pool setting, so Client X wasn't deleted.",
+    );
+    expect(readAccountPool("client-x")).toBeDefined();
+  });
+
   it("refuses when a harness binding (harnessPool:<h>.poolId) names the pool, orders it after agents, and keeps harness visible to software callers", async () => {
     writeHarnessPoolValue("claude", { poolId: "client-x", accounts: [] });
 
@@ -807,7 +896,8 @@ describe("pools.delete refuses while anything uses the pool", () => {
       updatedAt: 2_000,
       endedAt: 2_000,
       poolId: "ended-only-pool",
-      poolAssignedBy: "operator",
+      poolAssignedBy: "inherited",
+      poolInheritedFromOperator: true,
     });
     const deletedAfterEnded = await invokeDelete({ id: "ended-only-pool" });
     expect(deletedAfterEnded.ok).toBe(true);

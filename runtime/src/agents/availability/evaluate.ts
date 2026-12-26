@@ -41,11 +41,16 @@ import {
   evaluateStoredCredentialEligibility,
   isManagedInfrastructureCredential,
 } from "../auth-profiles/credential-state.js";
-import { isCredentialExtensionInstalled, missingExtensionHintForCredential } from "../auth-profiles/extension-ready.js";
+import {
+  isCredentialExtensionInstalled,
+  mayCredentialExtensionServe,
+  missingExtensionHintForCredential,
+} from "../auth-profiles/extension-ready.js";
 import { getActiveModelCooldown } from "../auth-profiles/model-cooldowns.js";
 import { resolveStoredProfileOwnerBilling } from "../auth-profiles/owner-billing-read.js";
 import {
   accountKindOfStoredProfile,
+  everyUseWaits,
   isKeylessStoredProfile,
   isPlaceStepOpen,
   readAccountPlace,
@@ -362,6 +367,7 @@ function buildAccountInput(params: {
   now: number;
   getAdapter: (adapterId: string) => Pick<VirtualAccountAdapter, "connectionHealth"> | undefined;
   isExtensionInstalled: ProviderExtensionInstalledResolver;
+  hasCustomIsExtensionInstalled: boolean;
   agentDisable?: AgentDisable;
   isModelRefused: (args: { provider: string; modelId: string; profileId: string; now: number }) => boolean;
 }): AvailabilityAccountInput | undefined {
@@ -401,8 +407,13 @@ function buildAccountInput(params: {
         ? { healthy: true }
         : { healthy: false, until: health.until, reason: health.reason };
     } else {
-      extensionInstalled = false;
-      extensionHint = missingExtensionHintForCredential(cred);
+      extensionInstalled = mayCredentialExtensionServe(cred, {
+        getAdapter: params.getAdapter,
+        ...(params.hasCustomIsExtensionInstalled ? { isExtensionInstalled: params.isExtensionInstalled } : {}),
+      });
+      if (!extensionInstalled) {
+        extensionHint = missingExtensionHintForCredential(cred);
+      }
     }
     upstreamStatus = cred.display?.status;
   } else {
@@ -425,22 +436,30 @@ function buildAccountInput(params: {
       });
   }
 
-  const accountKind: AccountKind | undefined = accountKindOfStoredProfile(params.store, params.profileId, modelId);
-  const keyless = isKeylessStoredProfile(params.store, params.profileId);
+  const modelProvider = params.query.modelRef.provider;
+  const storedPlace = storedAccountPlace(params.store, params.profileId, kind);
+  const resolvedPlace = readAccountPlace(params.store, params.profileId, kind, modelId, modelProvider);
+  const keyless = isKeylessStoredProfile(params.store, params.profileId, modelId);
   const chargedApart = credentialDrawsPaidExtra(cred);
   const resolvedOwner = resolveStoredProfileOwnerBilling(params.store, params.profileId, modelId);
   const ownerBillingMode = resolvedOwner.mode !== "not_set" ? resolvedOwner.mode : undefined;
-  const canBill = phraseCanBill(
-    billingPhraseOfRow({
-      accountKind,
-      keyless,
-      chargedApart,
-      ...(ownerBillingMode ? { ownerBilling: ownerBillingMode } : {}),
-    }),
-  );
-
-  const storedPlace = storedAccountPlace(params.store, params.profileId, kind);
-  const resolvedPlace = readAccountPlace(params.store, params.profileId, kind, modelId);
+  const billsAs = (as: AccountKind | undefined): boolean =>
+    phraseCanBill(
+      billingPhraseOfRow({
+        accountKind: as,
+        keyless,
+        chargedApart,
+        ...(ownerBillingMode ? { ownerBilling: ownerBillingMode } : {}),
+      }),
+    );
+  // A key a plan shares with per-use models bills as the model's provider does; kept out, it counts as able to bill
+  // when either does (`storedProfileCanBillEitherWay`).
+  const storedKind = accountKindOfStoredProfile(params.store, params.profileId, modelId);
+  const accountKind: AccountKind | undefined =
+    resolvedPlace === "not_routable" && billsAs(storedKind)
+      ? storedKind
+      : accountKindOfStoredProfile(params.store, params.profileId, modelId, modelProvider);
+  const canBill = billsAs(accountKind);
   // `readAccountPlace` only produces `not_routable` when `storedPlace !== "not_routable"`
   // because a billing hold (`placeOfUnstoredKind` or `placeWithOperatorYes`) demoted the use.
   const billingHold =
@@ -470,6 +489,7 @@ function buildAccountInput(params: {
     ...(modelCooldown ? { modelCooldownUntil: modelCooldown.until } : {}),
     accountPlace: resolvedPlace,
     billingHold,
+    ...(everyUseWaits(params.store, params.profileId) ? { everyUseWaits: true } : {}),
     extensionInstalled,
     ...(extensionHint ? { extensionHint } : {}),
     accountKind,
@@ -570,6 +590,7 @@ function evaluateAvailabilityInternal(
         now,
         getAdapter,
         isExtensionInstalled,
+        hasCustomIsExtensionInstalled: deps?.isExtensionInstalled !== undefined,
         agentDisable: deps?.agentDisables?.[profileId],
         isModelRefused,
       });

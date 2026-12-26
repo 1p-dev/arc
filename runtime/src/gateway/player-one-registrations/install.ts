@@ -34,6 +34,7 @@
  * plugin/index.ts, comments included -- where a comment says "plugin", read
  * it as this flipped registration surface.
  */
+import { withFailureTextForChat } from "../../agents/run-failure-for-chat.js";
 import { loadAgentOwnershipCache } from "../../agents/sandbox/ownership.js";
 import { syncSystemAgentProjectPolicy } from "../../agents/tags/store.js";
 import { createActiveRunsTool } from "../../agents/tools/active-runs.js";
@@ -535,13 +536,21 @@ export function installPlayerOneRegistrations({ cfg, log, bootJobs }: PlayerOneR
     createContactsManageToolV4("default", ctx?.agentId, ctx?.sandboxed === true, {
       sessionKey: ctx?.sessionKey,
       runId: ctx?.runId,
+      spawnedBy: ctx?.operatorDeviceTurn?.spawnedBy ?? undefined,
     }),
   );
   // contact_lists_manage: top-level CRUD for the named directories
   // (main, guest lists, team rosters, etc.) that own contacts. Lives
   // alongside contacts_manage so the LLM can create a list and then
   // populate it in two tool calls.
-  tools.registerTool((ctx) => createContactListsManageToolV4("default", ctx?.sessionKey));
+  tools.registerTool((ctx) =>
+    createContactListsManageToolV4("default", ctx?.sessionKey, {
+      agentId: ctx?.agentId,
+      sandboxed: ctx?.sandboxed === true,
+      runId: ctx?.runId,
+      spawnedBy: ctx?.operatorDeviceTurn?.spawnedBy ?? undefined,
+    }),
+  );
 
   // TEMPORARY-#74-RECOVERY-TOOLS -- session-recovery tools wrapping the
   // new sessions.repoint / sessions.reload / sessions.cache_status
@@ -603,8 +612,8 @@ export function installPlayerOneRegistrations({ cfg, log, bootJobs }: PlayerOneR
   // can answer "why did run X fail" without falling back to raw SQLite.
   // Bundled into the `flow-runs` toolset alongside flow_runs_start/get.
   tools.registerTool(() => createFlowRunsListToolV4());
-  tools.registerTool(() => createFlowRunsEventsToolV4());
-  tools.registerTool(() => createFlowRunsTreeToolV4());
+  tools.registerTool((ctx) => withFailureTextForChat(createFlowRunsEventsToolV4(), ctx));
+  tools.registerTool((ctx) => withFailureTextForChat(createFlowRunsTreeToolV4(), ctx));
   tools.registerTool(() => createFlowRunsClearToolV4());
   // flow_build is the v4 build acceptance gate — workers used to hand-roll
   // a WebSocket runtime client to reach flow.build (an anti-pattern lifted

@@ -11,6 +11,7 @@ import { loadConfig } from "../config/config.js";
 import { resolveMainSessionKey } from "../config/sessions.js";
 import { classifySessionKeyShape } from "../routing/session-key.js";
 import type { TurnOrigin } from "../sessions/message-origin.js";
+import { shortenOwnerFailureIn } from "../sessions/owner-failure-text.js";
 import { isWellFormedSessionKey } from "../sessions/session-key-utils.js";
 import { normalizeMessageChannel } from "../utils/message-channel.js";
 import { invokeAgentDoorTool } from "./agent-tool-door-invoke.js";
@@ -246,9 +247,15 @@ export async function handleToolsInvokeHttpRequest(
     ...(isSoftwareCaller ? { strictSchemaValidation: true } : {}),
   });
   if (!outcome.ok) {
-    sendJson(res, outcome.status, { ok: false, error: outcome.error });
+    sendJson(res, outcome.status, {
+      ok: false,
+      error: ownerAuthorized ? outcome.error : shortenOwnerFailureIn(outcome.error),
+    });
     return true;
   }
-  sendJson(res, 200, { ok: true, result: outcome.result });
+  sendJson(res, 200, {
+    ok: true,
+    result: ownerAuthorized ? outcome.result : shortenOwnerFailureIn(outcome.result),
+  });
   return true;
 }

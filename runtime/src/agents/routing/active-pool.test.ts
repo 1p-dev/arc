@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { AuthProfileStore } from "../auth-profiles/types.js";
 import {
   checkCrossPayerPoolAccess,
+  describePoolPayer,
   effectiveAllowedPoolsForProject,
   emptyFailClosedPool,
   evaluatePoolCapabilityWithAlternative,
@@ -173,6 +174,12 @@ describe("active-pool resolution hierarchy", () => {
     expect(pool.id).toBe(UNREADABLE_ACTIVE_POOL_ID);
     expect(pool.name).toBe(UNREADABLE_POOL_DISPLAY_NAME);
     expect(pool.name).not.toContain("__unreadable__");
+  });
+
+  it("says in words who pays when the pool can't be read, and names any other pool", () => {
+    const access = checkCrossPayerPoolAccess({ requestedPool: emptyFailClosedPool(UNREADABLE_ACTIVE_POOL_ID) });
+    expect(access).toMatchObject({ allowed: false, payerSummary: "an account pool that can't be read right now" });
+    expect(describePoolPayer(STUDIO_POOL)).toBe("Studio Pool (studio)");
   });
 
   it("fails closed when an operator-picked or allowed inherited non-default pool is missing (zero cross-payer leak)", () => {

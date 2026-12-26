@@ -3,6 +3,7 @@ import type { SessionAcpMeta } from "../config/sessions/types.js";
 import { logVerbose } from "../globals.js";
 import { getAcpSessionManager } from "./control-plane/manager.js";
 import { resolveAcpAgentFromSessionKey } from "./control-plane/manager.utils.js";
+import { carryModelAccount } from "./model-account-record.js";
 import { resolveConfiguredAcpBindingSpecBySessionKey } from "./persistent-bindings.resolve.js";
 import {
   buildConfiguredAcpSessionKey,
@@ -208,6 +209,8 @@ export async function resetAcpSessionInPlace(params: {
         cfg: params.cfg,
         sessionKey,
         patch: runtimeOptionsPatch,
+        // The same model as before, so who named its account is what it was.
+        ...carryModelAccount(meta),
       });
     }
     return { ok: true };

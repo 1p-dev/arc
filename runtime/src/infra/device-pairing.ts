@@ -12,6 +12,7 @@ import {
 } from "../shared/device-name.js";
 import { resolveMissingRequestedScope, roleScopesAllow } from "../shared/operator-scope-compat.js";
 import { deriveDeviceIdFromPublicKey, normalizeDevicePublicKeyBase64Url } from "./device-identity.js";
+import { bumpDevicePairingEpoch } from "./device-pairing-cache-epoch.js";
 import { writeTextFileAtomicSync } from "./json-file.js";
 import {
   compareDevicesInUse,
@@ -94,6 +95,7 @@ export type DeviceAuthTokenSummary = {
 
 export type RotateDeviceTokenDenyReason =
   | "unknown-device-or-role"
+  | "device-revoked"
   | "missing-approved-scope-baseline"
   | "scope-outside-approved-baseline";
 
@@ -204,9 +206,20 @@ export type PairedDevice = {
    * too, and revoking this record denylists the platform device as well as the key (`platformDeviceRevocationId`).
    */
   platformSignIn?: PlatformSignInBinding;
+  /**
+   * Who signed in on this device last, by user id: the person its bootstrap token was minted for. While a record names
+   * nobody, the browser session bound to the device fills it in at connect, and never replaces a name: a login request
+   * says which device it is for, and nothing proves it. It outlives the 24-hour session, so ending a person's sign-in reaches the devices
+   * whose session has run out (`gateway/device-access-endings.ts`). Absent for a device nobody signed in on (a setup
+   * code, an approval by hand) and for one that has not connected since this was recorded. It grants nothing.
+   */
+  signedInUserId?: string;
 };
 
 export type PlatformSignInBinding = { deviceId: string; subject: string };
+
+/** Told a record as it was (undefined for a new one) and as it will be, under the store's lock, before it is saved. */
+export type OnRecordWrite = (was: PairedDevice | undefined, now: PairedDevice) => void;
 
 /**
  * The denylist entry for a device on the platform. It sits in `devices/revoked.json` beside Arc's own device ids,
@@ -229,6 +242,10 @@ function revocationIdsFor(deviceId: string, device: PairedDevice | undefined): s
     ids.push(platformDeviceRevocationId(device.platformSignIn.deviceId));
   }
   return ids;
+}
+
+function isDeviceRevokedInState(state: DevicePairingStateFile, deviceId: string, device?: PairedDevice): boolean {
+  return revocationIdsFor(deviceId, device).some((id) => Boolean(id) && state.revokedDeviceIds.has(id));
 }
 
 /**
@@ -434,6 +451,7 @@ async function persistState(state: DevicePairingStateFile, baseDir?: string) {
     writeJsonAtomic(pairedPath, state.pairedByDeviceId),
     writeJsonAtomic(revokedPath, [...state.revokedDeviceIds]),
   ]);
+  bumpDevicePairingEpoch();
 }
 
 function normalizeDeviceId(deviceId: string) {
@@ -978,6 +996,8 @@ export async function requestDevicePairing(
  * again and pairs afresh.
  */
 export type ApproveDevicePairingOptions = {
+  /** Told what this approval writes to the device's own record. */
+  onWrite?: OnRecordWrite;
   callerScopes?: readonly string[];
   replace?: boolean;
   connectedDeviceIds?: ReadonlySet<string>;
@@ -1090,6 +1110,11 @@ export async function approveDevicePairing(
     if (!pending) {
       return null;
     }
+    if (isDeviceRevokedInState(state, pending.deviceId, state.pairedByDeviceId[pending.deviceId])) {
+      delete state.pendingById[requestId];
+      await persistState(state, baseDir);
+      return null;
+    }
     const approvalRole = resolvePendingApprovalRole(pending);
     if (approvalRole && options?.callerScopes) {
       const requestedOperatorScopes = normalizeDeviceAuthScopes(pending.scopes).filter((scope) =>
@@ -1154,6 +1179,7 @@ export async function approveDevicePairing(
       lastDisconnectedAtMs: existing?.lastDisconnectedAtMs,
       // A role or scope added to a device signed in to the platform keeps it signed in that way.
       platformSignIn: existing?.platformSignIn,
+      signedInUserId: existing?.signedInUserId,
       createdAtMs: existing?.createdAtMs ?? now,
       approvedAtMs: now,
     };
@@ -1183,6 +1209,7 @@ export async function approveDevicePairing(
         : undefined;
     const named = plainNamed ?? withUniqueName(device, existing?.displayName, Object.values(state.pairedByDeviceId));
     state.pairedByDeviceId[named.deviceId] = named;
+    options?.onWrite?.(existing, named);
     await persistState(state, baseDir);
     await removePushRegistrationsForDevices(replaced, baseDir);
     return { status: "approved", requestId, device: named, replaced };
@@ -1202,6 +1229,27 @@ export async function rejectDevicePairing(
       getId: (pending: DevicePairingPendingRequest) => pending.deviceId,
     });
   });
+}
+
+/**
+ * What goes with a paired record. Here, in the store, so every path that takes
+ * a device away (the Devices page, a companion signing itself out, a
+ * reinstall's retired row, a sign-in that is undone) takes the phone's
+ * notification tokens and any paired-computer harness consent with it and none
+ * has to remember to.
+ */
+async function dropWhatHangsOffDevice(deviceId: string, baseDir: string | undefined): Promise<void> {
+  await removePushRegistrationsForDevices([deviceId], baseDir);
+  revokeOrdinaryHarnessComputerConsentForComputer({ nodeId: deviceId, ...(baseDir ? { stateDir: baseDir } : {}) });
+  try {
+    const { getAcpSessionManager } = await import("../acp/control-plane/manager.js");
+    await getAcpSessionManager().endOrdinaryHarnessSessionsOnComputer({
+      nodeId: deviceId,
+      reason: "device-unpaired",
+    });
+  } catch {
+    // Best-effort: runtime authorization and warm-handle checks also fail closed.
+  }
 }
 
 /**
@@ -1245,21 +1293,7 @@ export async function removePairedDevice(
       }
     }
     await persistState(state, baseDir);
-    // Here, in the store, so every path that takes a device away (the Devices
-    // page, a companion signing itself out, a reinstall's retired row) takes
-    // the phone's notification tokens and any paired-computer harness consent
-    // with it and none has to remember to.
-    await removePushRegistrationsForDevices([normalized], baseDir);
-    revokeOrdinaryHarnessComputerConsentForComputer({ nodeId: normalized, ...(baseDir ? { stateDir: baseDir } : {}) });
-    try {
-      const { getAcpSessionManager } = await import("../acp/control-plane/manager.js");
-      await getAcpSessionManager().endOrdinaryHarnessSessionsOnComputer({
-        nodeId: normalized,
-        reason: "device-unpaired",
-      });
-    } catch {
-      // Best-effort: runtime authorization and warm-handle checks also fail closed.
-    }
+    await dropWhatHangsOffDevice(normalized, baseDir);
     return { deviceId: normalized };
   });
 }
@@ -1419,7 +1453,7 @@ export async function markDevicePairingConnected(
   deviceId: string,
   atMs?: number,
   baseDir?: string,
-  options: { connectedDeviceIds?: ReadonlySet<string> } = {},
+  options: { connectedDeviceIds?: ReadonlySet<string>; signedInUserId?: string; sessionUserId?: string } = {},
 ): Promise<PairedDevice | null> {
   return await withLock(async () => {
     const state = await loadState(baseDir);
@@ -1428,7 +1462,12 @@ export async function markDevicePairingConnected(
     if (!existing) {
       return null;
     }
-    const stamped: PairedDevice = { ...existing, lastConnectedAtMs: atMs ?? Date.now() };
+    const signedInUserId = options.signedInUserId ?? existing.signedInUserId ?? options.sessionUserId;
+    const stamped: PairedDevice = {
+      ...existing,
+      lastConnectedAtMs: atMs ?? Date.now(),
+      ...(signedInUserId ? { signedInUserId } : {}),
+    };
     // A device showing a number this store gave takes its machine's own name
     // back once no other device shows it, or once the one showing it is stale:
     // the device in use keeps the plain name (operator ruling 2026-11-18), and
@@ -1591,6 +1630,7 @@ export async function bindPairedDeviceToPlatformDevice(
   deviceId: string,
   binding: PlatformSignInBinding,
   baseDir?: string,
+  onWrite?: OnRecordWrite,
 ): Promise<PlatformSignInBindOutcome> {
   return await withLock(async () => {
     const state = await loadState(baseDir);
@@ -1604,37 +1644,48 @@ export async function bindPairedDeviceToPlatformDevice(
       return { kind: "bound-elsewhere", deviceId: holder.deviceId };
     }
     const previous = existing.platformSignIn ?? null;
+    const bound: PairedDevice = { ...existing, platformSignIn: { ...binding } };
+    onWrite?.(existing, bound);
     if (previous?.deviceId !== binding.deviceId || previous?.subject !== binding.subject) {
-      state.pairedByDeviceId[normalized] = { ...existing, platformSignIn: { ...binding } };
+      state.pairedByDeviceId[normalized] = bound;
       await persistState(state, baseDir);
     }
     return { kind: "bound", previous };
   });
 }
 
+/** Take the record away, put `binding` on it (null for none), or leave it as it is. */
+export type PlatformSignInUndo = "remove" | { binding: PlatformSignInBinding | null } | undefined;
+
 /**
- * Put back the binding a record had before a connect bound it, when that connect did not go through after all (its
- * socket closed before it was registered): only while the record still carries the binding that connect wrote, so a
- * later connect's binding is never undone. False when there was nothing to put back.
+ * Take back what platform sign-ins that did not go through wrote for a device (`platform-sign-in-writes.ts`). `decide`
+ * is asked about the record as it is now, and its answer is carried out in the same step under the store's lock. The
+ * device is not denylisted, and a platform device that another record holds by now is not put back.
  */
-export async function restorePlatformSignInBinding(
+export async function undoPlatformSignInWrites(
   deviceId: string,
-  written: PlatformSignInBinding,
-  previous: PlatformSignInBinding | null,
+  decide: (record: PairedDevice) => PlatformSignInUndo,
   baseDir?: string,
-): Promise<boolean> {
-  return await withLock(async () => {
+): Promise<void> {
+  await withLock(async () => {
     const state = await loadState(baseDir);
     const normalized = normalizeDeviceId(deviceId);
     const existing = state.pairedByDeviceId[normalized];
-    const current = existing?.platformSignIn;
-    if (!existing || current?.deviceId !== written.deviceId || current?.subject !== written.subject) {
-      return false;
+    const undo = existing && decide(existing);
+    if (!undo) {
+      return;
     }
+    if (undo === "remove") {
+      delete state.pairedByDeviceId[normalized];
+      await persistState(state, baseDir);
+      await dropWhatHangsOffDevice(normalized, baseDir);
+      return;
+    }
+    const holder = undo.binding ? boundRecordOf(state, undo.binding.deviceId) : undefined;
+    const binding = holder && holder.deviceId !== normalized ? null : undo.binding;
     const { platformSignIn: _written, ...rest } = existing;
-    state.pairedByDeviceId[normalized] = previous ? { ...rest, platformSignIn: { ...previous } } : rest;
+    state.pairedByDeviceId[normalized] = binding ? { ...rest, platformSignIn: { ...binding } } : rest;
     await persistState(state, baseDir);
-    return true;
   });
 }
 
@@ -1685,6 +1736,9 @@ export async function verifyDeviceToken(params: {
     if (entry.revokedAtMs) {
       return { ok: false, reason: "token-revoked" };
     }
+    if (isDeviceRevokedInState(state, device.deviceId, device)) {
+      return { ok: false, reason: "device-revoked" };
+    }
     if (!verifyPairingToken(params.token, entry.token)) {
       return { ok: false, reason: "token-mismatch" };
     }
@@ -1716,6 +1770,7 @@ export async function ensureDeviceToken(params: {
   role: string;
   scopes: string[];
   baseDir?: string;
+  onWrite?: OnRecordWrite;
 }): Promise<DeviceAuthToken | null> {
   return await withLock(async () => {
     const state = await loadState(params.baseDir);
@@ -1729,6 +1784,9 @@ export async function ensureDeviceToken(params: {
       return null;
     }
     const { device, role, tokens, existing } = context;
+    if (isDeviceRevokedInState(state, device.deviceId, device)) {
+      return null;
+    }
     const approvedScopes = resolveApprovedDeviceScopeBaseline(device);
     if (
       !scopesWithinApprovedDeviceBaseline({
@@ -1758,6 +1816,7 @@ export async function ensureDeviceToken(params: {
       rotatedAtMs: existing ? now : undefined,
     });
     tokens[role] = next;
+    params.onWrite?.(device, { ...device, tokens });
     device.tokens = tokens;
     state.pairedByDeviceId[device.deviceId] = device;
     await persistState(state, params.baseDir);
@@ -1801,6 +1860,9 @@ export async function rotateDeviceToken(params: {
       return { ok: false, reason: "unknown-device-or-role" };
     }
     const { device, role, tokens, existing } = context;
+    if (isDeviceRevokedInState(state, device.deviceId, device)) {
+      return { ok: false, reason: "device-revoked" };
+    }
     const requestedScopes = normalizeDeviceAuthScopes(params.scopes ?? existing?.scopes ?? device.scopes);
     const approvedScopes = resolveApprovedDeviceScopeBaseline(device);
     // A node pairs with no scopes and its record keeps no baseline (`roleAllowsAbsentApprovedScopeBaseline`), so its
@@ -1833,6 +1895,39 @@ export async function rotateDeviceToken(params: {
   });
 }
 
+/**
+ * Rotate the tokens of every paired device `matches` picks, in every role or only in `roles`, and name the devices.
+ * The pairings stay. One write, so either all of them changed or none did.
+ */
+export async function rotateDeviceTokensWhere(params: {
+  matches: (device: PairedDevice) => boolean;
+  roles?: readonly string[];
+  baseDir?: string;
+}): Promise<string[]> {
+  return await withLock(async () => {
+    const state = await loadState(params.baseDir);
+    const now = Date.now();
+    const picked: string[] = [];
+    for (const [deviceId, device] of Object.entries(state.pairedByDeviceId)) {
+      if (!params.matches(device)) {
+        continue;
+      }
+      picked.push(deviceId);
+      const tokens = { ...device.tokens };
+      for (const [role, existing] of Object.entries(tokens)) {
+        if (existing && !existing.revokedAtMs && (!params.roles || params.roles.includes(role))) {
+          tokens[role] = buildDeviceAuthToken({ role, scopes: existing.scopes, existing, now, rotatedAtMs: now });
+        }
+      }
+      state.pairedByDeviceId[deviceId] = { ...device, tokens };
+    }
+    if (picked.length > 0) {
+      await persistState(state, params.baseDir);
+    }
+    return picked;
+  });
+}
+
 export async function revokeDeviceToken(params: {
   deviceId: string;
   role: string;
@@ -1851,14 +1946,22 @@ export async function revokeDeviceToken(params: {
     if (!device.tokens?.[role]) {
       return null;
     }
-    const tokens = { ...device.tokens };
-    const entry = { ...tokens[role], revokedAtMs: Date.now() };
-    tokens[role] = entry;
+    const now = Date.now();
+    const tokens: Record<string, DeviceAuthToken> = {};
+    for (const [tokenRole, tokenEntry] of Object.entries(device.tokens)) {
+      tokens[tokenRole] = tokenEntry.revokedAtMs ? { ...tokenEntry } : { ...tokenEntry, revokedAtMs: now };
+    }
+    const entry = tokens[role];
     device.tokens = tokens;
     state.pairedByDeviceId[device.deviceId] = device;
     // [patch:g1] Denylist the revoked device so it cannot silently re-pair, and the platform device it is bound to.
     for (const id of revocationIdsFor(params.deviceId, device)) {
       state.revokedDeviceIds.add(id);
+    }
+    for (const [pendingId, pendingReq] of Object.entries(state.pendingById)) {
+      if (normalizeDeviceId(pendingReq.deviceId) === device.deviceId) {
+        delete state.pendingById[pendingId];
+      }
     }
     await persistState(state, params.baseDir);
     // A revoke of either role denylists the whole device, so it is told nothing more.

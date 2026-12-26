@@ -15,6 +15,7 @@
 import type { DatabaseSync } from "node:sqlite";
 import { db, type Row } from "../a2a/store/rows.js";
 import { runPlayerOneDbWrite } from "../player-one-db/database.js";
+import { dropOperatorJoinInTransaction } from "./operator-join.js";
 import { findShareRosterMemberByKey, insertRosterRowInTransaction, type NewRosterRow } from "./store-roster.js";
 import { rowToShare, type ShareRecord, type ShareRosterMember } from "./store-rows.js";
 import type { ShareKind, ShareMemberVerb, ShareRole, ShareState } from "./types.js";
@@ -245,7 +246,10 @@ const SHARE_PATCH_COLUMNS: Readonly<Record<keyof SharePatch, string>> = {
   endedAt: "ended_at",
 };
 
-/** Apply a patch inside the caller's transaction; bumps `rev`. Answers whether the row exists. */
+/**
+ * Apply a patch inside the caller's transaction; bumps `rev`. A share that is refused, left, removed, ended or expired
+ * keeps no operator's join (`operator-join.ts`). Answers whether the row exists.
+ */
 export function updateShareInTransaction(
   database: DatabaseSync,
   shareLocalId: string,
@@ -265,6 +269,9 @@ export function updateShareInTransaction(
   const result = database
     .prepare(`UPDATE shares SET ${[...sets, "rev = rev + 1", "updated_at = ?"].join(", ")} WHERE local_id = ?`)
     .run(...values, now, shareLocalId);
+  if (patch.state !== undefined && patch.state !== "asked" && patch.state !== "active") {
+    dropOperatorJoinInTransaction(database, shareLocalId);
+  }
   return Number(result.changes ?? 0) === 1;
 }
 

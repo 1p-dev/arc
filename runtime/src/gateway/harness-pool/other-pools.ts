@@ -17,6 +17,7 @@ import {
   listAccountPools,
   readAccountPool,
 } from "../../agents/routing/pools-store.js";
+import { UNRESOLVED_ACCOUNT_PROJECT } from "../../canon/permission-requests-harness-pool.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import {
   DEFAULT_PROJECT_ID,
@@ -103,7 +104,7 @@ export function resolveHarnessPoolAccountOtherProject(
   } catch (error) {
     log.warn(`evt=harness-pool-other-project-unread error=${String(error)}`);
     return {
-      accountProject: "an unresolved project",
+      accountProject: UNRESOLVED_ACCOUNT_PROJECT,
       harnessProject: fallbackHarnessLabel,
       unresolved: true,
       accountPoolIds: [],
@@ -112,7 +113,7 @@ export function resolveHarnessPoolAccountOtherProject(
   }
   if (pools.length === 0) {
     return {
-      accountProject: "an unresolved project",
+      accountProject: UNRESOLVED_ACCOUNT_PROJECT,
       harnessProject: fallbackHarnessLabel,
       unresolved: true,
       accountPoolIds: [],
@@ -122,7 +123,7 @@ export function resolveHarnessPoolAccountOtherProject(
   const boundPool = bound && bound !== DEFAULT_ACCOUNT_POOL_ID ? pools.find((pool) => pool.id === bound) : undefined;
   if (bound && bound !== DEFAULT_ACCOUNT_POOL_ID && !boundPool) {
     return {
-      accountProject: "an unresolved project",
+      accountProject: UNRESOLVED_ACCOUNT_PROJECT,
       harnessProject: bound,
       unresolved: true,
       accountPoolIds: [],
@@ -146,7 +147,7 @@ export function resolveHarnessPoolAccountOtherProject(
   if (ownerOtherPools.length === 0) {
     // Pools fence, yet the account is in no pool at all: its owning project cannot be resolved, so fail closed.
     return {
-      accountProject: "an unresolved project",
+      accountProject: UNRESOLVED_ACCOUNT_PROJECT,
       harnessProject,
       unresolved: true,
       accountPoolIds: [],

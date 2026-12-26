@@ -35,6 +35,11 @@ export function harnessWaitOf(
   return { sessionKey, until: waiting.until, since: waiting.since, reason: waiting.reason };
 }
 
+/** The wait in words for the chat, with the time the first account is usable again. */
+export function harnessWaitText(wait: Pick<SessionAcpWaiting, "until">): string {
+  return `This chat's harness is at its limit. It can run again at ${new Date(wait.until).toISOString()}.`;
+}
+
 /** The record for a turn that met the limit at `now`, to wait until `until`. */
 export function buildHarnessWait(params: { until: number; now: number }): SessionAcpWaiting {
   return { until: params.until, since: params.now, reason: "all-accounts-resting" };

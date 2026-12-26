@@ -1,6 +1,7 @@
 import type { AgentMessage, StreamFn } from "@earendil-works/pi-agent-core";
 import { isA2aPeerSendRecord } from "../../a2a/conversation/peer-send.js";
 import {
+  type InputProvenance,
   isHostedOwnerInputProvenance,
   localSourceModelMarker,
   readRemotePeerAuthor,
@@ -232,6 +233,17 @@ export function annotateIncomingTeamChatMessagesForModel(
     annotated[index] = markSenderLabeled(text.label(marker, outside ? neutralizeOutsideText : (words) => words));
   }
   return annotated ?? messages;
+}
+
+/** A turn's input under its sender's label, when what is recorded of the sender calls for one. */
+export function labelInputForModel(
+  text: string,
+  record: { provenance?: InputProvenance; teamChat?: TeamChatRecord },
+  resolveSpeaker?: RemoteSpeakerLookup,
+): string {
+  const input = { role: "user", content: text, timestamp: 0, ...record } as AgentMessage;
+  const [labeled] = annotateIncomingTeamChatMessagesForModel([input], resolveSpeaker);
+  return (labeled as { content: string }).content;
 }
 
 /**

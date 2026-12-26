@@ -20,6 +20,7 @@
 
 import { normalizeProviderIdForAuth } from "../agents/provider-id.js";
 import { lookupMigratedProfile } from "../agents/routing/migration-redirects.js";
+import { planDeparturesOf } from "../config/sessions/account-move.js";
 import type { SessionHarnessAccount } from "../config/sessions/types.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { trackOffPathEntryWrite } from "./off-path-entry-writes.js";
@@ -91,10 +92,31 @@ function rawHarnessAccountsOf(row: SessionAccountRow | undefined): Record<string
     const profileId = text(value.profileId);
     if (profileId && typeof value.at === "number" && Number.isFinite(value.at)) {
       const conversation = text(value.conversation);
-      out[key] = { profileId, at: value.at, ...(conversation ? { conversation } : {}) };
+      const left = Array.isArray(value.left) ? value.left.flatMap((id) => text(id) ?? []) : [];
+      const plans = planDeparturesOf(value.plans);
+      out[key] = {
+        profileId,
+        at: value.at,
+        ...(conversation ? { conversation } : {}),
+        ...(left.length > 0 ? { left } : {}),
+        ...(plans ? { plans } : {}),
+      };
     }
   }
   return out;
+}
+
+/** The account a person named for the session with its model, and the provider they named it for. */
+export type PickedSessionAccount = { profileId: string; provider: string };
+
+/** The row's pick; undefined when it has none, or when the runtime chose the account (source `auto`). */
+export function pickedSessionAccountOf(
+  row: (SessionAccountRow & { providerOverride?: unknown }) | undefined,
+  resolveMigratedProfile: (profileId: string) => string | undefined = lookupMigratedProfile,
+): PickedSessionAccount | undefined {
+  const profileId = row?.authProfileOverrideSource === "user" ? text(row.authProfileOverride) : undefined;
+  const provider = text(row?.providerOverride);
+  return profileId && provider ? { profileId: resolveMigratedProfile(profileId) ?? profileId, provider } : undefined;
 }
 
 function providerPrefixOf(profileId: string): string | undefined {

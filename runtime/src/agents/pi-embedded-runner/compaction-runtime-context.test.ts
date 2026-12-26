@@ -43,6 +43,18 @@ describe("buildEmbeddedCompactionRuntimeContext", () => {
     });
   });
 
+  it("keeps a held turn's summary on its one account, in the turn's pool", () => {
+    const turn = { workspaceDir: "/tmp/workspace", agentDir: "/tmp/agent", authProfileId: "openai:p1", poolId: "shop" };
+    expect(buildEmbeddedCompactionRuntimeContext({ ...turn, onlyAccountId: "openai:p1" })).toMatchObject({
+      allowedProfileIds: ["openai:p1"],
+      poolId: "shop",
+      keepSessionAccount: true,
+    });
+    const ordinary = buildEmbeddedCompactionRuntimeContext(turn);
+    expect(ordinary).not.toHaveProperty("allowedProfileIds");
+    expect(ordinary).not.toHaveProperty("keepSessionAccount");
+  });
+
   it("normalizes nullable compaction routing fields to undefined", () => {
     expect(
       buildEmbeddedCompactionRuntimeContext({

@@ -344,11 +344,11 @@ const CONTEXT_SECRET_TRACKER_TIMEOUT_MS = 1500;
 type ObserveContextOptions = {
   /**
    * Sidekick CDP relays keep one persistent tab CDP session across Playwright
-   * reconnects, so Chromium may not re-emit `Runtime.executionContextCreated`
-   * for the pre-existing main world on reconnect, while a fresh connect emits
-   * it normally. Marking relay pages keeps eager `frame.evaluate` on fresh
-   * connects (protecting already-loaded pages before any probe) while bounding
-   * a stale reconnect once at `STICKY_TRACKER_RELAY_FRAME_TIMEOUT_MS`.
+   * reconnects. The relay turns `Runtime` off and on for each later client, so
+   * Chromium lists the page's existing contexts to it as on a fresh connect.
+   * Marking relay pages keeps eager `frame.evaluate` (protecting already-loaded
+   * pages before any probe), and bounds it once at
+   * `STICKY_TRACKER_RELAY_FRAME_TIMEOUT_MS` should a context still be missing.
    */
   isCdpRelay?: boolean;
 };
@@ -705,42 +705,51 @@ export async function withRendererDiagnosis<T>(params: {
   }
 }
 
+/**
+ * The page at the target's address, when only one page and one tab can be
+ * meant. Several tabs can share an address, and the browser lists them newest
+ * first while Playwright holds them in the order it met them, so a position in
+ * one list says nothing about the other: pairing them that way could run clicks
+ * and evaluates in one tab while the screenshot, which goes straight to the
+ * tab's own socket, showed another.
+ */
 function matchPageByTargetList(
-  pages: Page[],
+  unidentifiedPages: Page[],
   targets: Array<{ id: string; url: string; title?: string }>,
   targetId: string,
+  identifiedIds: ReadonlySet<string>,
 ): Page | null {
   const target = targets.find((entry) => entry.id === targetId);
   if (!target) {
     return null;
   }
-
-  const urlMatch = pages.filter((page) => page.url() === target.url);
-  if (urlMatch.length === 1) {
-    return urlMatch[0] ?? null;
+  // One tab and one page in the whole browser are each other, whatever address either gives.
+  if (targets.length === 1 && unidentifiedPages.length === 1 && identifiedIds.size === 0) {
+    return unidentifiedPages[0] ?? null;
   }
-  if (urlMatch.length > 1) {
-    const sameUrlTargets = targets.filter((entry) => entry.url === target.url);
-    if (sameUrlTargets.length === urlMatch.length) {
-      const idx = sameUrlTargets.findIndex((entry) => entry.id === targetId);
-      if (idx >= 0 && idx < urlMatch.length) {
-        return urlMatch[idx] ?? null;
-      }
-    }
-  }
-  return null;
+  const sameUrlTargets = targets.filter((entry) => entry.url === target.url && !identifiedIds.has(entry.id));
+  const sameUrlPages = unidentifiedPages.filter((page) => page.url() === target.url);
+  return sameUrlTargets.length === 1 && sameUrlPages.length === 1 ? (sameUrlPages[0] ?? null) : null;
 }
 
-async function findPageByTargetIdViaTargetList(pages: Page[], targetId: string, cdpUrl: string): Promise<Page | null> {
+async function findPageByTargetIdViaTargetList(
+  unidentifiedPages: Page[],
+  targetId: string,
+  cdpUrl: string,
+  identifiedIds: ReadonlySet<string>,
+): Promise<Page | null> {
   const cdpHttpBase = normalizeCdpHttpBaseForJsonEndpoints(cdpUrl);
   const targets = await fetchJson<
     Array<{
       id: string;
       url: string;
       title?: string;
+      type?: string;
     }>
   >(appendCdpPath(cdpHttpBase, "/json/list"), 2000);
-  return matchPageByTargetList(pages, targets, targetId);
+  // A frame or a worker is listed too, and one at the page's own address is not a second tab.
+  const tabs = targets.filter((entry) => (entry.type ?? "page") === "page");
+  return matchPageByTargetList(unidentifiedPages, tabs, targetId, identifiedIds);
 }
 
 /** How one page lookup went, for the "listed but no page" line: counts only, never a page's address or title. */
@@ -760,12 +769,13 @@ async function findPageByTargetId(
   if (tally) {
     tally.pages = pages.length;
   }
-  let resolvedViaCdp = false;
+  // A page that named itself as another tab is never the one asked for.
+  const unidentifiedPages: Page[] = [];
+  const identifiedIds = new Set<string>();
   for (const page of pages) {
     let tid: string | null = null;
     try {
       tid = await pageTargetId(page);
-      resolvedViaCdp = true;
       if (tally && tid === null) {
         // pageTargetId answers null when its session or its target read ran past the probe deadline (or, rarely, an empty id).
         tally.timedOut += 1;
@@ -779,13 +789,18 @@ async function findPageByTargetId(
     if (tid && tid === targetId) {
       return page;
     }
-    if (tid && tally) {
+    if (!tid) {
+      unidentifiedPages.push(page);
+      continue;
+    }
+    identifiedIds.add(tid);
+    if (tally) {
       tally.otherId += 1;
     }
   }
   if (cdpUrl) {
     try {
-      const byUrl = await findPageByTargetIdViaTargetList(pages, targetId, cdpUrl);
+      const byUrl = await findPageByTargetIdViaTargetList(unidentifiedPages, targetId, cdpUrl, identifiedIds);
       if (tally) {
         tally.byUrl = byUrl ? "matched" : "no-single-match";
       }
@@ -796,9 +811,6 @@ async function findPageByTargetId(
         tally.byUrl = "list-failed";
       }
     }
-  }
-  if (!resolvedViaCdp && pages.length === 1) {
-    return pages[0] ?? null;
   }
   return null;
 }
@@ -884,11 +896,7 @@ export async function getPageForTargetId(opts: { cdpUrl: string; targetId?: stri
     if (closed) {
       throw new BrowserTabNotFoundError(describeRecoveryClosedTab(closed));
     }
-    // If Playwright only exposes a single Page, use it as a best-effort fallback.
-    if (pages.length === 1) {
-      markBrowserActionStep("action");
-      return first;
-    }
+    // Never the only page Playwright holds instead: chats share the browser, and that page can be another chat's.
     throw await tabNotFoundForTarget(opts.cdpUrl, opts.targetId, tally);
   }
   markBrowserActionStep("action");

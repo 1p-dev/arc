@@ -18,7 +18,9 @@ import { clearRuntimeAuthProfileStoreSnapshots, saveAuthProfileStore } from "../
 import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
 import { closeProvidersStore, setProvidersDbPathForTests } from "../../agents/providers/store.js";
 import { type KindFacts, type ListedKind, resolveKindOrder } from "../../agents/routing/kind-resolver.js";
+import { writeAccountPool } from "../../agents/routing/pools-store.js";
 import { closeRoutingStore, setRoutingDbPathForTests, writeKindOrder } from "../../agents/routing/store.js";
+import { holdRunTurnOrigin } from "../../agents/turn-origin.js";
 import {
   speaksOnLiveCalls,
   VOICE_CALL_PROVIDERS,
@@ -735,6 +737,23 @@ describe("models.purposes", () => {
       expect(generation(keys)?.off.map((row) => row.name)).toEqual([first.name, second.name]);
     });
 
+    it("mark the row of the model Search chats by meaning is built on, in whichever list it is", () => {
+      const marked = (over: Parameters<typeof deps>[0]) => {
+        const lists = modelPurposesPayload(deps(over)).purposes.embedding.lists;
+        return [...(lists?.routable ?? []), ...(lists?.notRoutable ?? []), ...(lists?.off ?? [])]
+          .filter((row) => row.meaningIndex)
+          .map((row) => row.key);
+      };
+      const key = "ollama/nomic-embed-text";
+      const meaningIndex = () => ({ provider: "ollama", model: "nomic-embed-text" });
+      expect(marked({ placed: { embedding: { routable: [key], notRoutable: [] } } })).toEqual([]);
+      expect(marked({ placed: { embedding: { routable: [key], notRoutable: [] } }, meaningIndex })).toEqual([key]);
+      expect(marked({ placed: { embedding: { routable: [], notRoutable: [], off: [key] } }, meaningIndex })).toEqual([
+        key,
+      ]);
+      expect(marked({ meaningIndex: () => null })).toEqual([]);
+    });
+
     it("keep an embedding model written by hand that is held only by its off switch, named as it is above the line", () => {
       const key = "ollama/nomic-embed-text";
       const lists = (embedding: StoredLists) =>
@@ -742,6 +761,20 @@ describe("models.purposes", () => {
       const above = lists({ routable: [key], notRoutable: [] })?.routable.find((row) => row.key === key)?.name;
       expect(above).toBeDefined();
       expect(lists({ routable: [], notRoutable: [], off: [key] })?.off.map((row) => row.name)).toEqual([above]);
+    });
+
+    it("give the reason of an embedding model written by hand whose provider is switched off", () => {
+      const key = "my-embedder/embed-1";
+      const row = (off: boolean) =>
+        modelPurposesPayload(
+          deps({
+            placed: { embedding: { routable: [key], notRoutable: [] } },
+            connected: ["my-embedder"],
+            isSwitchedOff: () => off,
+          }),
+        ).purposes.embedding.lists?.routable.find((entry) => entry.key === key);
+      expect(row(true)).toMatchObject({ usable: false, reason: "switched-off" });
+      expect(row(false)).toMatchObject({ usable: true });
     });
   });
 
@@ -1237,6 +1270,58 @@ describe("models.purposes: per-model row billing on a real store", () => {
     });
   }
 
+  it("answers an agent's chat with the lists its own account pool gives, and a page with Default Pool's", async () => {
+    await withStateDirEnv("model-purposes-pool-", async ({ tempRoot }) => {
+      setRoutingDbPathForTests(`${tempRoot}/routing.db`);
+      setProvidersDbPathForTests(`${tempRoot}/providers.db`);
+      setRuntimeConfigSnapshot({ plugins: { enabled: false } } as PlayerOneConfig);
+      const session = "agent:main:pool-chat";
+      const release = holdRunTurnOrigin("run-pool", { origin: "operator", passedOn: true }, session, {
+        unattended: false,
+        outside: false,
+        poolId: "g1",
+      });
+      try {
+        saveAuthProfileStore({
+          version: 1,
+          profiles: { "openai:g1": { type: "api_key", provider: "openai", key: "sk-openai-fixture" } }, // secret-scan-ok
+        });
+        const pool = { strategy: { kind: "inherit" as const } };
+        writeAccountPool({ ...pool, id: "default", name: "Default Pool", isDefault: true, accountOrder: [] });
+        writeAccountPool({ ...pool, id: "g1", name: "G1", isDefault: false, accountOrder: ["openai:g1"] });
+        clearRuntimeAuthProfileStoreSnapshots();
+        clearModelPurposesCacheForTests();
+        const usable = (params: Record<string, unknown>, scopes: string[]) => {
+          const answers: Array<ReturnType<typeof modelPurposesPayload>> = [];
+          void modelPurposesHandlers["models.purposes"]({
+            params,
+            client: { connect: { scopes } },
+            respond: (_ok: boolean, answer: ReturnType<typeof modelPurposesPayload>) => {
+              answers.push(answer);
+            },
+          } as never);
+          const rows = answers[0]?.pdfReading?.lists?.routable ?? [];
+          return rows.some((row) => row.provider === "openai" && row.usable);
+        };
+        const caller = { callerSessionKey: session, callerRunId: "run-pool" };
+        expect(usable(caller, ["operator.admin"])).toBe(true);
+        // The page's answer, before and after, is Default Pool's: the chat's never lands in the shared cache.
+        expect(usable({}, ["operator.admin"])).toBe(false);
+        // A connection without the owner's authority can't name a chat.
+        expect(usable(caller, [READ_SCOPE])).toBe(false);
+      } finally {
+        release();
+        clearRuntimeConfigSnapshot();
+        clearRuntimeAuthProfileStoreSnapshots();
+        clearModelPurposesCacheForTests();
+        closeRoutingStore();
+        setRoutingDbPathForTests(null);
+        closeProvidersStore();
+        setProvidersDbPathForTests(null);
+      }
+    });
+  });
+
   it("rates PDF rows by the accounts that serve each model when a key and a plan copy are both off", async () => {
     const { servedRow, otherRow } = await runWithPdfStore("not_routable");
     expect(servedRow).toMatchObject({ accountKind: "subscription", billing: "in_your_plan" });
@@ -1262,6 +1347,15 @@ describe("models.purposes: per-model row billing on a real store", () => {
     );
     expect(row).toMatchObject({ key: "ollama/nomic-embed-text", billing: "free" });
     expect(row?.accountKind).toBeUndefined();
+  });
+
+  it("rates a model a local Ollama passes on to Ollama Cloud as pay per use", async () => {
+    const row = await runWithEmbeddingStore(
+      { "ollama:default": { type: "api_key", provider: "ollama", key: "ollama-local" } },
+      "ollama/example-embed:cloud",
+    );
+    // Only how it bills. Which account the page asks about comes with #2607.
+    expect(row).toMatchObject({ key: "ollama/example-embed:cloud", billing: "pay_per_use" });
   });
 
   it("rates a custom embedding provider with a real API key as pay per use", async () => {

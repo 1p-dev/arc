@@ -45,6 +45,7 @@ const ON = { action: "account_use", profileId: "vendor-off:plan", allowed: true 
 /** The card answered by hand, the notes the chat got, and the writer. */
 function rig(written: { ok: true } | { ok: false; error: string; what?: string } = { ok: true }) {
   const answers = new Map<string, (yes: boolean | null) => void>();
+  const asks: Array<{ id: string; line: string; operatorOnly?: boolean }> = [];
   const lines: string[] = [];
   const notes: Array<{ text: string; event: unknown }> = [];
   const write = vi.fn(async (params: { profileId: string; kind: string; allowed: boolean; by: string }) =>
@@ -53,7 +54,8 @@ function rig(written: { ok: true } | { ok: false; error: string; what?: string }
       : written,
   );
   const card = {
-    askOperator: (ask: { id: string; line: string }) => {
+    askOperator: (ask: { id: string; line: string; operatorOnly?: boolean }) => {
+      asks.push(ask);
       lines.push(ask.line);
       return new Promise<boolean | null>((resolve) => answers.set(ask.id, resolve));
     },
@@ -68,7 +70,7 @@ function rig(written: { ok: true } | { ok: false; error: string; what?: string }
     answers.get(id)?.(yes);
     await vi.waitFor(() => expect(notes.length).toBeGreaterThan(0));
   };
-  return { deps, write, lines, notes, answer };
+  return { deps, write, asks, lines, notes, answer };
 }
 
 type Pending = { status: string; pending?: boolean; approvalId?: string; message?: string; error?: string };
@@ -90,6 +92,7 @@ describe("providers account_use on, without holding the turn", () => {
     expect(r.lines).toEqual([
       'Turn on "Use in Arc" for vendor-off (sign-in)? Its terms limit other apps. (Last checked: December 2026)',
     ]);
+    expect(r.asks[0]?.operatorOnly).toBe(true);
     expect(r.write).not.toHaveBeenCalled();
   });
 
@@ -123,11 +126,11 @@ describe("providers account_use on, without holding the turn", () => {
     expect(r.notes[0]?.text).toMatch(/nothing was changed/i);
   });
 
-  it("a yes on a switch that changed since the ask writes nothing, and the chat is told what changed", async () => {
+  it("a yes on a switch that changed since the ask writes nothing, records failed, and tells the chat what changed", async () => {
     const r = rig({ ok: false, error: "changed", what: "terms" });
     const answer = (await executeAccountUse(ON, CTX, r.deps as never)) as Pending;
     await r.answer(answer.approvalId!, true);
-    expect(r.notes).toEqual([{ text: expect.stringMatching(/changed since/i), event: "denied" }]);
+    expect(r.notes).toEqual([{ text: expect.stringMatching(/changed since/i), event: "failed" }]);
     expect(r.notes[0]?.text).toMatch(/nothing was changed/i);
     expect(recorded.logs.filter((line) => line.includes("evt=account-use-set-by-agent"))).toEqual([]);
   });

@@ -365,6 +365,9 @@ export async function wakeSessionEndWaiters(
         endedSessionKey: canonicalKey,
         outcome: params.outcome,
         ...(params.died ? { died: params.died } : {}),
+        // A harness's turn end quotes the harness's own journal words, so the turn it wakes never has owner authority
+        // and an inside stamp never lets the notice join a running turn (`isHarnessWorkNotice`).
+        ...(params.outcome === "ended" ? { ownerAuthorityWithheld: true } : {}),
       },
     },
     deps,

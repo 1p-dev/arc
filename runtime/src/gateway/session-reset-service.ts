@@ -3,12 +3,15 @@ import { getAcpSessionManager } from "../acp/control-plane/manager.js";
 import { resolveDefaultAgentId } from "../agents/agent-scope.js";
 import { clearBootstrapSnapshot } from "../agents/bootstrap-cache.js";
 import { abortEmbeddedPiRun, waitForEmbeddedPiRunEnd } from "../agents/pi-embedded.js";
+import { accountPickedByPerson } from "../agents/routing/helper-picked-account.js";
+import { bindPayingSessionRowKey, rowPoolInheritedFromOperator } from "../agents/routing/session-pool-rule.js";
 import { acquireSessionWriteLock } from "../agents/session-write-lock.js";
 import { stopSubagentsForRequester } from "../auto-reply/reply/abort.js";
 import { clearSessionQueues } from "../auto-reply/reply/queue.js";
 import { releaseCdpRelayEndpointsForSessions } from "../browser/cdp-relay/registry.js";
 import { closeTrackedBrowserTabsForSessions } from "../browser/session-tab-registry.js";
 import { releaseHeldOperatorRequestsForSession } from "../channels/operator/registry.js";
+import { sessionIndexGetSessionId } from "../chat-catalog/session-index.js";
 import {
   followChatSessionReset,
   preflightChatSessionIdentityTransition,
@@ -24,6 +27,7 @@ import {
   resolveSessionFilePathOptions,
   updateSessionStoreKeys,
 } from "../config/sessions.js";
+import { fastModeAfterReset } from "../config/sessions/chat-fast-mode.js";
 import { logVerbose } from "../globals.js";
 import { createInternalHookEvent, triggerInternalHook } from "../hooks/internal-hooks.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
@@ -36,6 +40,7 @@ import { readSessionTarget } from "../sessions/session-target.js";
 import { readTranscriptFile } from "../sessions/transcript-file.js";
 import { CHAT_IN_TRASH_CODE, CHAT_IN_TRASH_RESET_MESSAGE, isChatGenerationInTrash } from "../trash/chat-in-trash.js";
 import { dropIndexBestEffort } from "./chat-history-index.js";
+import { damagedChatAliasKeys } from "./damaged-chat-refusal.js";
 import { forgetSessionStickyAccounts } from "./harness-pool/session-pin.js";
 import { ErrorCodes, errorShape } from "./protocol/index.js";
 import {
@@ -138,6 +143,41 @@ function stripRuntimeModelState(entry?: SessionEntry): SessionEntry | undefined 
     modelProvider: undefined,
     contextTokens: undefined,
     systemPromptReport: undefined,
+  };
+}
+
+/**
+ * What says who pays for the chat, which a reset keeps: a new conversation is no new choice, and dropping it would move
+ * the next message to another payer. The pool stays whoever set it, with who that was, so the same rule judges it as
+ * before. An account is kept when a person picked it, with the model they picked it with; one Arc placed the chat on is
+ * chosen again.
+ */
+function payerOf(entry: SessionEntry | undefined): Partial<SessionEntry> {
+  if (!entry) {
+    return {};
+  }
+  return {
+    ...(entry.poolId
+      ? {
+          poolId: entry.poolId,
+          poolAssignedBy: entry.poolAssignedBy,
+          poolCoversChildren: entry.poolCoversChildren,
+          // The chat that started this one can prove an inherited pool was the operator's choice. The new row no longer
+          // names it, so what it proves now is written down.
+          ...(rowPoolInheritedFromOperator(entry) ? { poolInheritedFromOperator: true as const } : {}),
+          // Without these the chat could read as made before that mark existed, which keeps a pool on other grounds.
+          poolInheritedAt: entry.poolInheritedAt,
+          importedAt: entry.importedAt,
+        }
+      : {}),
+    ...(accountPickedByPerson(entry)
+      ? {
+          providerOverride: entry.providerOverride,
+          modelOverride: entry.modelOverride,
+          authProfileOverride: entry.authProfileOverride,
+          authProfileOverrideSource: entry.authProfileOverrideSource,
+        }
+      : {}),
   };
 }
 
@@ -422,6 +462,8 @@ export async function performGatewaySessionReset(params: {
   key: string;
   reason: "new" | "reset";
   commandSource: string;
+  /** The chat's stored row is damaged and the operator asked to replace it; the store keeps a copy first. */
+  replaceDamagedRow?: boolean;
 }): Promise<{ ok: true; key: string; entry: SessionEntry } | { ok: false; error: ReturnType<typeof errorShape> }> {
   const { cfg, target, storePath } = (() => {
     const cfg = loadConfig();
@@ -430,15 +472,27 @@ export async function performGatewaySessionReset(params: {
   })();
   const { entry, legacyKey, canonicalKey } = loadSessionEntry(params.key);
   const hadExistingEntry = Boolean(entry);
+  // The damaged row can't name its conversation; the catalogue still does.
+  const damagedRowSessionId = params.replaceDamagedRow
+    ? sessionIndexGetSessionId(target.canonicalKey) || undefined
+    : undefined;
   const initialResetSessionKey = target.canonicalKey ?? canonicalKey ?? params.key;
   // A chat in the Trash is restored before it is reset: a reset gives its store a new generation and archives the one
   // the Trash holds, so it could never be restored. Refused before any hook or cleanup runs, and again under the
   // store's lock, for a chat moved to the Trash while they ran.
   const resetKeys = [initialResetSessionKey, params.key.trim(), legacyKey ?? ""];
-  if (resetKeys.some((key) => isChatGenerationInTrash(key, entry?.sessionId))) {
+  if (
+    resetKeys.some(
+      (key) =>
+        isChatGenerationInTrash(key, entry?.sessionId) ||
+        (damagedRowSessionId !== undefined && isChatGenerationInTrash(key, damagedRowSessionId)),
+    )
+  ) {
     return chatInTrashRefusal();
   }
-  const initialTarget = readSessionTarget({ sessionKey: initialResetSessionKey, entry });
+  const initialTarget = params.replaceDamagedRow
+    ? ({ status: "none" } as const)
+    : readSessionTarget({ sessionKey: initialResetSessionKey, entry });
   if (initialTarget.status === "invalid") {
     return invalidSessionTargetResetRefusal(initialTarget.error);
   }
@@ -474,15 +528,16 @@ export async function performGatewaySessionReset(params: {
       return passthroughResetUnavailable("Session reset could not safely verify chat identity; try again.");
     }
   }
+  const hookEntry = params.replaceDamagedRow ? undefined : entry;
   const hookEvent = createInternalHookEvent("command", params.reason, target.canonicalKey ?? params.key, {
-    sessionEntry: entry,
-    previousSessionEntry: entry,
+    sessionEntry: hookEntry,
+    previousSessionEntry: hookEntry,
     commandSource: params.commandSource,
     cfg,
   });
   await triggerInternalHook(hookEvent);
   await fireBeforeResetHook({
-    entry,
+    entry: hookEntry,
     sessionKey: target.canonicalKey ?? params.key,
     agentId: target.agentId,
     storePath,
@@ -492,7 +547,10 @@ export async function performGatewaySessionReset(params: {
     cfg,
     key: params.key,
     target,
-    entry,
+    entry:
+      params.replaceDamagedRow && damagedRowSessionId
+        ? ({ sessionId: damagedRowSessionId, updatedAt: Date.now() } as SessionEntry)
+        : entry,
     legacyKey,
     canonicalKey,
     reason: "session-reset",
@@ -512,10 +570,19 @@ export async function performGatewaySessionReset(params: {
       store,
     });
     const currentEntry = store[primaryKey];
-    if ([primaryKey, ...resetKeys].some((key) => isChatGenerationInTrash(key, currentEntry?.sessionId))) {
+    if (
+      [primaryKey, ...resetKeys].some(
+        (key) =>
+          isChatGenerationInTrash(key, currentEntry?.sessionId) ||
+          (damagedRowSessionId !== undefined && isChatGenerationInTrash(key, damagedRowSessionId)),
+      )
+    ) {
       throw new ChatInTrashResetError();
     }
-    const lockedTarget = readSessionTarget({ sessionKey: primaryKey, entry: currentEntry });
+    // When replacing a damaged row, the pool, account, model and other settings copied below start from their defaults
+    // rather than from an older healthy row that happened to live under a legacy spelling.
+    const carriedEntry = params.replaceDamagedRow ? undefined : currentEntry;
+    const lockedTarget = readSessionTarget({ sessionKey: primaryKey, entry: carriedEntry });
     if (lockedTarget.status === "invalid") {
       throw new InvalidSessionTargetResetError(lockedTarget.error);
     }
@@ -523,7 +590,7 @@ export async function performGatewaySessionReset(params: {
       throw new PassthroughResetSafetyError(`passthrough reset store snapshot changed for ${primaryKey}`);
     }
     resetSessionKey = primaryKey;
-    const resetEntry = stripRuntimeModelState(currentEntry);
+    const resetEntry = stripRuntimeModelState(carriedEntry);
     const parsed = parseAgentSessionKey(primaryKey);
     const sessionAgentId = normalizeAgentId(parsed?.agentId ?? resolveDefaultAgentId(cfg));
     resetAgentId = sessionAgentId;
@@ -535,50 +602,58 @@ export async function performGatewaySessionReset(params: {
       ? (passthroughStoreSnapshot.sessionFile ?? undefined)
       : currentEntry?.sessionFile;
     const now = Date.now();
+    // What the starting chat proves is stored for good below, so it is read fresh: a row bound to its key never takes a
+    // cached proof.
+    if (carriedEntry) {
+      bindPayingSessionRowKey(carriedEntry, primaryKey);
+    }
     const nextEntry: SessionEntry = {
       sessionId: randomUUID(),
       playerOneSessionVersion: CURRENT_PLAYER_ONE_SESSION_VERSION,
       updatedAt: now,
       systemSent: false,
       abortedLastRun: false,
-      thinkingLevel: currentEntry?.thinkingLevel,
-      fastMode: currentEntry?.fastMode,
-      verboseLevel: currentEntry?.verboseLevel,
-      reasoningLevel: currentEntry?.reasoningLevel,
-      responseUsage: currentEntry?.responseUsage,
+      thinkingLevel: carriedEntry?.thinkingLevel,
+      ...fastModeAfterReset(carriedEntry),
+      verboseLevel: carriedEntry?.verboseLevel,
+      reasoningLevel: carriedEntry?.reasoningLevel,
+      responseUsage: carriedEntry?.responseUsage,
       model: resolvedModel.model,
       modelProvider: resolvedModel.provider,
       contextTokens: resetEntry?.contextTokens,
-      sendPolicy: currentEntry?.sendPolicy,
+      sendPolicy: carriedEntry?.sendPolicy,
+      ...payerOf(carriedEntry),
       // The chat's own compaction settings stay with it, as its effort does.
-      ...(currentEntry?.compaction ? { compaction: currentEntry.compaction } : {}),
+      ...(carriedEntry?.compaction ? { compaction: carriedEntry.compaction } : {}),
       // And so does how it draws its messages between agents.
-      ...(currentEntry?.teamChatDisplay ? { teamChatDisplay: currentEntry.teamChatDisplay } : {}),
-      subagentRoutingScope: currentEntry?.subagentRoutingScope,
-      label: currentEntry?.label,
+      ...(carriedEntry?.teamChatDisplay ? { teamChatDisplay: carriedEntry.teamChatDisplay } : {}),
+      subagentRoutingScope: carriedEntry?.subagentRoutingScope,
+      label: carriedEntry?.label,
       // Who the position reports to, and the depth and root that follow from
       // it: a reset gives the session a new conversation, not a new place.
-      reportsTo: storedPlaceOf(currentEntry),
-      spawnDepth: leadKeyOf(currentEntry) ? currentEntry?.spawnDepth : undefined,
-      rootSessionKey: leadKeyOf(currentEntry) ? currentEntry?.rootSessionKey : undefined,
+      reportsTo: storedPlaceOf(carriedEntry),
+      spawnDepth: leadKeyOf(carriedEntry) ? carriedEntry?.spawnDepth : undefined,
+      rootSessionKey: leadKeyOf(carriedEntry) ? carriedEntry?.rootSessionKey : undefined,
       // The position's place in arc's teams and its role, as its label is (`sessions/arc-team.ts`).
-      arcTeam: currentEntry?.arcTeam,
-      role: currentEntry?.role,
-      arcTeamsLed: currentEntry?.arcTeamsLed,
+      arcTeam: carriedEntry?.arcTeam,
+      role: carriedEntry?.role,
+      arcTeamsLed: carriedEntry?.arcTeamsLed,
       // The operator's go-ahead for the arc it heads (`sessions/arc-approval.ts`): the arc outlives a reset.
-      arcApprovedAt: currentEntry?.arcApprovedAt,
+      arcApprovedAt: carriedEntry?.arcApprovedAt,
       // The keys a harness was started with: a reset starts its conversation again, with the same keys.
-      harnessKeys: currentEntry?.harnessKeys,
+      harnessKeys: carriedEntry?.harnessKeys,
       // Same chat reset in place retains its verified execution target (coherent with preserved ACP metadata).
-      ...(lockedTarget.status === "valid" ? { sessionTarget: lockedTarget.target } : {}),
+      ...(lockedTarget.status === "valid"
+        ? { sessionTarget: lockedTarget.target, harnessChosenBy: carriedEntry?.harnessChosenBy }
+        : {}),
       // The team it works in (`sessions/session-core-team.ts`): the chat stays in it.
-      team: currentEntry?.team,
-      origin: snapshotSessionOrigin(currentEntry),
-      lastChannel: currentEntry?.lastChannel,
-      lastTo: currentEntry?.lastTo,
-      lastAccountId: currentEntry?.lastAccountId,
-      lastThreadId: currentEntry?.lastThreadId,
-      skillsSnapshot: currentEntry?.skillsSnapshot,
+      team: carriedEntry?.team,
+      origin: snapshotSessionOrigin(carriedEntry),
+      lastChannel: carriedEntry?.lastChannel,
+      lastTo: carriedEntry?.lastTo,
+      lastAccountId: carriedEntry?.lastAccountId,
+      lastThreadId: carriedEntry?.lastThreadId,
+      skillsSnapshot: carriedEntry?.skillsSnapshot,
       inputTokens: 0,
       outputTokens: 0,
       lastCallOutputTokens: 0,
@@ -668,17 +743,31 @@ export async function performGatewaySessionReset(params: {
     // row is a copy of the store's id, so a catalogue that cannot be written
     // does not undo a reset whose cleanup has already run: it is logged, and
     // the chat's next reset mends the row.
+    const replaceAliasKeys = params.replaceDamagedRow
+      ? [
+          ...new Set([
+            ...target.storeKeys,
+            ...damagedChatAliasKeys({ cfg, canonicalKey: target.canonicalKey, legacyKey }),
+          ]),
+        ]
+      : undefined;
     try {
       next = await updateSessionStoreKeys({
         storePath,
         caller: "gateway:session-reset",
         sessionKeys: target.storeKeys,
+        ...(params.replaceDamagedRow
+          ? {
+              replaceDamagedRowKey: target.canonicalKey,
+              replaceDamagedRowAliasKeys: replaceAliasKeys,
+            }
+          : {}),
         mutate: mutateResetStore,
         commit: (resetEntry) => {
           try {
             const followed = followChatSessionReset({
               sessionKey: resetSessionKey,
-              previousSessionId: oldSessionId ?? null,
+              previousSessionId: (params.replaceDamagedRow ? damagedRowSessionId : undefined) ?? oldSessionId ?? null,
               nextSessionId: resetEntry.sessionId,
               agentId: resetAgentId,
             });
@@ -704,13 +793,31 @@ export async function performGatewaySessionReset(params: {
   }
 
   if (!passthroughTranscriptArchived) {
-    archiveSessionTranscriptsForSession({
-      sessionId: oldSessionId,
-      storePath,
-      sessionFile: oldSessionFile,
-      agentId: target.agentId,
-      reason: "reset",
-    });
+    if (params.replaceDamagedRow && damagedRowSessionId) {
+      archiveSessionTranscriptsForSession({
+        sessionId: damagedRowSessionId,
+        storePath,
+        agentId: target.agentId,
+        reason: "reset",
+      });
+      if (oldSessionId && oldSessionId !== damagedRowSessionId) {
+        archiveSessionTranscriptsForSession({
+          sessionId: oldSessionId,
+          storePath,
+          sessionFile: oldSessionFile,
+          agentId: target.agentId,
+          reason: "reset",
+        });
+      }
+    } else {
+      archiveSessionTranscriptsForSession({
+        sessionId: oldSessionId ?? damagedRowSessionId,
+        storePath,
+        sessionFile: oldSessionFile,
+        agentId: target.agentId,
+        reason: "reset",
+      });
+    }
   }
   forgetSessionStickyAccounts(resetSessionKey);
   for (const sessionKey of new Set(

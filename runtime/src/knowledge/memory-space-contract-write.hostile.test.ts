@@ -404,3 +404,16 @@ describe("a note made in a Space's inbox is named by one plain name", () => {
     },
   );
 });
+
+describe("a Space file that is not UTF-8", () => {
+  it("refuses a rename and leaves the README and the changelog as they were", () => {
+    const bytes = Buffer.from("# Team notes\n\nCaf\u00e9.\n", "latin1");
+    fs.writeFileSync(path.join(root, "README.md"), bytes);
+    const changelog = fs.readFileSync(path.join(root, "system", "changelog.md"), "utf8");
+
+    expect(refusalOf(rename)).toMatchObject({ code: "file_not_utf8" });
+
+    expect(fs.readFileSync(path.join(root, "README.md")).equals(bytes)).toBe(true);
+    expect(fs.readFileSync(path.join(root, "system", "changelog.md"), "utf8")).toBe(changelog);
+  });
+});

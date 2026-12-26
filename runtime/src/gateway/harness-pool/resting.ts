@@ -23,7 +23,12 @@ import type { AccountLimit } from "./limit-signal.js";
 
 const log = createSubsystemLogger("gateway/harness-pool");
 
-export type AccountRest = { until: number; reason?: string };
+export type AccountRest = {
+  until: number;
+  reason?: string;
+  /** The model it was met on, where a router rests its accounts for one model at a time. */
+  modelId?: string;
+};
 
 /**
  * Mark `profileId` resting for a limit it just met; returns the rest now in force, or undefined when none is (a limit on

@@ -25,7 +25,9 @@ async function writeSkill(
     const fm = `---\nname: ${name}\ndescription: "${opts.description ?? `${name} does things`}"\ntags: [alpha, beta]\n---\n`;
     await fsp.writeFile(path.join(d, "SKILL.md"), opts.body ?? `${fm}Body of ${name}.\n`);
   }
-  if (opts.notes) await fsp.writeFile(path.join(d, "NOTES.md"), opts.notes);
+  if (opts.notes) {
+    await fsp.writeFile(path.join(d, "NOTES.md"), opts.notes);
+  }
   return d;
 }
 
@@ -50,7 +52,7 @@ describe("scanSourceRoot", () => {
     await writeSkill(root, "alpha");
     await writeSkill(root, "beta", { description: "beta desc" });
     const scan = await scanSourceRoot(root, { kind: "custom" });
-    expect(scan.entries.map((e) => e.name).sort()).toEqual(["alpha", "beta"]);
+    expect(scan.entries.map((e) => e.name).toSorted()).toEqual(["alpha", "beta"]);
     const beta = scan.entries.find((e) => e.name === "beta")!;
     expect(beta.description).toBe("beta desc");
     expect(beta.tags).toEqual(["alpha", "beta"]);

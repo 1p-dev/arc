@@ -4,6 +4,11 @@ import {
   setChannelAdapterEnabled,
   startChannelProviderReconciler,
 } from "../../flowdown/ingress/channel-provider-reconciler.js";
+import {
+  maskCommandTextForResponse,
+  maskFlowProviderForResponse,
+  maskFlowProviderRunForResponse,
+} from "../../flowdown/runtime/artifact-response-mask.js";
 import { registerFlowRuntimeLocalBridgeHandlers } from "../../flowdown/runtime/local-bridge.js";
 import {
   buildProviderApprovalSummary,
@@ -30,6 +35,8 @@ import {
 } from "../../flowdown/store/provider-registry.js";
 import type { FlowProviderRunStatus, FlowProviderState } from "../../flowdown/store/provider-registry.js";
 import type { PlayerOnePluginApi } from "../../plugins/types.js";
+import { isOwnerOperatorCaller } from "../server-methods/agent-config-writer.js";
+import type { GatewayClient } from "../server-methods/types.js";
 import { executeInstalledFlowRuntimeCredentialRequest } from "./flowRuntimeGateway.js";
 
 // ---------------------------------------------------------------------------
@@ -44,7 +51,14 @@ import { executeInstalledFlowRuntimeCredentialRequest } from "./flowRuntimeGatew
 type GatewayHandler = (args: {
   params?: Record<string, unknown>;
   respond: (ok: boolean, payload?: unknown) => void;
+  client?: GatewayClient | null;
 }) => Promise<void> | void;
+
+function requireOwnerProviderCaller(client?: GatewayClient | null): void {
+  if (client && !isOwnerOperatorCaller(client)) {
+    throw new Error("flow provider lifecycle actions require an owner connection");
+  }
+}
 
 export function registerFlowProviderGateway(api: PlayerOnePluginApi): void {
   registerFlowRuntimeLocalBridgeHandlers(createFlowProviderBridgeHandlers(api));
@@ -57,7 +71,7 @@ export function registerFlowProviderGateway(api: PlayerOnePluginApi): void {
       const stateFilter = parseOptionalState(params.state);
       reconcileChannelProvidersOnce();
       await discoverFlowProviders({ workspaceId });
-      return { providers: listFlowProviders({ workspaceId, state: stateFilter }) };
+      return { providers: listFlowProviders({ workspaceId, state: stateFilter }).map(maskFlowProviderForResponse) };
     }),
   );
 
@@ -71,23 +85,25 @@ export function registerFlowProviderGateway(api: PlayerOnePluginApi): void {
       if (!provider) {
         throw new Error(`provider not found: ${providerId}`);
       }
-      return { provider };
+      return { provider: maskFlowProviderForResponse(provider) };
     }),
   );
 
   api.registerGatewayMethod(
     "flow.providers.register",
-    withResponse(async (params) => {
+    withResponse(async (params, client) => {
+      requireOwnerProviderCaller(client);
       const providers = await discoverFlowProviders({
         workspaceId: typeof params.workspaceId === "string" ? params.workspaceId : undefined,
       });
-      return { providers, registered: providers.length };
+      return { providers: providers.map(maskFlowProviderForResponse), registered: providers.length };
     }),
   );
 
   api.registerGatewayMethod(
     "flow.providers.killAll",
-    withResponse(async () => {
+    withResponse(async (_params, client) => {
+      requireOwnerProviderCaller(client);
       await discoverFlowProviders();
       return {
         disabled: disableFlowProviders(listFlowProviders(), "Provider dispatch disabled by operator kill switch"),
@@ -97,7 +113,8 @@ export function registerFlowProviderGateway(api: PlayerOnePluginApi): void {
 
   api.registerGatewayMethod(
     "flow.providers.sample",
-    withResponse(async (params) => {
+    withResponse(async (params, client) => {
+      requireOwnerProviderCaller(client);
       const providerId = requiredString(params.providerId, "providerId");
       reconcileChannelProvidersOnce();
       await discoverFlowProviders();
@@ -106,14 +123,14 @@ export function registerFlowProviderGateway(api: PlayerOnePluginApi): void {
         throw new Error(`provider not found: ${providerId}`);
       }
       rejectChannelAdapterLifecycle(provider, "sample");
-      const run = await startFlowProvider({
+      const run = await startFlowProviderForResponse({
         providerId,
         dryRun: true,
         extraArgs: stringArray(params.extraArgs),
       });
       return {
-        provider,
-        run,
+        provider: maskFlowProviderForResponse(provider),
+        run: maskFlowProviderRunForResponse(run),
         events: listFlowProviderEvents({ providerId, limit: 20 }),
       };
     }),
@@ -121,7 +138,8 @@ export function registerFlowProviderGateway(api: PlayerOnePluginApi): void {
 
   api.registerGatewayMethod(
     "flow.providers.start",
-    withResponse(async (params) => {
+    withResponse(async (params, client) => {
+      requireOwnerProviderCaller(client);
       const providerId = requiredString(params.providerId, "providerId");
       reconcileChannelProvidersOnce();
       await discoverFlowProviders();
@@ -131,18 +149,21 @@ export function registerFlowProviderGateway(api: PlayerOnePluginApi): void {
       }
       rejectChannelAdapterLifecycle(provider, "start");
       return {
-        run: await startFlowProvider({
-          providerId,
-          dryRun: params.dryRun === true,
-          extraArgs: stringArray(params.extraArgs),
-        }),
+        run: maskFlowProviderRunForResponse(
+          await startFlowProviderForResponse({
+            providerId,
+            dryRun: params.dryRun === true,
+            extraArgs: stringArray(params.extraArgs),
+          }),
+        ),
       };
     }),
   );
 
   api.registerGatewayMethod(
     "flow.providers.stop",
-    withResponse(async (params) => {
+    withResponse(async (params, client) => {
+      requireOwnerProviderCaller(client);
       const providerId = typeof params.providerId === "string" ? params.providerId : undefined;
       if (providerId) {
         reconcileChannelProvidersOnce();
@@ -153,18 +174,21 @@ export function registerFlowProviderGateway(api: PlayerOnePluginApi): void {
         }
       }
       return {
-        run: await stopFlowProviderRun({
-          runId: typeof params.runId === "string" ? params.runId : undefined,
-          providerId,
-          reason: typeof params.reason === "string" ? params.reason : undefined,
-        }),
+        run: maskFlowProviderRunForResponse(
+          await stopFlowProviderRun({
+            runId: typeof params.runId === "string" ? params.runId : undefined,
+            providerId,
+            reason: typeof params.reason === "string" ? params.reason : undefined,
+          }),
+        ),
       };
     }),
   );
 
   api.registerGatewayMethod(
     "flow.providers.restart",
-    withResponse(async (params) => {
+    withResponse(async (params, client) => {
+      requireOwnerProviderCaller(client);
       const providerId = requiredString(params.providerId, "providerId");
       reconcileChannelProvidersOnce();
       await discoverFlowProviders();
@@ -178,7 +202,7 @@ export function registerFlowProviderGateway(api: PlayerOnePluginApi): void {
       } catch {
         // No running process is fine for restart.
       }
-      return { run: await startFlowProvider({ providerId }) };
+      return { run: maskFlowProviderRunForResponse(await startFlowProviderForResponse({ providerId })) };
     }),
   );
 
@@ -191,7 +215,7 @@ export function registerFlowProviderGateway(api: PlayerOnePluginApi): void {
         status: parseOptionalRunStatus(params.status),
         limit: params.limit == null ? undefined : numberParam(params.limit, "limit"),
         offset: params.offset == null ? undefined : numberParam(params.offset, "offset"),
-      }),
+      }).map(maskFlowProviderRunForResponse),
     })),
   );
 
@@ -200,13 +224,19 @@ export function registerFlowProviderGateway(api: PlayerOnePluginApi): void {
     withResponse(async (params) => {
       reconcileChannelProvidersOnce();
       await discoverFlowProviders();
-      return await buildProviderApprovalSummary(requiredString(params.providerId, "providerId"));
+      const summary = await buildProviderApprovalSummary(requiredString(params.providerId, "providerId"));
+      return {
+        ...summary,
+        provider: maskFlowProviderForResponse(summary.provider),
+        recentRuns: summary.recentRuns.map(maskFlowProviderRunForResponse),
+      };
     }),
   );
 
   api.registerGatewayMethod(
     "flow.providers.setState",
-    withResponse(async (params) => {
+    withResponse(async (params, client) => {
+      requireOwnerProviderCaller(client);
       const providerId = requiredString(params.providerId, "providerId");
       const state = parseRequiredState(params.state);
       reconcileChannelProvidersOnce();
@@ -230,7 +260,7 @@ export function registerFlowProviderGateway(api: PlayerOnePluginApi): void {
         if (!updated) {
           throw new Error(`provider not found after toggle: ${providerId}`);
         }
-        return { provider: updated };
+        return { provider: maskFlowProviderForResponse(updated) };
       }
       if (state === "active" && params.overrideApproval !== true) {
         const approval = await buildProviderApprovalSummary(providerId);
@@ -243,11 +273,13 @@ export function registerFlowProviderGateway(api: PlayerOnePluginApi): void {
         }
       }
       return {
-        provider: setFlowProviderState({
-          providerId,
-          state,
-          approvedBy: typeof params.approvedBy === "string" ? params.approvedBy : "operator",
-        }),
+        provider: maskFlowProviderForResponse(
+          setFlowProviderState({
+            providerId,
+            state,
+            approvedBy: typeof params.approvedBy === "string" ? params.approvedBy : "operator",
+          }),
+        ),
       };
     }),
   );
@@ -266,17 +298,22 @@ export function registerFlowProviderGateway(api: PlayerOnePluginApi): void {
 
   api.registerGatewayMethod(
     "flow.events.emit",
-    withResponse(async (params) => ({
-      event: await emitProviderEvent({
-        providerId: requiredString(params.providerId, "providerId"),
-        type: requiredString(params.type, "type"),
-        payload: params.payload ?? {},
-        dedupeKey: typeof params.dedupeKey === "string" ? params.dedupeKey : null,
-        occurredAt: typeof params.occurredAt === "string" ? params.occurredAt : null,
-        agentId: typeof params.agentId === "string" ? params.agentId : undefined,
-        cfg: api.config,
-      }),
-    })),
+    withResponse(async (params, client) => {
+      if (client && !isOwnerOperatorCaller(client) && !client.internal?.localRuntimeCapability) {
+        throw new Error("flow.events.emit requires an owner connection or a flow provider capability");
+      }
+      return {
+        event: await emitProviderEvent({
+          providerId: requiredString(params.providerId, "providerId"),
+          type: requiredString(params.type, "type"),
+          payload: params.payload ?? {},
+          dedupeKey: typeof params.dedupeKey === "string" ? params.dedupeKey : null,
+          occurredAt: typeof params.occurredAt === "string" ? params.occurredAt : null,
+          agentId: typeof params.agentId === "string" ? params.agentId : undefined,
+          cfg: api.config,
+        }),
+      };
+    }),
   );
 
   api.registerGatewayMethod(
@@ -291,7 +328,10 @@ export function registerFlowProviderGateway(api: PlayerOnePluginApi): void {
 
   api.registerGatewayMethod(
     "flow.providerState.set",
-    withResponse(async (params) => {
+    withResponse(async (params, client) => {
+      if (client && !isOwnerOperatorCaller(client) && !client.internal?.localRuntimeCapability) {
+        throw new Error("flow.providerState.set requires an owner connection or a flow provider capability");
+      }
       const providerId = await requireProviderId(params.providerId);
       const key = requiredString(params.key, "key");
       setFlowProviderStateValue(providerId, key, params.value ?? null);
@@ -301,12 +341,17 @@ export function registerFlowProviderGateway(api: PlayerOnePluginApi): void {
 
   api.registerGatewayMethod(
     "flow.providerState.delete",
-    withResponse(async (params) => ({
-      deleted: deleteFlowProviderStateValue(
-        await requireProviderId(params.providerId),
-        requiredString(params.key, "key"),
-      ),
-    })),
+    withResponse(async (params, client) => {
+      if (client && !isOwnerOperatorCaller(client) && !client.internal?.localRuntimeCapability) {
+        throw new Error("flow.providerState.delete requires an owner connection or a flow provider capability");
+      }
+      return {
+        deleted: deleteFlowProviderStateValue(
+          await requireProviderId(params.providerId),
+          requiredString(params.key, "key"),
+        ),
+      };
+    }),
   );
 }
 
@@ -402,10 +447,20 @@ function createFlowProviderBridgeHandlers(
   ]);
 }
 
-function withResponse(fn: (params: Record<string, unknown>) => Promise<unknown>): GatewayHandler {
-  return async ({ params, respond }) => {
+async function startFlowProviderForResponse(params: Parameters<typeof startFlowProvider>[0]) {
+  try {
+    return await startFlowProvider(params);
+  } catch (err) {
+    throw new Error(maskCommandTextForResponse(err instanceof Error ? err.message : String(err)), { cause: err });
+  }
+}
+
+function withResponse(
+  fn: (params: Record<string, unknown>, client?: GatewayClient | null) => Promise<unknown>,
+): GatewayHandler {
+  return async ({ params, respond, client }) => {
     try {
-      respond(true, await fn(params ?? {}));
+      respond(true, await fn(params ?? {}, client));
     } catch (err) {
       respond(false, {
         error: "flow_provider_error",

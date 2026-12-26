@@ -6,8 +6,9 @@
  * reads (`workspace-file`, `media-file`) and nothing else. Uploads, the vault
  * routes, the voice credential route and device-bootstrap issue read the
  * Authorization header only. A paired device's operator token is accepted for
- * uploads and the vault when the device holds the write scope; device-bootstrap
- * issue and the voice credential route take the shared runtime token alone.
+ * uploads when the device holds the write scope, and for the vault when the
+ * device holds the admin scope; device-bootstrap issue and the voice
+ * credential route take the shared runtime token alone.
  */
 import { createHmac } from "node:crypto";
 import fs from "node:fs";
@@ -18,6 +19,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 import { jobsHttpHandler } from "./handler.js";
 
 const RUNTIME_TOKEN = "runtime-shared-token-for-tests"; // secret-scan-ok: test fixture
+const ADMIN = { id: "device-admin", token: "device-admin-token-0123456789" }; // secret-scan-ok: test fixture
 const WRITER = { id: "device-writer", token: "device-writer-token-0123456789" }; // secret-scan-ok: test fixture
 const READER = { id: "device-reader", token: "device-reader-token-0123456789" }; // secret-scan-ok: test fixture
 
@@ -95,6 +97,7 @@ beforeAll(() => {
   fs.writeFileSync(
     path.join(stateDir, "devices", "paired.json"),
     JSON.stringify({
+      [ADMIN.id]: pairedDevice(ADMIN.id, ADMIN.token, ["operator.read", "operator.write", "operator.admin"]),
       [WRITER.id]: pairedDevice(WRITER.id, WRITER.token, ["operator.read", "operator.write"]),
       [READER.id]: pairedDevice(READER.id, READER.token, ["operator.read"]),
     }),
@@ -142,14 +145,15 @@ describe("uploads", () => {
 });
 
 describe("the vault routes", () => {
-  it("refuse a signed file link and a device without the write scope", async () => {
-    expect((await call("POST", `/__jobs__/vault/store?${signedFileQuery(WRITER)}`, {}, {})).status).toBe(401);
+  it("refuse a signed file link and devices without the admin scope", async () => {
+    expect((await call("POST", `/__jobs__/vault/store?${signedFileQuery(ADMIN)}`, {}, {})).status).toBe(401);
     expect((await call("POST", "/__jobs__/vault/store", bearer(READER.token), {})).status).toBe(401);
+    expect((await call("POST", "/__jobs__/vault/store", bearer(WRITER.token), {})).status).toBe(401);
   });
 
-  it("accept a paired device with the write scope", async () => {
+  it("accept a paired device with the admin scope", async () => {
     // Past auth, the missing value is the answer.
-    expect((await call("POST", "/__jobs__/vault/store", bearer(WRITER.token), {})).status).toBe(400);
+    expect((await call("POST", "/__jobs__/vault/store", bearer(ADMIN.token), {})).status).toBe(400);
   });
 });
 

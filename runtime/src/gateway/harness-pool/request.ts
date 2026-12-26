@@ -8,6 +8,7 @@
 import { DEFAULT_ACCOUNT_POOL_ID, readAccountPool } from "../../agents/routing/pools-store.js";
 import { phraseCanBill } from "../../canon/billing-phrase.js";
 import { harnessDefinitionOf } from "../../canon/harnesses/index.js";
+import type { HarnessOrderRequestChange } from "../../canon/permission-requests-harness-order.js";
 import {
   HARNESS_DEFAULT_MACHINE_REMOVED_REASON,
   type HarnessBindingRequestChange,
@@ -62,6 +63,48 @@ export function applyHarnessPoolRequest(change: HarnessPoolRequestChange, deps?:
   log.info(
     `evt=harness-pool-edited harness=${change.harness} action=add profile=${change.profileId} by=card${change.otherProject ? ` otherProject=${JSON.stringify(change.otherProject)}` : ""}`,
   );
+}
+
+/** Why a harness order's card no longer matches the harness's list, or undefined when it does. */
+export function checkHarnessOrderRequest(
+  change: HarnessOrderRequestChange,
+  deps: HarnessPoolEditDeps = defaultHarnessPoolEditDeps(loadConfig()),
+): string | undefined {
+  if (deps.read(change.harness)?.poolId) {
+    return `${change.harnessLabel} takes its accounts from an account pool now, so its own list decides nothing`;
+  }
+  // An order that names nobody gives the list as it reads now, and here nothing is ever written.
+  const now = editHarnessPool({
+    harness: change.harness,
+    edit: { action: "order", order: [] },
+    deps: { ...deps, write: () => {} },
+  });
+  const phrases = new Map(change.accounts.map((account) => [account.profileId, account.phrase]));
+  return now.ok &&
+    now.list.length === change.before.length &&
+    now.list.every(
+      (account, index) =>
+        account.profileId === change.before[index] && account.phrase === phrases.get(account.profileId),
+    )
+    ? undefined
+    : `${change.harnessLabel}'s accounts, or how one of them bills, changed since this was asked. Ask again`;
+}
+
+/** The operator said Allow on a harness order's card: exactly the order it carries, or nothing when the list changed. */
+export function applyHarnessOrderRequest(
+  change: HarnessOrderRequestChange,
+  deps: HarnessPoolEditDeps = defaultHarnessPoolEditDeps(loadConfig()),
+): void {
+  const stale = checkHarnessOrderRequest(change, deps);
+  if (stale) {
+    throw new Error(`Nothing was changed: ${stale}.`);
+  }
+  const order = change.accounts.map((account) => account.profileId);
+  const outcome = editHarnessPool({ harness: change.harness, edit: { action: "order", order }, deps });
+  if (!outcome.ok) {
+    throw new Error(`Nothing was changed: ${outcome.message}`);
+  }
+  log.info(`evt=harness-pool-edited harness=${change.harness} action=order by=card`);
 }
 
 export type ApplyHarnessBindingDeps = Pick<HarnessBoundPoolDeps, "readRecord" | "writeRecord" | "readPool">;

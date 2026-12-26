@@ -41,17 +41,29 @@ describe("DedupeCache", () => {
     expect(cache.record("retry@host", bodyHash)).toBe(true);
   });
 
-  it("snapshot + restore round-trips", () => {
+  it("hands on only handled mail, by id and oldest first", () => {
     const a = new DedupeCache(100);
     a.record("1@h", hashBody("one"));
     a.record("2@h", hashBody("two"));
     a.record("3@h", hashBody("three"));
-    const snap = a.snapshot();
+    expect(a.markHandled("1@h")).toBe(true);
+    expect(a.markHandled("3@h")).toBe(true);
+    expect(a.markHandled("3@h")).toBe(false);
+    expect(a.handledIds()).toEqual(["1@h", "3@h"]);
 
     const b = new DedupeCache(100);
-    b.restore(snap);
-    expect(b.size()).toBe(3);
-    expect(b.has("2@h", hashBody("two"))).toBe(true);
+    b.restoreHandled(a.handledIds());
+    expect(b.record("1@h", hashBody("one"))).toBe(false);
+    // Its dispatch never succeeded, so it is tried again.
+    expect(b.record("2@h", hashBody("two"))).toBe(true);
+    // The same words under a new id are a new mail after a restart.
+    expect(b.record("4@h", hashBody("three"))).toBe(true);
+  });
+
+  it("restores no more than it can hold, keeping the newest", () => {
+    const cache = new DedupeCache(2);
+    cache.restoreHandled(["1@h", "2@h", "3@h"]);
+    expect(cache.handledIds()).toEqual(["2@h", "3@h"]);
   });
 
   describe("pagination-safe eviction (PR #39625 regression)", () => {

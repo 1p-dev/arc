@@ -903,4 +903,14 @@ describe("Player One AI plan check", () => {
 
     expect(marker()?.usageNotices).toEqual({ trial: ["weekly@999999999"] });
   });
+
+  it("preserves a standing operator disable when syncing a plan account credential", async () => {
+    await runPlayerOnePlanCheck({ trigger: "request" }, deps);
+    expect(deps.upsertAuthProfileWithLock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        profileId: "player-one-trial:plan-trial",
+        preserveOperatorDisable: true,
+      }),
+    );
+  });
 });

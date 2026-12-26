@@ -1,8 +1,11 @@
 /**
  * A harness agent's own folder on a paired computer, where every session of it starts there (plan `harness-agents`,
  * decision 4): `~/.player-one/agents/<agentId>` in the home of the account Sidekick runs as, made the first time and
- * its absolute path read back. A Sidekick stream starts a process only in a folder that exists, and the gateway does
- * not know that account's home, so a short process on the computer makes the folder and says where it is.
+ * its absolute path read back. On Windows it is under `%LOCALAPPDATA%`, which profile backups and roaming leave out,
+ * since an agent's checkouts and build trees are large; an agent whose folder is already in the home and not yet under
+ * `%LOCALAPPDATA%` keeps it there, while an existing `%LOCALAPPDATA%` folder is preferred when both exist. A Sidekick
+ * stream starts a process only in a folder that exists, and the gateway does not know that account's home, so a short
+ * process on the computer makes the folder and says where it is.
  *
  * Its command line holds a fixed script and the agent's id, nothing else: no secret, no model text, no person's text
  * (lane E's review, item 13). The id is checked before it goes, so no path can be made of it.
@@ -26,24 +29,31 @@ const inFlight = new Map<string, Promise<string>>();
 
 const inFlightKey = (nodeId: string, agentId: string) => `${nodeId}\u0000${agentId}`;
 
-/** Makes `<home>/.player-one/agents/<id>` owner-only and prints its absolute path. */
+/** Makes `<root>/.player-one/agents/<id>` owner-only and prints its absolute path. */
 const SCRIPT = [
   "const path = require('node:path');",
   "const fs = require('node:fs');",
-  `const dir = path.join(require('node:os').homedir(), ${REMOTE_AGENTS_FOLDER.map((part) => JSON.stringify(part)).join(", ")}, process.argv[1]);`,
+  `const under = (root) => path.join(root, ${REMOTE_AGENTS_FOLDER.map((part) => JSON.stringify(part)).join(", ")}, process.argv[1]);`,
+  "const inHome = under(require('node:os').homedir());",
+  "const local = process.platform === 'win32' ? process.env.LOCALAPPDATA : undefined;",
+  "const inLocal = local && path.isAbsolute(local) ? under(local) : undefined;",
+  "const dir = inLocal && (fs.existsSync(inLocal) || !fs.existsSync(inHome)) ? inLocal : inHome;",
   "fs.mkdirSync(dir, { recursive: true, mode: 0o700 });",
   "process.stdout.write(fs.realpathSync(dir));",
 ].join(" ");
+
+export const REMOTE_AGENT_HOME_SCRIPT = SCRIPT;
 
 async function runEnsureRemoteAgentHome(params: {
   transport: AcpTransport;
   place?: PlaceHelperHost;
   agentId: string;
+  script?: string;
   timeoutMs?: number;
 }): Promise<string> {
   const place = params.place ?? posixHostOver(params.transport);
   const { code, answer, stderr } = await place.run(
-    { script: SCRIPT, args: [params.agentId] },
+    { script: params.script ?? SCRIPT, args: [params.agentId] },
     { maxAnswerBytes: MAX_ANSWER_BYTES, ...(params.timeoutMs !== undefined ? { timeoutMs: params.timeoutMs } : {}) },
   );
   const home = answer.trim();
@@ -73,6 +83,8 @@ export async function ensureRemoteAgentHome(params: {
   /** The computer's node id: deduplicates concurrent in-flight calls per `(nodeId, agentId)`. */
   nodeId?: string;
   agentId: string;
+  /** Platform-specific script that creates the folder and prints its real path; defaults to `SCRIPT`. */
+  script?: string;
   timeoutMs?: number;
 }): Promise<string> {
   if (!AGENT_ID.test(params.agentId)) {

@@ -46,7 +46,14 @@ describe("2026-10-07-ui-instances", () => {
     const indexes = (db.prepare(`PRAGMA index_list(${UI_INSTANCES_TABLE})`).all() as Array<{ name: string }>).map(
       (r) => r.name,
     );
-    expect(indexes).toEqual(expect.arrayContaining(["idx_ui_instances_session", "idx_ui_instances_pending"]));
+    expect(indexes).toEqual(
+      expect.arrayContaining([
+        "idx_ui_instances_session",
+        "idx_ui_instances_pending",
+        "idx_ui_instances_press_key",
+        "idx_ui_instances_in_flight",
+      ]),
+    );
   });
 
   it("runs twice without touching a row written in between", () => {

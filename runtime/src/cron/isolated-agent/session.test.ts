@@ -10,6 +10,8 @@ vi.mock("../../config/sessions.js", () => ({
   resolveSessionResetPolicy: vi.fn().mockReturnValue({ mode: "idle", idleMinutes: 60 }),
   resetSessionConversationAccounting: vi.fn((entry) => ({
     ...entry,
+    fastMode: undefined,
+    fastModeCostShown: undefined,
     inputTokens: undefined,
     outputTokens: undefined,
     lastCallOutputTokens: undefined,
@@ -88,6 +90,17 @@ describe("resolveCronSession", () => {
     expect(result.sessionEntry.thinkingLevel).toBe("high");
     // The model field (last-used model) should also be preserved
     expect(result.sessionEntry.model).toBe("kimi-code");
+  });
+
+  it("keeps the fast mode of an isolated job, which starts over on every run", () => {
+    const fast = { fastMode: true, fastModeCostShown: true as const };
+    const { isNewSession, sessionEntry } = resolveWithStoredEntry({
+      sessionKey: "agent:main:cron:fast-job",
+      entry: { sessionId: "old-session-id", updatedAt: 1000, ...fast },
+      forceNew: true,
+    });
+    expect(isNewSession).toBe(true);
+    expect(sessionEntry).toMatchObject(fast);
   });
 
   it("handles missing modelOverride gracefully", () => {

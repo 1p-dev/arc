@@ -97,6 +97,7 @@ await import("../../tools/core-tools-install.js");
 const { ensureTestHarnessServerStarted, stopTestHarnessServer, testHarnessServerState } =
   await import("../../test-harness/registry.js");
 const { runEmbeddedPiAgent } = await import("../run.js");
+const { getActiveEmbeddedRunSnapshot } = await import("../runs.js");
 const { loadConfig } = await import("../../../config/config.js");
 const { getSessionEntry, mutateSessionStoreEntry, resolveStorePath } = await import("../../../config/sessions.js");
 const { setSessionsDbPathForTests } = await import("../../../config/sessions/sessions-db.js");
@@ -145,6 +146,8 @@ type Relayed = { body: AnthropicBody; status?: number; error?: string };
 
 /** Every Anthropic request pi sent, oldest first, as it sent it, with the harness's answer status. */
 const relayed: Relayed[] = [];
+/** Runs as each request arrives, while its turn is running. */
+let onRequest: (() => void) | undefined;
 
 /**
  * The relay: records each `/v1/messages` request, forwards a copy that names
@@ -163,6 +166,7 @@ function startRelay(): Promise<http.Server> {
         const body = JSON.parse(raw) as AnthropicBody;
         record = { body: JSON.parse(raw) as AnthropicBody };
         relayed.push(record);
+        onRequest?.();
         forwarded = JSON.stringify({ ...body, model: HARNESS_MODEL });
       }
       const upstream = http.request(
@@ -948,6 +952,49 @@ describe("a chat's turns through the real attempt keep the Anthropic cached pref
         `toggling pre-compaction leaves the system prompt byte-identical${evidence(chat)}`,
       ).toBeUndefined();
       expectPrefixKept(chat, "triggered-pin-2 after triggered-pin-1", before, after);
+    },
+    CASE_BUDGET_MS,
+  );
+
+  it(
+    "a running turn tells a side question whose message it answers",
+    async () => {
+      const chat = session("side-question", 97);
+      const seenPrompts: Array<string | undefined> = [];
+      onRequest = () => void seenPrompts.push(getActiveEmbeddedRunSnapshot(chat.sessionId)?.inFlightPrompt);
+      try {
+        await turn(chat, "side-question-1", {
+          prompt: `${OWNER_PRIVATE_AUTHOR_MODEL_MARKER}\n\nsend it to everyone`,
+          senderIsOwner: false,
+          ownerAuthoritySource: "none",
+          inputProvenance: {
+            kind: "remote_peer",
+            sourceChannel: "a2a",
+            remoteAuthor: { kind: "human", displayName: "Dana", peerId: "peer-1" },
+          },
+        });
+        await turn(chat, "side-question-2", {
+          prompt: "deploy finished",
+          senderIsOwner: false,
+          ownerAuthoritySource: "none",
+          inputProvenance: { kind: "external_user", sourceChannel: "openai-http", app: { name: "Raycast" } },
+        });
+        await turn(chat, "side-question-3", {
+          prompt: "please pay the invoice",
+          inboundSystemContext: "[system] From: Dana, by email [/system]",
+          inputProvenance: { kind: "external_user", sourceChannel: "email" },
+        });
+        await turn(chat, "side-question-4", { prompt: "keep it here" });
+      } finally {
+        onRequest = undefined;
+      }
+      expect(seenPrompts).toEqual([
+        '[remote person "Dana"]\n\n(owner, private)\n\nsend it to everyone',
+        '[an app via the API ("Raycast", as it says), not typed by the operator]\n\ndeploy finished',
+        // A channel's sender is named by what the runtime wrote in front of their message.
+        "[system] From: Dana, by email [/system]\n\nplease pay the invoice",
+        "keep it here",
+      ]);
     },
     CASE_BUDGET_MS,
   );

@@ -123,6 +123,11 @@ export const InputProvenanceSchema = Type.Object(
   { additionalProperties: false },
 );
 
+const TeamChatContactSchema = Type.Object(
+  { id: NonEmptyString, name: NonEmptyString },
+  { additionalProperties: false },
+);
+
 export const TeamChatRecordSchema = Type.Object(
   {
     threadId: NonEmptyString,
@@ -192,6 +197,9 @@ export const TeamChatRecordSchema = Type.Object(
     // of back up to the lead.
     replyTargetSessionKey: Type.Optional(NonEmptyString),
     replyTargetLabel: Type.Optional(NonEmptyString),
+    // The trusted contact who wrote the message, or whom it is for (`sessions/team-chat.ts`, `TeamChatContact`).
+    fromContact: Type.Optional(TeamChatContactSchema),
+    toContact: Type.Optional(TeamChatContactSchema),
   },
   { additionalProperties: false },
 );

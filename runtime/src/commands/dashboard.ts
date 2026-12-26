@@ -100,7 +100,7 @@ export async function dashboardCommand(runtime: RuntimeEnv = defaultRuntime, opt
   }
 
   if (opened) {
-    runtime.log("Opened in your browser. Keep that tab to control Player One.");
+    runtime.log("Opened in your browser. Keep that tab to control Arc.");
   } else if (hint) {
     runtime.log(hint);
   }

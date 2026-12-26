@@ -250,6 +250,46 @@ describe("runWithAuthProfileRotation", () => {
     expect(events).toContain("exhausted");
   });
 
+  it("asks the next account when the one Arc placed was switched off, though all are only when picked", async () => {
+    loadAuthProfileStoreForRuntime.mockReturnValue({
+      ...makeStore(),
+      accountPlace: { "anthropic:one": "not_routable", "anthropic:two": "not_routable" },
+      arcUse: { "anthropic:one": { allowed: false, by: "operator", at: "2026-12-01T00:00:00.000Z" } },
+    });
+    const seen: (string | undefined)[] = [];
+    await runWithAuthProfileRotation({
+      model: MODEL,
+      preferredProfileId: "anthropic:one",
+      preferredPlaced: true,
+      fallback: { apiKey: "inherited" },
+      attempt: async (binding) => {
+        seen.push(binding.profileId);
+        return "summary";
+      },
+    });
+    expect(seen).toEqual(["anthropic:two"]);
+  });
+
+  it("asks nobody when the caller's own account is off in Arc and the other is only when picked", async () => {
+    loadAuthProfileStoreForRuntime.mockReturnValue({
+      ...makeStore(),
+      accountPlace: { "anthropic:one": "not_routable", "anthropic:two": "not_routable" },
+      arcUse: { "anthropic:one": { allowed: false, by: "operator", at: "2026-12-01T00:00:00.000Z" } },
+    });
+    const attempt = vi.fn(async () => "summary");
+
+    await expect(
+      runWithAuthProfileRotation({
+        model: MODEL,
+        preferredProfileId: "anthropic:one",
+        fallback: { apiKey: "inherited" },
+        attempt,
+      }),
+    ).rejects.toMatchObject({ reason: "no_usable_account", code: "not_used_in_arc", profileId: "anthropic:one" });
+
+    expect(attempt).not.toHaveBeenCalled();
+  });
+
   it("uses the caller's own binding verbatim when the provider has no profiles", async () => {
     loadAuthProfileStoreForRuntime.mockReturnValue({
       version: 1,

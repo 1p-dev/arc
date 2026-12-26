@@ -477,6 +477,11 @@ export function isModelReadableVaultItem(metadata: VaultItemMetadata): boolean {
   return metadata.kind === "secure-note" && !isUserPromptCapturedVaultItem(metadata);
 }
 
+/** OAuth bundles and OAuth client items require operator decisions for sharing changes. */
+function isOperatorManagedOAuthItem(metadata: VaultItemMetadata): boolean {
+  return metadata.kind === "oauth-bundle" || metadata.tags.some((tag) => tag.trim().toLowerCase() === "oauth-client");
+}
+
 /** Why a read is refused: the kind is use-only, or the item was captured write-only. */
 function readDenialReason(metadata: VaultItemMetadata): "kind_use_only" | "captured_write_only" {
   return metadata.kind === "secure-note" ? "captured_write_only" : "kind_use_only";
@@ -777,8 +782,12 @@ export class VaultService {
       this.#deny(context, "create", undefined, "provenance_source_fixed");
     }
     const material = normalizeVaultMaterialForKind(input.metadata.kind, input.material);
+    const isOAuthItem =
+      input.metadata.kind === "oauth-bundle" ||
+      input.metadata.tags.some((tag) => tag.trim().toLowerCase() === "oauth-client");
+    const defaultOperatorAccess = context.projectId && !isOAuthItem ? "project" : "none";
     const initialAccess =
-      input.initialAccess ?? (creator.principalType === "agent" ? "creator" : context.projectId ? "project" : "none");
+      input.initialAccess ?? (creator.principalType === "agent" ? "creator" : defaultOperatorAccess);
     const created = await this.#store.createItem({
       metadata: input.metadata,
       material,
@@ -1028,7 +1037,22 @@ export class VaultService {
     if (!operator) {
       this.#requireManagement(context, "share", grants, item.id);
       if (item.accessMode !== "owner-managed") {
-        this.#deny(context, "grant", item.id, "operator_controlled");
+        this.#deny(
+          context,
+          "grant",
+          item.id,
+          "operator_controlled",
+          "Operator approval is required to share this item; use oc_vault with action access_request so the operator can review and approve it.",
+        );
+      }
+      if (isOperatorManagedOAuthItem(item.metadata)) {
+        this.#deny(
+          context,
+          "grant",
+          item.id,
+          "oauth_operator_approval_required",
+          "Operator approval is required to share this connected account; use oc_vault with action access_request so the operator can review and approve it.",
+        );
       }
       if (!item.projectId || context.projectId !== item.projectId) {
         this.#deny(context, "grant", item.id, "cross_project_operator_required");
@@ -1118,8 +1142,14 @@ export class VaultService {
     if (!this.#canSelfRevokeAllowGrant(context, grant)) {
       this.#requireManagement(context, "share", this.#store.listGrants(grant.itemId), grant.itemId);
       if (!isOperatorContext(context)) {
-        if (item.accessMode !== "owner-managed") {
-          this.#deny(context, "revoke", item.id, "operator_controlled");
+        if (item.accessMode !== "owner-managed" || isOperatorManagedOAuthItem(item.metadata)) {
+          this.#deny(
+            context,
+            "revoke",
+            item.id,
+            "operator_controlled",
+            "Operator approval is required to revoke another recipient's grant on this item; you can still revoke your own allow grant.",
+          );
         }
         if (!item.projectId || item.projectId !== context.projectId || grant.projectId !== item.projectId) {
           this.#deny(context, "revoke", item.id, "cross_project_operator_required");
@@ -1206,6 +1236,31 @@ export class VaultService {
       this.#useSessions.invalidateItem(grant.itemId);
     }
     return grants.length;
+  }
+
+  /**
+   * Remove grants, active use bindings, and pending access requests for a deleted
+   * flow principal (or all flows in a deleted workspace).
+   */
+  async forgetFlowPrincipals(input: {
+    workspaceId: string;
+    flowName?: string;
+  }): Promise<{ grantsRemoved: number; bindingsRevoked: number; requestsCancelled: number }> {
+    const result = this.#store.forgetFlowPrincipals(input);
+    for (const itemId of result.touchedItemIds) {
+      this.#leases.invalidateItem(itemId);
+      this.#useSessions.invalidateItem(itemId);
+      try {
+        await this.#refreshIndexedItem(itemId);
+      } catch {
+        // Index refreshes on unlock; SQLite cleanup and in-memory invalidation already completed.
+      }
+    }
+    return {
+      grantsRemoved: result.grantsRemoved,
+      bindingsRevoked: result.bindingsRevoked,
+      requestsCancelled: result.requestsCancelled,
+    };
   }
 
   async listItemGrants(context: VaultAuthorizationContext, itemId: string): Promise<VaultGrant[]> {

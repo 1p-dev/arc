@@ -37,6 +37,7 @@ export class PlayerOnePlanUsedUpError extends FailoverError {
     now: number;
     buyUrl?: string;
     tier?: PlayerOnePlanTier;
+    cause?: unknown;
   }) {
     const retryAfterMs =
       params.until !== undefined && params.until > params.now ? params.until - params.now : undefined;
@@ -51,6 +52,7 @@ export class PlayerOnePlanUsedUpError extends FailoverError {
       status: 429,
       code: PLAYER_ONE_PLAN_USED_UP_CODE,
       ...(retryAfterMs !== undefined ? { retryAfterMs } : {}),
+      cause: params.cause,
     });
     this.name = "PlayerOnePlanUsedUpError";
     if (params.buyUrl) {

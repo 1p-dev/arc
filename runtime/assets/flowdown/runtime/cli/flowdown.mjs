@@ -12,7 +12,7 @@ const DEFAULT_TIMEOUT_MS = 30_000;
 const LOCAL_RUNTIME_TOOL_DESCRIPTORS = {
   channel_send: {
     name: "channel_send",
-    description: "Send a text message through an already configured Player One channel.",
+    description: "Send a text message through an already configured Arc channel.",
     parameters: {
       type: "object",
       required: ["channel", "to", "text"],
@@ -269,7 +269,7 @@ function commandCatalogue() {
       { name: "status", purpose: "Update operator-facing run status." },
       { name: "progress", purpose: "Report batch progress." },
       { name: "event", purpose: "Emit a typed runtime event." },
-      { name: "call-agent", purpose: "Call a Player One agent or passthrough LLM." },
+      { name: "call-agent", purpose: "Call an Arc agent or passthrough LLM." },
       { name: "tool", purpose: "List, describe, probe, or call exposed Flowdown runtime tools." },
       { name: "result", purpose: "Save the final run result." },
       { name: "heartbeat", purpose: "Check stop status." },

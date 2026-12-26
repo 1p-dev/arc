@@ -1,7 +1,11 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { isOptionalAddonPresent } from "../../test/helpers/optional-addons.js";
 import type { AuthProfileStore } from "../agents/auth-profiles/types.js";
 import { KNOWN_PROVIDERS } from "../agents/providers/known-providers.js";
+import { setProvidersDbPathForTests, upsertProvider } from "../agents/providers/store.js";
 
 // Which account serves a forwarded proxy request (here, Anthropic's: the walk knows no provider).
 //
@@ -81,6 +85,116 @@ async function drain(walk: { next: () => Promise<{ apiKey: string; profileId?: s
 beforeEach(() => {
   vi.clearAllMocks();
   credentialsPerProfile();
+});
+
+describe("the account walk, with the provider's switch", () => {
+  let root = "";
+  beforeEach(() => {
+    root = mkdtempSync(join(tmpdir(), "walk-provider-switch-"));
+    setProvidersDbPathForTests(join(root, "providers.db"));
+  });
+  afterEach(() => {
+    setProvidersDbPathForTests(null);
+    rmSync(root, { recursive: true, force: true });
+  });
+  const flip = (id: string, enabled: boolean) =>
+    upsertProvider({ id, type: id, enabled, discovery: false }, "operator");
+  const key = { type: "api_key", provider: "anthropic", key: "fixture" }; // secret-scan-ok: test fixture
+
+  it.each<[string, AuthProfileStore]>([
+    ...(isOptionalAddonPresent("anthropic-subscription") ? [["a sign-in", store()] as [string, AuthProfileStore]] : []),
+    ["an API key", store({ profiles: { "anthropic-key": key } } as unknown as Partial<AuthProfileStore>)],
+  ])("refuses with the reason and the fix while it is off, and serves %s once it is on", async (_name, accounts) => {
+    const { createAccountWalk } = await import("./protocol-proxy-account-walk.js");
+    const open = () =>
+      createAccountWalk({
+        provider: "anthropic",
+        model: CLAUDE_ROW,
+        modelId: "claude-sonnet-5-5",
+        store: accounts,
+        agentDir: "/test/agent",
+      });
+    flip("anthropic", false);
+    expect(open).toThrow(
+      expect.objectContaining({
+        status: 403,
+        message: expect.stringMatching(
+          /^Provider "anthropic" is switched off\. Re-enable it under Admin → .+ to use "anthropic\/claude-sonnet-5-5"\.$/u,
+        ),
+      }),
+    );
+    expect(auth.resolveApiKeyForProvider).not.toHaveBeenCalled();
+
+    flip("anthropic", true);
+    expect((await open().next())?.profileId).toBeDefined();
+  });
+
+  it("leaves another provider's switch out of it", async () => {
+    const { createAccountWalk } = await import("./protocol-proxy-account-walk.js");
+    flip("openai", false);
+    const walk = createAccountWalk({
+      provider: "anthropic",
+      model: CLAUDE_ROW,
+      store: store(),
+      agentDir: "/test/agent",
+    });
+    expect(await walk.next()).toBeDefined();
+  });
+
+  describe("of a router", () => {
+    const ROUTED = "anthropic:via:cliproxy:a1";
+    const routed = {
+      ...key,
+      accountKind: "subscription",
+      servedModels: [],
+      servedKinds: ["chat"],
+      via: { adapter: "cliproxy", connectionProfileId: "cliproxy:default", prefix: "a1", ref: "a1", label: "Router" },
+    };
+    const both = () =>
+      store({
+        profiles: {
+          "cliproxy:default": { ...key, provider: "cliproxy" },
+          [ROUTED]: routed,
+          "anthropic-key": key,
+        },
+      } as unknown as Partial<AuthProfileStore>);
+
+    it("refuses a caller on an account behind it, and names the router", async () => {
+      const { createAccountWalk } = await import("./protocol-proxy-account-walk.js");
+      flip("cliproxy", false);
+      expect(() =>
+        createAccountWalk({
+          provider: "anthropic",
+          model: CLAUDE_ROW,
+          modelId: "claude-sonnet-5-5",
+          store: both(),
+          agentDir: "/test/agent",
+          preferredProfile: ROUTED,
+        }),
+      ).toThrow(
+        expect.objectContaining({
+          status: 403,
+          message: expect.stringMatching(
+            /^Provider "cliproxy" is switched off\. Re-enable it under Admin → .+ to use "anthropic\/claude-sonnet-5-5"\.$/u,
+          ),
+        }),
+      );
+    });
+
+    it("never offers an account behind it to a caller on none", async () => {
+      const { createAccountWalk } = await import("./protocol-proxy-account-walk.js");
+      flip("cliproxy", false);
+      const walk = createAccountWalk({
+        provider: "anthropic",
+        model: CLAUDE_ROW,
+        modelId: "claude-sonnet-5-5",
+        store: both(),
+        agentDir: "/test/agent",
+        listed: [ROUTED, "anthropic-key"],
+      });
+      expect(await drain(walk)).toEqual(["anthropic-key"]);
+    });
+  });
 });
 
 describe("the account walk, on Anthropic's accounts", () => {

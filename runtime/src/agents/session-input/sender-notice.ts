@@ -13,13 +13,20 @@
  */
 
 import { RUN_RESULT_SYSTEM_ENTRY_TYPE } from "../../run-notice/notice.js";
+import { failureTextForChat } from "../run-failure-for-chat.js";
 import type { DeliverSessionInputParams, QueuedSessionInput } from "./types.js";
 
 export const SENDER_NOTICE_ENTRY_TYPE = "team-chat-undelivered" as const;
 const MAX_ERROR_CHARS = 300;
 
-/** The session to tell and the input to deliver to it, or null when the dropped item has no teammate sender. */
-export function senderNoticeFor(item: QueuedSessionInput, attempts: number): DeliverSessionInputParams | null {
+/** The item's last error, as the chat that is told of it may read it. */
+function whyFor(readerSessionKey: string, item: QueuedSessionInput): string {
+  const error = failureTextForChat(item.lastError ?? "", readerSessionKey);
+  return error.replaceAll(/\s+/g, " ").trim().slice(0, MAX_ERROR_CHARS);
+}
+
+/** Who sent the item, when a teammate in another session did, and how the notice names the message. */
+function teammateSenderOf(item: QueuedSessionInput) {
   const input = item.payload.input;
   if (input.kind !== "user") {
     return null;
@@ -30,7 +37,31 @@ export function senderNoticeFor(item: QueuedSessionInput, attempts: number): Del
     return null;
   }
   const which = record.headline ? `"${record.headline}"` : record.replyId ? `reply id ${record.replyId}` : "a message";
-  const why = (item.lastError ?? "").replaceAll(/\s+/g, " ").trim().slice(0, MAX_ERROR_CHARS);
+  return { record, sender, which };
+}
+
+/** The session to tell and the input to deliver to it, or null when the dropped item has no teammate sender. */
+export function senderNoticeFor(item: QueuedSessionInput, attempts: number): DeliverSessionInputParams | null {
+  const from = teammateSenderOf(item);
+  if (!from) {
+    return null;
+  }
+  const { record, sender, which } = from;
+  // A trusted contact's chat is told that the message was not delivered, and nothing of the chat it was for.
+  if (record.fromContact) {
+    return {
+      sessionKey: sender,
+      idempotencyKey: `${item.deliveryId}:sender-undelivered`,
+      input: {
+        kind: "system",
+        type: SENDER_NOTICE_ENTRY_TYPE,
+        severity: "warn",
+        text: "The message to the operator was not delivered. It can be sent again when the person asks.",
+        data: { source: "session-input", ...(record.replyId ? { replyId: record.replyId } : {}) },
+      },
+    };
+  }
+  const why = whyFor(sender, item);
   return {
     sessionKey: sender,
     idempotencyKey: `${item.deliveryId}:sender-undelivered`,
@@ -49,6 +80,83 @@ export function senderNoticeFor(item: QueuedSessionInput, attempts: number): Del
         toAgentId: record.toAgentId,
         ...(record.replyId ? { replyId: record.replyId } : {}),
         attempts,
+      },
+    },
+  };
+}
+
+/**
+ * How an overloaded provider ended a teammate's turn: the turn waited the overload out once and its second try failed
+ * too (`after-wait`), or it failed with no wait, after it had written words or called a tool (`partway`) or before it
+ * had done anything (`at-once`).
+ */
+export type OverloadedTurnEnd = "after-wait" | "partway" | "at-once";
+
+const OVERLOADED_TURN_WORDS: Record<OverloadedTurnEnd, { what: string; workMayBeDone: boolean }> = {
+  "after-wait": {
+    // Not "no answer": the second try may have sent one with a tool before the overload ended it.
+    what:
+      "arrived, but its turn did not finish: the AI provider was overloaded, and a second try after a short wait " +
+      "failed too.",
+    workMayBeDone: true,
+  },
+  partway: {
+    what: "arrived, but its turn stopped partway: the AI provider was overloaded.",
+    workMayBeDone: true,
+  },
+  "at-once": { what: "arrived but got no answer: the AI provider was overloaded.", workMayBeDone: false },
+};
+
+/**
+ * The word a teammate's sender gets when its message was read but an overloaded provider ended the turn
+ * (`pi-embedded-runner/run/router-rest-wait.ts`). The message is in the target's transcript, so nothing sends it again:
+ * the sender decides. It carries no team-chat record, as above, so its own turn never sends another of these notices,
+ * also when that turn waits the same overload out and fails.
+ *
+ * `idempotencyKey` is the ended run's own (`sessionEndIdempotencyKey`): when the sender leads the target, the runtime
+ * also tells it that the run died, and whichever is queued first is the one it gets. So the turn this starts is news of
+ * the target too (`childSessionKey`, `resolveRunStarter`): when it ends well, the sender's own lead is not told, unless
+ * that lead is the target. When it dies, the lead gets the usual line (`session-end-notice.ts`).
+ */
+export function unansweredNoticeFor(
+  item: QueuedSessionInput,
+  idempotencyKey: string,
+  end: OverloadedTurnEnd,
+): DeliverSessionInputParams | null {
+  const from = teammateSenderOf(item);
+  if (!from) {
+    return null;
+  }
+  const { record, sender, which } = from;
+  // A trusted contact's message stays in the operator's chat for the operator to read. The contact's own chat is
+  // told nothing of the turn there.
+  if (record.fromContact) {
+    return null;
+  }
+  const { what, workMayBeDone } = OVERLOADED_TURN_WORDS[end];
+  return {
+    sessionKey: sender,
+    idempotencyKey,
+    input: {
+      kind: "system",
+      type: SENDER_NOTICE_ENTRY_TYPE,
+      severity: "warn",
+      text:
+        `Your message ${which} to ${record.toAgentId} (session ${item.sessionKey}) ${what} ` +
+        "Arc will not try again by itself. The message is still in that chat" +
+        `${workMayBeDone ? ", and part of the work may already be done" : ""}. ` +
+        "If you still need an answer, wait a few minutes, then send a short follow-up there instead of the whole " +
+        "message again.",
+      data: {
+        source: "session-input",
+        reason: `overloaded-${end}`,
+        // Its turn may wait the overload out (`waitsOutRouterRest`), so the overload it tells of does not lose it too.
+        unanswered: true,
+        deliveryId: item.deliveryId,
+        toSessionKey: item.sessionKey,
+        childSessionKey: item.sessionKey,
+        toAgentId: record.toAgentId,
+        ...(record.replyId ? { replyId: record.replyId } : {}),
       },
     },
   };
@@ -102,7 +210,7 @@ export function runNoticeFailureLeadNotice(params: {
     endpointId ? `notice ${endpointId}` : undefined,
   ].filter((part): part is string => Boolean(part));
   const who = params.sessionLabel?.trim() || item.sessionKey;
-  const why = (item.lastError ?? "").replaceAll(/\s+/g, " ").trim().slice(0, MAX_ERROR_CHARS);
+  const why = whyFor(lead, item);
   return {
     sessionKey: lead,
     idempotencyKey: `${item.deliveryId}:run-notice-lead-failed`,

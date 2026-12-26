@@ -1,6 +1,6 @@
 import type { AuthProfileStore } from "../agents/auth-profiles/types.js";
 import { modelKey } from "../agents/model-key.js";
-import { providerAccessStatus } from "../agents/providers/provider-access.js";
+import { isProviderSwitchedOff, providerAccessStatus } from "../agents/providers/provider-access.js";
 import { resolveKindOrder, type KindOrder, type KindRow } from "../agents/routing/kind-resolver.js";
 import {
   kindAccountFacts,
@@ -36,7 +36,8 @@ import {
  * A provider whose every key the operator kept out of embeddings is in the
  * lower list (`kindAccountFacts`, the account's stored place), so nothing
  * embeds on it by itself: it can bill (routing experience; Frank, 2026-11-14).
- * An index that is built follows its own binding, whatever the list says.
+ * An index that is built follows its own binding, whatever order the list has,
+ * and is paused while its model is turned off for the kind or ignored (binding.ts).
  */
 
 export type EmbeddingAdapter = { id: string; provider: string };
@@ -91,9 +92,9 @@ export function embeddingKindOrder(params: { cfg: PlayerOneConfig; agentDir?: st
     facts: {
       providerOrder: sources.providerOrder(),
       providerBlock: (row) => {
-        // A self-hosted Ollama is asked when it embeds.
+        // A self-hosted Ollama is asked when it embeds, unless the operator switched it off.
         if (row.provider === "ollama") {
-          return undefined;
+          return isProviderSwitchedOff(row.provider) ? "switched-off" : undefined;
         }
         return blockOf(row.provider);
       },

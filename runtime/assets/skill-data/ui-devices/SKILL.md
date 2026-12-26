@@ -15,6 +15,8 @@ In the sidebar: Admin → Security → Devices. One list of everything that hold
 
 Talk about "this computer" and "this browser", and about forgetting and revoking in the page's own words below; a device is a security matter and the two verbs mean different things.
 
+While phone controls are unlocked, a notice at the very top of the page, **Phone controls are unlocked**, says what the phone can do and when it locks by itself (within 24 hours), with **Lock phone controls** to lock it now.
+
 ## Pairing requests
 
 A device asking to pair sits at the top, with the name and hardware it claims and when it asked. A request from a machine that is already paired is a reinstall, and the row says so: "Same machine as *name*, new install". Its first offer is **Approve and replace *the old pairing***, which keeps one row for the computer instead of two; **Approve as a new device** is beside it for the rare case the person wants both. A pairing that is connected at that moment is never replaced, so two live computers set up from one image stay two rows. Any other request offers **Approve** and **Reject**; **Reject** (which asks first) leaves it unpaired. A browser sign in from Sidekick pairs by itself and never appears here; what appears is a computer whose key the installation does not know, and the request expires after a few minutes if nobody answers.
@@ -37,12 +39,19 @@ Both confirm first, and each confirm says which of the two it is. The System dev
 
 Above the list of other devices: **Forget stale devices** forgets every stale row in one go, saying how many; **Revoke all others** revokes every device except the browser the operator is using, which stays signed in. On the **This device** card, **Sign out** signs this browser out (after a confirm) and returns to the login screen.
 
+## Linked chats and command permissions
+
+Below the devices, and only while there is something to list:
+
+- **Chat conversations tied to a chat**: each Telegram, Discord or Matrix conversation whose messages go to a particular chat here. **Unlink** ends the tie. The delivery binding that makes a channel share an agent's main chat is not listed here (see `config-session-commands`).
+- **Chats with wider command permissions**: each chat with its own setting to run commands without asking, or on the installation's computer or a paired device. **Reset permissions** puts it back to the default.
+
 ## Your half
 
 - The `oc_nodes` tool's `devices` action lists the Sidekick computers with their name, platform, hardware, whether connected now and the access each is on, or when it was last seen, and the browsers the Sidekick extension paired. It does not list a browser someone only signed in from.
 - The `oc_nodes` tool's `forget` action removes one Sidekick pairing, immediately for a computer that is offline and, for a connected one, only after its owner confirms a prompt on that computer. It is the page's Forget, never its Revoke.
 - The `oc_nodes` tool's `rename` action is the page's Rename for a Sidekick computer or browser (`node`, `name`): it answers with the name the device now has, refuses a name another device shows with the page's own words, and an empty `name` gives the device its own name back.
-- No tool approves a request, revokes a device, signs a browser out, or makes or approves a phone's QR code. Name the control and wait.
+- No tool approves a request, revokes a device, signs a browser out, makes or approves a phone's QR code, locks phone controls, or does the page's Unlink or Reset permissions. Name the control and wait.
 - A computer forgotten here can pair again with a browser sign in from the app; one revoked here cannot, and the person needs a fresh install identity. When a Sidekick owner says their app reads "Access revoked", this page is where it happened.
 - A phone signed in to the Player One platform, rather than paired here, appears in the list like any other device and connects again by itself after Forget. Revoke shuts out that phone's platform sign-in too, so it stays out until the person signs out of Player One in the app and in again, which makes it a new device on the platform. Ending it everywhere at once is on the person's own account page on the platform, not here.
 

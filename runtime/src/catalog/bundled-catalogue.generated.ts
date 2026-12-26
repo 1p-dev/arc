@@ -11,7 +11,7 @@
 
 export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
   "schemaVersion": 1,
-  "revision": 238,
+  "revision": 247,
   "news": null,
   "newsHistory": [
     {
@@ -43,8 +43,8 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "anthropic",
-      "sha256": "0fb2321ee0466f4e3073da35120eb1412cbc7cd0a859a3ba77b87d4ca2e749b0",
-      "url": "anthropic.0fb2321ee0466f4e.json"
+      "sha256": "1d4e373ea8fe077454158af3d86372624e7c95f82a37e5f44bb450af812e9673",
+      "url": "anthropic.1d4e373ea8fe0774.json"
     },
     {
       "id": "openai",
@@ -68,8 +68,8 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "cloud-ollama",
-      "sha256": "6988a03156d414b0b168919ccc6f522d504c86afb99b4e02fc21801e31643eaf",
-      "url": "cloud-ollama.6988a03156d414b0.json"
+      "sha256": "ed73bf22f5706a3b2ccc444b699e92b71d73a0d89b7965ace9b49744610cc42f",
+      "url": "cloud-ollama.ed73bf22f5706a3b.json"
     },
     {
       "id": "zai",
@@ -178,8 +178,8 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "qianfan-token-plan",
-      "sha256": "16ff2e59ee5c30e27e0acd94357d8ea3b60fa48ad6bf508dfb0828b5cf6c6a3d",
-      "url": "qianfan-token-plan.16ff2e59ee5c30e2.json"
+      "sha256": "2935e5cf2040e81142c439dd6572a05980345077fd985d3ae4f54a7850c67597",
+      "url": "qianfan-token-plan.2935e5cf2040e811.json"
     },
     {
       "id": "opencode",
@@ -228,8 +228,8 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "synthetic",
-      "sha256": "c91652108d716a9e7bf844763c57d071b3d2dc1ed965d07544677bea61cac172",
-      "url": "synthetic.c91652108d716a9e.json"
+      "sha256": "6b5052c11d462e5cf138df2a753f8f2c682567cc491555769ee6f42718c79248",
+      "url": "synthetic.6b5052c11d462e5c.json"
     },
     {
       "id": "perplexity",
@@ -1194,6 +1194,21 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       "id": "claude-opus-5-6",
       "name": "Claude Opus 5.6",
       "family": "claude-opus-5.6",
+      "defaultFrom": {
+        "requires": [
+          "default-model-fallback",
+          "harness-default-evidence",
+          "claude-code-picker-unnamed",
+          "default-model-fallback-unpicked",
+          "default-model-fallback-direct-calls"
+        ],
+        "recommended": true,
+        "alias": "opus",
+        "harnessNames": {
+          "claude": "opus",
+          "claude-cli": "opus"
+        }
+      },
       "api": "anthropic-messages",
       "reasoning": true,
       "input": [
@@ -1231,9 +1246,9 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
           "adaptive"
         ],
         "native": "adaptive",
-        "default": "high",
+        "default": "medium",
         "adaptive": true,
-        "note": "Always thinks; reasoning cannot be switched off. Anthropic's own default effort is medium."
+        "note": "Always thinks; reasoning cannot be switched off. Starts at medium, Anthropic's own default."
       },
       "compat": {
         "supportsDeferredToolUniverse": true,
@@ -1268,6 +1283,13 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       "name": "Claude Fable 5.2",
       "family": "claude-fable-5.2",
       "minRuntimeVersion": "4.0.24",
+      "defaultFrom": {
+        "requires": "claude-code-fable-name",
+        "harnessNames": {
+          "claude": "fable",
+          "claude-cli": "fable"
+        }
+      },
       "api": "anthropic-messages",
       "reasoning": true,
       "input": [
@@ -1411,6 +1433,20 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       "id": "claude-sonnet-5-6",
       "name": "Claude Sonnet 5.6",
       "family": "claude-sonnet-5.6",
+      "defaultFrom": {
+        "requires": [
+          "default-model-fallback",
+          "harness-default-evidence",
+          "claude-code-picker-unnamed",
+          "default-model-fallback-unpicked",
+          "default-model-fallback-direct-calls"
+        ],
+        "alias": "sonnet",
+        "harnessNames": {
+          "claude": "sonnet",
+          "claude-cli": "sonnet"
+        }
+      },
       "api": "anthropic-messages",
       "reasoning": true,
       "input": [
@@ -1448,9 +1484,9 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
           "adaptive"
         ],
         "native": "adaptive",
-        "default": "high",
+        "default": "medium",
         "adaptive": true,
-        "note": "Always thinks; reasoning cannot be switched off. Anthropic's own default effort is medium."
+        "note": "Always thinks; reasoning cannot be switched off. Starts at medium, Anthropic's own default."
       },
       "compat": {
         "supportsDeferredToolUniverse": true,
@@ -4518,9 +4554,18 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     }
   },
   "account": {
-    "billingNote": "Usage is metered per token at each model's rates, drawn first from your plan's monthly included credits and then from credits you buy.",
+    "billingNote": "Usage is metered per token at each model's rates. A paid plan's monthly included credits are used first, then credits you buy.",
     "plan": "always",
-    "planUnlessDeclined": true
+    "planUnlessDeclined": true,
+    "planWords": {
+      "label": "This account has a paid plan, such as Pro, Max or Team",
+      "on": "Use draws on the plan's monthly included credits first, then on credits you buy.",
+      "off": "On Pay as you go, Ollama Cloud charges you for each use.",
+      "fact": "Paid plan",
+      "answeredOn": "on a paid plan",
+      "answeredOff": "no paid plan",
+      "asks": "has a paid plan"
+    }
   },
   "billing": {
     "perToken": true,
@@ -12134,14 +12179,14 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
   },
   "account": {
     "termsNote": "Qianfan's Token Plan terms allow it only for interactive use in compatible AI coding and agent tools, not automated scripts or app backends. Breaking them can get the subscription suspended or the key banned.",
-    "billingNote": "Usage draws on your Token Plan's monthly quota first, then on any credit packs you have bought, which work only while the plan is active. When they run out, Qianfan waits for the next period to refill the quota; it never charges your account balance.",
+    "billingNote": "Usage draws on your Token Plan's monthly quota. When it runs out, Qianfan waits for the next period to refill it and never charges your account balance. A credit pack you bought may still be drawn while the plan is active.",
     "plan": "always",
     "unattended": false
   },
   "billing": {
     "perToken": false,
     "plan": true,
-    "overage": "none"
+    "overage": "per-token"
   },
   "speedSource": {
     "basis": "borrowed",
@@ -15433,7 +15478,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       },
       "releasedAt": "2026-07-16",
       "tagline": "Moonshot's previous open-weight flagship, on Synthetic",
-      "description": "Kimi K3 on Synthetic: Moonshot AI's previous open-weight flagship with vision and always-on reasoning, strong on long-horizon coding and agentic work, served with a 512K-token context and 64K output. $3/$15 per 1M tokens, $0.45 cache reads."
+      "description": "Synthetic no longer lists this model. Pick Kimi K3.1 Pro instead. Kimi K3 on Synthetic: Moonshot AI's previous open-weight flagship with vision and always-on reasoning, strong on long-horizon coding and agentic work, served with a 512K-token context and 64K output. $3/$15 per 1M tokens, $0.45 cache reads."
     },
     {
       "id": "hf:zai-org/GLM-5.3-Flash",
@@ -15518,7 +15563,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       },
       "releasedAt": "2026-09-10",
       "tagline": "DeepSeek's fast reasoning model, beta on Synthetic",
-      "description": "DeepSeek V4.1 Flash on Synthetic, where it is a beta: DeepSeek's efficient reasoning model with vision, good for coding and agentic work, served with a 512K-token context and 64K output. $0.60/$1.20 per 1M tokens, $0.03 cache reads."
+      "description": "Synthetic no longer lists this model. Pick DeepSeek V4.1 Flash 12/14 instead. DeepSeek V4.1 Flash on Synthetic: DeepSeek's efficient reasoning model with vision, good for coding and agentic work, served with a 512K-token context and 64K output. $0.60/$1.20 per 1M tokens, $0.03 cache reads."
     },
     {
       "id": "hf:Qwen/Qwen3.8-27B",
@@ -15682,7 +15727,96 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       },
       "releasedAt": "2026-03-11",
       "tagline": "NVIDIA's fast 120B model for coding agents, on Synthetic",
-      "description": "Nemotron 3 Super 120B on Synthetic: NVIDIA's 120B mixture-of-experts model with 12B active, fast and good with coding agents, text only, served with a 256K-token context and 64K output. It uses up a Subscription Pack's rate limit more slowly than the large models. $0.30/$1 per 1M tokens, $0.06 cache reads."
+      "description": "Synthetic no longer lists this model. Nemotron 3 Super 120B on Synthetic: NVIDIA's 120B mixture-of-experts model with 12B active, fast and good with coding agents, text only, served with a 256K-token context and 64K output. It uses up a Subscription Pack's rate limit more slowly than the large models. $0.30/$1 per 1M tokens, $0.06 cache reads."
+    },
+    {
+      "id": "hf:moonshotai/Kimi-K3.1-Pro",
+      "name": "Kimi K3.1 Pro",
+      "minRuntimeVersion": "4.0.45",
+      "manualOnly": true,
+      "family": "kimi-k3.1-pro",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": [
+        "text",
+        "image"
+      ],
+      "contextWindow": 524288,
+      "maxTokens": 65536,
+      "cost": {
+        "input": 2,
+        "output": 10,
+        "cacheRead": 0.2,
+        "cacheWrite": 0
+      },
+      "grades": {
+        "power": 8,
+        "speed": 0,
+        "cost": 7
+      },
+      "tokenizerFamily": "synthetic-moonshot",
+      "capabilities": {
+        "agentic": "native",
+        "coding": "native"
+      },
+      "effort": {
+        "levels": [
+          "low",
+          "high",
+          "max"
+        ],
+        "native": "max",
+        "default": "high",
+        "note": "Always thinks; effort is reasoning_effort low, high or max, and Kimi K3.1 Pro's own default is max."
+      },
+      "releasedAt": "2026-10-23",
+      "tagline": "Moonshot's most capable open-weight model, on Synthetic",
+      "description": "Kimi K3.1 Pro on Synthetic: a post-trained Kimi K3, Moonshot AI's most capable open-weight model, with vision and always-on reasoning, strong on long-horizon coding and agentic work, served with a 512K-token context and 64K output. $2/$10 per 1M tokens, $0.20 cache reads."
+    },
+    {
+      "id": "hf:deepseek-ai/DeepSeek-V4.1-Flash-1214",
+      "name": "DeepSeek V4.1 Flash 12/14",
+      "minRuntimeVersion": "4.0.45",
+      "manualOnly": true,
+      "family": "deepseek-v4.1-flash",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": [
+        "text",
+        "image"
+      ],
+      "contextWindow": 524288,
+      "maxTokens": 65536,
+      "cost": {
+        "input": 0.6,
+        "output": 1.2,
+        "cacheRead": 0.03,
+        "cacheWrite": 0
+      },
+      "grades": {
+        "power": 7,
+        "speed": 4,
+        "cost": 5
+      },
+      "tokenizerFamily": "synthetic-deepseek-v4.1",
+      "capabilities": {
+        "agentic": "native",
+        "coding": "native"
+      },
+      "effort": {
+        "levels": [
+          "low",
+          "high",
+          "xhigh",
+          "max"
+        ],
+        "native": "high",
+        "default": "high",
+        "note": "Thinks by default; effort is reasoning_effort low, high, xhigh or max, and DeepSeek's own default is high."
+      },
+      "releasedAt": "2026-12-14",
+      "tagline": "DeepSeek's fast reasoning model, on Synthetic",
+      "description": "DeepSeek V4.1 Flash 12/14 on Synthetic: the 14 December 2026 update of DeepSeek's efficient reasoning model with vision, good for coding and agentic work, served with a 512K-token context and 64K output. $0.60/$1.20 per 1M tokens, $0.03 cache reads."
     }
   ],
   "superseded": {

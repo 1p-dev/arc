@@ -62,7 +62,7 @@ const OperatorChannelConfigInput = {
     channels: {
       type: "object",
       description:
-        "For action=set. Object mapping channel id (e.g. 'telegram', 'slack') to its target fields, e.g. { telegram: { chat_id: '12345' } }.",
+        "For action=set. Object mapping channel id (e.g. 'telegram', 'slack') to its target fields, e.g. { telegram: { chat_id: '12345' } }. On a channel with several accounts, put the sending account's id in the target as account, e.g. { email: { address: 'sam@example.com', account: 'work' } }; it is not a parameter of its own.",
       additionalProperties: { type: "object" },
     },
     routing: {

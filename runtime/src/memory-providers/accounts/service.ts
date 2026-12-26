@@ -14,7 +14,9 @@ import { normaliseFoldEndpoint } from "../../knowledge/fold-sources/service.js";
 import { FoldSourcesError, parseFoldSourceCredentialRef } from "../../knowledge/fold-sources/types.js";
 import { listedSpaceRef } from "../../memory-space-registry/ref.js";
 import { listConnectAgainMemorySpaces, listConnectedMemorySpaces } from "../../memory-space-registry/registry.js";
-import type { MemoryProviderId } from "../types.js";
+import { findStoredMemorySpace } from "../../memory-space-registry/store.js";
+import { alreadyConnectedElsewhere, placesOf, takenByConnect } from "./connect-places.js";
+import { ownIndexRecordOf } from "./index-record.js";
 import { accountCredentialPrincipal, listAccountServerSpaces, type AccountSpace } from "./open.js";
 import type { MemoryLeftOnOldKey } from "./rekey.js";
 import {
@@ -39,20 +41,66 @@ export type ListedSpace = AccountSpace & {
   /** Its memory space ref, the name every output gives it (`memory-space-registry/ref.ts`). */
   ref?: string;
   /** The sources here that reach it already: a memory connected from this or
-   *  another account, or a plain Fold source. Absent when none does. Each
-   *  carries the refusal connecting the space would answer with, which names
-   *  it and the one step that removes it, for a page to show as it is. */
-  connectedHere?: Array<SpaceTwin & { refusal: string }>;
+   *  another account, or a plain Fold source. Absent when none does. */
+  connectedHere?: SpaceReachedHere[];
+  /** Where a memory already kept here for the space is used. A connect from the account that names no projects and no
+   *  access keeps these, each at its access. Set too for a memory with no source left here, which `connectedHere`
+   *  can't show. Absent when the space has none, or when another account holds it. */
+  keeps?: { projectIds: string[]; everyProject: boolean };
 };
 
-function withConnectedHere(provider: MemoryProviderId, url: string, spaces: readonly AccountSpace[]): ListedSpace[] {
+/**
+ * What reaches a space here, with what connecting the space from the account
+ * would answer: the refusal, which names what is in the way and the one step
+ * that removes it, or, for the account's own memory, that connecting it again
+ * is allowed and what it does.
+ */
+export type SpaceReachedHere = SpaceTwin & ({ refusal: string } | { connectAgain: string });
+
+/** The answers `connectMemory` gives, read the way it reads them (`connectChecks` in memories.ts). */
+function reachedHere(account: StoredMemoryAccount, spaceId: string): SpaceReachedHere[] {
+  const twins = sourcesReachingSpace(account.provider, spaceId);
+  if (twins.length === 0) {
+    return [];
+  }
+  const row = findStoredMemorySpace(account.provider, spaceId);
+  if (row && !takenByConnect(row, account)) {
+    const refusal = alreadyConnectedElsewhere(row).message;
+    return twins.map((twin) => ({ ...twin, refusal }));
+  }
+  const own = ownIndexRecordOf(row);
+  const inTheWay = twins.find((twin) => twin.sourceId !== own);
+  return twins.map((twin) => {
+    if (twin.sourceId !== own) {
+      return { ...twin, refusal: connectRefusal(twin).message };
+    }
+    return inTheWay
+      ? { ...twin, refusal: connectRefusal(inTheWay).message }
+      : {
+          ...twin,
+          connectAgain: `Already here as the memory ${twin.name} (${twin.ref}). Connecting it again from this account is allowed: with no projects and no access named it keeps where the memory is used and the access it has there, and naming them replaces those. It reads the space's details again, a repository's owner and name included.`,
+        };
+  });
+}
+
+/** The places a connect of the space from this account keeps when it names none. */
+function keptPlaces(account: StoredMemoryAccount, spaceId: string): ListedSpace["keeps"] {
+  const row = findStoredMemorySpace(account.provider, spaceId);
+  const places = row && takenByConnect(row, account) ? placesOf(row) : undefined;
+  return places ? { projectIds: places.projects, everyProject: places.everyProject } : undefined;
+}
+
+function withConnectedHere(account: StoredMemoryAccount, spaces: readonly AccountSpace[]): ListedSpace[] {
   return spaces.map((space) => {
-    const here = sourcesReachingSpace(provider, space.id).map((twin) => ({
-      ...twin,
-      refusal: connectRefusal(twin).message,
-    }));
-    const ref = listedSpaceRef(provider, url, space.id);
-    return { ...space, ...(ref ? { ref } : {}), ...(here.length > 0 ? { connectedHere: here } : {}) };
+    const here = reachedHere(account, space.id);
+    const keeps = keptPlaces(account, space.id);
+    const ref = listedSpaceRef(account.provider, account.url, space.id);
+    return {
+      ...space,
+      ...(ref ? { ref } : {}),
+      ...(here.length > 0 ? { connectedHere: here } : {}),
+      ...(keeps ? { keeps } : {}),
+    };
   });
 }
 
@@ -171,7 +219,7 @@ export async function addMemoryAccount(input: AddMemoryAccountInput): Promise<{
   const leftOnOldKey = saved.credentialRef ? await rekeyAccountMemories(saved.id) : [];
   return {
     account: viewOf(saved, connectedCounts().get(saved.id) ?? 0),
-    spaces: withConnectedHere(provider, url, spaces),
+    spaces: withConnectedHere(saved, spaces),
     ...(leftOnOldKey.length > 0 ? { leftOnOldKey } : {}),
   };
 }
@@ -196,7 +244,7 @@ export async function setMemoryAccountPlace(
 /** The spaces an added account can connect, each with what already reaches it here. */
 export async function listMemoryAccountSpaces(id: unknown): Promise<ListedSpace[]> {
   const account = requireStoredMemoryAccount(id);
-  return withConnectedHere(account.provider, account.url, await listAccountServerSpaces(account.id, account));
+  return withConnectedHere(account, await listAccountServerSpaces(account.id, account));
 }
 
 /** Removes an account: its memories are disconnected first, then its own

@@ -764,14 +764,24 @@ export interface CuratedModel extends CuratedModelMeta {
   /**
    * Claims this row takes from its provider's other rows only in a build that
    * names `requires` among its catalogue capabilities
-   * (`RUNTIME_CATALOGUE_CAPABILITIES`): `recommended`, the `alias`, and
-   * harness names. A build without the name, and every build from before the
+   * (`RUNTIME_CATALOGUE_CAPABILITIES`), or every name when `requires` is a
+   * list: `recommended`, the `alias`, and harness names. A list lets a claim
+   * wait for several changes, each naming its own capability, so a build
+   * missing any one keeps the old claims; a reader from before lists sets the
+   * block aside as malformed, which keeps them too. A build without the name, and every build from before the
    * field, reads the row as if the block were not there, so the provider's
    * own `recommended`, alias and harness names stay where they are. Applied
    * when the catalogue is read (`readProviderFile` with `capabilities`) and
    * consumed there: no reader past that point sees it. Not inherited.
    */
   defaultFrom?: DefaultFromBlock;
+  /**
+   * Set when this build applied the row's `defaultFrom` block and a claim moved off another row: the rows that held
+   * each claim before it moved here, by id; absent when the block took nothing from any row. Never in a published file: written by `applyDefaultFrom` alone. A harness behind Arc's endpoint starts on a row
+   * that took its provider's default this way only once an account is known to offer it, and until then on the row
+   * that held it (`gateway/harness-pool/served-models.ts`).
+   */
+  defaultFromTaken?: DefaultFromTaken;
   /**
    * The image geometry this image-generation row accepts where it is narrower
    * than its provider's adapter: the sizes, aspect ratios or resolutions it
@@ -959,10 +969,18 @@ export interface CuratedModel extends CuratedModelMeta {
 /** A row as the provider file holds it: the provider is the file's, not the row's. */
 export type CatalogueRow = Omit<CuratedModel, "provider">;
 
-/** A row's `defaultFrom` block: what it claims, and the build capability that must be present. */
+/** A row's `defaultFrom` block: what it claims, and the build capability (or every one of a list) that must be present. */
 export type DefaultFromBlock = {
-  requires: string;
+  requires: string | string[];
   recommended?: true;
+  alias?: string;
+  harnessNames?: Partial<Record<HarnessNameKey, string>>;
+};
+
+/** What a row's applied `defaultFrom` block took, as the ids of the rows that held each claim before. */
+export type DefaultFromTaken = {
+  requires: string | string[];
+  recommended?: string;
   alias?: string;
   harnessNames?: Partial<Record<HarnessNameKey, string>>;
 };
@@ -985,6 +1003,25 @@ export interface RemovedEntry {
  */
 export const CATALOGUE_AGENT_USE_DEFAULTS = ["on", "off"] as const;
 export type CatalogueAgentUseDefault = (typeof CATALOGUE_AGENT_USE_DEFAULTS)[number];
+
+/**
+ * A provider's own words for the question whether an account is on a plan, where its price page uses "plan" for paying
+ * per use too. All of them or none: a screen that mixed them with its own would ask two questions at once.
+ */
+export interface ProviderPlanWords {
+  /** The switch: "This account has a paid plan (Pro, Max or Team)". */
+  label: string;
+  /** Under the switch, on and off: what each answer means for the bill. */
+  on: string;
+  off: string;
+  /** The answer's name where a page shows it with Yes or No: "Paid plan". */
+  fact: string;
+  /** The answer inside a sentence about what was approved: "on a paid plan", "no paid plan". */
+  answeredOn: string;
+  answeredOff: string;
+  /** What the account is asked about, after "whether this account": "has a paid plan". */
+  asks: string;
+}
 
 /**
  * What an operator is told about a provider's account, and what the account can
@@ -1021,6 +1058,11 @@ export interface ProviderAccount {
    * nothing it prices changes.
    */
   planUnlessDeclined?: true;
+  /**
+   * The provider's own words for that question, with `accountPlan` or `planUnlessDeclined`. Absent: the screens' own
+   * ("This account is on a plan"). An older runtime drops the field and shows those.
+   */
+  planWords?: ProviderPlanWords;
   /**
    * `false` when the provider's terms or limits rule out unattended work
    * (background jobs no person is watching): a coding plan whose terms allow
@@ -1331,8 +1373,8 @@ export interface ProviderSignIn {
 export interface ProviderFile {
   provider: string;
   /**
-   * Player One's own provider, on an account the platform provides at no cost to the
-   * customer (Player One Voice, labelled "Included"). Only `true`, and only on a
+   * Player One's own provider (Player One Voice, labelled "Included"), on the account the
+   * installation came with: the platform's, or the owner's own key on a self-hosted one. Only `true`, and only on a
    * provider with no chat rows, so an included account never serves chat.
    */
   included?: true;
@@ -1737,6 +1779,7 @@ const ACCOUNT_FIELDS = [
   "accountPlan",
   "plan",
   "planUnlessDeclined",
+  "planWords",
   "unattended",
   "agentUseDefault",
   "agentUseNote",
@@ -1750,9 +1793,12 @@ const ACCOUNT_FIELDS = [
   "termsCheckedAt",
   "training",
 ] as const;
+const PLAN_WORDS_FIELDS = ["label", "on", "off", "fact", "answeredOn", "answeredOff", "asks"] as const;
 const AGENT_USE_NOTE_LINKS_FIELDS = ["label", "urls"] as const;
 const TRAINING_FIELDS = ["subscription", "apiKey"] as const;
 const TRAINING_ENTRY_FIELDS = ["trains", "setting", "steps", "link"] as const;
+/** The longest line of a provider's words for the plan question. */
+export const PLAN_WORDS_MAX = 160;
 /** The most steps one training entry may carry. */
 const TRAINING_STEPS_MAX = 10;
 const LINK_FIELDS = [...PROVIDER_PAGE_LINKS, "modelsEndpoint"] as const;
@@ -1959,8 +2005,16 @@ function checkDefaultFromBlock(value: unknown, label: string, errors: string[]):
     return;
   }
   checkKeys(value, DEFAULT_FROM_FIELDS, ["requires"], at, errors);
-  if (typeof value.requires !== "string" || !CAPABILITY_NAME.test(value.requires)) {
-    errors.push(`${at}.requires must name a build capability: lowercase letters, digits and "-"`);
+  const names = typeof value.requires === "string" ? [value.requires] : value.requires;
+  if (
+    !Array.isArray(names) ||
+    names.length === 0 ||
+    names.some((name) => typeof name !== "string" || !CAPABILITY_NAME.test(name)) ||
+    new Set(names).size !== names.length
+  ) {
+    errors.push(
+      `${at}.requires must name a build capability, or a list of distinct ones: lowercase letters, digits and "-"`,
+    );
   }
   if (value.recommended !== undefined && value.recommended !== true) {
     errors.push(`${at}.recommended must be true, or left out`);
@@ -1978,8 +2032,13 @@ function checkDefaultFromBlock(value: unknown, label: string, errors: string[]):
   checkNamingFields(naming, at, errors);
 }
 
+/** The capabilities a block waits for: its one name, or every name of its list. */
+export function defaultFromRequirements(block: Pick<DefaultFromBlock, "requires">): string[] {
+  return typeof block.requires === "string" ? [block.requires] : [...block.requires];
+}
+
 /**
- * The rows with every `defaultFrom` block whose capability `has` answers yes
+ * The rows with every `defaultFrom` block whose capabilities `has` all answers yes for
  * applied, and every block removed: each claim moves to its row and off every
  * other row of the provider. Rows are copied, never changed in place.
  */
@@ -1990,23 +2049,27 @@ export function applyDefaultFrom(rows: readonly CatalogueRow[], has: (capability
   });
   rows.forEach((row, i) => {
     const block = row.defaultFrom;
-    if (block === undefined || !has(block.requires)) {
+    if (block === undefined || !defaultFromRequirements(block).every(has)) {
       return;
     }
     const target = out[i];
+    const taken: DefaultFromTaken = { requires: block.requires };
     out.forEach((other, j) => {
       if (j === i) {
         return;
       }
-      if (block.recommended === true) {
+      if (block.recommended === true && other.recommended === true) {
+        taken.recommended = other.id;
         delete other.recommended;
       }
       if (block.alias !== undefined && other.alias === block.alias) {
+        taken.alias = other.id;
         delete other.alias;
       }
       for (const [harness, name] of Object.entries(block.harnessNames ?? {})) {
         const names = other.harnessNames as Record<string, string> | undefined;
         if (names !== undefined && names[harness]?.toLowerCase() === name?.toLowerCase()) {
+          taken.harnessNames = { ...taken.harnessNames, [harness]: other.id };
           delete names[harness];
           if (Object.keys(names).length === 0) {
             delete other.harnessNames;
@@ -2023,14 +2086,19 @@ export function applyDefaultFrom(rows: readonly CatalogueRow[], has: (capability
     if (block.harnessNames !== undefined) {
       target.harnessNames = { ...target.harnessNames, ...block.harnessNames };
     }
+    // Only when a claim moved off another row: a block whose names no row held (Fable 5.2's `fable`) takes nothing, so
+    // there is nothing to wait for evidence about and no held row to handle it as.
+    if (taken.recommended !== undefined || taken.alias !== undefined || taken.harnessNames !== undefined) {
+      target.defaultFromTaken = taken;
+    }
   });
   return out;
 }
 
 /**
  * Publish-gate rules for `defaultFrom` blocks across one provider's rows: no
- * two blocks claim the same thing, and no block sits on a row that a runtime
- * could drop or that could not hold the claim.
+ * two blocks claim the same thing, and no block claims recommended or an alias
+ * on a row that a runtime could drop or that could not hold the claim.
  */
 function checkDefaultFromClaims(file: Pick<ProviderFile, "provider" | "models" | "disabled">, errors: string[]): void {
   const at = file.provider;
@@ -2053,9 +2121,13 @@ function checkDefaultFromClaims(file: Pick<ProviderFile, "provider" | "models" |
     if (block === undefined) {
       continue;
     }
-    if (row.minRuntimeVersion !== undefined) {
+    // A runtime too old for the row drops it before any block applies, so the claims stay where they were published.
+    // Recommended or an alias must not hang on a row an older runtime drops; a harness name may: a build without the
+    // row has no use for its name, and one that lists the row but predates `defaultFrom` (or lacks the capability)
+    // reads the row without the block, so the names stay where they were.
+    if (row.minRuntimeVersion !== undefined && (block.recommended === true || block.alias !== undefined)) {
       errors.push(
-        `${at}/${row.id} carries minRuntimeVersion, so it cannot carry defaultFrom (an older runtime would drop it)`,
+        `${at}/${row.id} carries minRuntimeVersion, so its defaultFrom can claim only harness names (an older runtime would drop it)`,
       );
     }
     if (block.recommended === true) {
@@ -3066,6 +3138,12 @@ function checkAccount(value: unknown, at: string, errors: string[]): void {
       errors.push(`${at}.planUnlessDeclined needs plan "always", the answer it lets an account decline`);
     }
   }
+  if (value.planWords !== undefined) {
+    checkPlanWords(value.planWords, `${at}.planWords`, errors);
+    if (value.accountPlan !== true && value.planUnlessDeclined !== true) {
+      errors.push(`${at}.planWords word a question this provider's accounts are not asked`);
+    }
+  }
   if (value.unattended !== undefined && value.unattended !== false) {
     errors.push(`${at}.unattended must be false (leave it out when unattended use is allowed)`);
   }
@@ -3108,6 +3186,20 @@ function checkAccount(value: unknown, at: string, errors: string[]): void {
   }
   if (value.training !== undefined) {
     checkTraining(value.training, `${at}.training`, errors);
+  }
+}
+
+function checkPlanWords(value: unknown, at: string, errors: string[]): void {
+  if (!isObject(value)) {
+    errors.push(`${at} must be an object of ${PLAN_WORDS_FIELDS.join(", ")}`);
+    return;
+  }
+  checkKeys(value, PLAN_WORDS_FIELDS, PLAN_WORDS_FIELDS, at, errors);
+  for (const field of PLAN_WORDS_FIELDS) {
+    const text = value[field];
+    if (text !== undefined && (!isNonEmptyString(text) || text.length > PLAN_WORDS_MAX || /[\r\n]/u.test(text))) {
+      errors.push(`${at}.${field} must be one line of plain text, ${PLAN_WORDS_MAX} characters at most`);
+    }
   }
 }
 
@@ -4595,6 +4687,18 @@ function relaxProviderFile(
       delete raw.account.arcUseWarning;
       delete raw.account.arcUseWarningLinks;
     }
+    // Words only: a set this runtime cannot read whole is dropped, and the screens' own are shown.
+    if (raw.account.planWords !== undefined) {
+      if (isObject(raw.account.planWords)) {
+        dropUnknownFields(raw.account.planWords, PLAN_WORDS_FIELDS, provider, "account.planWords.", ignored);
+      }
+      const problems: string[] = [];
+      checkPlanWords(raw.account.planWords, `${provider}.account.planWords`, problems);
+      if (problems.length > 0) {
+        delete raw.account.planWords;
+        ignored.push(`${provider}: account.planWords set aside, because ${problems[0]}`);
+      }
+    }
     // The training facts are display only: what this runtime cannot read in them is dropped, never the file.
     const training = raw.account.training;
     if (isObject(training)) {
@@ -4617,6 +4721,9 @@ function relaxProviderFile(
       delete raw.account.plan;
       // It qualifies the plan just dropped, so it goes with it.
       delete raw.account.planUnlessDeclined;
+      if (raw.account.accountPlan !== true) {
+        delete raw.account.planWords;
+      }
     }
   }
   // Billing and the speed source describe the provider; one this runtime cannot

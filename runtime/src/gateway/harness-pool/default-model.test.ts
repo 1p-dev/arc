@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { realCatalogue } from "../../../test/helpers/models.js";
 import { isOptionalAddonPresent } from "../../../test/helpers/optional-addons.js";
 import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
+import { clearModelAccountRefusals, noteModelServedByAccount } from "../../canon/model-account-refusal.js";
 import { recommendedModelForProvider } from "../../catalog/curated-models.js";
 import { harnessArcDefaultModel } from "./default-model.js";
 import { harnessPoolList, type HarnessPoolRecord } from "./list.js";
@@ -52,7 +53,13 @@ describe("the model a harness with no model of its own is made with on Arc's acc
     async () => {
       const s = store({ "anthropic:d2": signIn("anthropic"), "openai-codex:c1": signIn("openai-codex") });
       const record = { accounts: [{ profileId: "anthropic:d2" }, { profileId: "openai-codex:c1" }] };
-      expect(await choose({ s, record })).toEqual({ own: false, model: `anthropic/${FLAGSHIP}` });
+      // The account served the flagship: a flagship that took the default in this build waits for that (served-models).
+      noteModelServedByAccount({ provider: "anthropic", modelId: FLAGSHIP, profileId: "anthropic:d2" });
+      try {
+        expect(await choose({ s, record })).toEqual({ own: false, model: `anthropic/${FLAGSHIP}` });
+      } finally {
+        clearModelAccountRefusals();
+      }
     },
   );
 

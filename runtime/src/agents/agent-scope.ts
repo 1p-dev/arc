@@ -12,13 +12,20 @@ import {
   resolveAgentIdFromSessionKey,
 } from "../routing/session-key.js";
 import { resolveUserPath } from "../utils.js";
+import type { ModelRef } from "./model-selection.js";
 import { agentHasLocalResourcePrincipal } from "./policy/local-resource-principal.js";
-import { deriveRoutingContextFromSessionKey } from "./routing/providers.js";
+import { deriveRoutingContextFromSessionKey, type RoutingContext } from "./routing/providers.js";
 import {
   recommendationNotOffered,
+  autoModelAfterRefusal,
+  type AutoPickOrigin,
+  fallbacksOfAutoPin,
+  modelAfterRefusal,
   recommendedModelAfterRefusal,
+  type ResolvedRoute,
   resolveRoute,
   resolveRouteFallbacksForTurn,
+  withRoutePrimaryAhead,
 } from "./routing/router.js";
 import type { ResolvedPoolRef } from "./routing/session-pool-rule.js";
 import { normalizeSkillFilter } from "./skills/filter.js";
@@ -251,6 +258,15 @@ export function resolveRunModelFallbacksOverride(params: {
   primaryAllowedProfileIds?: readonly string[];
   resolvedPool?: ResolvedPoolRef;
   poolId?: string;
+  /**
+   * The chosen first model runs as a program here and this turn may not start it (`agents/cli-owner-turn.ts`): the
+   * route's own first model goes ahead of the fallbacks (`withRoutePrimaryAhead`).
+   */
+  primaryRefusedForTurn?: boolean;
+  /** The channel and surface the run's own route was read for: no session key says them. */
+  routedAs?: RunModelChoice["routedAs"];
+  /** How Auto came to the pin the run is on, when it is on one: the rule it chose from says what follows. */
+  pickedByAuto?: AutoPickOrigin;
 }): string[] | undefined {
   if (!params.cfg) {
     return undefined;
@@ -262,38 +278,90 @@ export function resolveRunModelFallbacksOverride(params: {
   // land on the no-fallback default chain, and report "no fallbacks". That made the
   // run treat a transient overload as unrecoverable (surface_error) instead of
   // failing over to the rule's fallback models.
-  const derived = deriveRoutingContextFromSessionKey(params.sessionKey ?? undefined);
-  const poolId = params.poolId?.trim();
-  const route = resolveRoute({
+  const context = runRoutingContext(params);
+  const ofPin = fallbacksOfAutoPin({
     cfg: params.cfg,
-    context: {
-      ...derived,
-      agentId: resolveFallbackAgentId({ agentId: params.agentId, sessionKey: params.sessionKey }),
-      sessionId: params.sessionKey ?? undefined,
-      ...(params.resolvedPool ? { resolvedPool: params.resolvedPool } : poolId ? { poolId } : {}),
-    },
+    context,
+    origin: params.pickedByAuto,
+    primaryProvider: params.provider,
+    primaryModel: params.model,
+    primaryAllowedProfileIds: params.primaryAllowedProfileIds,
   });
-  return (
+  if (ofPin) {
+    return ofPin;
+  }
+  const route = resolveRoute({ cfg: params.cfg, context });
+  const fallbacks =
     resolveRouteFallbacksForTurn({
       route,
       primaryProvider: params.provider,
       primaryModel: params.model,
       primaryAllowedProfileIds: params.primaryAllowedProfileIds,
-    }) ?? route.fallbacks
-  );
+    }) ?? route.fallbacks;
+  return params.primaryRefusedForTurn === true
+    ? withRoutePrimaryAhead(fallbacks, route, params.provider, params.model)
+    : fallbacks;
 }
 
+/** The model the operator set for a run's channel or for heartbeats. */
+export type ConfiguredRunModel = {
+  /**
+   * What it means when it is written as a name such as `opus`: the provider's next model may then answer for it, and
+   * the run may already be on that one. Absent for an exact id, which is their choice, as a pick is.
+   */
+  named?: ModelRef;
+};
+
+/** Who chose a message's model, and the channel its route was read for: what its run and its side question go by. */
+export type RunModelChoice = {
+  /** The message is on the chat's own pin, or its parent chat's. */
+  pickedModel?: boolean;
+  /** How Auto came to that pin, when Auto chose it. */
+  pickedByAuto?: AutoPickOrigin;
+  configuredModel?: ConfiguredRunModel;
+  /** What no session key says. Without it a rule for the message's channel, surface or project isn't seen. */
+  routedAs?: Pick<RoutingContext, "messageChannel" | "surface" | "projectId" | "chatAccount">;
+};
+
 /**
- * For a run that follows the recommendation: reads its provider's next model once the recommended one is refused.
- * Undefined when a rule, a saved default or a person chose the run's model. The route is the one
+ * For a run on a model nobody chose by its exact id: reads its provider's next model once that one is refused.
+ * Undefined when a rule, a saved default or a person names the run's model. The route is the one
  * `resolveRunModelFallbacksOverride` reads.
  */
-export function resolveNextRecommendedModel(params: RunModelScope): ReturnType<typeof recommendedModelAfterRefusal> {
-  return params.cfg ? recommendedModelAfterRefusal(recommendationQuery(params)) : undefined;
+export function resolveNextRecommendedModel(
+  params: RunModelScope & RunModelChoice,
+): ReturnType<typeof recommendedModelAfterRefusal> {
+  if (!params.cfg) {
+    return undefined;
+  }
+  // A pin comes before a channel's model, as it does when the message's model is chosen.
+  if (params.configuredModel && !params.pickedModel) {
+    return params.configuredModel.named
+      ? modelAfterRefusal({
+          cfg: params.cfg,
+          poolId: params.resolvedPool?.poolId ?? params.poolId,
+          chatAccount: params.routedAs?.chatAccount,
+          ref: { provider: params.provider, model: params.model },
+        })
+      : undefined;
+  }
+  const query = recommendationQuery(params);
+  if (params.pickedModel) {
+    return params.pickedByAuto
+      ? autoModelAfterRefusal({
+          ...query,
+          poolId: params.resolvedPool?.poolId ?? params.poolId,
+          origin: params.pickedByAuto,
+        })
+      : undefined;
+  }
+  return recommendedModelAfterRefusal(query);
 }
 
 /** The recommended model a run's model answers for, when its connection doesn't offer it (`recommendationNotOffered`). */
-export function resolveRecommendationNotOffered(params: RunModelScope): ReturnType<typeof recommendationNotOffered> {
+export function resolveRecommendationNotOffered(
+  params: RunModelScope & Pick<RunModelChoice, "routedAs">,
+): ReturnType<typeof recommendationNotOffered> {
   return params.cfg ? recommendationNotOffered(recommendationQuery(params)) : undefined;
 }
 
@@ -307,16 +375,37 @@ type RunModelScope = {
   poolId?: string;
 };
 
-function recommendationQuery(params: RunModelScope): Parameters<typeof recommendedModelAfterRefusal>[0] {
+type RunRouteScope = Omit<RunModelScope, "provider" | "model"> & Pick<RunModelChoice, "routedAs">;
+
+/** The context a run's route is read in, as its message's was. */
+function runRoutingContext(params: RunRouteScope): RoutingContext {
   const poolId = params.poolId?.trim();
+  const { resolvedPool } = params;
+  return {
+    ...deriveRoutingContextFromSessionKey(params.sessionKey ?? undefined),
+    ...params.routedAs,
+    agentId: resolveFallbackAgentId({ agentId: params.agentId, sessionKey: params.sessionKey }),
+    sessionId: params.sessionKey ?? undefined,
+    ...(resolvedPool
+      ? // A rule on the pool reads the one the chat itself carries.
+        { resolvedPool, ...(resolvedPool.source.startsWith("session_") ? { poolId: resolvedPool.poolId } : {}) }
+      : poolId
+        ? { poolId }
+        : {}),
+  };
+}
+
+/** The route of a run as it is now. */
+export function resolveRunRoute(params: RunRouteScope & { cfg: PlayerOneConfig }): ResolvedRoute {
+  return resolveRoute({ cfg: params.cfg, context: runRoutingContext(params) });
+}
+
+function recommendationQuery(
+  params: RunModelScope & Pick<RunModelChoice, "routedAs">,
+): Parameters<typeof recommendedModelAfterRefusal>[0] {
   return {
     cfg: params.cfg,
-    context: {
-      ...deriveRoutingContextFromSessionKey(params.sessionKey ?? undefined),
-      agentId: resolveFallbackAgentId({ agentId: params.agentId, sessionKey: params.sessionKey }),
-      sessionId: params.sessionKey ?? undefined,
-      ...(params.resolvedPool ? { resolvedPool: params.resolvedPool } : poolId ? { poolId } : {}),
-    },
+    context: runRoutingContext(params),
     ref: { provider: params.provider, model: params.model },
   };
 }

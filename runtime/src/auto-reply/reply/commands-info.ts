@@ -1,7 +1,7 @@
 import { logVerbose } from "../../globals.js";
 import { listSkillCommandsForAgents } from "../skill-commands.js";
 import { buildCommandsMessage, buildCommandsMessagePaginated, buildHelpMessage } from "../status.js";
-import { requireChannelOwnerCommand } from "./command-gates.js";
+import { canUseBasicChannelCommand, requireChannelOwnerCommand } from "./command-gates.js";
 import { buildContextReply } from "./commands-context-report.js";
 import { buildExportSessionReply } from "./commands-export-session.js";
 import { buildStatusReply } from "./commands-status.js";
@@ -14,7 +14,7 @@ export const handleHelpCommand: CommandHandler = async (params, allowTextCommand
   if (params.command.commandBodyNormalized !== "/help") {
     return null;
   }
-  if (!params.command.isAuthorizedSender) {
+  if (!canUseBasicChannelCommand(params.command)) {
     logVerbose(`Ignoring /help from unauthorized sender: ${params.command.senderId || "<unknown>"}`);
     return { shouldContinue: false };
   }
@@ -31,7 +31,7 @@ export const handleCommandsListCommand: CommandHandler = async (params, allowTex
   if (params.command.commandBodyNormalized !== "/commands") {
     return null;
   }
-  if (!params.command.isAuthorizedSender) {
+  if (!canUseBasicChannelCommand(params.command)) {
     logVerbose(`Ignoring /commands from unauthorized sender: ${params.command.senderId || "<unknown>"}`);
     return { shouldContinue: false };
   }
@@ -113,7 +113,7 @@ export const handleStatusCommand: CommandHandler = async (params, allowTextComma
   if (!statusRequested) {
     return null;
   }
-  if (!params.command.isAuthorizedSender) {
+  if (!canUseBasicChannelCommand(params.command)) {
     logVerbose(`Ignoring /status from unauthorized sender: ${params.command.senderId || "<unknown>"}`);
     return { shouldContinue: false };
   }
@@ -186,7 +186,7 @@ export const handleWhoamiCommand: CommandHandler = async (params, allowTextComma
   if (params.command.commandBodyNormalized !== "/whoami") {
     return null;
   }
-  if (!params.command.isAuthorizedSender) {
+  if (!canUseBasicChannelCommand(params.command)) {
     logVerbose(`Ignoring /whoami from unauthorized sender: ${params.command.senderId || "<unknown>"}`);
     return { shouldContinue: false };
   }

@@ -30,6 +30,7 @@ import {
 } from "./run-context.js";
 import {
   describeEngramSleepPoolsDiffer,
+  engramSleepPoolsUnreadableError,
   resolveEngramSpaceRoutingProject,
   type EngramSleepRoutingProject,
   type EngramSleepSpace,
@@ -389,6 +390,10 @@ export function createGatewayEngramRuntimeAdapter(params: {
           reason: refusal.reason,
           remediation: refusal.remediation,
         });
+      }
+      if (routing.kind === "pools_unreadable") {
+        log.warn(`evt=engram-sleep-refused-pools-unreadable slug=${routing.slug}`);
+        throw engramSleepPoolsUnreadableError(routing);
       }
       const { runId } = await params.runtime.subagent.run({
         lane: ENGRAM_LANE,

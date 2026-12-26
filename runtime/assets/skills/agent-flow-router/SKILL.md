@@ -51,8 +51,8 @@ concierge backbone** behind a charter.
 - Reliability-critical rules live in the backbone/tools as HARD GATES, not soft
   charter prose.
 - The agent shape is the lightest: a charter, no architect/compiler/linter
-  beyond charter validation. If the work is deterministic, prefer state-machine;
-  if it needs judgement on rails, prefer llm-stepped (`flow-select`).
+  beyond charter validation. If the work is deterministic, or needs
+  judgement in a fixed order, prefer state-machine (`flow-select`).
 
 ## Do not
 

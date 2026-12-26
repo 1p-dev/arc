@@ -108,7 +108,9 @@ function write(dir: string, name: string, content: string): void {
 /** Put every spelling under a bundle root, with no build-time index: the tree walk parses. */
 function shipEverySpelling(root: string): void {
   const skills = join(root, "skills");
-  for (const spelling of SPELLINGS) write(skills, spelling.name, skillFile(spelling.name, spelling.lines));
+  for (const spelling of SPELLINGS) {
+    write(skills, spelling.name, skillFile(spelling.name, spelling.lines));
+  }
   write(skills, NO_EMOJI, skillFile(NO_EMOJI));
   write(
     skills,
@@ -141,10 +143,16 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  if (previousHome === undefined) delete process.env.PLAYER_ONE_HOME;
-  else process.env.PLAYER_ONE_HOME = previousHome;
-  if (previousState === undefined) delete process.env.PLAYER_ONE_STATE_DIR;
-  else process.env.PLAYER_ONE_STATE_DIR = previousState;
+  if (previousHome === undefined) {
+    delete process.env.PLAYER_ONE_HOME;
+  } else {
+    process.env.PLAYER_ONE_HOME = previousHome;
+  }
+  if (previousState === undefined) {
+    delete process.env.PLAYER_ONE_STATE_DIR;
+  } else {
+    process.env.PLAYER_ONE_STATE_DIR = previousState;
+  }
   rmSync(home, { recursive: true, force: true });
 });
 
@@ -169,7 +177,9 @@ describe("the emoji in a bundled skill's index row (#697)", () => {
     await ensureOrchestrationSkills(log, [bundle]);
 
     const names = getSearchIndex().map((entry) => entry.name);
-    for (const spelling of SPELLINGS) expect(names).toContain(spelling.name);
+    for (const spelling of SPELLINGS) {
+      expect(names).toContain(spelling.name);
+    }
     expect(names).toContain(NO_EMOJI);
     expect(existsSync(playerOneConfigHomePath("skills", "spelling-nested-yaml", "SKILL.md"))).toBe(true);
   });
@@ -221,7 +231,7 @@ describe("the same emoji through the other routes into the index", () => {
     // what we read out of them did. Written here EXACTLY as the pre-#697
     // signature was built, because a cache with any other signature would be
     // refused for the ordinary reason and prove nothing about the reader.
-    const skill = SPELLINGS[1]!; // nested YAML, the spelling the old reader missed
+    const skill = SPELLINGS[1]; // nested YAML, the spelling the old reader missed
     const custom = resolvePlayerOneCustomSkillsDir();
     write(custom, "cached-custom", skillFile("cached-custom", skill.lines));
     const file = join(custom, "cached-custom", "SKILL.md");
@@ -250,14 +260,16 @@ describe("the same emoji through the other routes into the index", () => {
     // without touching the file it was built from: a live cache serves the
     // marker back, a cache that never hits could not.
     const custom = resolvePlayerOneCustomSkillsDir();
-    write(custom, "cached-custom", skillFile("cached-custom", SPELLINGS[1]!.lines));
+    write(custom, "cached-custom", skillFile("cached-custom", SPELLINGS[1].lines));
     shipEverySpelling(bundle);
     await ensureOrchestrationSkills(log, [bundle]);
-    expect(indexed("cached-custom")?.emoji).toBe(SPELLINGS[1]!.emoji);
+    expect(indexed("cached-custom")?.emoji).toBe(SPELLINGS[1].emoji);
 
     const cachePath = playerOneStatePath("migrations", "custom-skills-cache.json");
     const cached = JSON.parse(readFileSync(cachePath, "utf8")) as { sig: string; skills: Array<{ emoji?: string }> };
-    for (const row of cached.skills) row.emoji = "🧿";
+    for (const row of cached.skills) {
+      row.emoji = "🧿";
+    }
     writeFileSync(cachePath, JSON.stringify(cached), "utf8");
     resetSearchIndexForTest();
 

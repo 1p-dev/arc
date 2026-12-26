@@ -497,7 +497,7 @@ export function createRouterPanelHttpHandler(
       nowFn(),
     );
     if (!session) {
-      sendText(res, 401, "Session expired or missing. Reopen this router panel from Arc Admin -> Accounts.");
+      sendText(res, 401, "Session expired or missing. Reopen this router panel from Arc Admin -> Accounts & Pools.");
       return;
     }
 

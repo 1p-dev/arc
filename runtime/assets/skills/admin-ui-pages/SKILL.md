@@ -43,7 +43,7 @@ Every page below is its own route, and so is every sub-tab, so a link opens exac
 
 ## AI Providers
 
-All 19 retired AI Providers routes (`/admin/providers`, `/admin/models*`, `/admin/images*`, `/admin/voice*`, `/admin/decision-models`, `/admin/judgement-models`, `/admin/embedding-models`, `/admin/memory-models`, `/admin/harnesses/profiles`, `/admin/endpoints`, `/settings/models*`, `/settings/images*`, `/settings/voice*`) redirect permanently to their exact tab below. Link these canonical routes:
+The retired AI Providers routes (`/admin/providers`, `/admin/models*`, `/admin/images*`, `/admin/voice/transcription`, `/admin/voice/calls`, `/admin/voice/health`, `/admin/routing/other/voice*`, `/admin/decision-models`, `/admin/judgement-models`, `/admin/embedding-models`, `/admin/memory-models`, `/admin/harnesses/profiles`, `/admin/endpoints`, `/settings/models*`, `/settings/images*`, `/settings/voice*`) redirect permanently to their exact tab below. Link these canonical routes:
 
 | Route | Page | What the operator does here |
 |-------|------|------------------------------|
@@ -54,10 +54,9 @@ All 19 retired AI Providers routes (`/admin/providers`, `/admin/models*`, `/admi
 | `/admin/routing/profiles` | Routing & Models: Profiles | Shared named lists of models (with Switch account / Wait at a limit) used by Account Pools and Harnesses. |
 | `/admin/routing/other/images` | Routing & Models: Images | Three-tier ordered list of image-generation models (direct and `via CLIProxyAPI` accounts in pool order). |
 | `/admin/routing/other/vision` | Routing & Models: Vision & PDFs | Three-tier ordered lists for image description, video description and PDF reading. |
-| `/admin/routing/other/voice` | Routing & Models: Voice & Audio (Speech) | Spoken replies, narration, `audio_say` and chained-call speaking order, with each provider's voice model. An agent's own voice wins. |
-| `/admin/routing/other/voice/transcription` | Routing & Models: Voice & Audio (Transcription) | File transcription order for voice notes, recordings and attachments, plus Listening on calls for chained calls. |
-| `/admin/routing/other/voice/calls` | Routing & Models: Voice & Audio (Calls) | Call mode, Realtime list, call provider switches, and read-only table of each agent's voice and call setup. |
-| `/admin/routing/other/voice/health` | Routing & Models: Voice & Audio (Health) | Voice tunnel and provider connectivity checks. |
+| `/admin/voice` | Voice: Agents | Each agent's voice, what happens when you call it and who turns voice notes into text. `/admin/voice?agent=<id>` opens one agent. |
+| `/admin/voice/you` | Voice: You | How the person in this browser talks and listens: what a tap on the mic does, microphone, auto send, continue listening, shortcut, call language and playback speed. |
+| `/admin/voice/services` | Voice: Services | What speaks, what turns speech into text and how calls work, for every agent: orders, switches and models behind Change, and whether calls can connect. `?open=speaks`, `text`, `fast-calls`, `allowed` or `checks` opens one part. |
 | `/admin/routing/other/decisions` | Routing & Models: Decisions | Three-tier ordered list of models the `decide` tool uses when a call names none, with Test. |
 | `/admin/routing/other/web-search` | Routing & Models: Web Search | Three-tier ordered list of search providers for `web_search` (each running on its provider's connection). |
 | `/admin/routing/other/embeddings` | Routing & Models: Memory search | Three-tier ordered list of embedding models with Test; existing indexes keep the model they were built on. |
@@ -77,7 +76,7 @@ All 19 retired AI Providers routes (`/admin/providers`, `/admin/models*`, `/admi
 | `/admin/agent-sharing/pairing` | Sharing: Pairing | Publish one of this installation's agents with a short profile and copy its link, stop sharing, and see or end each approval; paste a pairing link somebody sent, see the card, ask and send them the code; view, refresh or remove the agents that arrived. |
 | `/admin/agent-sharing/people` | Sharing: People & agents | Everybody who talked to an agent here from another installation or a public link, as contacts: filter by agent or person, connection and verified, rename in place, open one on the Contacts page. |
 | `/admin/mcp` | MCP: Access | Connect a coding harness (Claude Code, Codex, Cursor, VS Code, any MCP client) to this installation: the server address and a key (create one, or paste or reissue an existing one). The page's other tabs follow. |
-| `/admin/mcp/harnesses` | MCP: Harnesses | One prompt that has the harness set itself up, or the lines to do it by hand, with the key filled in; the Player One skill; the config for clients that run only local servers. |
+| `/admin/mcp/harnesses` | MCP: Harnesses | One prompt that has the harness set itself up, or the lines to do it by hand, with the key filled in; the Arc skill; the config for clients that run only local servers. |
 | `/admin/mcp/watch` | MCP: Watch | The line that has a connected harness take up the work agents leave for it. |
 | `/admin/mcp/permissions` | MCP: Permissions | What a harness can do: the tools each permission on its key opens, Change a chat's model and Owner. |
 | `/admin/mcp/signed-connections` | MCP: Signed connections | The outside services this installation signs in to with its own identity, and their MCP servers: add, edit in place, switch off or remove one; this installation's key ID and public key. |
@@ -113,7 +112,7 @@ All 19 retired AI Providers routes (`/admin/providers`, `/admin/models*`, `/admi
 | `/admin/skills` | Skills | The catalogue of skills agents can use: browse, search and preview, and install a missing dependency. Creating, importing and editing skills happens through the assistant and on a project's Skills tab. |
 | `/admin/fold` | Fold Community | The open-source Fold this instance runs or connects to: its server state, and search indexing across accessible items: health, indexed contents, memory and skipped-file counts, token usage, and pause, resume or reindex controls. |
 | `/admin/fold?project=<canonical-id>` | Fold Community: one item | The same page focused on one item. Use an ID returned by the `fold_status` tool. |
-| `/admin/chat-meaning` | Search chats by meaning | The switch that embeds chat titles and summaries so agents find chats by meaning, its progress and time left, the model it is built on and the rebuild onto another. Under Memory; Embedding Models links here. |
+| `/admin/chat-meaning` | Search chats by meaning | The switch that embeds chat titles and summaries so agents find chats by meaning, its progress and time left, the model it is built on and the rebuild onto another. Under Memory; Memory search links here. |
 | `/admin/search` | Chat Index: Chats | The cache behind the sidebar's chat list, and the rebuild that refreshes it. Behind the Advanced toggle. |
 | `/admin/search/index` | Chat Index: Search | What agents can search through, and the rebuild for it. |
 | `/admin/search/runs` | Chat Index: Recent runs | The last fifty indexing runs, with outcome, duration and counts. |

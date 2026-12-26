@@ -110,7 +110,14 @@ export const CLAUDE_HARNESS = {
         opus: "ANTHROPIC_DEFAULT_OPUS_MODEL",
         sonnet: "ANTHROPIC_DEFAULT_SONNET_MODEL",
         haiku: "ANTHROPIC_DEFAULT_HAIKU_MODEL",
+        // Read by claude-agent-acp 0.109.0's bundled Claude Code for its own `fable` name (probed against a local
+        // stand-in, 22 Dec 2026). The catalogue names a row `fable` only for builds that set it (`claude-code-fable-name`).
+        fable: "ANTHROPIC_DEFAULT_FABLE_MODEL",
       },
+      // With no served row named `fable` (a Player One Provider session, whose Fable 5.2 row has no Claude names, or a
+      // build reading a catalogue that names none), Claude Code asks for its own `claude-fable-5-2`, as it did before
+      // Arc set the variable, rather than for the session's model.
+      unsetWhenUnnamed: ["fable"],
       smallFast: { env: "ANTHROPIC_SMALL_FAST_MODEL", alias: "haiku" },
     },
     // A model it does not know (a GPT one through `/proxy/anthropic-any`) is described to it in its model picker
@@ -124,6 +131,9 @@ export const CLAUDE_HARNESS = {
       { from: "body-json", field: ["metadata", "user_id"], key: "session_id" },
       { from: "header", name: "x-claude-code-session-id" },
     ],
+    changesAccount: {
+      seen: "the endpoint's own move at a usage limit, which a session stays on (`pool.strict.test.ts`)",
+    },
   },
   models: { control: { kind: "catalogue-name", key: "claude" } },
   // Its `effort` option, in the `thought_level` category, offers the levels the session's model supports, and

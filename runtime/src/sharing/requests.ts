@@ -7,7 +7,7 @@
  * pending cap, a sixth pending ask from one client address) answers the same
  * `waiting` with a derived decoy and writes nothing. A refusal sticks for its
  * key and link generation; a key on the roster gets its approved request back
- * and its roster push marked due. Nothing is fetched from, or sent to, the
+ * and is owed its first roster again, with that request's welcome. Nothing is fetched from, or sent to, the
  * asker's address before a person approves.
  */
 
@@ -25,7 +25,7 @@ import {
   getShareRequest,
   insertPendingShareRequestInTransaction,
 } from "./store-requests.js";
-import { findShareRosterMemberByKey, markRosterPushDueInTransaction } from "./store-roster.js";
+import { findShareRosterMemberByKey, markFirstRosterDueAgainInTransaction } from "./store-roster.js";
 import type { ShareRecord, ShareRequestRecord } from "./store-rows.js";
 import { claimShareRequestBell, runShareTransaction } from "./store.js";
 import {
@@ -95,7 +95,7 @@ export async function receiveShareAsk(params: {
   if (!share || shareStateAt(share, params.now) !== "active") {
     return { kind: "decoy" };
   }
-  // On the roster already: the same approved request, and its push is owed now.
+  // On the roster already: the approval stands. The same approved request, and its first roster is owed again.
   const member = findShareRosterMemberByKey(share.localId, params.askerKeyId);
   if (member && !member.isSelf) {
     const approved = findShareRequestByKey({
@@ -104,7 +104,7 @@ export async function receiveShareAsk(params: {
       state: "approved",
     });
     await runShareTransaction((database) =>
-      markRosterPushDueInTransaction(database, share.localId, member.participantId, params.now),
+      markFirstRosterDueAgainInTransaction(database, share.localId, member.participantId, params.now),
     );
     return approved ? { kind: "real", requestId: approved.requestId, shareId: share.shareId } : { kind: "decoy" };
   }

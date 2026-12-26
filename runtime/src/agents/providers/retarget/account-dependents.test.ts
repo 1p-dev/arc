@@ -6,6 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { SessionEntry } from "../../../config/sessions/types.js";
+import { writeMigratedModelRefs, writeMigratedProfiles } from "../../routing/migration-redirects.js";
 import {
   retargetRoutingReferences,
   setRoutingDbPathForTests,
@@ -39,6 +40,7 @@ afterEach(() => {
 function storesWith(parts: {
   config?: Record<string, unknown>;
   sessions?: Record<string, SessionEntry>;
+  accounts?: string[];
   harnessAgents?: RetargetHarnessAgent[];
   cron?: RetargetCronJob[];
 }): RetargetStores {
@@ -51,6 +53,7 @@ function storesWith(parts: {
     writeConfig: async () => {
       throw new Error("the check never writes");
     },
+    storedAccounts: () => new Set(parts.accounts ?? []),
     sessions: function* () {
       for (const [sessionKey, entry] of Object.entries(parts.sessions ?? {})) {
         yield { storePath: "/store/main", sessionKey, entry: structuredClone(entry) };
@@ -95,6 +98,64 @@ describe("checkAccountDependents", () => {
     );
     expect(check.counts.chats).toBe(2);
     expect(check.references.every((ref) => ref.sessionKey)).toBe(true);
+  });
+
+  it("counts a chat pinned to an account that moved under the account it moved to", async () => {
+    const [before, after] = ["player-one-provider:plan-free-trial", "player-one-trial:plan-free-trial"];
+    writeMigratedProfiles({ [before]: after });
+    const pinned = entry({
+      providerOverride: "player-one-provider",
+      modelOverride: "player-one-ai",
+      authProfileOverride: before,
+      authProfileOverrideSource: "user",
+    });
+    const stores = storesWith({ sessions: { "agent:main:aa:1": pinned }, accounts: [after] });
+    expect((await checkAccountDependents(stores, [before])).total).toBe(0);
+    expect((await checkDisconnect(stores, "player-one-provider")).total).toBe(0);
+    expect((await checkAccountDependents(stores, [after])).counts.chats).toBe(1);
+    expect((await checkDisconnect(stores, "player-one-trial")).counts.chats).toBe(1);
+    // The check reads a copy: the stored chat is as it was.
+    expect(pinned).toMatchObject({ providerOverride: "player-one-provider", authProfileOverride: before });
+  });
+
+  it("reads the trial's model under its own provider once the chat's account has moved", async () => {
+    const moved = "player-one-trial:plan-free-trial";
+    const stores = storesWith({
+      sessions: {
+        "agent:main:aa:1": entry({
+          providerOverride: "player-one-provider",
+          modelOverride: "player-one-ai",
+          authProfileOverride: moved,
+          authProfileOverrideSource: "user",
+        }),
+      },
+      accounts: [moved],
+    });
+    expect((await checkDisconnect(stores, "player-one-provider")).total).toBe(0);
+    expect((await checkDisconnect(stores, "player-one-trial")).counts.chats).toBe(1);
+  });
+
+  it("counts a chat under the account it names while that account is stored, whatever redirect is left", async () => {
+    writeMigratedProfiles({ [X]: "anthropic:other" });
+    writeMigratedModelRefs({ [`anthropic/claude-opus-5-5@${X}`]: "anthropic/claude-opus-5-5@anthropic:other" });
+    const stores = storesWith({
+      sessions: {
+        "agent:main:aa:1": entry({ authProfileOverride: X, authProfileOverrideSource: "user" }),
+        "agent:main:aa:2": entry({ providerOverride: "anthropic", modelOverride: `claude-opus-5-5@${X}` }),
+      },
+      accounts: [X, "anthropic:other"],
+    });
+    expect((await checkAccountDependents(stores, [X])).counts.chats).toBe(2);
+    expect((await checkAccountDependents(stores, ["anthropic:other"])).total).toBe(0);
+  });
+
+  it("follows no move when no stored account can be read", async () => {
+    writeMigratedProfiles({ [X]: "anthropic:other" });
+    const stores = storesWith({
+      sessions: { "agent:main:aa:1": entry({ authProfileOverride: X, authProfileOverrideSource: "user" }) },
+      accounts: [],
+    });
+    expect((await checkAccountDependents(stores, [X])).counts.chats).toBe(1);
   });
 
   it("leaves out the placer's own pick, which is placed again on the next turn", async () => {
@@ -316,5 +377,33 @@ describe("checkDisconnect with a router's synced accounts", () => {
     const check = await checkDisconnect(stores, "cliproxy", [VIA]);
     expect(check.counts.chats).toBe(2);
     expect(check.counts.routing).toBe(1);
+  });
+
+  it("counts a harness chat that runs through the router, before and after its account moved", async () => {
+    writeMigratedProfiles({ "cliproxy:a2": VIA });
+    const stores = storesWith({
+      sessions: {
+        "agent:main:aa:1": entry({ harnessAccounts: { cliproxy: { profileId: "cliproxy:a2", at: 1 } } }),
+        "agent:main:aa:2": entry({ harnessAccounts: { anthropic: { profileId: VIA, at: 1 } } }),
+        "agent:main:aa:3": entry({ harnessAccounts: { anthropic: { profileId: X, at: 1 } } }),
+      },
+      accounts: ["cliproxy:default", VIA, X],
+    });
+    const check = await checkDisconnect(stores, "cliproxy", [VIA]);
+    expect(check.references.map((ref) => ref.where)).toEqual([
+      "chat agent:main:aa:1 harnessAccounts[cliproxy]",
+      "chat agent:main:aa:2 harnessAccounts[anthropic]",
+    ]);
+  });
+
+  it("counts a model pinned with an account and a thinking level", async () => {
+    const stores = storesWith({
+      sessions: {
+        "agent:main:aa:1": entry({ providerOverride: "anthropic", modelOverride: `claude-opus-5-5@${VIA}[high]` }),
+      },
+      accounts: [VIA],
+    });
+    expect((await checkDisconnect(stores, "cliproxy", [VIA])).counts.chats).toBe(1);
+    expect((await checkAccountDependents(stores, [VIA])).counts.chats).toBe(1);
   });
 });

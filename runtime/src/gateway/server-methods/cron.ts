@@ -9,17 +9,24 @@ import {
 import { loadConfig } from "../../config/config.js";
 import { checkCronDeliveryResolvable } from "../../cron/delivery-preflight.js";
 import { normalizeCronJobCreate, normalizeCronJobPatch } from "../../cron/normalize.js";
-import { readCronRunLogEntriesPage, readCronRunLogEntriesPageAll, resolveCronRunLogPath } from "../../cron/run-log.js";
+import {
+  readCronRunLogEntriesPage,
+  readCronRunLogEntriesPageAll,
+  resolveCronRunLogPath,
+  type CronRunLogEntry,
+} from "../../cron/run-log.js";
 import { applyJobPatch, CronJobParamError } from "../../cron/service/jobs.js";
 import { normalizeCronTimesSchedule } from "../../cron/times.js";
 import type { CronJob, CronJobCreate, CronJobCreatedBy, CronJobPatch } from "../../cron/types.js";
 import { validateScheduleTimestamp } from "../../cron/validate-timestamp.js";
 import { writtenByAfterEdit, writtenByOnCreate } from "../../cron/written-by.js";
 import { resolveOutsideWakeMode } from "../../infra/outside-wake-limit.js";
-import { projectMembershipSet, reconcileProjectEntityIds } from "../../projects/store.js";
+import { scheduledTaskIdsShownInProject } from "../../projects/scheduled-task-members.js";
+import { sanitizeCronFailureAlertError } from "../../sessions/owner-failure-redaction.js";
 import type { ScheduledJobMakers } from "../../sessions/turn-scheduled-jobs.js";
 import { INTERNAL_MESSAGE_CHANNEL, isChatUiClient, normalizeGatewayClientName } from "../../utils/message-channel.js";
 import { readCronDeliveryChat } from "../cron-chat-delivery.js";
+import { isOwnerVisibilityClient } from "../owner-failure-visibility.js";
 import { isPlatformCallerClient } from "../platform-caller.js";
 import { GATEWAY_CLIENT_IDS, GATEWAY_CLIENT_MODES } from "../protocol/client-info.js";
 import {
@@ -35,7 +42,7 @@ import {
   validateCronUpdateParams,
   validateWakeParams,
 } from "../protocol/index.js";
-import { isOperatorCaller } from "./agent-config-writer.js";
+import { isInternalGatewayRuntimeCaller, isOperatorCaller, isOwnerOperatorCaller } from "./agent-config-writer.js";
 import { cronEmptyPatchMessage, cronParamsErrorMessage } from "./cron-param-errors.js";
 import type { GatewayClient, GatewayRequestHandlers, RespondFn } from "./types.js";
 
@@ -197,8 +204,40 @@ function mergeJobPatchForPreflight(job: CronJob, patch: CronJobPatch): CronJob |
   }
 }
 
+function redactCronJobForNonOwner(job: CronJob): CronJob {
+  const lastError = job.state?.lastError;
+  if (typeof lastError !== "string") {
+    return job;
+  }
+  const safeError = sanitizeCronFailureAlertError(lastError);
+  if (safeError === lastError) {
+    return job;
+  }
+  return { ...job, state: { ...job.state, lastError: safeError } };
+}
+
+function redactCronRunEntryForNonOwner(entry: CronRunLogEntry): CronRunLogEntry {
+  if (typeof entry.error !== "string") {
+    return entry;
+  }
+  const safeError = sanitizeCronFailureAlertError(entry.error);
+  if (safeError === entry.error) {
+    return entry;
+  }
+  return { ...entry, error: safeError };
+}
+
 export const cronHandlers: GatewayRequestHandlers = {
   wake: ({ params, respond, context, client }) => {
+    const isSoftwareCaller = isPlatformCallerClient(client);
+    if (client && !isSoftwareCaller && !isOwnerOperatorCaller(client) && !isInternalGatewayRuntimeCaller(client)) {
+      respond(
+        false,
+        undefined,
+        errorShape(ErrorCodes.INVALID_REQUEST, "wake requires an owner connection or internal runtime caller"),
+      );
+      return;
+    }
     if (!validateWakeParams(params)) {
       respond(
         false,
@@ -214,7 +253,6 @@ export const cronHandlers: GatewayRequestHandlers = {
       mode: "now" | "next-sentry";
       text: string;
     };
-    const isSoftwareCaller = isPlatformCallerClient(client);
     const softwareActor = client?.internal?.platformCaller?.actor;
     const effectiveMode = isSoftwareCaller
       ? resolveOutsideWakeMode({
@@ -229,7 +267,7 @@ export const cronHandlers: GatewayRequestHandlers = {
     });
     respond(true, result, undefined);
   },
-  "cron.list": async ({ params, respond, context }) => {
+  "cron.list": async ({ params, respond, context, client }) => {
     if (!validateCronListParams(params)) {
       respond(
         false,
@@ -254,11 +292,10 @@ export const cronHandlers: GatewayRequestHandlers = {
     let projectJobIds: Set<string> | undefined;
     if (p.projectId) {
       const allJobs = await context.cron.list({ includeDisabled: true });
-      reconcileProjectEntityIds(
-        "scheduled_task",
+      projectJobIds = scheduledTaskIdsShownInProject(
+        p.projectId,
         allJobs.map((job) => job.id),
       );
-      projectJobIds = projectMembershipSet(p.projectId, "scheduled_task");
     }
     const page = await context.cron.listPage({
       includeDisabled: p.includeDisabled,
@@ -270,7 +307,10 @@ export const cronHandlers: GatewayRequestHandlers = {
       sortDir: p.sortDir,
       ids: projectJobIds,
     });
-    respond(true, page, undefined);
+    const responsePage = isOwnerVisibilityClient(client)
+      ? page
+      : { ...page, jobs: page.jobs.map(redactCronJobForNonOwner) };
+    respond(true, responsePage, undefined);
   },
   "cron.status": async ({ params, respond, context }) => {
     if (!validateCronStatusParams(params)) {
@@ -400,6 +440,17 @@ export const cronHandlers: GatewayRequestHandlers = {
         errorShape(
           ErrorCodes.INVALID_REQUEST,
           "invalid cron.add params: payload.origin is stated by the runtime; omit it.",
+        ),
+      );
+      return;
+    }
+    if (jobCreate.payload.ownerAuthorityWithheld !== undefined && !clientMayVouchForCronCreatedBy(client)) {
+      respond(
+        false,
+        undefined,
+        errorShape(
+          ErrorCodes.INVALID_REQUEST,
+          "invalid cron.add params: payload.ownerAuthorityWithheld is stated by the runtime; omit it.",
         ),
       );
       return;
@@ -738,7 +789,7 @@ export const cronHandlers: GatewayRequestHandlers = {
     const result = await context.cron.enqueueRun(jobId, p.mode ?? "force");
     respond(true, result, undefined);
   },
-  "cron.runs": async ({ params, respond, context }) => {
+  "cron.runs": async ({ params, respond, context, client }) => {
     if (!validateCronRunsParams(params)) {
       respond(
         false,
@@ -775,12 +826,15 @@ export const cronHandlers: GatewayRequestHandlers = {
     let allJobs: Awaited<ReturnType<typeof context.cron.list>> | undefined;
     if (p.projectId) {
       allJobs = await context.cron.list({ includeDisabled: true });
-      reconcileProjectEntityIds(
-        "scheduled_task",
+      projectJobIds = scheduledTaskIdsShownInProject(
+        p.projectId,
         allJobs.map((job) => job.id),
       );
-      projectJobIds = projectMembershipSet(p.projectId, "scheduled_task");
     }
+    const ownerVisibility = isOwnerVisibilityClient(client);
+    const transformErrorForQuery = ownerVisibility
+      ? undefined
+      : (error: string | undefined) => (typeof error === "string" ? sanitizeCronFailureAlertError(error) : "");
     if (scope === "all") {
       const jobs = (allJobs ?? (await context.cron.list({ includeDisabled: true }))).filter(
         (job) => !projectJobIds || projectJobIds.has(job.id),
@@ -799,11 +853,15 @@ export const cronHandlers: GatewayRequestHandlers = {
         deliveryStatuses: p.deliveryStatuses,
         deliveryStatus: p.deliveryStatus,
         query: p.query,
+        transformErrorForQuery,
         sortDir: p.sortDir,
         jobNameById,
         jobIds: projectJobIds,
       });
-      respond(true, page, undefined);
+      const responsePage = ownerVisibility
+        ? page
+        : { ...page, entries: page.entries.map(redactCronRunEntryForNonOwner) };
+      respond(true, responsePage, undefined);
       return;
     }
     if (projectJobIds && !projectJobIds.has(jobId as string)) {
@@ -840,8 +898,10 @@ export const cronHandlers: GatewayRequestHandlers = {
       deliveryStatuses: p.deliveryStatuses,
       deliveryStatus: p.deliveryStatus,
       query: p.query,
+      transformErrorForQuery,
       sortDir: p.sortDir,
     });
-    respond(true, page, undefined);
+    const responsePage = ownerVisibility ? page : { ...page, entries: page.entries.map(redactCronRunEntryForNonOwner) };
+    respond(true, responsePage, undefined);
   },
 };

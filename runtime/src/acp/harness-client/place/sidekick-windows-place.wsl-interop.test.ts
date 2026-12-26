@@ -180,10 +180,33 @@ describe.runIf(hasWslWindowsInterop())("SidekickWindowsPlace on real Windows via
     expect(home.toLowerCase()).toBe(scratchWin.toLowerCase());
     expect(place.facts.home).toBe(home);
 
-    // 3. ensureAgentHome creates <scratch>\.player-one\agents\robin on real Windows NTFS.
+    // 3. ensureAgentHome creates <LOCALAPPDATA>\.player-one\agents\robin on real Windows NTFS with owner-only ACLs.
     const agentHome = await place.ensureAgentHome("robin");
-    expect(agentHome.toLowerCase()).toBe(`${scratchWin}\\.player-one\\agents\\robin`.toLowerCase());
-    expect(fs.existsSync(path.join(scratchWsl, ".player-one", "agents", "robin"))).toBe(true);
+    expect(agentHome.toLowerCase()).toBe(`${scratchWin}\\AppData\\Local\\.player-one\\agents\\robin`.toLowerCase());
+    expect(fs.existsSync(path.join(localAppDataWsl, ".player-one", "agents", "robin"))).toBe(true);
+
+    const whoami = execFileSync(WIN_WHOAMI, { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+    const localRootAclOut = execFileSync(WIN_ICACLS, [`${scratchWin}\\AppData\\Local\\.player-one`], {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+    });
+    expect(localRootAclOut).not.toContain("(I)");
+    expect(localRootAclOut.toLowerCase()).toContain(`${whoami.toLowerCase()}:(oi)(ci)(f)`);
+    expect(localRootAclOut).not.toMatch(/Everyone|BUILTIN\\Users|Authenticated Users/iu);
+
+    const agentHomeAclOut = execFileSync(WIN_ICACLS, [agentHome], {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+    });
+    expect(agentHomeAclOut).not.toContain("(I)");
+    expect(agentHomeAclOut.toLowerCase()).toContain(`${whoami.toLowerCase()}:(oi)(ci)(f)`);
+
+    // Prefer the existing LOCALAPPDATA folder even if a home folder also appears beside it.
+    fs.mkdirSync(path.join(scratchWsl, ".player-one", "agents", "robin"), { recursive: true });
+    const agentHomeAgain = await place.ensureAgentHome("robin");
+    expect(agentHomeAgain.toLowerCase()).toBe(
+      `${scratchWin}\\AppData\\Local\\.player-one\\agents\\robin`.toLowerCase(),
+    );
 
     // 4. writePrivateFile cuts inheritance and grants ONLY the current Windows user (F).
     const secretFile = await place.writePrivateFile(
@@ -195,12 +218,11 @@ describe.runIf(hasWslWindowsInterop())("SidekickWindowsPlace on real Windows via
     );
     expect(fs.readFileSync(windowsPathToWsl(secretFile), "utf8")).toBe("private-value-1");
 
-    const whoami = execFileSync(WIN_WHOAMI, { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
     const aclOut = execFileSync(WIN_ICACLS, [secretFile], {
       encoding: "utf8",
       stdio: ["ignore", "pipe", "ignore"],
     });
-    // Inheritance cut on both the file and the pre-existing `.player-one` root (made earlier by ensureAgentHome).
+    // Inheritance cut on both the file and the `.player-one` root.
     expect(aclOut).not.toContain("(I)");
     expect(aclOut.toLowerCase()).toContain(`${whoami.toLowerCase()}:(f)`);
     expect(aclOut).not.toMatch(/Everyone|BUILTIN\\Users|Authenticated Users/iu);
@@ -231,7 +253,7 @@ describe.runIf(hasWslWindowsInterop())("SidekickWindowsPlace on real Windows via
     const removed = await place.removeAgentHomes("robin");
     expect(removed).toContain("gemini");
     expect(fs.existsSync(windowsPathToWsl(writtenDir))).toBe(false);
-    expect(fs.existsSync(path.join(scratchWsl, ".player-one", "agents", "robin"))).toBe(true);
+    expect(fs.existsSync(path.join(localAppDataWsl, ".player-one", "agents", "robin"))).toBe(true);
   }, 30_000);
 
   it("expands %LOCALAPPDATA% in findCli and refuses .cmd/.bat shims via real where.exe", async () => {

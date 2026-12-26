@@ -1,4 +1,6 @@
-import { appResolverName } from "../../apps/permissions/index.js";
+import { resolveSandboxRuntimeStatus } from "../../agents/sandbox/runtime-status.js";
+import { appCannotApproveLimitReset, appResolverName } from "../../apps/permissions/index.js";
+import { loadConfig } from "../../config/config.js";
 import { presentExecApprovalInChat, settleExecApprovalInChat } from "../../infra/exec-approval-chat.js";
 import { renderExecApprovalRequestForClients } from "../../infra/exec-approval-client-payload.js";
 import {
@@ -6,7 +8,11 @@ import {
   sanitizeExecApprovalDisplayText,
 } from "../../infra/exec-approval-command-display.js";
 import type { ExecApprovalForwarder } from "../../infra/exec-approval-forwarder.js";
-import { EXEC_APPROVAL_ALWAYS_NOT_KEPT_MESSAGE, execApprovalDeleteTargets } from "../../infra/exec-approval-reply.js";
+import {
+  EXEC_APPROVAL_ALWAYS_NOT_KEPT_MESSAGE,
+  EXEC_APPROVAL_APP_CANNOT_APPROVE_MESSAGE,
+  execApprovalDeleteTargets,
+} from "../../infra/exec-approval-reply.js";
 import {
   DEFAULT_EXEC_APPROVAL_TIMEOUT_MS,
   loadExecApprovals,
@@ -21,6 +27,8 @@ import {
 } from "../../infra/system-run-approval-binding.js";
 import { resolveSystemRunApprovalRequestContext } from "../../infra/system-run-approval-context.js";
 import type { ExecApprovalManager } from "../exec-approval-manager.js";
+import { DISCORD_EXEC_APPROVALS_CLIENT_DISPLAY_NAME } from "../operator-approvals-client.js";
+import { GATEWAY_CLIENT_IDS, normalizeGatewayClientId } from "../protocol/client-info.js";
 import {
   ErrorCodes,
   errorShape,
@@ -29,6 +37,8 @@ import {
   validateExecApprovalResolveParams,
 } from "../protocol/index.js";
 import { appendSystemEntryInSessionLane } from "../system-entry.js";
+import { isDirectOwnerOperatorCaller } from "./agent-config-writer.js";
+import { consumeDirectOperatorApproval } from "./operator-exec-approval.js";
 import type { GatewayRequestHandlers, RespondFn } from "./types.js";
 
 /**
@@ -58,15 +68,34 @@ const TAKE_ON_CARD_RESTARTED_MESSAGE = "This card expired: Arc restarted. Nothin
  * follow-up, and a third telling is the approval chatter the operator asked to
  * be rid of. A paired computer keeps its own rules, so its entries stay.
  */
-function approvalEntriesAreCardOnly(request: {
-  host?: string | null;
-  agentId?: string | null;
-  askSessionKey?: string | null;
-}): boolean {
+function approvalEntriesAreCardOnly(
+  request: {
+    host?: string | null;
+    agentId?: string | null;
+    sessionKey?: string | null;
+    askSessionKey?: string | null;
+  },
+  sessionSandboxed: (sessionKey: string) => boolean,
+): boolean {
   // Raised in the operator's chat for a teammate: that chat's agent did not
   // ask, so nothing about it is that agent's to read.
   if (request.askSessionKey) {
     return true;
+  }
+  // A sandboxed session's card quotes what the operator is asked, which may
+  // name an account by its owner: the agent reads its own answer and the note
+  // after the card instead, never the card's line.
+  const sessionKey = request.sessionKey?.trim();
+  if (sessionKey) {
+    try {
+      if (sessionSandboxed(sessionKey)) {
+        return true;
+      }
+    } catch {
+      // Unknown reads as sandboxed. The asking agent still gets its answer: the tool's own result, or the note sent
+      // after the card, neither of which is one of these entries.
+      return true;
+    }
   }
   if (request.host === "node") {
     return false;
@@ -86,11 +115,26 @@ function approvalEntriesAreCardOnly(request: {
  * rendered command, never the raw one, because they are shown and stored.
  */
 function approvalCardFacts(
-  params: { programs?: unknown; recursiveForceDelete?: unknown; permissionMode?: unknown; openCommand?: unknown },
+  params: {
+    programs?: unknown;
+    recursiveForceDelete?: unknown;
+    permissionMode?: unknown;
+    openCommand?: unknown;
+    limitReset?: ExecApprovalRequestPayload["limitReset"];
+    operatorOnly?: unknown;
+    turnOn?: ExecApprovalRequestPayload["turnOn"];
+  },
   renderedCommand: string,
 ): Pick<
   ExecApprovalRequestPayload,
-  "programs" | "recursiveForceDelete" | "deleteTargets" | "permissionMode" | "openCommand"
+  | "programs"
+  | "recursiveForceDelete"
+  | "deleteTargets"
+  | "permissionMode"
+  | "openCommand"
+  | "limitReset"
+  | "operatorOnly"
+  | "turnOn"
 > {
   const programs = Array.isArray(params.programs)
     ? params.programs.filter((program): program is string => typeof program === "string" && program.trim() !== "")
@@ -107,6 +151,10 @@ function approvalCardFacts(
     ...(permissionMode ? { permissionMode } : {}),
     // Only from the request, and only when it said true: a take-on card.
     ...(params.openCommand === true ? { openCommand: true } : {}),
+    // Checked against its schema with the request, and only ever on a take-on card.
+    ...(params.openCommand === true && params.limitReset ? { limitReset: params.limitReset } : {}),
+    ...(params.openCommand === true && params.operatorOnly === true ? { operatorOnly: true } : {}),
+    ...(params.openCommand === true && params.turnOn ? { turnOn: params.turnOn } : {}),
   };
 }
 
@@ -118,6 +166,9 @@ function cardFactsData(request: ExecApprovalRequestPayload): Record<string, unkn
     ...(request.deleteTargets && request.deleteTargets.length > 0 ? { deleteTargets: request.deleteTargets } : {}),
     ...(request.permissionMode ? { permissionMode: request.permissionMode } : {}),
     ...(request.openCommand === true ? { openCommand: true } : {}),
+    ...(request.limitReset ? { limitReset: request.limitReset } : {}),
+    ...(request.operatorOnly === true ? { operatorOnly: true } : {}),
+    ...(request.turnOn ? { turnOn: request.turnOn } : {}),
   };
 }
 
@@ -126,9 +177,14 @@ export function createExecApprovalHandlers(
   opts?: {
     forwarder?: ExecApprovalForwarder;
     appendSystemEntry?: typeof appendSystemEntryInSessionLane;
+    /** Whether a session's runs are sandboxed. From the live configuration by default. */
+    sessionSandboxed?: (sessionKey: string) => boolean;
   },
 ): GatewayRequestHandlers {
   const appendSystemEntry = opts?.appendSystemEntry ?? appendSystemEntryInSessionLane;
+  const sessionSandboxed =
+    opts?.sessionSandboxed ??
+    ((sessionKey: string) => resolveSandboxRuntimeStatus({ cfg: loadConfig(), sessionKey }).sandboxed);
   const refuseUnresolvableId = (respond: RespondFn, id: string): void => {
     const expired = manager.lookupExpiredId(id);
     if (expired) {
@@ -221,6 +277,9 @@ export function createExecApprovalHandlers(
         recursiveForceDelete?: boolean;
         permissionMode?: string;
         openCommand?: boolean;
+        limitReset?: ExecApprovalRequestPayload["limitReset"];
+        operatorOnly?: boolean;
+        turnOn?: ExecApprovalRequestPayload["turnOn"];
         sessionKey?: string;
         turnSourceChannel?: string;
         turnSourceTo?: string;
@@ -363,7 +422,7 @@ export function createExecApprovalHandlers(
       const cardSessionKey = askSessionKey || effectiveSessionKey;
       if (cardSessionKey) {
         const command = request.commandPreview || request.command;
-        const cardOnly = approvalEntriesAreCardOnly(request);
+        const cardOnly = approvalEntriesAreCardOnly(request, sessionSandboxed);
         queueSystemEntry(context, {
           sessionKey: cardSessionKey,
           type: "exec-approval",
@@ -502,7 +561,7 @@ export function createExecApprovalHandlers(
         );
         return;
       }
-      const p = params as { id: string; decision: string };
+      const p = params as { id: string; decision: string; viaApp?: boolean };
       const decision = p.decision as ExecApprovalDecision;
       if (decision !== "allow-once" && decision !== "allow-always" && decision !== "deny") {
         respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, "invalid decision"));
@@ -534,6 +593,44 @@ export function createExecApprovalHandlers(
       if (decision === "allow-always" && snapshot?.request.alwaysAllowPersists === false) {
         respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, EXEC_APPROVAL_ALWAYS_NOT_KEPT_MESSAGE));
         return;
+      }
+      // Using a limit reset can't be undone and needs the operator's own yes: an app could start the turn that asks and
+      // then answer it. Its no is taken, and the card stays open for the operator.
+      if (snapshot?.request.limitReset && decision !== "deny" && appCannotApproveLimitReset(client, p.viaApp)) {
+        respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, EXEC_APPROVAL_APP_CANNOT_APPROVE_MESSAGE));
+        return;
+      }
+      if (snapshot?.request.operatorOnly && decision !== "deny") {
+        if (appCannotApproveLimitReset(client, p.viaApp)) {
+          respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, EXEC_APPROVAL_APP_CANNOT_APPROVE_MESSAGE));
+          return;
+        }
+        const isLoopbackOperatorApproval =
+          Boolean(client?.connect?.client) &&
+          !client?.internal?.localRuntimeCapability &&
+          !client?.internal?.apiKeyCaller &&
+          !client?.internal?.platformCaller &&
+          normalizeGatewayClientId(client?.connect?.client?.id) === GATEWAY_CLIENT_IDS.GATEWAY_CLIENT &&
+          typeof client?.connect?.client?.displayName === "string" &&
+          (client.connect.client.displayName.startsWith("Chat approval (") ||
+            client.connect.client.displayName === DISCORD_EXEC_APPROVALS_CLIENT_DISPLAY_NAME);
+        const directOperatorApproved =
+          isDirectOwnerOperatorCaller(client) ||
+          client?.internal?.operatorDirectApproval === true ||
+          (isLoopbackOperatorApproval &&
+            consumeDirectOperatorApproval({
+              id: p.id,
+              decision,
+              displayName: client.connect.client.displayName!,
+            }));
+        if (!directOperatorApproved) {
+          respond(
+            false,
+            undefined,
+            errorShape(ErrorCodes.INVALID_REQUEST, "only the operator can approve this card in Arc"),
+          );
+          return;
+        }
       }
       // An app's approval is marked with the app it came from (`appResolverName`).
       const resolvedBy = appResolverName(client) ?? client?.connect?.client?.displayName ?? client?.connect?.client?.id;
@@ -584,7 +681,7 @@ export function createExecApprovalHandlers(
             agentId: requestSnapshot.agentId,
             host: requestSnapshot.host,
             ...cardFactsData(requestSnapshot),
-            ...(approvalEntriesAreCardOnly(requestSnapshot) ? { cardOnly: true } : {}),
+            ...(approvalEntriesAreCardOnly(requestSnapshot, sessionSandboxed) ? { cardOnly: true } : {}),
           },
           idempotencyKey: `exec-approval:${approvalId}:resolved`,
         });

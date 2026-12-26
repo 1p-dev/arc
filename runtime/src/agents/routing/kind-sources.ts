@@ -1,6 +1,10 @@
 import type { NotRoutableReason } from "../../canon/account-routability.js";
 import type { AvailabilityVerdict } from "../../canon/availability-verdict.js";
+import { MODEL_ACCOUNT_REFUSAL_TTL_MS } from "../../canon/model-account-refusal.js";
+import { isModelRefusedForKind, isRefusalKind } from "../../canon/model-kind-refusal.js";
 import type { RoutingKind } from "../../canon/routing-kinds.js";
+import { blendedPricePerMillion } from "../../catalog/catalogue-format.js";
+import { curatedRowsForProvider } from "../../catalog/curated-models.js";
 import { resolvePlayerOneCodingAgentDir } from "../agent-paths.js";
 import { needsOkAccountOf, type ProviderRoutability, providerRoutability } from "../auth-profiles/routability.js";
 import { ensureAuthProfileStore } from "../auth-profiles/store.js";
@@ -8,10 +12,19 @@ import type { AuthProfileStore } from "../auth-profiles/types.js";
 import { isVirtualAccountCredential } from "../auth-profiles/virtual-account-fields.js";
 import { createBatchAvailabilityEvaluator, type EvaluateAvailabilityDeps } from "../availability/evaluate.js";
 import { accountsServeModel } from "../providers/github-copilot-models.js";
+import { everyAccountDeclinesModel, newDefaultWouldBill } from "../providers/model-declined-by-accounts.js";
+import { describeNotInPool } from "../providers/provider-access-message.js";
+import { poolIdOfCall, refusalMayNameAccounts, type TurnContextInput } from "../turn-use-scope.js";
 import { noteNeedsOk } from "./consent-held.js";
 import { isTurnedOff, type KindRow, type ListedKind, type KindStoredLists } from "./kind-resolver.js";
-import { DEFAULT_ACCOUNT_POOL_ID, deriveProviderOrderFromPool, readAccountPool } from "./pools-store.js";
-import { readKindLists, readOperatorIgnoredModelKeys, readRoutingTable } from "./store.js";
+import {
+  DEFAULT_ACCOUNT_POOL_ID,
+  deriveProviderOrderFromPool,
+  isHardPoolFenceId,
+  readAccountPool,
+  UNREADABLE_ACCOUNT_POOL_ID,
+} from "./pools-store.js";
+import { modelRefusedSince, readKindLists, readOperatorIgnoredModelKeys, readRoutingTable } from "./store.js";
 
 /**
  * What a kind's row builder reads besides the rows (routable model lists plan,
@@ -26,16 +39,21 @@ export type KindSources = {
   ignored: () => ReadonlySet<string>;
 };
 
+/**
+ * The production readers. The provider order is that of the pool the call pays from (`poolIdOfCall`: the turn's own
+ * pool), read when the sources are made, so a chat's jobs try its own pool's accounts first; with no chat, Default's.
+ */
 export function productionKindSources(
   kind: ListedKind,
-  options?: { poolId?: string; authStore?: AuthProfileStore; agentDir?: string },
+  options?: { poolId?: string; turnContext?: TurnContextInput; authStore?: AuthProfileStore; agentDir?: string },
 ): KindSources {
+  const poolId = poolIdOfCall(options);
   return {
     stored: () => readKindLists(kind),
     providerOrder: () => {
       try {
         const legacy = readRoutingTable().providerOrder ?? [];
-        const pool = readAccountPool(options?.poolId ?? DEFAULT_ACCOUNT_POOL_ID);
+        const pool = readAccountPool(poolId ?? DEFAULT_ACCOUNT_POOL_ID);
         if (!pool || pool.accountOrder.length === 0) {
           return legacy;
         }
@@ -65,6 +83,18 @@ export function productionKindSources(
     },
     ignored: readOperatorIgnoredModelKeys,
   };
+}
+
+/**
+ * The provider order of the named pool the call pays from, or undefined on Default Pool and with no chat: for the kinds
+ * that still read the installation's older provider order there (web search, transcription).
+ */
+export function namedPoolProviderOrder(
+  kind: ListedKind,
+  turnContext?: TurnContextInput,
+): readonly string[] | undefined {
+  const poolId = poolIdOfCall({ turnContext });
+  return isHardPoolFenceId(poolId) ? productionKindSources(kind, { poolId }).providerOrder() : undefined;
 }
 
 /**
@@ -113,6 +143,22 @@ export function withHandWrittenRows(
   return all;
 }
 
+/** A row's blended list price, or undefined when the catalogue gives none. */
+function listPrice(key: string): number | undefined {
+  const parts = splitKindKey(key);
+  const row = parts && curatedRowsForProvider(parts.provider).find((entry) => entry.id === parts.model);
+  return row?.cost ? blendedPricePerMillion(row.cost) : undefined;
+}
+
+/** The accounts a named pool holds: none for one that is missing or can't be read. */
+function accountsOfPool(poolId: string, readPool: EvaluateAvailabilityDeps["readPool"]): ReadonlySet<string> {
+  try {
+    return new Set((readPool ?? readAccountPool)(poolId)?.accountOrder ?? []);
+  } catch {
+    return new Set();
+  }
+}
+
 /** The account level of a kind's rows, as the kind resolver takes it (`KindFacts`). */
 export type KindAccountFacts = {
   accountReason: (row: Pick<KindRow, "provider"> & { key?: string }) => NotRoutableReason | undefined;
@@ -122,6 +168,10 @@ export type KindAccountFacts = {
   noteNeedsOk: (row: Pick<KindRow, "key">) => void;
   /** Why the row's account does not serve its model (GitHub Copilot's plan), or undefined when it does. */
   modelUnserved?: (row: Pick<KindRow, "key" | "provider">) => string | undefined;
+  /** The provider refused the row's model within the last day, for this kind or for chat (images and PDFs alone). */
+  modelRefused?: (row: Pick<KindRow, "key" | "provider">) => boolean;
+  /** Whether `row` may answer for `refused`, as chat's rule has it: for no more money, by the catalogue's prices. */
+  noDearer?: (row: Pick<KindRow, "key">, refused: Pick<KindRow, "key">) => boolean;
   /** Whether the credential store could be read: unreadable, every answer above reads "kept nothing out". */
   storeReadable: () => boolean;
 };
@@ -141,17 +191,25 @@ export type KindAccountFacts = {
  * that cannot be read keeps nothing out either, so a read error never strips
  * an instance of its providers: the provider access seam still refuses the
  * call. Read once for each provider and call.
+ *
+ * THE CHAT'S POOL DECIDES: the pool is the one the call pays from (`poolIdOfCall`), as the provider access seam reads
+ * it. In a chat on a named pool only that pool's accounts and switches count; one that can't be read holds no account,
+ * so every stored account is passed over and none of Default's stands in. With no chat it is Default Pool.
  */
 export function kindAccountFacts(params: {
   kind: RoutingKind;
   /** The credential store in hand. Absent: the agent's own, read when first asked. */
   authStore?: AuthProfileStore;
   agentDir?: string;
-  /** Active account pool id (defaults to Default Pool). */
+  /** The turn the choice is for, when the caller holds it and is not in its scope. */
+  turnContext?: TurnContextInput;
+  /** The chat's pool, for a caller outside any turn: the turn's own wins. With neither, Default Pool. */
   poolId?: string;
   /** Optional pool reader override for tests (defaults to `readAccountPool`). */
   readPool?: EvaluateAvailabilityDeps["readPool"];
 }): KindAccountFacts & { availability: (row: Pick<KindRow, "key" | "provider">) => AvailabilityVerdict | undefined } {
+  const poolId = poolIdOfCall(params);
+  const hidePoolName = poolId !== undefined && !refusalMayNameAccounts(params.turnContext);
   let store: AuthProfileStore | null | undefined = params.authStore;
   const readStore = (): AuthProfileStore | undefined => {
     if (store === undefined) {
@@ -165,6 +223,27 @@ export function kindAccountFacts(params: {
     }
     return store ?? undefined;
   };
+  // A named pool's own accounts, read once; undefined on Default Pool and with no chat, where every account counts.
+  let poolAccounts: ReadonlySet<string> | undefined;
+  const readPoolAccounts = (): ReadonlySet<string> | undefined => {
+    if (poolId !== undefined && isHardPoolFenceId(poolId)) {
+      poolAccounts ??= accountsOfPool(poolId, params.readPool);
+    }
+    return poolAccounts;
+  };
+  let storeInPool: AuthProfileStore | undefined;
+  const readStoreInPool = (): AuthProfileStore | undefined => {
+    const accounts = readStore();
+    const inPool = readPoolAccounts();
+    if (!accounts || !inPool) {
+      return accounts;
+    }
+    storeInPool ??= {
+      ...accounts,
+      profiles: Object.fromEntries(Object.entries(accounts.profiles ?? {}).filter(([id]) => inPool.has(id))),
+    };
+    return storeInPool;
+  };
   const modelIdOf = (row: { key?: string }): string | undefined =>
     typeof row.key === "string" ? splitKindKey(row.key)?.model : undefined;
   const verdicts = new Map<string, ProviderRoutability | undefined>();
@@ -172,6 +251,7 @@ export function kindAccountFacts(params: {
     const cacheKey = modelId ? `${provider}\u0000${modelId.trim().toLowerCase()}` : provider;
     if (!verdicts.has(cacheKey)) {
       const accounts = readStore();
+      const inPool = readPoolAccounts();
       verdicts.set(
         cacheKey,
         accounts
@@ -180,6 +260,7 @@ export function kindAccountFacts(params: {
               provider,
               kind: params.kind,
               ...(modelId ? { modelId } : {}),
+              ...(inPool ? { poolAccounts: inPool } : {}),
             })
           : undefined,
       );
@@ -205,7 +286,7 @@ export function kindAccountFacts(params: {
         if (!batchEvaluator) {
           batchEvaluator = createBatchAvailabilityEvaluator({
             kind: params.kind,
-            ...(params.poolId ? { poolId: params.poolId } : {}),
+            ...(poolId ? { poolId } : {}),
             caller: "automatic",
             deps: {
               store: accounts,
@@ -238,6 +319,24 @@ export function kindAccountFacts(params: {
     }
     return availabilityCache.get(cacheKey);
   };
+  const { kind } = params;
+  // A new default gives way as a refused one does where none of the kind's accounts offers it, or where it would move the
+  // kind's work onto a bill.
+  const givesWay = (key: string): boolean => {
+    const row = splitKindKey(key);
+    if (!row) {
+      return false;
+    }
+    const asked = {
+      cfg: undefined,
+      store: readStore() ?? null,
+      provider: row.provider,
+      modelId: row.model,
+      kind,
+      ...(poolId ? { poolId } : {}),
+    };
+    return everyAccountDeclinesModel(asked) || newDefaultWouldBill(asked);
+  };
   return {
     availability: availabilityOf,
     accountReason: (row) => {
@@ -264,7 +363,7 @@ export function kindAccountFacts(params: {
       if (!model) {
         return undefined;
       }
-      if (!accountsServeModel(readStore(), row.provider, model)) {
+      if (!accountsServeModel(readStoreInPool(), row.provider, model)) {
         return "the account's plan does not serve this model";
       }
       const verdict = availabilityOf(row);
@@ -275,10 +374,29 @@ export function kindAccountFacts(params: {
           verdict.reason === "disabled_upstream" ||
           verdict.reason === "not_in_pool")
       ) {
-        return verdict.explanation;
+        if (hidePoolName) {
+          // The verdict's sentence names the pool, which is the operator's to know.
+          return verdict.reason === "not_in_pool"
+            ? describeNotInPool({ provider: row.provider, outside: true })
+            : "it can't be used in this chat";
+        }
+        return poolId === UNREADABLE_ACCOUNT_POOL_ID ? "this chat's account pools can't be read" : verdict.explanation;
       }
       return undefined;
     },
+    ...(isRefusalKind(kind)
+      ? {
+          modelRefused: (row: Pick<KindRow, "key">) =>
+            isModelRefusedForKind(kind, row.key) ||
+            modelRefusedSince(row.key, Date.now() - MODEL_ACCOUNT_REFUSAL_TTL_MS) ||
+            givesWay(row.key),
+          noDearer: (row: Pick<KindRow, "key">, refused: Pick<KindRow, "key">) => {
+            const [price, limit] = [listPrice(row.key), listPrice(refused.key)];
+            // A price of 0 can be a price nobody listed: such a row stands in only for one that lists 0 too.
+            return price !== undefined && limit !== undefined && price <= limit && (price > 0 || limit === 0);
+          },
+        }
+      : {}),
     // Asked only of a kept-out row, whose answer was read: anything else is read as an account that can bill.
     accountCanBill: (row) => {
       const answer = verdictOf(row.provider, modelIdOf(row));
@@ -288,7 +406,7 @@ export function kindAccountFacts(params: {
       const accounts = readStore();
       const modelId = modelIdOf(row);
       const answer = verdictOf(row.provider, modelId);
-      return accounts && answer ? needsOkAccountOf(accounts, answer, modelId) : undefined;
+      return accounts && answer ? needsOkAccountOf(accounts, answer, modelId, row.provider) : undefined;
     },
     noteNeedsOk: (row) => noteNeedsOk(params.kind, row.key),
     storeReadable: () => readStore() !== undefined,

@@ -306,7 +306,7 @@ type PreviewCheck = "space" | "fresh" | "passphrase";
 function blockerMessage(code: PreviewBlocker["code"]): string {
   switch (code) {
     case "too_new":
-      return "This backup is from a newer version of Player One. Update this instance first.";
+      return "This backup is from a newer version of Arc. Update this instance first.";
     case "wont_fit":
       return "This instance has not got room for this backup.";
     case "not_fresh":
@@ -314,7 +314,7 @@ function blockerMessage(code: PreviewBlocker["code"]): string {
     case "passphrase_required":
       return "Enter the backup's passphrase first.";
     case "check_failed":
-      return "Player One could not check that this instance can take this backup. Try again in a moment.";
+      return "Arc could not check that this instance can take this backup. Try again in a moment.";
     default:
       return "This backup cannot be restored here.";
   }
@@ -1096,6 +1096,6 @@ function refusalMessage(refusal: MoveRefusal): string {
     case "unreachable":
       return "Can't reach the old instance. Check it is running and try again.";
     case "too_new":
-      return "This backup is from a newer version of Player One. Update this instance first.";
+      return "This backup is from a newer version of Arc. Update this instance first.";
   }
 }

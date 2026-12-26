@@ -1,6 +1,7 @@
 import { resolveStoredSubagentCapabilities } from "../../../agents/subagent-capabilities.js";
 import type { ResolvedSubagentController } from "../../../agents/subagent-control.js";
 import { countPendingDescendantRuns, type SubagentRunRecord } from "../../../agents/subagent-registry.js";
+import { isVoiceCallExtensionSessionKey, withSessionPassOnMark } from "../../../agents/tools/policy/inside-session.js";
 import {
   extractAssistantText,
   resolveInternalSessionKey,
@@ -8,6 +9,7 @@ import {
   sanitizeTextContent,
   stripToolMessages,
 } from "../../../agents/tools/sessions-helpers.js";
+import { readTurnOrigin } from "../../../agents/turn-origin.js";
 import { parseExplicitTargetForChannel } from "../../../channels/plugins/target-parsing.js";
 import type {
   SessionEntry,
@@ -227,12 +229,27 @@ export function resolveCommandSubagentController(
   params: SubagentsCommandParams,
   requesterKey: string,
 ): ResolvedSubagentController {
+  // Typed subagent commands carry the origin of the message that invoked them,
+  // marked when the chat may not pass an inside origin on (group, channel, contact, hosted).
+  const callerTurnOrigin = withSessionPassOnMark(
+    readTurnOrigin({
+      sessionKey: requesterKey,
+      ...(params.ctx.InputProvenance ? { inputProvenance: params.ctx.InputProvenance } : {}),
+      senderIsOwner: params.command.senderIsOwner,
+      ownerAuthoritySource: params.command.ownerAuthoritySource,
+      ...(isVoiceCallExtensionSessionKey(requesterKey) ? { telephonyTurn: true } : {}),
+      messageChannel: params.ctx.OriginatingChannel ?? params.command.channel,
+      messageProvider: params.ctx.Provider,
+    }),
+    requesterKey,
+  );
   if (!isSubagentSessionKey(requesterKey)) {
     return {
       controllerSessionKey: requesterKey,
       callerSessionKey: requesterKey,
       callerIsSubagent: false,
       controlScope: "children",
+      callerTurnOrigin,
     };
   }
   const capabilities = resolveStoredSubagentCapabilities(requesterKey, {
@@ -243,6 +260,7 @@ export function resolveCommandSubagentController(
     callerSessionKey: requesterKey,
     callerIsSubagent: true,
     controlScope: capabilities.controlScope,
+    callerTurnOrigin,
   };
 }
 

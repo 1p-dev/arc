@@ -27,7 +27,7 @@ export async function resolveSecretInputModeForEnvSelection(params: {
       {
         value: "plaintext",
         label: params.copy?.plaintextLabel ?? "Paste API key now",
-        hint: params.copy?.plaintextHint ?? "Stores the key directly in Player One config",
+        hint: params.copy?.plaintextHint ?? "Stores the key directly in Arc config",
       },
       {
         value: "ref",

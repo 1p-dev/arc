@@ -3,7 +3,7 @@ import { accountKindForCredential } from "../agents/account-plan-predicate.js";
 import { resolvePlayerOneCodingAgentDir } from "../agents/agent-paths.js";
 import { setAccountPlace } from "../agents/auth-profiles/account-place.js";
 import { otherPlanAccountServesChat, providerServesChat } from "../agents/auth-profiles/routability.js";
-import { ensureAuthProfileStore } from "../agents/auth-profiles/store.js";
+import { ensureAuthProfileStore, getAuthStoreLoadError } from "../agents/auth-profiles/store.js";
 import { isVirtualAccountCredential } from "../agents/auth-profiles/virtual-account-fields.js";
 import { isNonSecretApiKeyMarker } from "../agents/model-auth-markers.js";
 import { normalizeProviderIdForAuth } from "../agents/provider-id.js";
@@ -84,9 +84,16 @@ export const EMPTY_ROUTABLE_KEYS_RECORD: RoutableKeysRecord = { version: 1, pend
 /** One API key the upgrade found with no place, and where the rule puts it. */
 export type KeyToPlace = KeptOutKey & { place: AccountPlace };
 
-/** The API keys with no stored place, and where the upgrade rule puts each, read from the store in hand. */
+/**
+ * The API keys with no stored place, and where the upgrade rule puts each, read from the store in hand. Throws when
+ * the accounts can't be read: that is not "no keys", and the step must run again.
+ */
 export function findKeysToPlace(params?: { agentDir?: string; now?: number }): KeyToPlace[] {
   const store = ensureAuthProfileStore(params?.agentDir, { allowKeychainPrompt: false });
+  const unreadable = getAuthStoreLoadError(params?.agentDir);
+  if (unreadable) {
+    throw new Error(`the accounts file can't be read (${unreadable.code})`);
+  }
   const now = params?.now ?? Date.now();
   const written = providersNamedInWrittenChains(readRoutingTable());
   const keys: KeyToPlace[] = [];
@@ -236,15 +243,27 @@ function accountLabelForPrompt(subject: string): string {
  * Redeem one account of a grant: true when the token is one the notice minted,
  * has not lapsed and still holds this account, which it then gives up. The
  * `providers` tool's set_place asks it before it makes an account routable.
+ * An account added, or its last step answered, since the notice is not one the
+ * notice named (`settledAt`), whatever its id.
  */
 export async function redeemRoutableGrant(
-  params: { token: string; profileId: string; /** Check only: the grant is not used up. */ dryRun?: boolean },
+  params: {
+    token: string;
+    profileId: string;
+    /** When the account was added or its last step answered (`AccountKindPlaces.settledAt`). */
+    settledAt?: number;
+    /** Check only: the grant is not used up. */
+    dryRun?: boolean;
+  },
   deps: Pick<RoutableKeysDeps, "readRecord" | "writeRecord" | "now"> = productionDeps(),
 ): Promise<boolean> {
   const record = await deps.readRecord();
   const now = deps.now();
   const grant = (record.grants ?? []).find((entry) => entry.token === params.token);
   if (!grant || now - grant.at > ROUTABLE_GRANT_TTL_MS || !grant.profileIds.includes(params.profileId)) {
+    return false;
+  }
+  if (params.settledAt !== undefined && params.settledAt >= grant.at) {
     return false;
   }
   if (params.dryRun === true) {
@@ -258,39 +277,60 @@ export async function redeemRoutableGrant(
   return true;
 }
 
+/** What the boot's placement did: the keys now out of chat, and the ones that belong out but could not be saved. */
+export type ExistingKeysPlaced = { keptOut: KeptOutKey[]; chatStaysOff: ReadonlySet<string> };
+
 /**
  * Step one, at boot: place each API key that has no place, once, and remember
  * the ones placed not routable for the notice. Idempotent: a placed key is not
- * found again.
+ * found again. One that could not be saved is tried again at the next boot;
+ * until then `chatStaysOff` tells the boot which of them belong out of chat.
  */
-export async function placeExistingKeys(deps: RoutableKeysDeps = productionDeps()): Promise<KeptOutKey[]> {
+export async function placeExistingKeys(deps: RoutableKeysDeps = productionDeps()): Promise<ExistingKeysPlaced> {
+  const chatStaysOff = new Set<string>();
   try {
     const record = await deps.readRecord();
     // Once per instance: a key that reaches the store later by a path that skips
     // the add (a local endpoint's, an import) is not placed by a later boot.
     if (record.placed === true) {
-      return [];
+      return { keptOut: [], chatStaysOff };
     }
     const keys = deps.keysToPlace();
     const keptOut = keys
       .filter((key) => key.place === "not_routable")
       .map(({ profileId, provider, subject }) => ({ profileId, provider, subject }));
+    // Each belongs out of chat until its place is saved, whatever fails below.
+    for (const key of keptOut) {
+      chatStaysOff.add(key.profileId);
+    }
     // Hold what the notice must name before placing anything: a crash between
     // the two must not leave a key placed out with nobody told.
-    const pending = [
-      ...record.pending,
-      ...keptOut.filter((key) => !record.pending.some((held) => held.profileId === key.profileId)),
-    ].slice(-64);
-    await deps.writeRecord({ ...record, pending });
+    const pendingWith = (added: readonly KeptOutKey[]) =>
+      [
+        ...record.pending,
+        ...added.filter((key) => !record.pending.some((held) => held.profileId === key.profileId)),
+      ].slice(-64);
+    await deps.writeRecord({ ...record, pending: pendingWith(keptOut) });
+    // One that can't be saved never keeps the others from their place. The next boot tries it again.
+    const failed = new Set<string>();
     for (const key of keys) {
-      await deps.place(key.profileId, key.place);
+      try {
+        await deps.place(key.profileId, key.place);
+        chatStaysOff.delete(key.profileId);
+      } catch (err) {
+        failed.add(key.profileId);
+        log.warn(`evt=routable_key_place_failed profile=${key.profileId} error=${formatErrorMessage(err)}`);
+      }
     }
-    await deps.writeRecord({ ...record, pending, placed: true });
-    log.info(`evt=routable_keys_placed keys=${keys.length} kept_out=${keptOut.length}`);
-    return keptOut;
+    const saved = keptOut.filter((key) => !failed.has(key.profileId));
+    await deps.writeRecord({ ...record, pending: pendingWith(saved), ...(failed.size === 0 ? { placed: true } : {}) });
+    log.info(
+      `evt=routable_keys_placed keys=${keys.length - failed.size} kept_out=${saved.length} failed=${failed.size}`,
+    );
+    return { keptOut: saved, chatStaysOff };
   } catch (err) {
     log.warn(`evt=routable_keys_place_failed error=${formatErrorMessage(err)}`);
-    return [];
+    return { keptOut: [], chatStaysOff };
   }
 }
 

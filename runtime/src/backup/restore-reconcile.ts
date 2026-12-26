@@ -111,6 +111,16 @@ const liveDeps: ReconcileDeps = {
   },
 };
 
+/**
+ * What the operator and the asking chat read of an import a restart cut short. `mergeDirWithUndo` (`apply-fs.ts`) moves
+ * a folder aside before it adds to it, and the copy it moved is removed only once the import is saved.
+ */
+export const INTERRUPTED_IMPORT_MESSAGE =
+  "A restart interrupted this import before it finished. Files it had already written are still in place, " +
+  "and a folder it was adding to may be incomplete. Look next to it for a folder of the same name ending in " +
+  '".preimport-" and a short code: that one holds files from before the import. ' +
+  "Compare the two before you remove either or import again.";
+
 /** Settles imports whose background work a restart cut short. */
 export function settleInterruptedImports(): number {
   const interrupted = listImportsByStatus(["previewing", "applying"]);
@@ -122,7 +132,7 @@ export function settleInterruptedImports(): number {
     } else {
       // The transaction rolled back with the process, but files written
       // outside it may remain, which is what needs_attention says.
-      updateImportStatus(rec.id, "needs_attention", { error: "A restart interrupted the apply." });
+      updateImportStatus(rec.id, "needs_attention", { error: INTERRUPTED_IMPORT_MESSAGE });
       patchRestoreState(rec.id, { phase: "done" });
       writeAudit("system", "import.needs_attention", rec.id, { error: "interrupted by a restart" });
       emitImportEvent({ kind: "settled", importId: rec.id, status: "needs_attention", phase: "done" });
@@ -196,9 +206,9 @@ export function settleHoldMarker(roots: RestoreRootDirs = resolveRestoreRoots())
   let rec = importId ? getImport(importId) : null;
   if (rec?.status === "awaiting_restart" && unreleasedHold(rec)) {
     updateImportStatus(rec.id, "needs_attention", {
-      error: "Player One restarted, but the restore's outcome was not recorded. Check what came across, then go live.",
+      error: "Arc restarted, but the restore's outcome was not recorded. Check what came across, then go live.",
     });
-    patchRestoreState(rec.id, { phase: "done" });
+    patchRestoreState(rec.id, { phase: "done", outcomeUnknown: true });
     writeAudit("system", "import.needs_attention", rec.id, { stage: "boot", error: "outcome not recorded" });
     emitImportEvent({ kind: "settled", importId: rec.id, status: "needs_attention", phase: "done" });
     void notifyBackupJobEnded({ kind: "import", id: rec.id, outcome: "needs_attention" });
@@ -368,7 +378,7 @@ async function reconcileOutcome(
     });
     writeAudit("system", "import.needs_attention", rec.id, { stage: "boot", failedSteps: outcome.failedSteps });
   }
-  patchRestoreState(rec.id, { phase: "reconciling" });
+  patchRestoreState(rec.id, { phase: "reconciling", ...(outcome.ok ? {} : { someStepsFailed: true as const }) });
   emitImportEvent({
     kind: "settled",
     importId: rec.id,

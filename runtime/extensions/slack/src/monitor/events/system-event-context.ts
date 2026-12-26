@@ -1,11 +1,16 @@
-import { resolveCommandAuthorization } from "player-one/plugin-sdk/command-auth";
+import { resolveChannelEventOrigin, type ChannelEventOrigin } from "player-one/plugin-sdk/command-auth";
 import type { PlayerOneConfig } from "player-one/plugin-sdk/config-runtime";
 import { logVerbose } from "player-one/plugin-sdk/runtime-env";
 import { authorizeSlackSystemEventSender } from "../auth.js";
 import { resolveSlackChannelLabel } from "../channel-config.js";
 import type { SlackMonitorContext } from "../context.js";
 
-export type SlackSystemEventOrigin = "operator" | "contact" | "direct" | "group";
+const CHAT_TYPES: Record<string, "direct" | "group" | "channel"> = {
+  im: "direct",
+  mpim: "group",
+  group: "group",
+  channel: "channel",
+};
 
 export function resolveSlackSystemEventOrigin(params: {
   cfg?: PlayerOneConfig;
@@ -13,49 +18,19 @@ export function resolveSlackSystemEventOrigin(params: {
   channelType?: string | null;
   senderId?: string;
   sessionKey: string;
-}): SlackSystemEventOrigin {
-  const normalizedType = params.channelType?.trim().toLowerCase();
-  if (normalizedType === "channel" || normalizedType === "group" || normalizedType === "mpim") {
-    return "group";
-  }
-  const isDirect = normalizedType === "im";
-  const senderId = params.senderId?.trim();
-  if (isDirect && senderId && params.cfg) {
-    try {
-      const auth = resolveCommandAuthorization({
-        ctx: {
-          Provider: "slack",
-          Surface: "slack",
-          OriginatingChannel: "slack",
-          AccountId: params.accountId,
-          ChatType: "direct",
-          From: `slack:${senderId}`,
-          SenderId: senderId,
-        },
-        cfg: params.cfg,
-        commandAuthorized: true,
-      });
-      if (auth.senderIsOwner === true && auth.ownerAuthoritySource !== "none") {
-        return "operator";
-      }
-    } catch {
-      // Fail closed to outside contact origin.
-    }
-  }
-  const tokens = new Set(params.sessionKey.trim().toLowerCase().split(":").filter(Boolean));
-  if (tokens.has("group") || tokens.has("channel")) {
-    return "group";
-  }
-  if (isDirect && (tokens.has("direct") || tokens.has("dm"))) {
-    return "direct";
-  }
-  return "contact";
+}): ChannelEventOrigin {
+  const { channelType, ...event } = params;
+  return resolveChannelEventOrigin({
+    ...event,
+    channel: "slack",
+    chatType: CHAT_TYPES[channelType?.trim().toLowerCase() ?? ""],
+  });
 }
 
 export type SlackAuthorizedSystemEventContext = {
   channelLabel: string;
   sessionKey: string;
-  origin: SlackSystemEventOrigin;
+  origin: ChannelEventOrigin;
 };
 
 export async function authorizeAndResolveSlackSystemEventContext(params: {

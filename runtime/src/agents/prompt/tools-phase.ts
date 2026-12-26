@@ -34,7 +34,7 @@ export async function buildToolsPhaseResult(params: {
   // (review of the jail floor trim, 2026-10-20, note 2). Asked before
   // anything else, because every branch below would otherwise read "not
   // jailed" off a registry that said nothing.
-  if (readAgentJailStatus(agentId) === "unknown") {
+  if (readAgentJailStatus(agentId, { sessionKey }) === "unknown") {
     return { tools: { allow: [...JAIL_STATUS_UNREADABLE_ALLOW] } };
   }
   try {
@@ -67,7 +67,7 @@ export async function buildToolsPhaseResult(params: {
     // Detect sandbox via the cached helper (reads the COMPOSED config):
     // file-backed agents like a jailed `test` are NOT in the raw
     // ctx.config.agents.list, so agentEntry?.sandbox is undefined there.
-    const isSandbox = isAgentJailed(agentId);
+    const isSandbox = isAgentJailed(agentId, { sessionKey });
     const visibilityInputs = gatherToolVisibilityTurnInputs(
       promptConfig,
       agentId,

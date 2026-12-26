@@ -6,6 +6,7 @@ import {
   createHeadlessReadTool as createReadTool,
   createHeadlessWriteTool as createWriteTool,
 } from "@earendil-works/pi-coding-agent/core/tools/headless";
+import { relativeWithin } from "../canon/paths.js";
 import {
   AgentProtectedPathError,
   createAgentProtectedPathPolicy,
@@ -14,6 +15,7 @@ import {
 } from "../infra/agent-protected-path.js";
 import { SafeOpenError, openFileWithinRoot, readFileWithinRoot, writeFileWithinRoot } from "../infra/fs-safe.js";
 import { trySafeFileURLToPath } from "../infra/local-file-access.js";
+import { decodeUtf8ForEdit } from "../infra/utf8-text-edit.js";
 import { detectMime } from "../media/mime.js";
 import { sniffMimeFromBase64 } from "../media/sniff-mime-from-base64.js";
 import { assertWorkspaceFileSaveFits } from "./always-on-workspace-files.js";
@@ -37,6 +39,7 @@ import {
   SoundFileOpened,
   type SoundReach,
 } from "./played-sound.js";
+import { withRedactionMarkerWarning } from "./redaction-marker-notice.js";
 import { markRepoRuleFileRead, policyMayName, repoRulesNoticeFor } from "./repo-rules/notice.js";
 import { assertSandboxPath, resolveSandboxInputPath } from "./sandbox-paths.js";
 import type { SandboxFsBridge } from "./sandbox/fs-bridge.js";
@@ -544,6 +547,17 @@ function resolveReadPath(args: unknown, root: string): string | undefined {
   return resolveSandboxInputPath(local, root);
 }
 
+/** The text a `write` is about to replace, read under the tool's own path rules. */
+function readTextBefore(root: string, readFile: (absolutePath: string) => Promise<Buffer>) {
+  return async (args: unknown): Promise<string> => {
+    const filePath = resolveReadPath(args, root);
+    return filePath ? (await readFile(filePath)).toString("utf8") : "";
+  };
+}
+
+/** An `edit` brings the text it replaces along. */
+const noTextBefore = async (): Promise<string> => "";
+
 /**
  * The directory a `write` or `edit` call put its file in: the call's path,
  * resolved the way the tool resolves it (`~`, a `file://` URL, relative to
@@ -694,12 +708,35 @@ function withAlwaysOnFileGuard<T extends { writeFile: (absolutePath: string, con
   };
 }
 
+/**
+ * An edit of a file that is not UTF-8 is refused before anything is written.
+ * The upstream edit tool decodes what `readFile` gives it with replacement
+ * characters and writes the whole file back, so the check has to be here.
+ */
+function withUtf8EditGuard<T extends { readFile: (absolutePath: string) => Promise<Buffer> }>(
+  root: string,
+  operations: T,
+): T {
+  return {
+    ...operations,
+    readFile: async (absolutePath: string) => {
+      const bytes = await operations.readFile(absolutePath);
+      decodeUtf8ForEdit(bytes, relativeWithin(root, absolutePath, { realpath: false }) || absolutePath);
+      return bytes;
+    },
+  };
+}
+
 export function createSandboxedWriteTool(params: SandboxToolParams) {
   const protectedPathPolicy = resolveProtectedPathPolicy(params.root, params.protectedPathPolicy);
   const base = createWriteTool(params.root, {
     operations: withAlwaysOnFileGuard(params.root, createSandboxWriteOperations({ ...params, protectedPathPolicy })),
   }) as unknown as AnyAgentTool;
-  return wrapToolParamNormalization(base, CLAUDE_PARAM_GROUPS.write);
+  const { readFile } = createSandboxEditOperations({ ...params, protectedPathPolicy });
+  return wrapToolParamNormalization(
+    withRedactionMarkerWarning(base, readTextBefore(params.root, readFile)),
+    CLAUDE_PARAM_GROUPS.write,
+  );
 }
 
 // NOTE: no per-file lock is added here. Upstream `createEditTool`
@@ -714,9 +751,12 @@ export function createSandboxedWriteTool(params: SandboxToolParams) {
 export function createSandboxedEditTool(params: SandboxToolParams) {
   const protectedPathPolicy = resolveProtectedPathPolicy(params.root, params.protectedPathPolicy);
   const base = createEditTool(params.root, {
-    operations: withAlwaysOnFileGuard(params.root, createSandboxEditOperations({ ...params, protectedPathPolicy })),
+    operations: withUtf8EditGuard(
+      params.root,
+      withAlwaysOnFileGuard(params.root, createSandboxEditOperations({ ...params, protectedPathPolicy })),
+    ),
   }) as unknown as AnyAgentTool;
-  return wrapToolParamNormalization(base, CLAUDE_PARAM_GROUPS.edit);
+  return wrapToolParamNormalization(withRedactionMarkerWarning(base, noTextBefore), CLAUDE_PARAM_GROUPS.edit);
 }
 
 export function createHostWorkspaceReadTool(root: string, options?: PlayerOneReadToolOptions & HostPathPolicyOptions) {
@@ -741,22 +781,29 @@ export function createHostWorkspaceWriteTool(root: string, options?: HostPathPol
       }),
     ),
   }) as unknown as AnyAgentTool;
-  return wrapToolParamNormalization(base, CLAUDE_PARAM_GROUPS.write);
+  const { readFile } = createHostEditOperations(root, { workspaceOnly: options?.workspaceOnly, protectedPathPolicy });
+  return wrapToolParamNormalization(
+    withRedactionMarkerWarning(base, readTextBefore(root, readFile)),
+    CLAUDE_PARAM_GROUPS.write,
+  );
 }
 
 export function createHostWorkspaceEditTool(root: string, options?: HostPathPolicyOptions) {
   const protectedPathPolicy = resolveProtectedPathPolicy(root, options?.protectedPathPolicy);
   const base = createEditTool(root, {
-    operations: withAlwaysOnFileGuard(
+    operations: withUtf8EditGuard(
       root,
-      createHostEditOperations(root, {
-        workspaceOnly: options?.workspaceOnly,
-        protectedPathPolicy,
-      }),
+      withAlwaysOnFileGuard(
+        root,
+        createHostEditOperations(root, {
+          workspaceOnly: options?.workspaceOnly,
+          protectedPathPolicy,
+        }),
+      ),
     ),
   }) as unknown as AnyAgentTool;
   const withRecovery = wrapHostEditToolWithPostWriteRecovery(base, root, protectedPathPolicy);
-  return wrapToolParamNormalization(withRecovery, CLAUDE_PARAM_GROUPS.edit);
+  return wrapToolParamNormalization(withRedactionMarkerWarning(withRecovery, noTextBefore), CLAUDE_PARAM_GROUPS.edit);
 }
 
 /**

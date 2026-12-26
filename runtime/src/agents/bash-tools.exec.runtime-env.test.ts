@@ -70,6 +70,29 @@ describe("exec agent runtime environment", () => {
     expect(text).toContain('["","","","",""]');
   });
 
+  it.each([
+    ["no host named", {}],
+    ["the gateway host named", { host: "gateway" as const }],
+  ])("gives the command the variables of the call's env, with %s", async (_name, named) => {
+    const tool = createExecTool({ security: "full", ask: "off", allowBackground: false, cwd: workspaceDir });
+    const result = await tool.execute("call-env", {
+      command: 'printf "%s|%s" "$FIRST_VALUE" "$SECOND_VALUE"',
+      env: { FIRST_VALUE: "one", SECOND_VALUE: "two words" },
+      ...named,
+    });
+    const text = result.content.find((item) => item.type === "text")?.text ?? "";
+
+    expect(text).toContain("one|two words");
+  });
+
+  it("refuses a blocked variable in the call's env when no host is named", async () => {
+    const tool = createExecTool({ security: "full", ask: "off", allowBackground: false, cwd: workspaceDir });
+
+    await expect(tool.execute("call-env-path", { command: "true", env: { PATH: "/explicit/bin" } })).rejects.toThrow(
+      /Custom 'PATH' variable is forbidden/,
+    );
+  });
+
   // Rulings 45 and 46: workspace scripts and shell startup files on both hosts
   // were written against the names the old build set (the exec marker and the
   // cron job id under both old spellings, and the tool tree passed on from the

@@ -1,6 +1,7 @@
-import { phoneLineVoiceRefusal } from "player-one/plugin-sdk/speech-runtime";
+import { phoneLinePoolNow, phoneLineVoiceRefusal } from "player-one/plugin-sdk/speech-runtime";
+import { callerSessionKey } from "./call-session.js";
 import type { VoiceCallConfig } from "./config.js";
-import { resolveVoiceCallConfig, validateProviderConfig } from "./config.js";
+import { phoneLineOf, resolveVoiceCallConfig, validateProviderConfig } from "./config.js";
 import type { CoreAgentDeps, CoreConfig } from "./core-bridge.js";
 import { CallManager } from "./manager.js";
 import type { VoiceCallProvider } from "./providers/base.js";
@@ -169,12 +170,28 @@ export async function createVoiceCallRuntime(params: {
   // A line that does not stream uses the carrier's own voice, which no Arc account switch reaches.
   if (config.streaming?.enabled) {
     const speaks = provider.name === "twilio" && Boolean(ttsRuntime?.textToSpeechTelephony);
-    manager.setVoiceRefusal(() => {
-      const answer = phoneLineVoiceRefusal({ cfg: coreConfig, listeningProvider: "openai", speaking: speaks });
-      return answer.refused ? answer.notice : undefined;
+    manager.setVoiceRefusal((from) => {
+      const line = phoneLineOf(config);
+      const pool = phoneLinePoolNow({ ...line, sessionKey: callerSessionKey(from) });
+      if (!pool) {
+        // Whose accounts to ask can't be read. On Twilio, the one carrier whose calls Arc accounts pay for, the call's
+        // own check says so, as it connects or before a conversation is dialled.
+        return undefined;
+      }
+      const answer = phoneLineVoiceRefusal({
+        cfg: coreConfig,
+        line: line.line,
+        ...pool,
+        listeningProvider: "openai",
+        speaking: speaks,
+      });
+      return answer.refused ? answer : undefined;
     });
   }
   const webhookServer = new VoiceCallWebhookServer(config, manager, provider, coreConfig, agentRuntime);
+  if (config.streaming?.enabled && provider.name === "twilio") {
+    manager.setConversationRefusal((from) => webhookServer.refusalBeforeDialling(from));
+  }
   const lifecycle = createRuntimeResourceLifecycle({ config, webhookServer });
 
   const localUrl = await webhookServer.start();
@@ -221,6 +238,7 @@ export async function createVoiceCallRuntime(params: {
             coreConfig,
             ttsOverride: config.tts,
             runtime: ttsRuntime,
+            poolOfCall: (providerCallId) => webhookServer.poolOfCall(providerCallId),
           });
           twilioProvider.setTTSProvider(ttsProvider);
           log.info("[voice-call] Telephony TTS provider configured");

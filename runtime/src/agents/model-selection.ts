@@ -40,6 +40,7 @@ import {
   providerAccountListsModel,
 } from "./providers/router-account-lists.js";
 import { readProviders } from "./providers/store.js";
+import { isProfileIdForProvider } from "./routing/removed-account-refusal.js";
 import { resolveNeedPickOnAccount, resolveProviderConnectivity, resolveRoute } from "./routing/router.js";
 import type { ResolvedPoolRef } from "./routing/session-pool-rule.js";
 import { readRoutingTable, readUnavailableModels } from "./routing/store.js";
@@ -89,7 +90,7 @@ export function isCliProvider(provider: string, cfg?: PlayerOneConfig): boolean 
  * The catalogue provider whose rows name a provider's model ids: its own, except
  * google-vertex, which serves Google's Gemini ids.
  */
-function catalogueProviderFor(provider: string): string {
+export function catalogueProviderFor(provider: string): string {
   return provider === "google-vertex" ? "google" : provider;
 }
 
@@ -478,7 +479,9 @@ export type JobRefused = {
  *   - A job inside a chat (a title, the topic label, a file summary, search
  *     ranking) runs on the chat's account: the model its turn runs on right
  *     now (`turn`), else the one its session last ran (`session`), with the
- *     session's pinned auth profile. It is attended: the operator started it.
+ *     session's pinned auth profile where that is one of the model's provider:
+ *     a fallback on another provider answers beside an account the chat keeps.
+ *     It is attended: the operator started it.
  *   - A job with no session (Fold, a job an operator's tool call makes) runs
  *     on its agent's default route, or the instance's with no agent. It is
  *     unattended, so it never falls onto an account whose terms rule out
@@ -490,6 +493,23 @@ export type JobAccount = {
   account: { provider: string; profileId?: string; model?: string; thinking?: ThinkLevel };
   attended: boolean;
 };
+
+/** The account when it is one of the provider's: its stored credential says so, or its id when it isn't stored. */
+function accountOfProvider(profileId: string | undefined, provider: string): string | undefined {
+  if (!profileId) {
+    return undefined;
+  }
+  let stored: string | undefined;
+  try {
+    stored = ensureAuthProfileStore(undefined, { allowKeychainPrompt: false }).profiles[profileId]?.provider;
+  } catch {
+    // Accounts that can't be read: the id answers.
+  }
+  const matches = stored
+    ? normalizeProviderIdForAuth(stored) === normalizeProviderIdForAuth(provider)
+    : isProfileIdForProvider(profileId, provider);
+  return matches ? profileId : undefined;
+}
 
 export function jobAccount(params: {
   cfg: PlayerOneConfig;
@@ -513,8 +533,9 @@ export function jobAccount(params: {
     };
   }
   const session = params.session;
-  const profileId = session?.authProfileOverride?.trim() || undefined;
+  const chatAccount = session?.authProfileOverride?.trim() || undefined;
   if (session?.modelProvider?.trim() && session.model?.trim()) {
+    const profileId = accountOfProvider(chatAccount, session.modelProvider.trim());
     return {
       account: {
         provider: session.modelProvider.trim(),
@@ -531,6 +552,7 @@ export function jobAccount(params: {
       ...(params.resolvedPool ? { resolvedPool: params.resolvedPool } : {}),
       ...(params.poolId ? { poolId: params.poolId } : {}),
       ...(params.projectId ? { projectId: params.projectId } : {}),
+      ...(chatAccount ? { chatAccount } : {}),
     },
   });
   const primary = route.primary;
@@ -538,12 +560,13 @@ export function jobAccount(params: {
     return undefined;
   }
   const thinking = route.thinking?.[modelKey(primary.provider, primary.model)];
+  const profileId = accountOfProvider(chatAccount, primary.provider);
   return {
     account: {
       provider: primary.provider,
       model: primary.model,
       ...(thinking ? { thinking } : {}),
-      ...(profileId && session ? { profileId } : {}),
+      ...(profileId ? { profileId } : {}),
     },
     attended: session !== undefined,
   };
@@ -608,6 +631,9 @@ export function resolveModelForJob(params: {
   });
   if (route.refused) {
     return { refused: route.refused.message };
+  }
+  if (route.source === "none" && route.removedAccountRefused) {
+    return { refused: route.reason };
   }
   const primary = route.primary;
   if (!primary) {
@@ -967,9 +993,11 @@ export function readOperatorIgnoredModelKeys(): ReadonlySet<string> {
  * surface that refuses -- the run-primary gate, the session patch, the /model
  * directive, the agent tool relaying the runtime -- says exactly this, so the
  * operator meets one voice and the remedy by name. Callers pass already-
- * sanitised ids where the text reaches a log. */
-export function formatProviderSwitchedOffRefusal(provider: string, model: string): string {
-  return `Provider "${provider}" is switched off. Re-enable it under Admin → Accounts to use "${provider}/${model}".`;
+ * sanitised ids where the text reaches a log. `modelProvider` is the model's
+ * own provider when the one switched off is the router its account is behind. */
+export function formatProviderSwitchedOffRefusal(provider: string, model?: string, modelProvider = provider): string {
+  const use = model ? `"${modelProvider}/${model}"` : "it";
+  return `Provider "${provider}" is switched off. Re-enable it under Admin → Accounts & Pools to use ${use}.`;
 }
 
 export type ProviderSwitchedOffRefusal = {
@@ -978,6 +1006,8 @@ export type ProviderSwitchedOffRefusal = {
   /** Provider-qualified model id, `<provider>/<model>`. */
   candidate: string;
   message: string;
+  /** The operator's sentence, when `message` leaves out what the operator switched. */
+  operatorMessage?: string;
 };
 
 /** The one calm sentence for a refused IGNORED model (ruling 25): same voice
@@ -992,6 +1022,8 @@ export type ModelIgnoredRefusal = {
   /** Provider-qualified model id. */
   candidate: string;
   message: string;
+  /** The operator's sentence, when `message` leaves out what the operator switched. */
+  operatorMessage?: string;
 };
 
 /** A write-time pin refusal: the provider arm (#488) or the model arm (ruling
@@ -1007,7 +1039,9 @@ export function isModelPinRefusal(refusal: { kind: string }): refusal is ModelPi
  * model be PINNED to a session at all? Operator-intent arms only -- the
  * provider switch, then the model ignore; agent allowlists are run-time
  * concerns the gate still applies -- so a surface can never report "done"
- * about a pin that dispatch will refuse one turn later. Null when admitted.
+ * about a pin that dispatch will refuse one turn later. An older id is sent as
+ * the model that replaced it, so an ignore on that one refuses it too, and the
+ * refusal names the ignored model. Null when admitted.
  */
 export function resolveModelPinRefusal(params: {
   provider: string;
@@ -1028,12 +1062,12 @@ export function resolveModelPinRefusal(params: {
     };
   }
   const ignored = params.ignoredModelKeys ?? readOperatorIgnoredModelKeys();
-  if (ignored.has(candidate)) {
-    return {
-      kind: "MODEL_IGNORED",
-      candidate,
-      message: formatModelIgnoredRefusal(params.provider, params.model),
-    };
+  const successor = curatedSuccessor(params.provider, params.model);
+  for (const model of successor ? [params.model, successor] : [params.model]) {
+    const key = modelKey(params.provider, model);
+    if (ignored.has(key)) {
+      return { kind: "MODEL_IGNORED", candidate: key, message: formatModelIgnoredRefusal(params.provider, model) };
+    }
   }
   return null;
 }

@@ -333,9 +333,8 @@ describe("the apps.* gateway methods", () => {
     expect(service.updatePage).toHaveBeenCalledTimes(1);
   });
 
-  it("keeps project-scope page writes unchanged for a write-scoped API key", async () => {
+  it("refuses non-owner callers on project-scope page writes and page reset", async () => {
     const service = fakeService();
-    const apiKey = writeApiKeyClient();
     const projectItem = {
       id: "p",
       title: "Pulse",
@@ -343,26 +342,33 @@ describe("the apps.* gateway methods", () => {
       what: { kind: "app" as const, ref: { source: "arc" as const, name: "pulse" } },
     };
 
-    expect(
-      await call(service, "apps.pages.create", { id: "team", title: "Team", items: [projectItem] }, apiKey),
-    ).toEqual({ ok: true, payload: { ok: true, pages: [] } });
-    expect(
-      await call(service, "apps.pages.update", { id: "team", title: "Team 2", items: [projectItem] }, apiKey),
-    ).toEqual({ ok: true, payload: { ok: true, pages: [] } });
-    vi.mocked(service.listPages).mockResolvedValueOnce([
-      { id: "team", title: "Team 2", onMenu: true, items: [projectItem] },
-    ]);
-    expect(await call(service, "apps.pages.update", { id: "team", onMenu: false }, apiKey)).toEqual({
-      ok: true,
-      payload: { ok: true, pages: [] },
-    });
-    expect(await call(service, "apps.pages.reset", {}, apiKey)).toEqual({
-      ok: true,
-      payload: { ok: true, pages: [] },
-    });
+    for (const caller of [writeApiKeyClient(), writeOnlyDeviceClient()]) {
+      expect(
+        await call(service, "apps.pages.create", { id: "team", title: "Team", items: [projectItem] }, caller),
+      ).toMatchObject({ ok: true, payload: { ok: false, code: "owner_only" } });
+      expect(
+        await call(service, "apps.pages.update", { id: "team", title: "Team 2", items: [projectItem] }, caller),
+      ).toMatchObject({ ok: true, payload: { ok: false, code: "owner_only" } });
+      vi.mocked(service.listPages).mockResolvedValueOnce([
+        { id: "team", title: "Team 2", onMenu: true, items: [projectItem] },
+      ]);
+      expect(await call(service, "apps.pages.update", { id: "team", onMenu: false }, caller)).toMatchObject({
+        ok: true,
+        payload: { ok: false, code: "owner_only" },
+      });
+      expect(await call(service, "apps.pages.delete", { id: "team" }, caller)).toMatchObject({
+        ok: true,
+        payload: { ok: false, code: "owner_only" },
+      });
+      expect(await call(service, "apps.pages.reset", {}, caller)).toMatchObject({
+        ok: true,
+        payload: { ok: false, code: "owner_only" },
+      });
+    }
 
-    expect(service.createPage).toHaveBeenCalledTimes(1);
-    expect(service.updatePage).toHaveBeenCalledTimes(2);
-    expect(service.resetPage).toHaveBeenCalledTimes(1);
+    expect(service.createPage).not.toHaveBeenCalled();
+    expect(service.updatePage).not.toHaveBeenCalled();
+    expect(service.deletePage).not.toHaveBeenCalled();
+    expect(service.resetPage).not.toHaveBeenCalled();
   });
 });

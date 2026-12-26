@@ -19,6 +19,7 @@ import {
   readAccountPool,
   type AccountPool,
 } from "../routing/pools-store.js";
+import { accountRefForReader, refusalMayNameAccounts } from "../turn-use-scope.js";
 import { recordVirtualAccountFailureTrace, sanitizeFailureTraceText } from "./outbound-transport-trace.js";
 import { bindRouterCredentialOfProfile, resolveConnectionBaseUrl } from "./router-credential-binding.js";
 import { resolveRouterKeyState, swapRetiredRouterKey } from "./router-key-rotation.js";
@@ -433,7 +434,7 @@ function missingRouterAccount(
     ok: false,
     mode: "virtual",
     reason: "virtual_account_missing",
-    message: `The router account ${profileId} isn't available right now; it was not sent anywhere.`,
+    message: `The router account ${accountRefForReader(profileId)} isn't available right now; it was not sent anywhere.`,
     connectionProfileId: `${parsed.adapter}:default`,
     profileId,
     via: {
@@ -460,7 +461,7 @@ function routerPoolOffInArc(store: AuthProfileStore, profileId: string): Outboun
     ok: false,
     mode: "virtual",
     reason: "not_used_in_arc",
-    message: `${profileId} reaches every account on its router, and one of them is not used in Arc, so this call was not sent. Pick a model through one of the router's accounts instead.`,
+    message: `${accountRefForReader(profileId)} reaches every account on its router, and one of them is not used in Arc, so this call was not sent. Pick a model through one of the router's accounts instead.`,
     connectionProfileId: profileId,
     profileId,
     via: { adapter, connectionProfileId: profileId, prefix: "", ref: "", label: adapter },
@@ -520,7 +521,7 @@ function routerPoolRefusedWithPools(
     ok: false,
     mode: "virtual",
     reason: "router_connection_with_pools",
-    message: `${profileId} reaches every account on its router across pools, so this call was not sent. Pick a model through one of the router's accounts instead.`,
+    message: `${accountRefForReader(profileId)} reaches every account on its router across pools, so this call was not sent. Pick a model through one of the router's accounts instead.`,
     connectionProfileId: profileId,
     profileId,
     via: { adapter, connectionProfileId: profileId, prefix: "", ref: "", label: adapter },
@@ -567,7 +568,7 @@ export function resolveOutboundTransport(
   if (!adapter) {
     return fail(
       "adapter_not_registered",
-      `Virtual account adapter "${via.adapter}" is not registered for ${trimmedProfileId}.`,
+      `Virtual account adapter "${via.adapter}" is not registered for ${accountRefForReader(trimmedProfileId)}.`,
     );
   }
 
@@ -576,15 +577,17 @@ export function resolveOutboundTransport(
   if (!health.healthy) {
     return fail(
       "connection_unhealthy",
-      `Router connection ${via.connectionProfileId} is temporarily unavailable (${health.reason}).`,
+      `Router connection ${accountRefForReader(via.connectionProfileId)} is temporarily unavailable (${health.reason}).`,
       health,
     );
   }
 
   if (!profile.servedKinds.includes(kind)) {
+    // The label is the operator's own name for the router, so it is worded for the reader as an account's name is.
+    const router = refusalMayNameAccounts(undefined) ? via.label : via.adapter;
     return fail(
       "kind_not_served",
-      `Virtual account ${trimmedProfileId} does not serve routing kind "${kind}" over ${via.label}.`,
+      `Virtual account ${accountRefForReader(trimmedProfileId)} does not serve routing kind "${kind}" over ${router}.`,
     );
   }
 
@@ -617,7 +620,7 @@ export function resolveOutboundTransport(
   if (!parentMatchesAdapter) {
     return fail(
       "missing_client_token",
-      `Router connection ${via.connectionProfileId} is not a ${via.adapter} router connection for ${trimmedProfileId}; this call was not sent.`,
+      `Router connection ${accountRefForReader(via.connectionProfileId)} is not a ${via.adapter} router connection for ${accountRefForReader(trimmedProfileId)}; this call was not sent.`,
     );
   }
   const parentProvider = parentProfile?.provider ?? via.adapter;
@@ -625,7 +628,7 @@ export function resolveOutboundTransport(
   if (!baseUrl) {
     return fail(
       "missing_connection_endpoint",
-      `Router connection ${via.connectionProfileId} has no configured base URL.`,
+      `Router connection ${accountRefForReader(via.connectionProfileId)} has no configured base URL.`,
     );
   }
 
@@ -641,14 +644,14 @@ export function resolveOutboundTransport(
   if (keyState.status === "retired_no_successor") {
     return fail(
       "missing_client_token",
-      `Router connection ${via.connectionProfileId}'s previous client key was retired when the router changed; this call was not sent.`,
+      `Router connection ${accountRefForReader(via.connectionProfileId)}'s previous client key was retired when the router changed; this call was not sent.`,
     );
   }
   const clientAuth = keyState.status === "swapped" ? keyState.currentKey : heldAuth;
   if (!clientAuth) {
     return fail(
       "missing_client_token",
-      `Router connection ${via.connectionProfileId} has no resolved client credential for ${trimmedProfileId}.`,
+      `Router connection ${accountRefForReader(via.connectionProfileId)} has no resolved client credential for ${accountRefForReader(trimmedProfileId)}.`,
     );
   }
   // The key goes to this connection alone, whatever path later carries it (bound-credential-guard.ts).
@@ -679,7 +682,7 @@ export function resolveOutboundTransport(
     return fail(
       "unsupported_wire",
       `Adapter "${via.adapter}" does not support routing kind "${kind}" for ${provider}/${modelId || "*"}` +
-        ` on api ${wireApi ?? "(none)"} (${trimmedProfileId}).`,
+        ` on api ${wireApi ?? "(none)"} (${accountRefForReader(trimmedProfileId)}).`,
     );
   }
 
@@ -926,7 +929,7 @@ export function prepareOutboundStreamCall<
     return failClosed({
       reason: "unsupported_wire",
       message:
-        `Virtual account ${resolved.profileId} cannot carry ${model.provider}/${model.id}: its one-shot request ` +
+        `Virtual account ${accountRefForReader(resolved.profileId)} cannot carry ${model.provider}/${model.id}: its one-shot request ` +
         `is shaped for the ${handsOnTo} wire (api ${model.api}), but adapter "${resolved.via.adapter}" ` +
         `serves it on ${resolved.api}.`,
       connectionProfileId: resolved.via.connectionProfileId,

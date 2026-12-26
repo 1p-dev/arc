@@ -1,7 +1,9 @@
 import type { SessionManager } from "@earendil-works/pi-coding-agent/core/session-manager";
 import { buildGatewayInjectedAssistantMessage } from "../../gateway/server-methods/chat-transcript-inject.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
+import { openSessionManagerOffLoop } from "../../sessions/session-manager-open.js";
 import { emitSessionTranscriptUpdate } from "../../sessions/transcript-events.js";
+import { installSessionTranscriptSeqTracker } from "../../sessions/transcript-seq.js";
 import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
 import { buildAbortNoticeSystemMeta } from "../abort-notice.js";
 import { abortLogFields, describeAbortReason, type AbortReason } from "../abort-reason.js";
@@ -233,6 +235,27 @@ export function persistPendingChatAbortToSessionManager(params: {
     return true;
   } catch (error) {
     log.warn(`chat.abort live transcript append failed: ${error instanceof Error ? error.message : String(error)}`);
+    return false;
+  }
+}
+
+/**
+ * `persistPendingChatAbortToSessionManager` for a turn that ends with no attempt running, so none holds the transcript
+ * open. It is opened off the event loop, and only when a Stop of this run waits to be written.
+ */
+export async function persistPendingChatAbortToTranscript(
+  params: Omit<Parameters<typeof persistPendingChatAbortToSessionManager>[0], "sessionManager">,
+): Promise<boolean> {
+  pruneExpiredPendingAborts();
+  if (!pendingStore().has(params.runId.trim())) {
+    return false;
+  }
+  try {
+    const { manager } = await openSessionManagerOffLoop(params.sessionFile, "chat-abort:session-load");
+    installSessionTranscriptSeqTracker(manager);
+    return persistPendingChatAbortToSessionManager({ ...params, sessionManager: manager });
+  } catch (error) {
+    log.warn(`chat.abort transcript open failed: ${error instanceof Error ? error.message : String(error)}`);
     return false;
   }
 }

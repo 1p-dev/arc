@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import { browserStopKey, trackBrowserStop } from "./browser-stops.js";
 import type { ResolvedBrowserProfile } from "./config.js";
 import { BrowserResetUnsupportedError } from "./errors.js";
 import { getBrowserProfileCapabilities } from "./profile-capabilities.js";
@@ -34,7 +35,7 @@ export function createProfileResetOps({
   resolvePlayerOneUserDataDir,
 }: ResetDeps): ResetOps {
   const capabilities = getBrowserProfileCapabilities(profile);
-  const resetProfile = async () => {
+  const resetProfileNow = async () => {
     if (!capabilities.supportsReset) {
       throw new BrowserResetUnsupportedError(
         `reset-profile is only supported for local profiles (profile "${profile.name}" is remote).`,
@@ -62,6 +63,10 @@ export function createProfileResetOps({
     const moved = await movePathToTrash(userDataDir);
     return { moved: true, from: userDataDir, to: moved };
   };
+
+  // One stop from start to end: a call let go in between would launch a browser
+  // in the folder while it is being moved.
+  const resetProfile = () => trackBrowserStop(browserStopKey(profile), resetProfileNow);
 
   return { resetProfile };
 }

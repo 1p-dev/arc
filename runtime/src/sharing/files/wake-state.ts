@@ -35,6 +35,8 @@ export type ShareChatWakeState = {
   /** Per share, the senders that wake this chat. */
   alwaysFor: Array<{ shareId: string; senderKey: string }>;
   budget: { used: number; limit: number | null; resetsAt: number | null };
+  /** The chat runs on a coding harness: a share starts no turn in it. */
+  harnessChat?: true;
 };
 
 /** The chat's live files shares, bound to it. */
@@ -152,5 +154,6 @@ export function readShareChatWakeState(sessionKey: string, now: number = Date.no
     alwaysAnyone,
     alwaysFor,
     budget: shareChatBudgetView(sessionKey, now),
+    ...(shareFilesDeps().isHarnessChat(sessionKey) ? { harnessChat: true as const } : {}),
   };
 }

@@ -8,6 +8,7 @@ import { SessionManager } from "@earendil-works/pi-coding-agent/core/session-man
 import { SettingsManager } from "@earendil-works/pi-coding-agent/core/settings-manager";
 import { Type } from "@sinclair/typebox";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { buildSystemEntryMessage } from "../../../sessions/system-entry.js";
 import { runWithModelFallback, type ModelFallbackTransition } from "../../model-fallback.js";
 import { AuthProfilesCredentialStore, installRuntimeApiKeyResolver } from "../../pi-model-discovery.js";
 import { createTestModelRuntime } from "../../test-helpers/pi-test-model-runtime.js";
@@ -15,6 +16,7 @@ import {
   PROVIDER_STREAM_STALL_TIMEOUT_MS,
   wrapStreamFnFirstContentTimeout,
 } from "../provider-first-content-timeout.js";
+import { wrapStreamFnSanitizeMalformedToolCalls } from "./attempt.js";
 import {
   appendFallbackTransitionSystemEntry,
   continueFailedTurn,
@@ -407,6 +409,39 @@ describe("fallback continuation with the real Pi agent loop", () => {
           (message as { provenance?: { kind?: string } }).provenance?.kind !== "internal_system",
       ),
     ).toHaveLength(1);
+  });
+
+  // A turn that waited out a router's rest: its notice row stands after the failed reply, which is then not the last
+  // message, so it stays in the session's state and is dropped at the provider seam instead.
+  it("sends the person's message once, and no failed reply, past a notice written after the failure", async () => {
+    const contexts: Array<Array<{ role?: string; stopReason?: string; content?: unknown }>> = [];
+    const agent = new Agent({
+      initialState: {
+        model: fallbackModel,
+        tools: [],
+        messages: [
+          userMessage,
+          failedAssistant,
+          buildSystemEntryMessage({
+            type: "usage-notice",
+            text: "ChatGPT is overloaded. Arc will try again in about a minute.",
+            now: 3,
+          }),
+        ],
+      },
+      streamFn: wrapStreamFnSanitizeMalformedToolCalls((_model, context) => {
+        contexts.push(context.messages.map((message) => ({ ...message })));
+        return completedStream(stopMessage("ANSWERED"));
+      }),
+    });
+
+    await continueFailedTurn({ agent } as unknown as AgentSession);
+
+    expect(contexts).toHaveLength(1);
+    expect(contexts[0]?.some((message) => message.role === "assistant")).toBe(false);
+    const sent = (contexts[0] ?? []).map(messageText).join("\n");
+    expect(sent.split("original task")).toHaveLength(2);
+    expect(messageText(agent.state.messages.at(-1))).toBe("ANSWERED");
   });
 
   it("aborts a silent provider subcall after the tool result", async () => {

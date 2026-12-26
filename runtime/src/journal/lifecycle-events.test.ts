@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { CANCELLED_TURN_MESSAGE } from "../process/command-queue.js";
 import { ARC, arcServiceDeps, memoryJournal } from "./journal.test-helpers.js";
 import {
   isPlacedTeammate,
@@ -56,6 +57,15 @@ describe("what a run's lifecycle means for the task", () => {
       expect(taskEventOf(END({ aborted: true, abortReason }))).toBeNull();
     },
   );
+
+  it("records nothing for a turn replaced before it started, and still records an error that only quotes that", () => {
+    expect(taskEventOf({ data: { phase: "error", error: CANCELLED_TURN_MESSAGE } })).toBeNull();
+    expect(taskEventOf({ data: { phase: "error", error: `Provider said: ${CANCELLED_TURN_MESSAGE}` } })).toEqual({
+      note: "Stuck: the run failed.",
+      urgency: "notable",
+      status: "failed",
+    });
+  });
 
   it("records nothing for any other phase", () => {
     for (const phase of ["fallback", "attempt_error", "attempt_timeout", undefined]) {
@@ -154,6 +164,7 @@ describe("what a run's end is for its manager", () => {
     ["an abort nothing named", END({ aborted: true })],
     ["a hand-off", END({ aborted: true, abortReason: "sessions_yield" })],
     ["a superseded run", END({ aborted: true, abortReason: "superseded" })],
+    ["a turn replaced before it started", { data: { phase: "error", error: CANCELLED_TURN_MESSAGE } }],
     ["a start", { data: { phase: "start" } }],
   ])("tells nothing of %s", (_name, event) => {
     expect(lifecycleEndOf(event)).toBeNull();

@@ -66,8 +66,28 @@ describe("Antigravity CLI's limit in Arc's client", () => {
       restingReason: "limit",
     });
     await expect(ensure(runtime, "antigravity", "agent:agy:acp:2")).rejects.toThrow(
-      `Antigravity CLI on Sam's server is at its Google limit until ${new Date(until).toISOString()}, as Accounts shows`,
+      `Antigravity CLI on Sam's server is at its Google limit until ${new Date(until).toISOString()}, as Accounts & Pools shows`,
     );
+    // The words for a channel, on a start and on a turn, say the limit and its reset without the computer's name.
+    const limitText = (notDone: string) =>
+      `Antigravity CLI is at its Google limit until ${new Date(until).toISOString()}, as Accounts & Pools shows, so ${notDone}. It can run again after that time.`;
+    await expect(ensure(runtime, "antigravity", "agent:agy:acp:2")).rejects.toMatchObject({
+      limitText: limitText("its session was not started"),
+      knownRefusal: true,
+    });
+    const events: unknown[] = [];
+    for await (const event of runtime.runTurn({ handle, text: "hi", mode: "prompt", requestId: "r1" })) {
+      events.push(event);
+    }
+    expect(events).toEqual([
+      {
+        type: "error",
+        code: "ACP_TURN_FAILED",
+        message: expect.stringContaining("Antigravity CLI on Sam's server is at its Google limit"),
+        limitText: limitText("this turn was not sent"),
+        knownRefusal: true,
+      },
+    ]);
     // Another harness of the same agent on the same computer is not Antigravity's sign-in.
     await expect(ensure(runtime, "claude", "agent:agy:acp:3")).resolves.toBeDefined();
     expect(open).not.toHaveBeenCalled();

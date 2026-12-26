@@ -23,16 +23,24 @@ export type PoolProviderReads = {
   providerOfEntry: (entry: string) => string | undefined;
 };
 
-/** A chain entry's provider, parsed as the router's compiler parses it: the level off, then bare ids and aliases. */
-export function chainEntryProviderReader(cfg: PlayerOneConfig | undefined): (entry: string) => string | undefined {
+/** A chain entry's model, parsed as the router's compiler parses it: the level off, then bare ids and aliases. */
+export function chainEntryRefReader(
+  cfg: PlayerOneConfig | undefined,
+): (entry: string) => { provider: string; model: string } | undefined {
   let aliasIndex: ReturnType<typeof buildModelAliasIndex> | undefined;
   return (entry) => {
     aliasIndex ??= buildModelAliasIndex({ cfg: cfg ?? {} });
     const parsed = splitTrailingThinkingLevel(entry);
     const resolved =
       parsed.invalidThinking === undefined ? resolveModelRefFromString({ raw: parsed.ref, aliasIndex }) : null;
-    return resolved ? normalizeProviderId(resolved.ref.provider) : undefined;
+    return resolved ? { provider: normalizeProviderId(resolved.ref.provider), model: resolved.ref.model } : undefined;
   };
+}
+
+/** The provider of that model. */
+export function chainEntryProviderReader(cfg: PlayerOneConfig | undefined): (entry: string) => string | undefined {
+  const read = chainEntryRefReader(cfg);
+  return (entry) => read(entry)?.provider;
 }
 
 /**

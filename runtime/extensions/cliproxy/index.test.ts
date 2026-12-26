@@ -17,6 +17,7 @@ import cliproxyPlugin, {
   normalizeCliProxyRootUrl,
   parseCliProxyOperatorModelMap,
   parseCliProxyPluginConfig,
+  resolveCliProxyAffinityKey,
 } from "./index.js";
 
 const tempDirs: string[] = [];
@@ -532,6 +533,46 @@ describe("cliproxy stream wrapper (SSE-only Responses + session affinity)", () =
 
     expect(seenPayloads[0]).toEqual({ contents: [] });
     expect(seenPayloads[1]).toEqual({ metadata: { user_id: "explicit-user" } });
+  });
+
+  it("uses the chat's session id before the agent-wide key, which only a caller with no session gets", () => {
+    expect(resolveCliProxyAffinityKey({ sessionId: "chat-1", promptCacheKey: "agent-key" })).toBe("chat-1");
+    expect(resolveCliProxyAffinityKey({ sessionId: " ", promptCacheKey: "agent-key" })).toBe("agent-key");
+    expect(resolveCliProxyAffinityKey({ promptCacheKey: "agent-key" })).toBe("agent-key");
+    expect(resolveCliProxyAffinityKey({})).toBeUndefined();
+  });
+
+  it.each([
+    { api: "anthropic-messages", id: "claude-opus-5-5", affinity: { metadata: { user_id: "player-one-async" } } },
+    { api: "openai-completions", id: "gpt-6", affinity: { prompt_cache_key: "player-one-async" } },
+    { api: "openai-responses", id: "gpt-6", affinity: { prompt_cache_key: "player-one-async" } },
+  ] as const)("$api: applies affinity to the payload an async outer hook settles on", async ({ api, id, affinity }) => {
+    const sent: Array<Promise<unknown>> = [];
+    // As pi-ai's wires do: await the hook, and send what it returns or else the payload it was given.
+    const baseStream: StreamFn = (model, _ctx, options) => {
+      const payload: Record<string, unknown> = { model: model.id };
+      sent.push(Promise.resolve(options?.onPayload?.(payload, model)).then((next) => next ?? payload));
+      return {} as ReturnType<StreamFn>;
+    };
+    const send = (onPayload: (payload: unknown) => Promise<unknown>) =>
+      createCliProxyStreamWrapper(baseStream)(
+        { id, api, provider: "cliproxy" } as Parameters<StreamFn>[0],
+        { messages: [] } as Parameters<StreamFn>[1],
+        { promptCacheKey: "player-one-async", onPayload } as Parameters<StreamFn>[2],
+      );
+
+    void send(async (payload) => {
+      await Promise.resolve();
+      return { ...(payload as Record<string, unknown>), replaced: true };
+    });
+    void send(async (payload) => {
+      await Promise.resolve();
+      (payload as Record<string, unknown>).edited = true;
+    });
+
+    const [replaced, edited] = await Promise.all(sent);
+    expect(replaced).toEqual({ model: id, replaced: true, ...affinity });
+    expect(edited).toEqual({ model: id, edited: true, ...affinity });
   });
 });
 

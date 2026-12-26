@@ -60,6 +60,8 @@ export type AgentRunContext = {
    * with the run's context, so the next run asks for its own clip.
    */
   speakBackSpoken?: boolean;
+  /** The run waited an overloaded provider out (`provider_wait`), so a failure after that is the overload's. */
+  waitedOutOverload?: boolean;
   /**
    * The gateway connection id of the live chat UI (browser or Sidekick phone)
    * that started or steered this turn. Used by reply alerts so an operator who

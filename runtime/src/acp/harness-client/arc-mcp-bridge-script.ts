@@ -71,7 +71,7 @@ function keyOf(id) {
 
 function failWaiting() {
   for (const id of waiting.values()) {
-    write({ jsonrpc: "2.0", id, error: { code: -32000, message: "Player One's MCP could not be reached." } });
+    write({ jsonrpc: "2.0", id, error: { code: -32000, message: "Arc's MCP could not be reached." } });
   }
   waiting.clear();
 }
@@ -176,7 +176,7 @@ function handle(line) {
   const hasId = request.id !== undefined && request.id !== null;
   if (!upstreamOpen) {
     if (hasId) {
-      write({ jsonrpc: "2.0", id: request.id, error: { code: -32000, message: "Player One's MCP could not be reached." } });
+      write({ jsonrpc: "2.0", id: request.id, error: { code: -32000, message: "Arc's MCP could not be reached." } });
     }
     return;
   }

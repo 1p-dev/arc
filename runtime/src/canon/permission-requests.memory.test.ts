@@ -36,7 +36,7 @@ describe("the memory card", () => {
       throw new Error(parsed.reason);
     }
     expect(describePermissionRequest({ requester: "Nova", target: "Nova", self: true }, parsed.change)).toBe(
-      "Nova asks to let Player One use the memory account Fold by itself, which bills per use",
+      "Nova asks to let Arc use the memory account Fold by itself, which bills per use",
     );
     expect(
       describePermissionRequestOutcome({ requester: "Nova", target: "Nova", self: true }, parsed.change, "denied"),

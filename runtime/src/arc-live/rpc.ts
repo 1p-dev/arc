@@ -22,9 +22,16 @@
  * `{ ok: false, code: "unknown_session" }`, as `journal.*` answers.
  */
 
+import { isOwnerVisibilityClient } from "../gateway/owner-failure-visibility.js";
 import { ErrorCodes, errorShape } from "../gateway/protocol/index.js";
+import { isInternalLoopbackToolCaller } from "../gateway/server-methods/agent-config-writer.js";
+import { isOperatorDismissCaller } from "../gateway/server-methods/operator-answer-origin.js";
 import { invalidRequest, readRequestParams, readSessionKeyParam } from "../gateway/server-methods/request-params.js";
 import type { GatewayRequestHandlers } from "../gateway/server-methods/types.js";
+import {
+  hasModelWalkErrorText,
+  redactScheduledTaskFailureTextForNonOwner,
+} from "../sessions/owner-failure-redaction.js";
 import { defaultArcLiveDeps, NEEDS_SCAN_ROWS, type ArcLiveDeps } from "./deps.js";
 import { readLatestEntries, readWaitingEntries } from "./journal-reads.js";
 import { buildNeedItems } from "./needs.js";
@@ -51,6 +58,7 @@ const NEEDS_PARAMS: ReadonlySet<string> = new Set(["sessionKey", "limit"]);
 
 type Handler = GatewayRequestHandlers[string];
 type Respond = Parameters<Handler>[0]["respond"];
+type Client = Parameters<Handler>[0]["client"];
 
 /** A whole number from 1 to `max`, or the default when absent. */
 function readLimit(raw: unknown, fallback: number, max: number, method: string) {
@@ -64,11 +72,11 @@ function readLimit(raw: unknown, fallback: number, max: number, method: string) 
 
 /** The checks every live arc method makes before it reads: the params and the session. */
 function liveRead(
-  run: (args: { sessionKey: string; params: Record<string, unknown>; respond: Respond }) => void,
+  run: (args: { sessionKey: string; params: Record<string, unknown>; respond: Respond; client: Client }) => void,
   method: string,
   allowed: ReadonlySet<string>,
 ): Handler {
-  return ({ params: raw, respond }) => {
+  return ({ params: raw, respond, client }) => {
     const params = readRequestParams(raw, allowed, method);
     if (!params.ok) {
       return invalidRequest(respond, params.message);
@@ -78,7 +86,7 @@ function liveRead(
       return invalidRequest(respond, sessionKey.message);
     }
     try {
-      run({ sessionKey: sessionKey.value, params: params.value, respond });
+      run({ sessionKey: sessionKey.value, params: params.value, respond, client });
     } catch (error) {
       respond(
         false,
@@ -95,7 +103,7 @@ const unknownSession = (respond: Respond) =>
 export function createArcLiveHandlers(deps: () => ArcLiveDeps = defaultArcLiveDeps): GatewayRequestHandlers {
   return {
     [ARC_LIVE_METHODS.tree]: liveRead(
-      ({ sessionKey, params, respond }) => {
+      ({ sessionKey, params, respond, client }) => {
         const limit = readLimit(params.limit, ARC_TREE_DEFAULT_LIMIT, ARC_TREE_MAX_LIMIT, ARC_LIVE_METHODS.tree);
         if (!limit.ok) {
           return invalidRequest(respond, limit.message);
@@ -105,9 +113,23 @@ export function createArcLiveHandlers(deps: () => ArcLiveDeps = defaultArcLiveDe
         if (tree.rows.length === 0) {
           return unknownSession(respond);
         }
-        const keys = tree.rows.map((row) => row.key);
-        const divisionNames = live.readDivisionNames?.(tree.rootKey);
-        const answer = buildArcTree({ tree, latest: readLatestEntries(live.journalDb(), keys), divisionNames });
+        const visibleTree = isOwnerVisibilityClient(client)
+          ? tree
+          : {
+              ...tree,
+              rows: tree.rows.map((row) =>
+                typeof row.firstText === "string" && hasModelWalkErrorText(row.firstText)
+                  ? { ...row, firstText: redactScheduledTaskFailureTextForNonOwner(row.firstText) }
+                  : row,
+              ),
+            };
+        const keys = visibleTree.rows.map((row) => row.key);
+        const divisionNames = live.readDivisionNames?.(visibleTree.rootKey);
+        const answer = buildArcTree({
+          tree: visibleTree,
+          latest: readLatestEntries(live.journalDb(), keys),
+          divisionNames,
+        });
         respond(true, { ok: true, ...answer });
       },
       ARC_LIVE_METHODS.tree,
@@ -152,7 +174,16 @@ export function createArcLiveHandlers(deps: () => ArcLiveDeps = defaultArcLiveDe
     [ARC_RECORDS_LIST_METHOD]: createArcRecordsHandler(deps),
     [ARC_TARGET_METHOD]: createArcTargetHandler(deps),
     [ARC_LIVE_METHODS.needs]: liveRead(
-      ({ sessionKey, params, respond }) => {
+      ({ sessionKey, params, respond, client }) => {
+        if (client && !isOperatorDismissCaller(client) && !isInternalLoopbackToolCaller(client)) {
+          return respond(
+            false,
+            undefined,
+            errorShape(ErrorCodes.INVALID_REQUEST, "Only an owner connection may read operator needs.", {
+              details: { reason: "operator_only" },
+            }),
+          );
+        }
         const limit = readLimit(params.limit, ARC_NEEDS_DEFAULT_LIMIT, ARC_NEEDS_MAX_LIMIT, ARC_LIVE_METHODS.needs);
         if (!limit.ok) {
           return invalidRequest(respond, limit.message);

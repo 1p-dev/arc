@@ -267,7 +267,9 @@ describe("answering a request", () => {
 
     expect(resolved.ok).toBe(true);
     expect(host.apply).toHaveBeenCalledTimes(1);
-    expect(host.apply).toHaveBeenCalledWith(expect.objectContaining({ id: record.id, targetId: "helper" }));
+    expect(host.apply).toHaveBeenCalledWith(expect.objectContaining({ id: record.id, targetId: "helper" }), {
+      byOperator: false,
+    });
     expect(getPermissionRequest(record.id)?.status).toBe("approved");
     expect(host.deliverTurn).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -532,6 +534,34 @@ describe("persisting pending requests across restarts", () => {
     });
     expect(afterSecondRestart.ok).toBe(false);
     expect(hostThird.apply).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["one whose link the operator gave stays so", { operatorGaveLink: true as const }, true],
+    ["one that does not say so is not taken for one", {}, undefined],
+  ])("keeps across a restart whether the operator gave its link: %s", async (_name, raisedFrom, expected) => {
+    const store = makeMemoryStore();
+    configurePermissionRequests(makePersistentHost(store));
+    await raisePermissionRequest({
+      requesterId: "main",
+      change: projectPoolChange,
+      reason: "Set Example Org to G1",
+      sessionKey: "agent:main:aa:local-one",
+      ...raisedFrom,
+    });
+    resetPermissionRequestsForTests();
+    const hostAfter = makePersistentHost(store);
+    configurePermissionRequests(hostAfter);
+    await restorePendingPermissionRequests();
+    const [restored] = listPermissionRequests({ status: "pending" });
+    expect(restored?.operatorGaveLink).toBe(expected);
+    await resolvePermissionRequest({
+      id: restored?.id ?? "",
+      decision: "approve",
+      resolvedBy: "operator",
+      resolvedAsOperator: true,
+    });
+    expect(hostAfter.apply).toHaveBeenCalledWith(expect.objectContaining({ id: restored?.id }), { byOperator: true });
   });
 
   it("re-arms the expiry and bell timers on restore so an unanswered request still notifies the chat", async () => {

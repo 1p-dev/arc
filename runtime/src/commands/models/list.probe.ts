@@ -1,12 +1,17 @@
 import {
   type AuthProfileCredential,
   type AuthProfileEligibilityReasonCode,
+  type AuthProfileStore,
+  apiKeySourceForProfile,
   ensureAuthProfileStore,
   listProfilesForProvider,
   resolveAuthProfileDisplayLabel,
   resolveAuthProfileEligibility,
   resolveAuthProfileOrder,
+  secretProviderForProfile,
+  vaultResolverForProfileSecret,
 } from "../../agents/auth-profiles.js";
+import { virtualProfileServesModel } from "../../agents/auth-profiles/order.js";
 import { loadModelCatalog } from "../../agents/model-catalog.js";
 import { findNormalizedProviderValue, normalizeProviderId, parseModelRef } from "../../agents/model-selection.js";
 import {
@@ -15,6 +20,8 @@ import {
   probeProviderAccount,
   type ProviderProbeStatus,
 } from "../../agents/providers/account-probe.js";
+import { isModelRefusalReason } from "../../canon/reason-policy.js";
+import { selectProviderTestModel } from "../../canon/test-model.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { coerceSecretRef, normalizeSecretInputString } from "../../config/types.secrets.js";
 import { type SecretRefResolveCache, resolveSecretRefString } from "../../secrets/resolve.js";
@@ -94,17 +101,19 @@ function buildCandidateMap(modelCandidates: string[]): Map<string, string[]> {
   return map;
 }
 
+/** The model one account is tested on: the first it serves, of the configured ones and then of the catalogue. */
 function selectProbeModel(params: {
   provider: string;
   candidates: Map<string, string[]>;
   catalog: Array<{ provider: string; id: string }>;
+  serves: (modelId: string) => boolean;
 }): { provider: string; model: string } | null {
-  const { provider, candidates, catalog } = params;
-  const direct = candidates.get(provider);
-  if (direct && direct.length > 0) {
-    return { provider, model: direct[0] };
+  const { provider, candidates, catalog, serves } = params;
+  const direct = candidates.get(provider)?.find(serves);
+  if (direct) {
+    return { provider, model: direct };
   }
-  const fromCatalog = catalog.find((entry) => entry.provider === provider);
+  const fromCatalog = catalog.find((entry) => entry.provider === provider && serves(entry.id));
   if (fromCatalog) {
     return { provider: fromCatalog.provider, model: fromCatalog.id };
   }
@@ -144,13 +153,21 @@ function formatMissingCredentialProbeError(reasonCode: AuthProbeReasonCode): str
   return `${legacyLine}\n↳ Auth reason [ineligible_profile]: profile is incompatible with provider config.`;
 }
 
-function resolveProbeSecretRef(profile: AuthProfileCredential, cfg: PlayerOneConfig) {
-  const defaults = cfg.secrets?.defaults;
+function resolveProbeSecretRef(params: {
+  cfg: PlayerOneConfig;
+  store: AuthProfileStore;
+  profileId: string;
+  profile: AuthProfileCredential;
+}) {
+  const { profile } = params;
+  const defaults = params.cfg.secrets?.defaults;
   if (profile.type === "api_key") {
-    if (normalizeSecretInputString(profile.key) !== undefined) {
+    // A router account's key is its connection's, as when the account is used.
+    const source = apiKeySourceForProfile(params.store, params.profileId, profile);
+    if (normalizeSecretInputString(source.value) !== undefined) {
       return null;
     }
-    return coerceSecretRef(profile.keyRef, defaults);
+    return coerceSecretRef(source.valueRef, defaults);
   }
   if (profile.type === "token") {
     if (normalizeSecretInputString(profile.token) !== undefined) {
@@ -168,21 +185,25 @@ function formatUnresolvedRefProbeError(refLabel: string): string {
 
 async function maybeResolveUnresolvedRefIssue(params: {
   cfg: PlayerOneConfig;
-  profile?: AuthProfileCredential;
+  store: AuthProfileStore;
+  profileId: string;
   cache: SecretRefResolveCache;
 }): Promise<{ reasonCode: "unresolved_ref"; error: string } | null> {
-  if (!params.profile) {
+  const { cfg, store, profileId } = params;
+  const profile = store.profiles[profileId];
+  if (!profile) {
     return null;
   }
-  const ref = resolveProbeSecretRef(params.profile, params.cfg);
+  const ref = resolveProbeSecretRef({ cfg, store, profileId, profile });
   if (!ref) {
     return null;
   }
   try {
     await resolveSecretRefString(ref, {
-      config: params.cfg,
+      config: cfg,
       env: process.env,
       cache: params.cache,
+      vaultResolver: vaultResolverForProfileSecret(secretProviderForProfile(store, profile)),
     });
     return null;
   } catch {
@@ -216,12 +237,6 @@ export async function buildProbeTargets(params: {
       continue;
     }
 
-    const model = selectProbeModel({
-      provider: providerKey,
-      candidates,
-      catalog,
-    });
-
     const profileIds = listProfilesForProvider(store, providerKey);
     const explicitOrder = (() => {
       return (
@@ -240,6 +255,12 @@ export async function buildProbeTargets(params: {
         const profile = store.profiles[profileId];
         const mode = profile?.type;
         const label = resolveAuthProfileDisplayLabel({ cfg, store, profileId });
+        const model = selectProbeModel({
+          provider: providerKey,
+          candidates,
+          catalog,
+          serves: (modelId) => virtualProfileServesModel(store, profileId, modelId),
+        });
         if (explicitOrder && !explicitOrder.includes(profileId)) {
           results.push({
             provider: providerKey,
@@ -277,7 +298,8 @@ export async function buildProbeTargets(params: {
         }
         const unresolvedRefIssue = await maybeResolveUnresolvedRefIssue({
           cfg,
-          profile,
+          store,
+          profileId,
           cache: refResolveCache,
         });
         if (unresolvedRefIssue) {
@@ -347,14 +369,19 @@ async function probeTarget(params: {
       error: "No model available for probe",
     };
   }
-  const result = await probeProviderAccount({
-    config: cfg,
-    provider: target.model.provider,
-    model: target.model.model,
-    profileId: target.profileId,
-    timeoutMs,
-    maxTokens,
-  });
+  const probe = async (model: string, provider: string) =>
+    await probeProviderAccount({ config: cfg, provider, model, profileId: target.profileId, timeoutMs, maxTokens });
+  const asked = target.model;
+  let result = await probe(asked.model, asked.provider);
+  // An account that refuses one model may still work: it is checked once more with the model the web app's Test uses.
+  // Nothing is recorded, as this looks at one account and chooses no model for a chat.
+  if (isModelRefusalReason(result.reason)) {
+    const other = selectProviderTestModel(await loadModelCatalog({ config: cfg }), asked.provider);
+    if (other && other.id !== asked.model) {
+      const second = await probe(other.id, asked.provider);
+      result = second.status === "ok" ? second : result;
+    }
+  }
   return {
     provider: target.provider,
     model: result.model,

@@ -103,6 +103,25 @@ describe("GatewaySessionRow.sessionTarget display-safe projection", () => {
     expect(row.sessionTarget).toEqual({ kind: "native", harness: "arc" });
   });
 
+  it("sends what chose the harness beside a readable target, and leaves it out otherwise", () => {
+    const key = "agent:main:chat:native-2";
+    const sessionTarget = mustTarget({ sessionKey: key, kind: "native", recordedAt: 100 });
+    const harnessChosenBy = { by: "rule" as const, ruleId: "r-1" };
+    expect(rowFor(key, { sessionTarget, harnessChosenBy }).harnessChosenBy).toEqual(harnessChosenBy);
+    for (const by of ["you", "agent", "agent-default", "auto"] as const) {
+      expect(rowFor(key, { sessionTarget, harnessChosenBy: { by } }).harnessChosenBy).toEqual({ by });
+    }
+    for (const entry of [
+      { sessionTarget },
+      { harnessChosenBy },
+      { sessionTarget: { kind: "harness" } as never, harnessChosenBy },
+      { sessionTarget, harnessChosenBy: { by: "someone" } as never },
+      { sessionTarget, harnessChosenBy: { by: "rule" } as never },
+    ]) {
+      expect("harnessChosenBy" in rowFor(key, entry)).toBe(false);
+    }
+  });
+
   it("projects gateway harness target cleanly", () => {
     const key = "agent:coder:acp:11111111-2222-3333-4444-000000000002";
     const row = rowFor(key, {
@@ -258,6 +277,7 @@ describe("machine visibility boundary for sessionTarget across consumers", () =>
         signIn: { home: "work-home" },
         recordedAt: 700,
       }),
+      harnessChosenBy: { by: "you" },
     }));
 
     const callSessionsList = async (client: GatewayClient | null) => {
@@ -289,6 +309,8 @@ describe("machine visibility boundary for sessionTarget across consumers", () =>
       signInHome: "work-home",
     });
 
+    expect(operatorRows[0]?.harnessChosenBy).toEqual({ by: "you" });
+
     const nonOwnerAppClient = {
       connect: { role: "operator", scopes: ["operator.read"] },
       internal: {
@@ -304,6 +326,7 @@ describe("machine visibility boundary for sessionTarget across consumers", () =>
     const appRows = (appRes.payload as { sessions: Array<Record<string, unknown>> }).sessions;
     expect(appRows[0]?.sessionTarget).toBeUndefined();
     expect("sessionTarget" in (appRows[0] ?? {})).toBe(false);
+    expect("harnessChosenBy" in (appRows[0] ?? {})).toBe(false);
 
     const apiKeyClient = {
       connect: { role: "operator", scopes: ["operator.read"] },
@@ -322,6 +345,7 @@ describe("machine visibility boundary for sessionTarget across consumers", () =>
     const apiRows = (apiRes.payload as { sessions: Array<Record<string, unknown>> }).sessions;
     expect(apiRows[0]?.sessionTarget).toBeUndefined();
     expect("sessionTarget" in (apiRows[0] ?? {})).toBe(false);
+    expect("harnessChosenBy" in (apiRows[0] ?? {})).toBe(false);
   });
 
   it("does not forward sessionTarget through sessions_list agent tool rows or session index rebuild", () => {
@@ -335,6 +359,7 @@ describe("machine visibility boundary for sessionTarget across consumers", () =>
         signIn: { home: "work-home" },
         recordedAt: 800,
       }),
+      harnessChosenBy: { by: "you" },
     });
 
     const toolRow = buildFullSessionRow({
@@ -348,10 +373,12 @@ describe("machine visibility boundary for sessionTarget across consumers", () =>
       visitorText: (value) => (typeof value === "string" ? value : undefined),
     });
     expect("sessionTarget" in toolRow).toBe(false);
+    expect("harnessChosenBy" in toolRow).toBe(false);
 
     const indexEntry = sessionIndexEntryFromRow(gatewayRow);
     expect(indexEntry).not.toBeNull();
     expect("sessionTarget" in (indexEntry ?? {})).toBe(false);
+    expect("harnessChosenBy" in (indexEntry ?? {})).toBe(false);
   });
 });
 
@@ -421,6 +448,7 @@ describe("raw SessionEntry gateway answers omit sessionTarget", () => {
         lastActivityAt: 900,
       },
       sessionTarget: harnessTarget,
+      harnessChosenBy: { by: "you" },
     }));
     return { storePath, harnessTarget };
   }
@@ -451,6 +479,7 @@ describe("raw SessionEntry gateway answers omit sessionTarget", () => {
     expect(res).toMatchObject({ ok: true });
     const entry = (res.payload as { entry: Record<string, unknown> }).entry;
     expect("sessionTarget" in entry).toBe(false);
+    expect("harnessChosenBy" in entry).toBe(false);
     expect(SessionStore.get(storePath, harnessKey)?.sessionTarget).toEqual(harnessTarget);
   });
 
@@ -462,7 +491,9 @@ describe("raw SessionEntry gateway answers omit sessionTarget", () => {
     expect(res).toMatchObject({ ok: true });
     const entry = (res.payload as { entry: Record<string, unknown> }).entry;
     expect("sessionTarget" in entry).toBe(false);
+    expect("harnessChosenBy" in entry).toBe(false);
     expect(SessionStore.get(storePath, harnessKey)?.sessionTarget).toEqual(harnessTarget);
+    expect(SessionStore.get(storePath, harnessKey)?.harnessChosenBy).toEqual({ by: "you" });
   });
 
   it("omits raw sessionTarget from sessions.create answers while keeping it stored", async () => {
@@ -481,12 +512,14 @@ describe("raw SessionEntry gateway answers omit sessionTarget", () => {
       sessionId: "s-raw-create",
       updatedAt: 925,
       sessionTarget: harnessTarget,
+      harnessChosenBy: { by: "you" },
     }));
 
     const res = await callSessionsMethod("sessions.create", { key, agentId: "main" });
     expect(res).toMatchObject({ ok: true });
     const entry = (res.payload as { entry: Record<string, unknown> }).entry;
     expect("sessionTarget" in entry).toBe(false);
+    expect("harnessChosenBy" in entry).toBe(false);
     expect(SessionStore.get(mainStorePath, key)?.sessionTarget).toEqual(harnessTarget);
   });
 
@@ -499,6 +532,7 @@ describe("raw SessionEntry gateway answers omit sessionTarget", () => {
       sessionId: "s-native-old",
       updatedAt: 950,
       sessionTarget: nativeTarget,
+      harnessChosenBy: { by: "you" },
     }));
 
     const res = await callSessionsMethod("sessions.repoint", {
@@ -509,6 +543,7 @@ describe("raw SessionEntry gateway answers omit sessionTarget", () => {
     expect(res).toMatchObject({ ok: true });
     const entry = (res.payload as { entry: Record<string, unknown> }).entry;
     expect("sessionTarget" in entry).toBe(false);
+    expect("harnessChosenBy" in entry).toBe(false);
     expect(SessionStore.get(mainStorePath, nativeKey)?.sessionTarget).toEqual(nativeTarget);
   });
 
@@ -534,6 +569,7 @@ describe("raw SessionEntry gateway answers omit sessionTarget", () => {
     const meta = (captured.payload as { meta?: Record<string, unknown> }).meta;
     expect(meta).toBeDefined();
     expect("sessionTarget" in (meta ?? {})).toBe(false);
+    expect("harnessChosenBy" in (meta ?? {})).toBe(false);
     expect(SessionStore.get(storePath, harnessKey)?.sessionTarget).toEqual(harnessTarget);
   });
 });

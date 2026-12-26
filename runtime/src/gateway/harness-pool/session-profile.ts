@@ -11,14 +11,27 @@
 import { type HarnessRoute, resolveHarnessRoute } from "../../agents/harness-model.js";
 import { splitTrailingAuthProfile } from "../../agents/model-ref-profile.js";
 import { normalizeProviderId } from "../../agents/provider-id.js";
+import { accountNamingRef } from "../../agents/routing/agent-named-entries.js";
 import { readRoutingProfile, sessionRoutingProfileId } from "../../agents/routing/profiles.js";
 import { isChainEntryThinkingLevel, splitTrailingThinkingLevel } from "../../canon/chain-entry.js";
 import { curatedRowsForProvider, type EffortLevel } from "../../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../../config/config.js";
-import { readHarnessPoolProviders } from "./providers.js";
+import { chainEntryRefReader, readHarnessPoolProviders } from "./providers.js";
 
 /** A model as `provider`, the id the endpoint serves it by, the entry's `[level]` when written, and optional `@profileId` payer pin. */
-export type HarnessModelCandidate = { provider: string; id: string; thinking?: EffortLevel; profileId?: string };
+export type HarnessModelCandidate = {
+  provider: string;
+  id: string;
+  thinking?: EffortLevel;
+  profileId?: string;
+  /** No person named `profileId`: it still holds the session to that account, but is no pick of one kept for a pick. */
+  notByPerson?: true;
+};
+
+/** The accounts a person named with these models. */
+export function personNamedAccounts(models: readonly HarnessModelCandidate[]): string[] {
+  return [...new Set(models.flatMap((model) => (model.profileId && !model.notByPerson ? [model.profileId] : [])))];
+}
 
 export type HarnessSessionCandidates = {
   /** The profile the session reads, when its harness has one (every harness Arc knows does). */
@@ -30,10 +43,20 @@ export type HarnessSessionCandidates = {
    */
   builtIn?: true;
   /**
+   * Its models are Arc's catalogue's (`RoutingProfile.followsCatalogue`), not a rule's or anyone's list: only then does
+   * a session pass over a row that took its provider's default until an account is known to offer it
+   * (`served-models.ts`).
+   */
+  followsCatalogue?: true;
+  /**
    * The model pinned on the session, when it names one the session can read: it is the only candidate then, and its
    * provider leads `providers`, followed by its profile's, so the session is still served its profile's models.
    */
   pinned?: HarnessModelCandidate;
+  /** Every entry of the profile is written for another harness, so this one has none to start on. */
+  onlyForOtherHarnesses?: true;
+  /** The pin as written when it named a tier (`opus`) rather than a model: the tier, not a model, is what was asked for. */
+  pinnedName?: string;
   /** The models to try, in order; empty when the session has no model of Arc's choosing. */
   models: HarnessModelCandidate[];
   /** Their providers in order; with no models, the harness's rule's or its family's (`readHarnessPoolProviders`). */
@@ -43,9 +66,13 @@ export type HarnessSessionCandidates = {
 export type SessionProfileReads = {
   /** A profile's chain entries; undefined when there is no such profile. */
   profileModels: (id: string, cfg: PlayerOneConfig | undefined) => string[] | undefined;
+  /** The profile's entries naming an account that an agent wrote: its chain's, or those of the list its rule uses. */
+  agentNamed?: (id: string, cfg: PlayerOneConfig | undefined) => string[] | undefined;
   /** What the harness's rule resolves to when its profile names no chain (`resolveHarnessRoute`). */
   ruleModel: (harness: string, cfg: PlayerOneConfig | undefined) => HarnessModelCandidate | string | undefined;
   poolProviders: (harness: string, cfg: PlayerOneConfig | undefined) => string[];
+  /** Whether a profile's models are the catalogue's (its own list, or a rule that picks by role, need or Auto); absent reads as no. */
+  followsCatalogue?: (id: string, cfg: PlayerOneConfig | undefined) => boolean;
 };
 
 function routedModelCandidate(
@@ -72,8 +99,17 @@ function routedModelCandidate(
 
 const defaultReads: SessionProfileReads = {
   profileModels: (id, cfg) => readRoutingProfile(id, cfg ? { cfg } : {})?.models,
+  agentNamed: (id, cfg) => readRoutingProfile(id, cfg ? { cfg } : {})?.agentNamed,
   ruleModel: (harness, cfg) => routedModelCandidate(resolveHarnessRoute(harness, cfg ? { cfg } : undefined)),
   poolProviders: readHarnessPoolProviders,
+  followsCatalogue: (id, cfg) => {
+    const read = readRoutingProfile(id, cfg ? { cfg } : {});
+    const use = read?.ruleUse;
+    // A rule that names no model of its own: a role, a need, or Auto over the catalogue. A saved list is someone's.
+    const picksFromCatalogue =
+      use !== undefined && ("role" in use || "need" in use || ("auto" in use && !use.models?.length));
+    return read?.followsCatalogue === true || picksFromCatalogue;
+  },
 };
 
 /** A chain entry (`provider/model[@account][ [level] ]`) as a candidate; undefined for one that names no provider. */
@@ -94,6 +130,35 @@ export function chainEntryCandidate(entry: string): HarnessModelCandidate | unde
         ...(profileId ? { profileId } : {}),
       }
     : undefined;
+}
+
+/**
+ * An entry that names an account and no provider, read as the router reads it. One the router can't read is kept on its
+ * account's own provider: left out, the session would go on to an entry on another account.
+ */
+function bareEntryWithAccount(entry: string, cfg: PlayerOneConfig | undefined): HarnessModelCandidate | undefined {
+  const parsed = splitTrailingThinkingLevel(entry);
+  if (parsed.invalidThinking !== undefined || parsed.invalidHarness !== undefined) {
+    return undefined;
+  }
+  const { model, profile } = splitTrailingAuthProfile(parsed.ref);
+  const profileId = profile?.trim();
+  if (!profileId) {
+    return undefined;
+  }
+  const read = chainEntryRefReader(cfg)(entry);
+  return {
+    provider: read?.provider ?? normalizeProviderId(profileId.split(":")[0] ?? profileId),
+    id: read?.model ?? model.trim(),
+    ...(parsed.thinking ? { thinking: parsed.thinking } : {}),
+    profileId,
+  };
+}
+
+/** Whether an entry is written for another harness (`[harness=...]`): a session of this one doesn't run it. */
+export function isForAnotherHarness(entry: string, harness: string): boolean {
+  const written = splitTrailingThinkingLevel(entry).harness;
+  return written !== undefined && written !== harness.trim().toLowerCase();
 }
 
 /**
@@ -127,8 +192,12 @@ export function readHarnessSessionCandidates(
     cfg?: PlayerOneConfig;
     /** The model pinned on the session itself. */
     pinned?: string;
+    /** No person named the account in `pinned` (`agents/agent-harness/model-account-source.ts`). */
+    pinnedNotByPerson?: boolean;
     /** The profile its agent names; none for its harness's built-in one. */
     profile?: string | null;
+    /** True when an agent (rather than the operator) attached `profile`. */
+    profileNotByPerson?: boolean;
   },
   reads: SessionProfileReads = defaultReads,
 ): HarnessSessionCandidates {
@@ -137,32 +206,61 @@ export function readHarnessSessionCandidates(
   const builtIn =
     profile !== undefined && profile === sessionRoutingProfileId(harness, null) ? { builtIn: true as const } : {};
   const chain = profile ? (reads.profileModels(profile, cfg) ?? []) : [];
-  let models = chain.flatMap((entry) => chainEntryCandidate(entry) ?? []);
-  if (models.length === 0) {
+  const agents = new Set(profile && chain.length > 0 ? reads.agentNamed?.(profile, cfg) : undefined);
+  let models = chain.flatMap((entry): HarnessModelCandidate[] => {
+    const candidate = isForAnotherHarness(entry, harness)
+      ? undefined
+      : (chainEntryCandidate(entry) ?? bareEntryWithAccount(entry, cfg));
+    const ref = accountNamingRef(entry)?.ref;
+    return candidate
+      ? [ref && (params.profileNotByPerson || agents.has(ref)) ? { ...candidate, notByPerson: true } : candidate]
+      : [];
+  });
+  // Entries all written for another harness leave this one none: the rule's own answer would be one of them.
+  const onlyForOthers = models.length === 0 && chain.some((entry) => isForAnotherHarness(entry, harness));
+  if (models.length === 0 && !onlyForOthers) {
     // A built-in profile whose rule picks some other way: the router's answer for it.
     const ruled = reads.ruleModel(harness, cfg);
     const candidate = typeof ruled === "string" ? chainEntryCandidate(ruled) : ruled;
-    models = candidate ? [candidate] : [];
+    const ruleProfile = sessionRoutingProfileId(harness, null);
+    const byAgent =
+      candidate?.profileId !== undefined &&
+      ruleProfile !== undefined &&
+      (reads.agentNamed?.(ruleProfile, cfg) ?? []).some((ref) => {
+        const named = chainEntryCandidate(ref);
+        return (
+          named?.provider === candidate.provider && named.id === candidate.id && named.profileId === candidate.profileId
+        );
+      });
+    models = candidate ? [byAgent ? { ...candidate, notByPerson: true } : candidate] : [];
   }
   const fallbackProviders = () => reads.poolProviders(harness, cfg);
   const pin = params.pinned?.trim();
   if (pin) {
-    const pinned = pin.includes("/")
+    const read = pin.includes("/")
       ? chainEntryCandidate(pin)
       : barePin(pin, models.length > 0 ? uniqueProviders(models) : fallbackProviders());
-    if (pinned) {
+    if (read) {
+      const pinned: HarnessModelCandidate =
+        read.profileId && params.pinnedNotByPerson ? { ...read, notByPerson: true } : read;
+      const byName = !pin.includes("/") && pinned.id !== pin;
       return {
         ...(profile ? { profile } : {}),
         ...builtIn,
         pinned,
+        ...(byName ? { pinnedName: pin } : {}),
         models: [pinned],
         providers: [...new Set([pinned.provider, ...uniqueProviders(models)])],
       };
     }
   }
+  const followsCatalogue =
+    profile && models.length > 0 && reads.followsCatalogue?.(profile, cfg) ? { followsCatalogue: true as const } : {};
   return {
     ...(profile ? { profile } : {}),
     ...builtIn,
+    ...(onlyForOthers ? { onlyForOtherHarnesses: true as const } : {}),
+    ...followsCatalogue,
     models,
     providers: models.length > 0 ? uniqueProviders(models) : fallbackProviders(),
   };

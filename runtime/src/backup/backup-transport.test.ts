@@ -463,7 +463,7 @@ describe("the whole set", () => {
     // The note, offered beside the parts once the set is complete.
     expect(ready?.infoUrl).toMatch(/export-whole1-info\.txt$/);
     const note = (await fetchServed(ready!.infoUrl!)).body.toString("utf-8");
-    expect(note).toMatch(/^A Player One backup\n/);
+    expect(note).toMatch(/^An Arc backup\n/);
     expect(note).toContain("Parts: 2 parts");
 
     // The whole set as one file: every part, the manifest and the note, in that order, byte for byte.
@@ -642,14 +642,14 @@ describe("the note beside a set", () => {
     expect(status.infoUrl).toMatch(new RegExp(`export-${exportId}-info\\.txt$`));
     const body = (await fetchServed(status.infoUrl!)).body;
     // Never encrypted, whatever the set.
-    expect(body.subarray(0, 19).toString("utf-8")).toBe("A Player One backup");
+    expect(body.subarray(0, 13).toString("utf-8")).toBe("An Arc backup");
     return body.toString("utf-8");
   }
 
   it("says what the backup holds in counts, and nothing that names the instance or its contents", async () => {
     const note = await finishedNote(false);
     // The facts are there...
-    expect(note).toContain("Player One version: 0.3.278");
+    expect(note).toContain("Arc version: 0.3.278");
     expect(note).toContain("Covers: the whole instance, with its settings");
     expect(note).toContain("Holds: 2 projects, 30 agents, 167 shared skills, 12 workspaces, 1,204 chats");
     expect(note).toContain("Secrets: included");
@@ -690,15 +690,15 @@ describe("the note beside a set", () => {
         partCount: 1,
         totalBytes: 10,
       });
-    expect(note("0.3.278")).toContain("Player One version: 0.3.278\n");
-    expect(note("0.3.278-rc.1")).toContain("Player One version: 0.3.278-rc.1\n");
+    expect(note("0.3.278")).toContain("Arc version: 0.3.278\n");
+    expect(note("0.3.278-rc.1")).toContain("Arc version: 0.3.278-rc.1\n");
     for (const odd of [
       "alice-laptop.example.com",
       "0.3.278\nSecrets: none",
       "/home/alice",
       "b4a551367c2806064dcd62df9f76a5b034572b9c",
     ]) {
-      expect(note(odd), odd).toContain("Player One version: unknown\n");
+      expect(note(odd), odd).toContain("Arc version: unknown\n");
     }
     // The operator's own zone.
     expect(note("0.3.278")).toMatch(/Made: 1 October 2026(,| at) 22:30 GMT\+13/);

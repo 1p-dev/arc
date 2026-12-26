@@ -12,10 +12,12 @@
 
 import { createHash } from "node:crypto";
 
-export type DedupeEntry = {
+type DedupeEntry = {
   messageId: string;
-  bodyHash: string;
-  seenAt: number;
+  /** Null for a mail restored from an earlier run, which is known by its id alone. */
+  bodyHash: string | null;
+  /** Its dispatch succeeded, so a restart must not bring it back. */
+  handled: boolean;
 };
 
 export class DedupeCache {
@@ -40,20 +42,23 @@ export class DedupeCache {
    */
   record(messageId: string, bodyHash: string): boolean {
     if (this.has(messageId, bodyHash)) return false;
-    const entry: DedupeEntry = { messageId, bodyHash, seenAt: Date.now() };
-    this.byId.set(messageId, entry);
     this.byBodyHash.set(bodyHash, messageId);
-    this.order.push(messageId);
+    this.add({ messageId, bodyHash, handled: false });
+    return true;
+  }
+
+  private add(entry: DedupeEntry): void {
+    this.byId.set(entry.messageId, entry);
+    this.order.push(entry.messageId);
     if (this.order.length > this.capacity) {
       // Evict OLDEST — keep-newest ring. This is the regression fix.
       const evictedId = this.order.shift();
       if (evictedId) {
         const evicted = this.byId.get(evictedId);
         this.byId.delete(evictedId);
-        if (evicted) this.byBodyHash.delete(evicted.bodyHash);
+        if (evicted?.bodyHash) this.byBodyHash.delete(evicted.bodyHash);
       }
     }
-    return true;
   }
 
   /** Forget a recorded message so a failed downstream dispatch can retry. */
@@ -61,7 +66,7 @@ export class DedupeCache {
     const entry = this.byId.get(messageId);
     if (!entry) return false;
     this.byId.delete(messageId);
-    if (this.byBodyHash.get(entry.bodyHash) === messageId) {
+    if (entry.bodyHash && this.byBodyHash.get(entry.bodyHash) === messageId) {
       this.byBodyHash.delete(entry.bodyHash);
     }
     const index = this.order.indexOf(messageId);
@@ -73,22 +78,26 @@ export class DedupeCache {
     return this.order.length;
   }
 
-  /** For diagnostics / persistence. */
-  snapshot(): DedupeEntry[] {
-    return this.order.map((id) => this.byId.get(id)!).filter(Boolean);
+  /** This mail's dispatch succeeded. Returns false when that was already known. */
+  markHandled(messageId: string): boolean {
+    const entry = this.byId.get(messageId);
+    if (entry?.handled) return false;
+    if (entry) {
+      entry.handled = true;
+    } else {
+      this.add({ messageId, bodyHash: null, handled: true });
+    }
+    return true;
   }
 
-  /** Restore from a snapshot (e.g. on gateway restart). */
-  restore(entries: DedupeEntry[]): void {
-    this.order.length = 0;
-    this.byId.clear();
-    this.byBodyHash.clear();
-    // Preserve insertion order (callers should pass oldest-first).
-    for (const entry of entries) {
-      this.byId.set(entry.messageId, entry);
-      this.byBodyHash.set(entry.bodyHash, entry.messageId);
-      this.order.push(entry.messageId);
-    }
+  /** The ids of handled mail, oldest first (`handled-mail-store.ts` keeps them). */
+  handledIds(): string[] {
+    return this.order.filter((id) => this.byId.get(id)?.handled);
+  }
+
+  /** Take back the handled mail of an earlier run, oldest first. */
+  restoreHandled(messageIds: readonly string[]): void {
+    for (const messageId of messageIds) this.markHandled(messageId);
   }
 }
 

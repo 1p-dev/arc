@@ -239,6 +239,14 @@ describe("createLoopbackGatewaySubagentBackend", () => {
     await backend.close();
     expect(stopped.count).toBe(1);
   });
+
+  it("connects with least-privilege read/write scopes without operator.admin", async () => {
+    process.env.FLOWDOWN_AGENT_GATEWAY_TOKEN = "t";
+    const backend = await createLoopbackGatewaySubagentBackend();
+    expect(constructed[0].scopes).toEqual(["operator.read", "operator.write"]);
+    expect(constructed[0].scopes).not.toContain("operator.admin");
+    await backend.close();
+  });
 });
 
 describe("createPluginSubagentBackend", () => {

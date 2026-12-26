@@ -41,6 +41,7 @@ export async function handleGatewayPostJsonEndpoint(
       platformCaller?: Readonly<{ actor: string }>;
       /** The caller signed in with the gateway's own shared token or password, not a key, a proxy or no auth. */
       gatewaySecret?: true;
+      apiKey?: ApiKeyRecord;
     }
   | undefined
 > {
@@ -58,6 +59,7 @@ export async function handleGatewayPostJsonEndpoint(
   let phoneLineKey: ApiKeyRecord | undefined;
   let platformCaller: Readonly<{ actor: string }> | undefined;
   let gatewaySecret = false;
+  let apiKey: ApiKeyRecord | undefined;
   if (opts.localRuntimeOperation) {
     const authorization = await authorizeGatewayRouteBearerRequestOrReply({
       req,
@@ -83,6 +85,7 @@ export async function handleGatewayPostJsonEndpoint(
       platformCaller = Object.freeze({ actor: authorization.actor });
     } else if (authorization.kind === "gateway") {
       gatewaySecret = isGatewaySecretAuthorization(authorization);
+      apiKey = authorization.apiKey;
     }
   } else if (opts.platformCallerScope !== undefined) {
     const authorization = await authorizeGatewayBearerRequestResultOrReply({
@@ -103,6 +106,7 @@ export async function handleGatewayPostJsonEndpoint(
       platformCaller = Object.freeze({ actor: authorization.actor });
     } else {
       gatewaySecret = isGatewaySecretAuthorization(authorization);
+      apiKey = authorization.apiKey;
     }
   } else {
     const authorized = await authorizeGatewayBearerRequestOrReply({
@@ -130,6 +134,7 @@ export async function handleGatewayPostJsonEndpoint(
     ...(phoneLineKey ? { phoneLineKey } : {}),
     ...(platformCaller ? { platformCaller } : {}),
     ...(gatewaySecret ? { gatewaySecret: true as const } : {}),
+    ...(apiKey ? { apiKey } : {}),
   };
 }
 

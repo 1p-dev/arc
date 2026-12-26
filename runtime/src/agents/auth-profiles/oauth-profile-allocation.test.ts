@@ -118,7 +118,7 @@ describe("chooseOAuthProfileId", () => {
         preferredProfileId: "openai-codex:default",
         store,
       }),
-    ).toBe("openai-codex:user-b-workspace-a");
+    ).toMatch(/^openai-codex:acct-[0-9a-f]{8}$/);
   });
 
   it("never lands a direct sign-in on a router account of the same upstream account (T-1206)", () => {
@@ -184,7 +184,7 @@ describe("chooseOAuthProfileId", () => {
     ).not.toBe("direct");
   });
 
-  it("keeps a provider builder's free legacy profile id", () => {
+  it("never takes a provider builder's free email id for a new row", () => {
     expect(
       chooseOAuthProfileId({
         provider: "google-gemini-cli",
@@ -192,10 +192,147 @@ describe("chooseOAuthProfileId", () => {
         preferredProfileId: "google-gemini-cli:person@example.test",
         store: storeWithProfiles({}),
       }),
-    ).toBe("google-gemini-cli:person@example.test");
+    ).toBe("google-gemini-cli:default");
+    // A second account gets an opaque id, also when the email id is free.
+    const store = storeWithProfiles(
+      { "openai-codex:default": { type: "oauth", provider: "openai-codex", expires: 1 } },
+      { "openai-codex:default": { email: "sam@example.com" } },
+    );
+    expect(
+      chooseOAuthProfileId({
+        provider: "openai-codex",
+        account: { email: "alex@example.com" },
+        preferredProfileId: "openai-codex:alex@example.com",
+        store,
+      }),
+    ).toMatch(/^openai-codex:acct-[0-9a-f]{8}$/);
   });
 
-  it("allocates account slots when identity is unavailable", () => {
+  it("refuses a free preferred id naming the account in any form, and keeps an operator label", () => {
+    const store = storeWithProfiles(
+      { "anthropic:default": { type: "oauth", provider: "anthropic", expires: 1 } },
+      { "anthropic:default": { accountId: "acct-one" } },
+    );
+    const account = {
+      email: "Alex@Example.com",
+      accountId: "Org-7Q",
+      userId: "user-77",
+      accountUserId: "5eed0001-a72d-4f00-9c1e-000000000002",
+    };
+    for (const preferredProfileId of [
+      "anthropic:alex-example.com",
+      "anthropic:org-7q",
+      "anthropic:user-77-org-7q",
+      "anthropic:5eed0001-a72d-4f00-9c1e-000000000002",
+      "anthropic:someone@example.test", // pii-ok: synthetic fixture
+    ]) {
+      expect(chooseOAuthProfileId({ provider: "anthropic", account, preferredProfileId, store })).toMatch(
+        /^anthropic:acct-[0-9a-f]{8}$/,
+      );
+    }
+    expect(chooseOAuthProfileId({ provider: "anthropic", account, preferredProfileId: "anthropic:work", store })).toBe(
+      "anthropic:work",
+    );
+    // Short identity values (here "d3") never block a label merely by containing them.
+    expect(
+      chooseOAuthProfileId({
+        provider: "anthropic",
+        account: { accountId: "d3" },
+        preferredProfileId: "anthropic:d3-spare",
+        store,
+      }),
+    ).toBe("anthropic:d3-spare");
+  });
+
+  it("reconnects an existing row stored under an email id to that id", () => {
+    const store = storeWithProfiles(
+      {
+        "google-gemini-cli:default": { type: "oauth", provider: "google-gemini-cli", expires: 1 },
+        "google-gemini-cli:alex@example.com": { type: "oauth", provider: "google-gemini-cli", expires: 1 },
+      },
+      {
+        "google-gemini-cli:default": { email: "sam@example.com" },
+        "google-gemini-cli:alex@example.com": { email: "alex@example.com" },
+      },
+    );
+    expect(
+      chooseOAuthProfileId({
+        provider: "google-gemini-cli",
+        account: { email: "alex@example.com" },
+        preferredProfileId: "google-gemini-cli:alex@example.com",
+        store,
+      }),
+    ).toBe("google-gemini-cli:alex@example.com");
+  });
+
+  it("mints an opaque id for a second account that carries no part of its identity", () => {
+    const store = storeWithProfiles(
+      { "anthropic:default": { type: "oauth", provider: "anthropic", expires: 1 } },
+      { "anthropic:default": { accountUserId: "5eed0001-a72d-4f00-9c1e-000000000001" } },
+    );
+    const account = {
+      email: "alex@example.com",
+      accountId: "acct-org-7",
+      userId: "user-77",
+      accountUserId: "5eed0001-a72d-4f00-9c1e-000000000002",
+    };
+    const id = chooseOAuthProfileId({ provider: "anthropic", account, preferredProfileId: "anthropic:default", store });
+    expect(id).toMatch(/^anthropic:acct-[0-9a-f]{8}$/);
+    const suffix = id.slice("anthropic:".length).toLowerCase();
+    for (const part of ["alex", "example", "org-7", "user-77", "5eed0001", "000000000002"]) {
+      expect(suffix).not.toContain(part);
+    }
+  });
+
+  it("draws again while the minted id is taken", () => {
+    const store = storeWithProfiles({
+      "anthropic:default": { type: "oauth", provider: "anthropic", expires: 1 },
+      "anthropic:acct-00000001": { type: "oauth", provider: "anthropic", expires: 1 },
+      "anthropic:acct-00000002": { type: "oauth", provider: "anthropic", expires: 1 },
+    });
+    const draws = ["00000001", "00000002", "00000003"];
+    const mintSuffix = vi.fn(() => draws.shift() ?? "ffffffff");
+    expect(
+      chooseOAuthProfileId({ provider: "anthropic", account: { email: "new@example.com" }, store, mintSuffix }),
+    ).toBe("anthropic:acct-00000003");
+    expect(mintSuffix).toHaveBeenCalledTimes(3);
+  });
+
+  it("gives up with an error rather than spin on a suffix source that only returns taken ids", () => {
+    const store = storeWithProfiles({
+      "anthropic:default": { type: "oauth", provider: "anthropic", expires: 1 },
+      "anthropic:acct-00000001": { type: "oauth", provider: "anthropic", expires: 1 },
+    });
+    expect(() => chooseOAuthProfileId({ provider: "anthropic", store, mintSuffix: () => "00000001" })).toThrow(
+      /could not mint/,
+    );
+  });
+
+  it("reconnects an account stored under an older email-derived id in place", () => {
+    const store = storeWithProfiles(
+      {
+        "openai-codex:default": { type: "oauth", provider: "openai-codex", expires: 1 },
+        "openai-codex:alex-example.com": { type: "oauth", provider: "openai-codex", expires: 1 },
+      },
+      {
+        "openai-codex:default": { email: "sam@example.com" },
+        "openai-codex:alex-example.com": { email: "alex@example.com" },
+      },
+    );
+    const mintSuffix = vi.fn(() => "0000000a");
+    expect(
+      chooseOAuthProfileId({
+        provider: "openai-codex",
+        account: { email: "Alex@Example.com" },
+        preferredProfileId: "openai-codex:default",
+        store,
+        mintSuffix,
+      }),
+    ).toBe("openai-codex:alex-example.com");
+    expect(mintSuffix).not.toHaveBeenCalled();
+  });
+
+  it("mints an opaque id when identity is unavailable", () => {
     const store = storeWithProfiles({
       "qwen-portal:default": {
         type: "oauth",
@@ -215,7 +352,7 @@ describe("chooseOAuthProfileId", () => {
         preferredProfileId: "qwen-portal:default",
         store,
       }),
-    ).toBe("qwen-portal:account-3");
+    ).toMatch(/^qwen-portal:acct-[0-9a-f]{8}$/);
   });
 });
 
@@ -255,13 +392,17 @@ describe("upsertOAuthAccountProfileVaultBacked", () => {
       }),
     ]);
 
-    expect(new Set([first.profileId, second.profileId])).toEqual(new Set(["xai:default", "xai:user-b"]));
+    const ids = [first.profileId, second.profileId];
+    expect(ids).toContain("xai:default");
+    const secondId = ids.find((id) => id !== "xai:default") ?? "";
+    expect(secondId).toMatch(/^xai:acct-[0-9a-f]{8}$/);
     const persisted = JSON.parse(
       fs.readFileSync(path.join(agentDir, "auth-profiles.json"), "utf8"),
     ) as AuthProfileStore & { accounts?: Record<string, { userId?: string }> };
     expect(Object.keys(persisted.profiles)).toHaveLength(2);
-    expect(persisted.accounts?.["xai:default"]?.userId).toBe("user-a");
-    expect(persisted.accounts?.["xai:user-b"]?.userId).toBe("user-b");
+    expect(new Set([persisted.accounts?.["xai:default"]?.userId, persisted.accounts?.[secondId]?.userId])).toEqual(
+      new Set(["user-a", "user-b"]),
+    );
     expect(JSON.stringify(persisted)).not.toContain("access-a");
     expect(JSON.stringify(persisted)).not.toContain("refresh-b");
   });
@@ -333,19 +474,49 @@ describe("upsertOAuthAccountProfileVaultBacked", () => {
       agentDir,
     });
 
-    expect(first.profileId).toBe(preferredProfileId);
-    expect(second.profileId).toBe("google-gemini-cli:project-b");
+    expect(first.profileId).toBe("google-gemini-cli:default");
+    expect(second.profileId).toMatch(/^google-gemini-cli:acct-[0-9a-f]{8}$/);
     const persisted = JSON.parse(
       fs.readFileSync(path.join(agentDir, "auth-profiles.json"), "utf8"),
     ) as AuthProfileStore & { accounts?: Record<string, { accountId?: string }> };
-    expect(persisted.accounts?.[preferredProfileId]?.accountId).toBe("project-a");
-    expect(persisted.accounts?.["google-gemini-cli:project-b"]?.accountId).toBe("project-b");
+    expect(persisted.accounts?.["google-gemini-cli:default"]?.accountId).toBe("project-a");
+    expect(persisted.accounts?.[second.profileId]?.accountId).toBe("project-b");
   });
 
   // The write a reconnect of a signed-out account makes (2026-09-28). The
   // dashboard's "signed out" alert is a projection of exactly two stored facts,
   // an expired row and a terminal refresh failure, so a sign-in of the same
   // account must replace both on the SAME row, or the alert outlives it.
+  it("keeps one row when the same second account connects twice", async () => {
+    const account = { provider: "anthropic", profileSource: "oauth" as const, email: "alex@example.com" };
+    await upsertOAuthAccountProfileVaultBacked({
+      preferredProfileId: "anthropic:default",
+      credential: oauth("anthropic", "first"),
+      account: { provider: "anthropic", profileSource: "oauth", email: "sam@example.com" },
+      agentDir,
+    });
+    const once = await upsertOAuthAccountProfileVaultBacked({
+      preferredProfileId: "anthropic:default",
+      credential: oauth("anthropic", "a1"),
+      account,
+      agentDir,
+    });
+    const twice = await upsertOAuthAccountProfileVaultBacked({
+      preferredProfileId: "anthropic:default",
+      credential: oauth("anthropic", "a2"),
+      account,
+      agentDir,
+    });
+
+    expect(once.profileId).toMatch(/^anthropic:acct-[0-9a-f]{8}$/);
+    expect(once.created).toBe(true);
+    expect(twice).toMatchObject({ profileId: once.profileId, created: false });
+    const persisted = JSON.parse(
+      fs.readFileSync(path.join(agentDir, "auth-profiles.json"), "utf8"),
+    ) as AuthProfileStore;
+    expect(Object.keys(persisted.profiles).toSorted()).toEqual(["anthropic:default", once.profileId].toSorted());
+  });
+
   it("reconnects a signed-out account in place and clears what made it signed out", async () => {
     const { buildProviderHealthSnapshot } = await import("../../gateway/server-methods/provider-health.js");
     const now = Date.now();

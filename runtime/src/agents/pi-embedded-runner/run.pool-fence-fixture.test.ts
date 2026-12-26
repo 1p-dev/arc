@@ -11,8 +11,14 @@ import { recheckAuthSingleStoreEnabled } from "../auth-profiles/paths.js";
 import { clearRuntimeAuthProfileStoreSnapshots } from "../auth-profiles/store.js";
 import type { AuthProfileStore } from "../auth-profiles/types.js";
 import * as poolFenceSeen from "../routing/pool-fence-seen.js";
-import { DEFAULT_ACCOUNT_POOL_ID, DEFAULT_ACCOUNT_POOL_NAME, writeAccountPool } from "../routing/pools-store.js";
+import {
+  DEFAULT_ACCOUNT_POOL_ID,
+  DEFAULT_ACCOUNT_POOL_NAME,
+  UNREADABLE_ACCOUNT_POOL_ID,
+  writeAccountPool,
+} from "../routing/pools-store.js";
 import { setRoutingDbPathForTests } from "../routing/store.js";
+import { currentTurnUseScope } from "../turn-use-scope.js";
 import type { EmbeddedRunAttemptResult } from "./run/types.js";
 
 // Same seams as `auth-profiles/pool-payer-fence.test.ts` ("key lookup and auth-profile rotation refusals ..."), which
@@ -173,7 +179,7 @@ describe.each([
       });
     }
 
-    function run(provider: string, model: string) {
+    function run(provider: string, model: string, extra: Partial<Parameters<typeof runEmbeddedPiAgent>[0]> = {}) {
       return runEmbeddedPiAgent({
         sessionId: `sess-fixture-${poolId}`,
         sessionFile: path.join(stateDir, "session.jsonl"),
@@ -188,6 +194,7 @@ describe.each([
         inputProvenance: { kind: "external_user", origin: "operator" },
         timeoutMs: 10_000,
         runId: `run-fixture-${poolId}-${provider}`,
+        ...extra,
       });
     }
 
@@ -285,6 +292,61 @@ describe.each([
         expect(attempt.authProfileId).toBeUndefined();
       },
     );
+
+    it("pays with no stored account while the pools can't be read, and hands its side calls none", async () => {
+      process.env.PLAYER_ONE_DEV_FAKE_PROVIDER = "1";
+      // The account sits in the very pool the run is given, which only stands in.
+      writeAccountPool({
+        id: poolId,
+        name: poolId,
+        isDefault: poolId === DEFAULT_ACCOUNT_POOL_ID,
+        accountOrder: [ANTHROPIC_ACCT],
+        strategy: { kind: "inherit" },
+      });
+      const err = await run("anthropic", "claude-sonnet-5-5", { poolStoreUnavailableFenced: true }).catch(
+        (e: unknown) => e,
+      );
+      expect((err as Error).message).toContain("Could not read the account pools");
+      expect(runEmbeddedAttemptMock).not.toHaveBeenCalled();
+
+      let sidePool: string | undefined;
+      const answer = runEmbeddedAttemptMock.getMockImplementation();
+      runEmbeddedAttemptMock.mockImplementation(async (params: unknown) => {
+        sidePool = currentTurnUseScope()?.poolId;
+        return await answer!(params);
+      });
+      await expect(run(DEV_FAKE, "echo-error", { poolStoreUnavailableFenced: true })).resolves.toBeDefined();
+      expect(sidePool).toBe(UNREADABLE_ACCOUNT_POOL_ID);
+    });
+
+    it("stays on the named account that needs no sign-in where the provider also holds a keyed one", async () => {
+      const local = "anthropic:local";
+      const store = makeStore();
+      store.profiles[local] = { type: "api_key", provider: "anthropic", key: "custom-local" }; // secret-scan-ok: local marker
+      store.accountPlace = { ...store.accountPlace, [local]: "routable" };
+      writeFileSync(path.join(agentDir, "auth-profiles.json"), JSON.stringify(store), "utf8");
+      clearRuntimeAuthProfileStoreSnapshots();
+      writeAccountPool({
+        id: poolId,
+        name: poolId,
+        isDefault: poolId === DEFAULT_ACCOUNT_POOL_ID,
+        accountOrder: [local, ANTHROPIC_ACCT],
+        strategy: { kind: "inherit" },
+      });
+
+      await run("anthropic", "claude-sonnet-5-5", {
+        poolStoreUnavailableFenced: true,
+        authProfileId: local,
+        authProfileIdSource: "user",
+      });
+
+      const attempt = runEmbeddedAttemptMock.mock.calls[0]?.[0] as {
+        authProfileId?: string;
+        allowedProfileIds?: string[];
+      };
+      expect(attempt).toMatchObject({ authProfileId: local, allowedProfileIds: [local] });
+      expect(setRuntimeApiKeyMock.mock.calls.map((call) => call[1])).not.toContain("test-anthropic-real-key");
+    });
 
     it("refuses a real provider whose only account is in another pool, fixtures on", async () => {
       process.env.PLAYER_ONE_DEV_FAKE_PROVIDER = "1";

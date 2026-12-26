@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { setProviderExtensionInstalledStateResolver } from "../../canon/provider-extension-installed.js";
 
 // The models a routed harness may name (`served-models.ts`): what the endpoint serves from the provider the harness's
 // model comes from, by the ids it serves them by, with each row's names in the harnesses' vocabularies, and the
@@ -11,7 +12,13 @@ const rules = vi.hoisted(() => ({ onPlan: true, keptOut: new Set<string>() }));
 vi.mock("../../agents/harness-model.js", () => ({
   resolveHarnessRoute: () => (route.model ? { model: route.model, source: "rule" } : undefined),
   harnessRunsOnPlan: () => rules.onPlan,
+  harnessProviderOf: () => undefined,
   routableHarnessRef: () => (ref: string) => !rules.keptOut.has(ref),
+}));
+const removed = vi.hoisted(() => ({ ids: [] as string[] }));
+vi.mock("../../agents/routing/removed-account-refusal.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../agents/routing/removed-account-refusal.js")>()),
+  removedAccountRecordIfSingleStore: (id: string) => (removed.ids.includes(id) ? { profileId: id } : undefined),
 }));
 vi.mock("./providers.js", () => ({ readHarnessPoolProviders: () => ["anthropic"] }));
 
@@ -419,6 +426,188 @@ describe("the models a routed harness may name, from its routing profile", () =>
     });
   });
 
+  describe("whose entries name accounts", () => {
+    const OPUS = { provider: "anthropic", id: "claude-opus-5-5" };
+    const GLM = { provider: "openrouter", id: "z-ai/glm-5" };
+    const HOUR = 60 * 60 * 1000;
+    const key = (provider: string) => ({ type: "api_key", provider, key: "k" }); // secret-scan-ok: a test fixture
+    const profiles = {
+      "anthropic:work": key("anthropic"),
+      "anthropic:other": key("anthropic"),
+      "openrouter:work": key("openrouter"),
+      "openrouter:other": key("openrouter"),
+    };
+    const limited = (...ids: string[]) =>
+      Object.fromEntries(
+        ids.map((id) => [id, { usageCooldownUntil: Date.now() + HOUR, usageCooldownReason: "5h-limit" }]),
+      );
+    type Entry = { provider: string; id: string; profileId?: string };
+    const startOn = (
+      entries: Entry[],
+      over: {
+        without?: string[];
+        usageStats?: Record<string, unknown>;
+        operatorDisabled?: Record<string, unknown>;
+        /** More accounts, beside the direct ones. */
+        more?: Record<string, { provider: string }>;
+      } = {},
+    ) => {
+      const kept = Object.entries({ ...profiles, ...over.more }).filter(([id]) => !over.without?.includes(id));
+      return readHarnessEndpointModels({
+        harness: "opencode",
+        listServed: served,
+        readCandidates: () => ({
+          profile: "mixed",
+          models: entries,
+          providers: [...new Set(entries.map((entry) => entry.provider))],
+        }),
+        store: {
+          version: 1,
+          profiles: Object.fromEntries(kept),
+          usageStats: over.usageStats ?? {},
+          operatorDisabled: over.operatorDisabled ?? {},
+        } as never,
+        readList: () =>
+          kept.map(([profileId, { provider }]) => ({
+            profileId,
+            provider,
+            phrase: "pay_per_use" as const,
+            canBill: true,
+            family: false,
+          })),
+        familyHarnessesOf: () => [],
+      });
+    };
+
+    it("starts on the first entry, keeping each entry's own account when a later one names none", async () => {
+      const models = await startOn([{ ...OPUS, profileId: "anthropic:work" }, GLM]);
+      expect(models).toMatchObject({ main: OPUS.id, provider: "anthropic" });
+      expect(models.entryAccounts).toEqual([
+        { model: "anthropic/claude-opus-5-5", profileId: "anthropic:work" },
+        { model: "openrouter/z-ai/glm-5" },
+      ]);
+      expect(models.profilePins).toBeUndefined();
+      expect(models.leftAtLimit).toBeUndefined();
+    });
+
+    it.each([
+      { label: "is gone", over: { without: ["anthropic:work"] } },
+      { label: "is switched off", over: { operatorDisabled: { "anthropic:work": { setAt: 1 } } } },
+    ])("stops at an entry whose account $label, though the pool and a later entry could serve", async ({ over }) => {
+      const models = await startOn([{ ...OPUS, profileId: "anthropic:work" }, GLM], over);
+      expect(models.main).toBeUndefined();
+      expect(models.stoppedAtEntry).toBe("anthropic/claude-opus-5-5");
+    });
+
+    it("starts on an entry whose router account is switched off only while another of that router's can serve", async () => {
+      const routed = (prefix: string) => ({
+        ...key("anthropic"),
+        accountKind: "subscription",
+        servedModels: [OPUS.id],
+        servedKinds: ["chat"],
+        via: {
+          adapter: "cliproxy",
+          connectionProfileId: "cliproxy:default",
+          prefix,
+          ref: prefix,
+          label: "CLIProxyAPI",
+        },
+      });
+      const [first, second] = ["anthropic:via:cliproxy:a1", "anthropic:via:cliproxy:a2"];
+      const start = (...atLimit: string[]) =>
+        startOn([{ ...OPUS, profileId: first }, GLM], {
+          more: { [first]: routed("a1"), [second]: routed("a2") },
+          operatorDisabled: { [first]: { setAt: 1 } },
+          usageStats: limited(first, ...atLimit),
+        });
+      setProviderExtensionInstalledStateResolver(() => "installed");
+      try {
+        expect(await start()).toMatchObject({ main: OPUS.id, provider: "anthropic" });
+        const stopped = await start(second);
+        expect(stopped.main).toBeUndefined();
+        expect(stopped.stoppedAtEntry).toBe("anthropic/claude-opus-5-5");
+      } finally {
+        setProviderExtensionInstalledStateResolver(undefined);
+      }
+    });
+
+    it("stops at an entry whose model the endpoint does not serve, when it names an account", async () => {
+      const models = await startOn([{ provider: "anthropic", id: "not-served", profileId: "anthropic:work" }, GLM]);
+      expect(models.main).toBeUndefined();
+      expect(models.stoppedAtEntry).toBe("anthropic/not-served");
+      // A chat already on that entry still reads which account it names.
+      expect(models.entryAccounts?.[0]).toEqual({ model: "anthropic/not-served", profileId: "anthropic:work" });
+    });
+
+    it("stays on an entry whose account is at its limit while the pool has another account for it", async () => {
+      const models = await startOn([{ ...OPUS, profileId: "anthropic:work" }, GLM], {
+        usageStats: limited("anthropic:work"),
+      });
+      expect(models).toMatchObject({ main: OPUS.id, provider: "anthropic" });
+      expect(models.leftAtLimit).toBeUndefined();
+    });
+
+    it("goes on past an entry at its account's limit when no other account serves it, and says which it left", async () => {
+      const models = await startOn([{ ...OPUS, profileId: "anthropic:work" }, GLM], {
+        usageStats: limited("anthropic:work", "anthropic:other"),
+      });
+      expect(models).toMatchObject({ main: GLM.id, provider: "openrouter" });
+      expect(models.leftAtLimit).toEqual({ model: "anthropic/claude-opus-5-5", profileId: "anthropic:work" });
+    });
+
+    it("goes on past an entry whose only account is at a limit on that model alone", async () => {
+      const onModel = {
+        "anthropic:work": { modelCooldowns: { [OPUS.id]: { until: Date.now() + HOUR, reason: "weekly-limit" } } },
+      };
+      const entries = [{ ...OPUS, profileId: "anthropic:work" }, GLM];
+      const alone = await startOn(entries, { usageStats: onModel, without: ["anthropic:other"] });
+      expect(alone).toMatchObject({ main: GLM.id, leftAtLimit: { profileId: "anthropic:work" } });
+      // Another account that can serve it keeps the start on the entry.
+      expect(await startOn(entries, { usageStats: onModel })).toMatchObject({ main: OPUS.id });
+    });
+
+    it("stops at a later entry whose account can't be used, after one at its limit", async () => {
+      const models = await startOn(
+        [{ ...OPUS, profileId: "anthropic:work" }, { ...GLM, profileId: "openrouter:work" }, GLM],
+        { usageStats: limited("anthropic:work", "anthropic:other"), without: ["openrouter:work"] },
+      );
+      expect(models.main).toBeUndefined();
+      expect(models.stoppedAtEntry).toBe("openrouter/z-ai/glm-5");
+    });
+
+    it("keeps a removed account's later entry marked, for a chat that had it, and starts on none after it", async () => {
+      removed.ids = ["anthropic:gone"];
+      try {
+        const models = await startOn([GLM, { ...OPUS, profileId: "anthropic:gone" }]);
+        expect(models).toMatchObject({ main: GLM.id });
+        expect(models.entryAccounts?.[1]).toEqual({
+          model: "anthropic/claude-opus-5-5",
+          profileId: "anthropic:gone",
+          removed: true,
+        });
+      } finally {
+        removed.ids = [];
+      }
+    });
+
+    it("says why the account of the entry it stopped at can't be used", async () => {
+      const models = await startOn([{ ...OPUS, profileId: "anthropic:work" }], {
+        operatorDisabled: { "anthropic:work": { setAt: 1 } },
+      });
+      expect(models.stoppedBecause).toBe("is switched off");
+    });
+
+    it("goes on past entries that name no account, as before", async () => {
+      const models = await startOn([OPUS, GLM], { without: ["anthropic:work", "anthropic:other"] });
+      expect(models).toMatchObject({ main: GLM.id, provider: "openrouter" });
+      expect(models.entryAccounts).toEqual([
+        { model: "anthropic/claude-opus-5-5" },
+        { model: "openrouter/z-ai/glm-5" },
+      ]);
+      expect(models.leftAtLimit).toBeUndefined();
+    });
+  });
+
   it("carries profilePins for @<viaProfileId>-pinned harness candidates so dispatch fences to that payer", async () => {
     const models = await readHarnessEndpointModels({
       harness: "opencode",
@@ -434,5 +623,28 @@ describe("the models a routed harness may name, from its routing profile", () =>
     expect(models.profilePins).toEqual({
       anthropic: ["anthropic:via:cliproxy:a1"],
     });
+    expect(models.personNamedAccounts).toEqual(["anthropic:via:cliproxy:a1"]);
+  });
+
+  it("holds the session to an account an agent named, without counting it as a person's pick", async () => {
+    const model = {
+      provider: "anthropic",
+      id: "claude-opus-5-5",
+      profileId: "anthropic:via:cliproxy:a1",
+      notByPerson: true as const,
+    };
+    const models = await readHarnessEndpointModels({
+      harness: "opencode",
+      listServed: listed("anthropic/claude-opus-5-5"),
+      readCandidates: () => ({
+        profile: "opencode",
+        pinned: model,
+        models: [model],
+        providers: ["anthropic"],
+      }),
+      ready: () => true,
+    });
+    expect(models.profilePins).toEqual({ anthropic: ["anthropic:via:cliproxy:a1"] });
+    expect(models.personNamedAccounts).toBeUndefined();
   });
 });

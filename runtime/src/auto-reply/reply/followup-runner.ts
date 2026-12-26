@@ -1,14 +1,28 @@
 import crypto from "node:crypto";
 import { hasOutboundReplyContent, resolveSendableOutboundReplyParts } from "player-one/plugin-sdk/reply-payload";
 import { resolveNextRecommendedModel, resolveRunModelFallbacksOverride } from "../../agents/agent-scope.js";
+import {
+  parsePinnedModelOverride,
+  resolveStoredSessionPinProfileId,
+} from "../../agents/auth-profiles/payer-affinity.js";
+import { sessionAccountSource } from "../../agents/auth-profiles/place-session-account.js";
+import { ensureAuthProfileStore } from "../../agents/auth-profiles/store.js";
 import { resolveBootstrapWarningSignaturesSeen } from "../../agents/bootstrap-budget.js";
 import { resolveContextTokensForModel } from "../../agents/context.js";
 import { DEFAULT_CONTEXT_TOKENS } from "../../agents/defaults.js";
+import { fastModeOfAttempt } from "../../agents/fast-mode.js";
+import { pinnedChoiceNeedsSignIn } from "../../agents/model-auth.js";
 import {
   createModelFallbackCompactionController,
   estimateModelFallbackPendingInputTokens,
   resolveModelFallbackInitialInputTokens,
 } from "../../agents/model-fallback-compaction.js";
+import {
+  formatTerminalModelFailureForUser,
+  isModelFallbackFailureError,
+  resolveCooldownWaitResetAt,
+  serializeTerminalModelFailure,
+} from "../../agents/model-fallback-failure.js";
 import {
   combineModelFallbackAbortSignals,
   resolveSessionActiveModelCandidate,
@@ -22,7 +36,12 @@ import {
   sessionRowPoolInput,
   type ResolvedPoolRef,
 } from "../../agents/routing/active-pool.js";
-import { readTurnUseContextOfRun } from "../../agents/turn-use-context-of-run.js";
+import { ROUTING_STORE_UNAVAILABLE_POOL_REFUSAL } from "../../agents/routing/pool-fence-seen.js";
+import { isNamedAccountPinSource } from "../../agents/routing/removed-account-refusal.js";
+import { formatPoolRefusalReason, poolRefusalMessageForAudience } from "../../agents/routing/router.js";
+import { payingPoolIdOf } from "../../agents/routing/session-pool-rule.js";
+import { sessionSandboxedOrUnknown } from "../../agents/sandbox/runtime-status.js";
+import { readTurnUseContextOfRun, runAnswersOwnersMessage } from "../../agents/turn-use-context-of-run.js";
 import { clearOperatorAnswerRunGate } from "../../channels/operator/operator-answer-run-gate.js";
 import { SessionStore, type SessionEntry } from "../../config/sessions.js";
 import type { TypingMode } from "../../config/types.js";
@@ -46,7 +65,13 @@ import {
   runMemoryReminderIfNeeded,
   shouldTrackMemoryReminderReplies,
 } from "./agent-runner-memory.js";
-import { resolveRunAttemptThinkLevel, resolveRunAuthProfile, resolveRunPriorTrace } from "./agent-runner-utils.js";
+import {
+  resolveRunAttemptThinkLevel,
+  resolveRunAuthProfile,
+  resolveRunNamedAccount,
+  resolveRunPriorTrace,
+} from "./agent-runner-utils.js";
+import { CONTACT_FAILURE_TEXT, failureReplyText, recordContactFailure, withContactReplies } from "./failure-reply.js";
 import { resolveOriginAccountId, resolveOriginMessageProvider, resolveOriginMessageTo } from "./origin-routing.js";
 import { refreshQueuedFollowupSession, type FollowupRun } from "./queue.js";
 import {
@@ -57,6 +82,7 @@ import {
 } from "./reply-payloads.js";
 import { resolveReplyToMode } from "./reply-threading.js";
 import { isRoutableChannel, routeReply } from "./route-reply.js";
+import { resolveRunAccounts, routedAsNow, ruleOfRun } from "./run-route-accounts.js";
 import {
   applyPersistedSessionUsage,
   incrementRunCompactionCount,
@@ -168,17 +194,29 @@ export function createFollowupRunner(params: {
     const releaseTerminalFailure = (error: unknown): void => {
       const emittedDeferredError = terminalError.flush();
       if (!emittedDeferredError && !lifecycleEnded) {
+        const modelFailure = isModelFallbackFailureError(error) ? error : undefined;
+        const nowEnded = Date.now();
+        const cooldownResetAt = modelFailure ? resolveCooldownWaitResetAt(modelFailure, nowEnded) : undefined;
         emitAgentEvent({
           runId,
           stream: "lifecycle",
           data: {
             phase: "error",
-            endedAt: Date.now(),
-            error: isCommandLaneCancelled(error)
-              ? CANCELLED_TURN_MESSAGE
-              : error instanceof Error
-                ? error.message
-                : String(error),
+            endedAt: nowEnded,
+            error: modelFailure
+              ? formatTerminalModelFailureForUser(modelFailure)
+              : isCommandLaneCancelled(error)
+                ? CANCELLED_TURN_MESSAGE
+                : error instanceof Error
+                  ? error.message
+                  : String(error),
+            ...(modelFailure
+              ? {
+                  rawError: modelFailure.message,
+                  modelFailure: serializeTerminalModelFailure(modelFailure),
+                  ...(cooldownResetAt !== undefined ? { cooldownResetAt } : {}),
+                }
+              : {}),
           },
         });
       }
@@ -218,13 +256,101 @@ export function createFollowupRunner(params: {
           })
         : undefined;
       const runResolvedPool: ResolvedPoolRef | undefined = freshRunPool
-        ? { poolId: freshRunPool.poolId, source: freshRunPool.source }
+        ? {
+            poolId: freshRunPool.poolId,
+            source: freshRunPool.source,
+            ...(freshRunPool.storeUnavailableFenced ? { storeUnavailableFenced: true as const } : {}),
+          }
         : queued.run.resolvedPool;
       const runPoolId = freshRunPool
         ? freshRunPool.source === "default" && !freshRunPool.pool
           ? undefined
           : freshRunPool.poolId
         : queued.run.poolId;
+      const poolForRefusalCheck =
+        freshRunPool ??
+        (queued.run.resolvedPool
+          ? resolveActivePoolForContext({
+              resolvedPool: queued.run.resolvedPool,
+              agentId: queued.run.agentId,
+            })
+          : queued.run.poolId
+            ? resolveActivePoolForContext({
+                sessionPoolId: queued.run.poolId,
+                agentId: queued.run.agentId,
+              })
+            : undefined);
+      // What the turn is for the accounts it may use (T-1206), from the facts its run reads.
+      const turnFacts = {
+        sessionKey: queued.run.sessionKey,
+        trigger: "user",
+        messageChannel: queued.originatingChannel ?? undefined,
+        messageProvider: queued.run.messageProvider,
+        senderIsOwner: queued.run.senderIsOwner,
+        ownerAuthoritySource: queued.run.ownerAuthoritySource,
+      };
+      const turnContext = readTurnUseContextOfRun(turnFacts);
+      const contact =
+        !shouldSurfaceToControlUi &&
+        readTurnUseContextOfRun({ ...turnFacts, inputProvenance: queued.run.inputProvenance }).outside;
+      let poolRefusal = poolForRefusalCheck ? formatPoolRefusalReason(poolForRefusalCheck, "arc") : undefined;
+      if (!poolRefusal && poolForRefusalCheck?.storeUnavailableFenced) {
+        const pinStore = ensureAuthProfileStore(queued.run.agentDir, { allowKeychainPrompt: false });
+        const storedModelOverride = activeSessionEntry?.modelOverride?.trim();
+        const storedPinProfileId = activeSessionEntry
+          ? resolveStoredSessionPinProfileId({
+              modelOverride: activeSessionEntry.modelOverride,
+              authProfileOverride: activeSessionEntry.authProfileOverride,
+              authProfileOverrideSource: activeSessionEntry.authProfileOverrideSource,
+              store: pinStore,
+            })
+          : undefined;
+        const storedUserAccountPin =
+          activeSessionEntry?.authProfileOverride?.trim() &&
+          isNamedAccountPinSource(sessionAccountSource(activeSessionEntry))
+            ? activeSessionEntry.authProfileOverride.trim()
+            : undefined;
+        const pickedAccountPin =
+          storedPinProfileId ??
+          storedUserAccountPin ??
+          (queued.run.authProfileId && queued.run.authProfileIdSource === "user"
+            ? queued.run.authProfileId.trim()
+            : undefined);
+        const pickedProvider = storedModelOverride
+          ? activeSessionEntry?.providerOverride?.trim() ||
+            (() => {
+              const parsed = parsePinnedModelOverride(storedModelOverride).model;
+              const slash = parsed.indexOf("/");
+              return slash > 0 ? parsed.slice(0, slash).trim() : queued.run.provider;
+            })()
+          : queued.run.pickedModel
+            ? queued.run.provider
+            : undefined;
+        if (
+          (pickedAccountPin || pickedProvider) &&
+          pinnedChoiceNeedsSignIn({
+            ...(pickedProvider ? { provider: pickedProvider } : {}),
+            ...(pickedAccountPin ? { profileId: pickedAccountPin } : {}),
+            store: pinStore,
+            cfg: queued.run.config,
+          })
+        ) {
+          poolRefusal = ROUTING_STORE_UNAVAILABLE_POOL_REFUSAL;
+        }
+      }
+      if (poolRefusal) {
+        const audienceRefusal = poolRefusalMessageForAudience(poolRefusal, contact || turnContext.outside === true);
+        releaseTerminalFailure(audienceRefusal);
+        defaultRuntime.error?.(`Followup agent stopped by pool: ${poolRefusal}`);
+        if (queued.deferredDispatch) {
+          throw new Error(audienceRefusal);
+        }
+        if (contact) {
+          recordContactFailure({ sessionKey: queued.run.sessionKey, runId, error: undefined, message: poolRefusal });
+        }
+        await sendFollowupPayloads([{ text: audienceRefusal, isError: true }], queued);
+        return;
+      }
       activeSessionEntry = await runMemoryReminderIfNeeded({
         cfg: queued.run.config,
         provider: queued.run.provider,
@@ -272,18 +398,25 @@ export function createFollowupRunner(params: {
             skillsSnapshot: queued.run.skillsSnapshot,
             provider: candidate.provider,
             model: candidate.model,
-            ...(runPoolId ? { poolId: runPoolId } : {}),
+            ...(runResolvedPool?.storeUnavailableFenced
+              ? { poolId: payingPoolIdOf(runResolvedPool) }
+              : runPoolId
+                ? { poolId: runPoolId }
+                : {}),
             ...(() => {
               const rawAuth = resolveRunAuthProfile(queued.run, candidate.provider).authProfileId;
               const allowed = candidate.allowedProfileIds;
               if (allowed !== undefined) {
                 return {
                   allowedProfileIds: allowed,
+                  ...(candidate.routeAccount ? { routeAccount: candidate.routeAccount } : {}),
                   ...(rawAuth && allowed.includes(rawAuth) ? { authProfileId: rawAuth } : {}),
                 };
               }
               return { authProfileId: rawAuth };
             })(),
+            ...(candidate.operatorPickedModel ? { operatorPickedModel: true } : {}),
+            ...(candidate.pickedAccountId ? { pickedAccountId: candidate.pickedAccountId } : {}),
             thinkLevel: resolveRunAttemptThinkLevel(queued.run, candidate.provider, candidate.model),
             reasoningLevel: queued.run.reasoningLevel,
             bashElevated: queued.run.bashElevated,
@@ -305,52 +438,59 @@ export function createFollowupRunner(params: {
       let deferredRunStarted = false;
       try {
         const priorTrace = resolveRunPriorTrace(queued.run);
-        const nextRecommendedModel = queued.run.pickedModel
-          ? undefined
-          : resolveNextRecommendedModel({
-              cfg: queued.run.config,
-              agentId: queued.run.agentId,
-              sessionKey: queued.run.sessionKey,
-              provider: queued.run.provider,
-              model: queued.run.model,
-              ...(runResolvedPool ? { resolvedPool: runResolvedPool } : runPoolId ? { poolId: runPoolId } : {}),
-            });
-        const fallbackResult = await runWithModelFallback({
+        const nextRecommendedModel = resolveNextRecommendedModel({
           cfg: queued.run.config,
+          agentId: queued.run.agentId,
+          sessionKey: queued.run.sessionKey,
           provider: queued.run.provider,
           model: queued.run.model,
-          ...(queued.run.pickedModel ? { pickedModel: true } : {}),
-          ...(queued.run.operatorPickedModel ? { operatorPickedModel: true } : {}),
-          ...(queued.run.primaryAllowedProfileIds
-            ? { primaryAllowedProfileIds: queued.run.primaryAllowedProfileIds }
-            : {}),
-          ...(runPoolId ? { poolId: runPoolId } : {}),
-          // What the turn is for the accounts it may use (T-1206), from the facts its run reads.
-          turnContext: readTurnUseContextOfRun({
-            sessionKey: queued.run.sessionKey,
-            trigger: "user",
-            messageChannel: queued.originatingChannel ?? undefined,
-            messageProvider: queued.run.messageProvider,
-            senderIsOwner: queued.run.senderIsOwner,
-            ownerAuthoritySource: queued.run.ownerAuthoritySource,
-          }),
-          runId,
-          agentDir: queued.run.agentDir,
-          includeFallbackTransition: true,
-          ...(queued.run.authProfileId && queued.run.authProfileIdSource === "user"
-            ? { namedProfileId: queued.run.authProfileId }
-            : {}),
-          fallbacksOverride: resolveRunModelFallbacksOverride({
+          ...(queued.run.pickedModel ? { pickedModel: true, pickedByAuto: queued.run.pickedByAuto } : {}),
+          ...(queued.run.configuredModel ? { configuredModel: queued.run.configuredModel } : {}),
+          ...(queued.run.routedAs ? { routedAs: routedAsNow(queued.run) } : {}),
+          ...(runResolvedPool ? { resolvedPool: runResolvedPool } : runPoolId ? { poolId: runPoolId } : {}),
+        });
+        const { fallbacks, ...allowed } = resolveRunAccounts(queued.run, {
+          resolvedPool: runResolvedPool,
+          poolId: runPoolId,
+        });
+        const fallbacksOverride =
+          fallbacks ??
+          resolveRunModelFallbacksOverride({
             cfg: queued.run.config,
             agentId: queued.run.agentId,
             sessionKey: queued.run.sessionKey,
             provider: queued.run.provider,
             model: queued.run.model,
-            ...(queued.run.primaryAllowedProfileIds
-              ? { primaryAllowedProfileIds: queued.run.primaryAllowedProfileIds }
-              : {}),
+            ...(allowed.primaryAllowedProfileIds ? { primaryAllowedProfileIds: allowed.primaryAllowedProfileIds } : {}),
+            ...(queued.run.pickedByAuto ? { pickedByAuto: queued.run.pickedByAuto } : {}),
+            ...(queued.run.routedAs ? { routedAs: routedAsNow(queued.run) } : {}),
             ...(runResolvedPool ? { resolvedPool: runResolvedPool } : runPoolId ? { poolId: runPoolId } : {}),
-          }),
+          });
+        const fallbackResult = await runWithModelFallback({
+          cfg: queued.run.config,
+          // A sandboxed session's walk names resting accounts by their stand-ins; a check that cannot tell reads as sandboxed.
+          ...(sessionSandboxedOrUnknown({
+            cfg: queued.run.config,
+            sessionKey: queued.run.sessionKey,
+            sessionId: queued.run.sessionId,
+          })
+            ? { sandboxed: true }
+            : {}),
+          provider: queued.run.provider,
+          model: queued.run.model,
+          ...(queued.run.pickedModel ? { pickedModel: true } : {}),
+          ...(queued.run.operatorPickedModel ? { operatorPickedModel: true } : {}),
+          ...allowed,
+          ruleId: ruleOfRun(queued.run),
+          ...(runPoolId ? { poolId: runPoolId } : {}),
+          turnContext,
+          ownMessage: runAnswersOwnersMessage({ ...turnFacts, inputProvenance: queued.run.inputProvenance }),
+          runId,
+          ...(queued.run.agentId ? { agentId: queued.run.agentId } : {}),
+          agentDir: queued.run.agentDir,
+          includeFallbackTransition: true,
+          ...resolveRunNamedAccount(queued.run),
+          fallbacksOverride,
           ...(nextRecommendedModel ? { nextRecommendedModel } : {}),
           ...(priorTrace ? { priorTrace } : {}),
           sessionInputTokens: fallbackCompaction.getProjectedInputTokens(),
@@ -418,6 +558,9 @@ export function createFollowupRunner(params: {
                 resumeFailedTurn,
                 // Inside the walk: an agent's own model switch moves this turn.
                 acceptsModelSwitch: true,
+                callerHasFallbacks: (fallbacksOverride?.length ?? 0) > 0,
+                callerNamesRule: ruleOfRun(queued.run) !== undefined,
+                ...(runOptions?.hasNextCandidate ? { callerHasNextCandidate: true } : {}),
                 onTurnPersisted: () => {
                   turnPersisted = true;
                 },
@@ -426,23 +569,39 @@ export function createFollowupRunner(params: {
                 fallbackTransition: runOptions?.fallbackTransition,
                 ...authProfile,
                 ...(runPoolId ? { poolId: runPoolId } : {}),
+                ...(runResolvedPool?.storeUnavailableFenced ? { poolStoreUnavailableFenced: true as const } : {}),
                 ...(runOptions?.allowedProfileIds !== undefined
                   ? {
                       allowedProfileIds: runOptions.allowedProfileIds,
+                      ...(runOptions.allowedInOrder ? { allowedInOrder: true } : {}),
+                      ...(runOptions.routeAccount ? { routeAccount: runOptions.routeAccount } : {}),
                       ...(runOptions.allowedProfileIds.length > 0 &&
-                      (!authProfile.authProfileId || !runOptions.allowedProfileIds.includes(authProfile.authProfileId))
+                      (!authProfile.authProfileId ||
+                        !runOptions.allowedProfileIds.includes(authProfile.authProfileId) ||
+                        // The order's first, which the route may have changed while the message waited.
+                        (runOptions.allowedInOrder && authProfile.authProfileId !== runOptions.allowedProfileIds[0]))
                         ? { authProfileId: runOptions.allowedProfileIds[0], authProfileIdSource: "auto" as const }
                         : {}),
                     }
                   : {}),
+                ...(runOptions?.pickedAccountId ? { pickedAccountId: runOptions.pickedAccountId } : {}),
                 ...(runOptions?.operatorPickedModel ? { operatorPickedModel: true } : {}),
                 // Per candidate, not per run: a fallback serving in place of
                 // the requested model runs at ITS own effort, never at the
                 // level the requested model's entry or the chat's pin named
                 // (operator, 2026-09-15).
                 // An agent's mid-turn switch may have set this candidate's effort.
-                thinkLevel: runOptions?.thinkLevel ?? resolveRunAttemptThinkLevel(queued.run, provider, model),
-                verboseLevel: queued.run.verboseLevel,
+                thinkLevel:
+                  runOptions?.thinkLevel ??
+                  resolveRunAttemptThinkLevel(queued.run, provider, model, runOptions?.standIn),
+                ...fastModeOfAttempt({
+                  chat: queued.run.fastMode,
+                  turn: queued.run,
+                  provider,
+                  model,
+                  fallback: runOptions?.fallbackTransition !== undefined || runOptions?.standIn === true,
+                }),
+                verboseLevel: contact ? "off" : queued.run.verboseLevel,
                 reasoningLevel: queued.run.reasoningLevel,
                 suppressToolErrorWarnings: opts?.suppressToolErrorWarnings,
                 execOverrides: queued.run.execOverrides,
@@ -488,14 +647,32 @@ export function createFollowupRunner(params: {
         autoCompactionCount += fallbackCompaction.compactionsBeforeCandidates();
         fallbackProvider = fallbackResult.provider;
         fallbackModel = fallbackResult.model;
-        if (didAgentRunAnswerSuccessfully(runResult)) {
+        const answered = didAgentRunAnswerSuccessfully(runResult);
+        if (answered) {
           terminalError.cancel();
+          if (contact) {
+            runResult = withContactReplies(runResult, answered);
+          }
         } else {
-          releaseTerminalFailure(
-            runResult.meta.error?.message ??
-              runResult.payloads?.find((payload) => payload.isError)?.text ??
-              "LLM request failed.",
-          );
+          const reason =
+            runResult.meta.error?.message?.trim() ||
+            runResult.payloads?.find((payload) => payload.isError && payload.text?.trim())?.text?.trim();
+          const failureText = reason || "LLM request failed.";
+          releaseTerminalFailure(failureText);
+          if (contact) {
+            if (reason || runResult.payloads?.some((payload) => payload.isError)) {
+              recordContactFailure({
+                sessionKey: queued.run.sessionKey,
+                runId,
+                error: runResult.meta.error,
+                message: failureText,
+              });
+            }
+            const text = reason
+              ? failureReplyText(runResult.meta.error, reason, contact, queued.run.senderMayCommand)
+              : CONTACT_FAILURE_TEXT;
+            runResult = withContactReplies(runResult, answered, text);
+          }
         }
       } catch (err) {
         releaseTerminalFailure(err);
@@ -503,6 +680,22 @@ export function createFollowupRunner(params: {
         defaultRuntime.error?.(`Followup agent failed before reply: ${message}`);
         if (queued.deferredDispatch) {
           throw err;
+        }
+        // The web app shows the failure itself. On a channel nobody would hear of it.
+        if (!shouldSurfaceToControlUi && !isCommandLaneCancelled(err)) {
+          const poolsUnread =
+            poolForRefusalCheck?.storeUnavailableFenced === true &&
+            (message.includes(ROUTING_STORE_UNAVAILABLE_POOL_REFUSAL) ||
+              (isModelFallbackFailureError(err) &&
+                err.attempts.some((attempt) => attempt.error.includes(ROUTING_STORE_UNAVAILABLE_POOL_REFUSAL))));
+          if (contact) {
+            recordContactFailure({ sessionKey: queued.run.sessionKey, runId, error: err, message });
+          }
+          const text =
+            poolsUnread && !contact
+              ? ROUTING_STORE_UNAVAILABLE_POOL_REFUSAL
+              : failureReplyText(err, message, contact, queued.run.senderMayCommand);
+          await sendFollowupPayloads([{ text, isError: true }], queued);
         }
         return;
       }
@@ -665,7 +858,7 @@ export function createFollowupRunner(params: {
             });
           }
         }
-        if (queued.run.verboseLevel && queued.run.verboseLevel !== "off") {
+        if (!contact && queued.run.verboseLevel && queued.run.verboseLevel !== "off") {
           const suffix = typeof count === "number" ? ` (count ${count})` : "";
           finalPayloads.unshift({
             text: `🧹 Auto-compaction complete${suffix}.`,

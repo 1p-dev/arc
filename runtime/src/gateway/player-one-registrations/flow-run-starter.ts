@@ -8,6 +8,8 @@ import { hasOwnerApiKeyScope } from "../../canon/api-key-scopes.js";
 import { readFlowRunStarterOrigin } from "../../flowdown/builds/maker-origin.js";
 import type { MessageOrigin } from "../../sessions/message-origin.js";
 import { isPlatformCallerClient, type PlatformCallerMarkedClient } from "../platform-caller.js";
+import { isNonOwnerDeviceConnection } from "../server-methods/non-owner-device.js";
+import type { GatewayClient } from "../server-methods/types.js";
 
 /**
  * Flow-run starter identity and origin helpers shared by gateway RPC handlers
@@ -18,6 +20,7 @@ import { isPlatformCallerClient, type PlatformCallerMarkedClient } from "../plat
 
 export type FlowGatewayClient = AppMarkedClient &
   PlatformCallerMarkedClient & {
+    connect?: GatewayClient["connect"];
     internal?: {
       apiKeyCaller?: { scopes?: readonly string[] } | null;
     };
@@ -59,9 +62,13 @@ export function gatewayRuntimeParams(
       ...(app ? { __appProjectId: appCallProject(app) } : {}),
     };
   }
-  // A non-owner API key (without `mcp.owner`) or software platform caller starting a flow run cannot borrow an
-  // operator-built flow's owner flag.
-  if (isNonOwnerApiKeyClient(client) || isPlatformCallerClient(client)) {
+  // A non-owner API key (without `mcp.owner`), software platform caller, or non-owner device connection starting a
+  // flow run cannot borrow an operator-built flow's owner flag.
+  if (
+    isNonOwnerApiKeyClient(client) ||
+    isPlatformCallerClient(client) ||
+    isNonOwnerDeviceConnection(client as GatewayClient | null | undefined)
+  ) {
     return { ...rest, __starterOrigin: "api" };
   }
   return rest;

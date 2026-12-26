@@ -5,6 +5,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createCliProxyVirtualAccountAdapter } from "../../extensions/cliproxy/src/virtual-account-adapter.js";
 import { clearCliProxyConnectionHealth } from "../../extensions/cliproxy/src/virtual-account-errors.js";
+import { clearRestingAccountsForTests } from "../agents/auth-profiles/account-rest.js";
 import { getActiveModelCooldown } from "../agents/auth-profiles/model-cooldowns.js";
 import { saveAuthProfileStore } from "../agents/auth-profiles/store.js";
 import type { AuthProfileStore, VirtualAccountCredential } from "../agents/auth-profiles/types.js";
@@ -114,6 +115,7 @@ describe("protocol-proxy virtual account transport seam (/proxy/anthropic, /prox
 
   beforeEach(() => {
     tempAgentDir = mkdtempSync(path.join(tmpdir(), "p1-5-proxy-vt-"));
+    clearRestingAccountsForTests();
     clearVirtualAccountAdaptersForTests();
     clearCliProxyConnectionHealth();
     clearVirtualAccountFailureTracesForTests();
@@ -162,6 +164,7 @@ describe("protocol-proxy virtual account transport seam (/proxy/anthropic, /prox
       now: () => now,
     });
 
+    const limited = vi.fn(() => undefined);
     const attempted: Array<{ profileId?: string; url?: string; wireModelId?: string; xApiKey?: string }> = [];
     const req = {
       headers: { "anthropic-beta": "prompt-caching-2024-07-31", accept: "text/event-stream" },
@@ -171,7 +174,7 @@ describe("protocol-proxy virtual account transport seam (/proxy/anthropic, /prox
       provider: "anthropic",
       modelId: "claude-sonnet-5-5",
       cfg: ROUTER_CFG,
-      pool: inactivePool(store),
+      pool: { ...inactivePool(store), limitMet: limited },
       walk,
       modelCall: true,
       now: () => now,
@@ -224,6 +227,12 @@ describe("protocol-proxy virtual account transport seam (/proxy/anthropic, /prox
     expect(cd).toBeDefined();
     expect(cd?.until).toBe(now + 120_000);
     expect(cd?.reason).toBe("auth_unavailable");
+    // The pool is told which model it was met on, so it finds that rest and why.
+    expect(limited).toHaveBeenCalledExactlyOnceWith("anthropic:via:cliproxy:a1", {
+      until: now + 120_000,
+      reason: "auth_unavailable",
+      modelId: "claude-sonnet-5-5",
+    });
     expect(cd?.traceId).toBe("20261204000000-abcdef0123456789-req-11");
     expect(store.usageStats?.["anthropic:via:cliproxy:a1"]?.cooldownUntil).toBeUndefined();
     expect(getActiveModelCooldown(store, "anthropic:via:cliproxy:a2", "claude-sonnet-5-5", now)).toBeUndefined();
@@ -303,10 +312,70 @@ describe("protocol-proxy virtual account transport seam (/proxy/anthropic, /prox
         expect(result).toEqual({ served: "ok-from-a2", profileId: "anthropic:via:cliproxy:a2" });
       }
       expect(getActiveModelCooldown(store, "anthropic:via:cliproxy:a1", "claude-sonnet-5-5", now)).toBeUndefined();
-      expect(limited).toHaveBeenCalledExactlyOnceWith("anthropic:via:cliproxy:a1", undefined);
+      expect(limited).toHaveBeenCalledExactlyOnceWith("anthropic:via:cliproxy:a1", undefined, "paused");
       expect(refused).not.toHaveBeenCalled();
     },
   );
+
+  // The next request of a harness: one that moves on starts from an account that can answer, one set to wait from its own.
+  it.each([
+    ["fallover", ["a1", "a2", "a2"]],
+    ["wait", ["a1", "a1"]],
+  ] as const)("asks a resting account again only when the harness is held to it (%s)", async (onLimit, asked) => {
+    const now = Date.now();
+    const first = "anthropic:via:cliproxy:a1";
+    const account = (prefix: string) =>
+      makeViaProfile({ provider: "anthropic", prefix, ref: `auth-${prefix}`, servedModels: ["claude-sonnet-5-5"] });
+    const store: AuthProfileStore = {
+      version: 1,
+      profiles: {
+        "cliproxy:default": { type: "api_key", provider: "cliproxy", key: CLIENT_KEY },
+        [first]: account("a1"),
+        "anthropic:via:cliproxy:a2": account("a2"),
+      },
+      order: { anthropic: [first, "anthropic:via:cliproxy:a2"] },
+    };
+    saveAuthProfileStore(store, tempAgentDir);
+    const prefixes: string[] = [];
+    const request = async () =>
+      await attemptAccounts<string>({
+        provider: "anthropic",
+        modelId: "claude-sonnet-5-5",
+        cfg: ROUTER_CFG,
+        pool: { ...inactivePool(store), onLimit, limitMet: () => (onLimit === "wait" ? {} : undefined) },
+        walk: createAccountWalk({
+          provider: "anthropic",
+          model: { provider: "anthropic", api: "anthropic-messages", baseUrl: "https://api.anthropic.com" },
+          modelId: "claude-sonnet-5-5",
+          api: "anthropic-messages",
+          cfg: ROUTER_CFG,
+          agentDir: tempAgentDir,
+          store,
+          now: () => now,
+          preferredProfile: first,
+          ...(onLimit === "wait" ? { restrictTo: first } : {}),
+        }),
+        modelCall: true,
+        now: () => now,
+        attempt: async (attempted) => {
+          prefixes.push(attempted.profileId === first ? "a1" : "a2");
+          return attempted.profileId === first
+            ? {
+                refusal: {
+                  status: 503,
+                  headers: new Headers(),
+                  body: '{"error":{"message":"auth_unavailable: no auth available (last upstream error: overloaded_error: Overloaded)"}}',
+                },
+              }
+            : { served: "ok" };
+        },
+      });
+
+    await request();
+    await request();
+
+    expect(prefixes).toEqual(asked);
+  });
 
   it("sets 20 s connectionHealth hold on network failure and fails over immediately to direct account without cooling sibling router accounts", async () => {
     const now = Date.now();

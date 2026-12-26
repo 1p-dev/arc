@@ -1,13 +1,17 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { Api, Model } from "@earendil-works/pi-ai";
+import { providerConsumerLabel } from "../canon/provider-account-subject.js";
 import { PROXY_UNSUPPORTED_HEADER } from "../canon/wire-headers.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import type { ProviderResponsesForward } from "../plugins/types.js";
+import { refusalForReader } from "./harness-pool/no-account-why.js";
+import { noneTriedStop } from "./harness-pool/none-serves.js";
 import type { HarnessPool } from "./harness-pool/pool.js";
 import { attemptAccounts, type AttemptOutcome } from "./protocol-proxy-account-attempts.js";
 import { createAccountWalk, type AccountAttempt, type AccountWalk } from "./protocol-proxy-account-walk.js";
 import { carriesNonApiKeyCredential } from "./protocol-proxy-carried-credentials.js";
+import { ProtocolRequestError } from "./protocol-proxy-errors.js";
 import type { ProtocolProxyModel } from "./protocol-proxy-inference.js";
 import { priceProtocolProxyModel } from "./protocol-proxy-pricing.js";
 import { relayRefusal, sendLimit } from "./protocol-proxy-responses-answers.js";
@@ -34,6 +38,10 @@ import { buildVirtualResponsesHeaders, buildVirtualResponsesUrl } from "./protoc
 import type { PromptSummary } from "./usage-db/prompt-summary.js";
 
 const log = createSubsystemLogger("gateway/protocol-proxy-responses-forward");
+
+/** The provider as a sentence about its accounts names it. */
+const accountOf = (provider: string): string =>
+  provider === "openai-codex" ? "ChatGPT" : providerConsumerLabel(provider);
 
 /**
  * The OpenAI Responses route for a provider whose upstream speaks that wire
@@ -211,6 +219,8 @@ export async function forwardResponsesToOpenAi(params: {
       modelCall: true,
       boundToAccount: carriesAccountState(body),
       attempt: (account) => send(account),
+    }).catch((error: unknown) => {
+      throw refusalForReader({ error, caller: pool.caller, ...(params.cfg ? { cfg: params.cfg } : {}) });
     });
   let result = await attempts(walk);
   if ("none" in result && !pool.walkOptions.listed && !pool.walkOptions.poolId) {
@@ -268,7 +278,10 @@ export async function forwardResponsesToOpenAi(params: {
     return;
   }
   if ("none" in result) {
-    throw new Error("no account could be tried");
+    throw (
+      noneTriedStop({ pool, model: resolved.model, wire: "openai", ...(params.cfg ? { cfg: params.cfg } : {}) }) ??
+      new ProtocolRequestError(503, `No ${accountOf(provider)} account on this instance could serve this request.`)
+    );
   }
   const { upstream, lead, forward: servedForward, dropped: servedDropped } = result.served;
   const servedBy = result.profileId;

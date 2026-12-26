@@ -37,7 +37,7 @@ function buildNoVncBootstrapHtml(params: ResolvedNoVncObserver): string {
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <meta name="referrer" content="no-referrer" />
-  <title>Player One browser observer</title>
+  <title>Arc browser observer</title>
 </head>
 <body>
   <p>Opening sandbox observer...</p>

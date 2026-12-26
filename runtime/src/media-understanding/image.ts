@@ -144,6 +144,7 @@ export async function describeImagesWithModel(params: ImagesDescriptionRequest):
   if (timedOut && (message.stopReason === "aborted" || message.stopReason === "error")) {
     throw timeoutError();
   }
+  params.onFinishedCall?.({ model, message, ...(profileId ? { profileId } : {}) });
   const text = coerceImageAssistantText({
     message,
     provider: model.provider,
@@ -170,6 +171,7 @@ export async function describeImageWithModel(params: ImageDescriptionRequest): P
     preferredProfile: params.preferredProfile,
     ...(params.onPurpose ? { onPurpose: true } : {}),
     ...(params.allowed ? { allowed: true } : {}),
+    ...(params.onFinishedCall ? { onFinishedCall: params.onFinishedCall } : {}),
     agentDir: params.agentDir,
     cfg: params.cfg,
   });

@@ -48,8 +48,8 @@ import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
 import { labelWithSuffix, movedLabel } from "../../sessions/session-label.js";
 import { leadKeyOf } from "../../sessions/session-lineage.js";
 import { isSessionAncestor } from "../../sessions/session-subtree.js";
-import { isSessionRunQueued } from "../pi-embedded-runner/queued-runs.js";
 import { isEmbeddedPiRunActive } from "../pi-embedded-runner/runs.js";
+import { isSessionTurnComing } from "../pi-embedded-runner/session-turn-coming.js";
 import { isSessionBeingHalted } from "../session-branch-halt.js";
 import type { SubagentReach } from "../subagent-reach.js";
 import { beingHalted, type HolderEnding, holderEnding, holderRefusal, holderRunLive } from "./label-holder.js";
@@ -101,7 +101,7 @@ export type LabelTakeoverDeps = {
   findHoldersAnywhere: (cfg: PlayerOneConfig, label: string) => Array<{ sessionKey: string }>;
   isBelow: (ancestorKey: string, sessionKey: string) => boolean;
   isRunActive: (sessionId: string) => boolean;
-  /** Whether a turn of the session waits in a lane to start (`pi-embedded-runner/queued-runs.ts`): live too. */
+  /** Whether a turn of the session is on its way to its start, wherever it waits (`session-turn-coming.ts`): live too. */
   isRunQueued: (session: { sessionKey: string; sessionId?: string }) => boolean;
   updateKeys: typeof updateSessionStoreKeys;
   now: () => number;
@@ -123,8 +123,8 @@ const defaultDeps: LabelTakeoverDeps = {
   findHolders: (target, label) => findSessionEntriesByLabel([target], label),
   findHoldersAnywhere: (cfg, label) => findSessionEntriesByLabel(resolveGatewaySessionStoreTargets(cfg), label),
   isBelow: (ancestorKey, sessionKey) => isSessionAncestor({ ancestorKey, sessionKey }),
-  isRunActive: (sessionId) => isEmbeddedPiRunActive(sessionId),
-  isRunQueued: (session) => isSessionRunQueued(session),
+  isRunActive: (sessionId) => isEmbeddedPiRunActive(sessionId, { orWaiting: true }),
+  isRunQueued: (session) => isSessionTurnComing(session),
   updateKeys: (params) => updateSessionStoreKeys(params),
   now: () => Date.now(),
   isBeingHalted: (sessionKey) => isSessionBeingHalted(sessionKey),

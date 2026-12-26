@@ -24,6 +24,7 @@ import {
   rendersInstructionHierarchy,
 } from "../agents/prompt-config/instruction-files.js";
 import { withholdsOperatorFacts } from "../agents/prompt/operator-section.js";
+import type { TurnContextInput } from "../agents/turn-use-scope.js";
 import { DEFAULT_ROLE_FILENAME } from "../agents/workspace.js";
 import type { VoiceBotSupports } from "../canon/voice-speech-models.js";
 import { loadConfig } from "../config/config.js";
@@ -538,6 +539,8 @@ export async function resolveRealtimeVoiceSession(params: {
   readRecentChat?: () => Promise<{ messages: unknown[]; summary?: string }>;
   /** What the connected voice bot announced: which providers' realtime models it runs. Absent, OpenAI's alone. */
   supports?: VoiceBotSupports;
+  /** The turn the call is: the account pool its chat pays from judges the realtime rows. */
+  turnContext?: TurnContextInput;
 }): Promise<RealtimeVoiceSession | undefined> {
   // Whether the call runs realtime, and on which provider, model and voice, is the voice resolver's (resolver/realtime.ts).
   const choice = realtimeCallChoice(
@@ -546,6 +549,7 @@ export async function resolveRealtimeVoiceSession(params: {
     params.connectedProviders,
     undefined,
     params.supports,
+    params.turnContext,
   );
   if (!choice) {
     return undefined;

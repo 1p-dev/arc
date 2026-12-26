@@ -1,5 +1,13 @@
+import { execFileSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { ensureRemoteAgentHome, resetRemoteAgentHomeInFlightForTests } from "./remote-home.js";
+import {
+  ensureRemoteAgentHome,
+  REMOTE_AGENT_HOME_SCRIPT,
+  resetRemoteAgentHomeInFlightForTests,
+} from "./remote-home.js";
 import type { AcpLaunch, AcpTransport } from "./transport.js";
 
 /** A computer that answers the folder's process with `answer` and `code`, and records what it was asked to run. */
@@ -144,5 +152,55 @@ describe("a harness agent's own folder on a paired computer", () => {
       "/home/sam/.player-one/agents/robin",
     );
     expect(calls).toBe(2);
+  });
+});
+
+describe.skipIf(process.platform === "win32")("the script that makes the folder", () => {
+  /** Runs the real script in a scratch account, as `platform` when one is given. */
+  function run(options: { platform?: string; before?: (home: string) => void }) {
+    const scratch = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "remote-home-")));
+    try {
+      const home = path.join(scratch, "home");
+      const local = path.join(home, "AppData", "Local");
+      fs.mkdirSync(local, { recursive: true });
+      options.before?.(home);
+      const as = options.platform
+        ? `Object.defineProperty(process, "platform", { value: ${JSON.stringify(options.platform)} });`
+        : "";
+      const answer = execFileSync(process.execPath, ["-e", `${as}${REMOTE_AGENT_HOME_SCRIPT}`, "robin"], {
+        encoding: "utf8",
+        env: { HOME: home, LOCALAPPDATA: local },
+      });
+      expect(fs.statSync(answer).isDirectory()).toBe(true);
+      return path.relative(home, answer);
+    } finally {
+      fs.rmSync(scratch, { recursive: true, force: true });
+    }
+  }
+
+  it("makes it in the account's home, whatever LOCALAPPDATA says there", () => {
+    expect(run({})).toBe(path.join(".player-one", "agents", "robin"));
+  });
+
+  it("makes it under LOCALAPPDATA on Windows", () => {
+    expect(run({ platform: "win32" })).toBe(path.join("AppData", "Local", ".player-one", "agents", "robin"));
+  });
+
+  it("keeps a Windows agent in the folder it already has in the home when no LOCALAPPDATA folder exists", () => {
+    const kept = path.join(".player-one", "agents", "robin");
+    const before = (home: string) => {
+      fs.mkdirSync(path.join(home, kept), { recursive: true });
+    };
+    expect(run({ platform: "win32", before })).toBe(kept);
+  });
+
+  it("prefers an existing LOCALAPPDATA folder on Windows even when a home folder also exists", () => {
+    const inHome = path.join(".player-one", "agents", "robin");
+    const inLocal = path.join("AppData", "Local", ".player-one", "agents", "robin");
+    const before = (home: string) => {
+      fs.mkdirSync(path.join(home, inHome), { recursive: true });
+      fs.mkdirSync(path.join(home, inLocal), { recursive: true });
+    };
+    expect(run({ platform: "win32", before })).toBe(inLocal);
   });
 });

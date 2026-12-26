@@ -32,7 +32,7 @@
   /**
    * `built` holds the pages that are built, by tab id (each `{ el }`). What waits on the operator is on the Inbox page
    * of the main app, not a tab here. `onSelect(id)` hears each change of tab. `opts.single` hides the row for good:
-   * one page alone, as a panel of its own. Returns the row (hidden when fewer than two tabs are visible), the panels,
+   * one page alone, as a panel of its own. Returns the row in its frame (hidden with fewer than two tabs), the panels,
    * `counts({ tasks })`, `setHasArc(flag)`, `hasArc()`, `show(id)`, `current()`, `defaultId` and `single`.
    */
   function mount(onSelect, built, opts) {
@@ -41,7 +41,9 @@
     });
     var single = !!(opts && opts.single);
     var hasArc = true;
-    var row = h("div", { class: "tabs", role: "tablist", "aria-label": "Arc pages", hidden: single || shown.length < 2 });
+    var row = h("div", { class: "tabs", role: "tablist", "aria-label": "Arc pages", hidden: single || shown.length < 2, "data-arc-overlay-scrollbar-box": "x" });
+    // Around the row, for its scroll bar (pulse.css): the row itself holds nothing but tabs.
+    var frame = h("div", { class: "tabs-frame" }, row);
     var tabs = [];
     var panels = [];
     var defaultId = shown.length ? shown[0].id : null;
@@ -157,7 +159,7 @@
     }
 
     return {
-      el: row,
+      el: frame,
       panels: panels,
       counts: counts,
       setHasArc: setHasArc,

@@ -636,7 +636,7 @@ describe("Google OAuth client redirect URI refusal", () => {
     const withItem = error.withVaultItem({ id: "vault-item-1", updatedAt: Date.UTC(2026, 9, 13, 9, 30) });
     expect(withItem).toBeInstanceOf(GoogleOAuthRedirectUriError);
     expect(withItem.message).toBe(
-      `${ADD_CALLBACK} Player One read this client from Vault item vault-item-1, last saved 2026-10-13T09:30:00.000Z.`,
+      `${ADD_CALLBACK} Arc read this client from Vault item vault-item-1, last saved 2026-10-13T09:30:00.000Z.`,
     );
     expect(error.withVaultItem({ id: "vault-item-1", updatedAt: Number.NaN }).message).toContain(
       "Vault item vault-item-1, with no recorded save time.",

@@ -156,6 +156,27 @@ describe("CLIProxyAPI VirtualAccountAdapter: API-key probe skip & clearCooldown"
     ]);
   });
 
+  it("reads whether the router rests an account without changing it", async () => {
+    const adapter = createCliProxyVirtualAccountAdapter();
+    const asked = async (entry: Record<string, unknown> | undefined, status = 200) => {
+      const methods: string[] = [];
+      const fetchFn = vi.fn(async (_input: string | URL | Request, init?: RequestInit) => {
+        methods.push(init?.method ?? "GET");
+        return json({ files: entry ? [{ auth_index: "idx-a1", name: "claude-a1.json", ...entry }] : [] }, status);
+      }) as unknown as typeof fetch;
+      const held = await adapter.holdsCooldown!(makeConn({ fetchFn }), ACCOUNT);
+      expect(methods).toEqual(["GET"]);
+      return held;
+    };
+    expect(await asked({ disabled: false })).toBe(false);
+    expect(await asked({ disabled: false, unavailable: true })).toBe(true);
+    expect(await asked({ disabled: false, next_retry_after: FUTURE_ISO })).toBe(true);
+    // Not settled: switched off there, not found, or no answer.
+    expect(await asked({ disabled: true })).toBeUndefined();
+    expect(await asked(undefined)).toBeUndefined();
+    expect(await asked({ disabled: false }, 500)).toBeUndefined();
+  });
+
   it("never re-enables an account that was already disabled upstream in CLIProxyAPI", async () => {
     const adapter = createCliProxyVirtualAccountAdapter();
     const fetchFn = vi.fn(async (input: string | URL | Request) => {

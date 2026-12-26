@@ -1,4 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  setProviderExtensionInstalledResolver,
+  setProviderExtensionInstalledStateResolver,
+} from "../canon/provider-extension-installed.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import type { SessionEntry } from "../config/sessions/types.js";
 import type { AuthProfileStore } from "./auth-profiles/types.js";
@@ -77,6 +81,58 @@ beforeEach(() => {
 });
 
 describe("resolveCompactionAccount", () => {
+  it("keeps to an older pick with no recorded source while its router adapter is not loaded, or skips", () => {
+    const picked = "anthropic:via:cliproxy:a1";
+    mockState.store.profiles[picked] = {
+      type: "api_key",
+      provider: "anthropic",
+      key: "key-a1", // secret-scan-ok: inert fixture
+      servedModels: [],
+      servedKinds: ["chat"],
+      via: {
+        adapter: "cliproxy",
+        connectionProfileId: "cliproxy:default",
+        prefix: "a1",
+        ref: "auth_a1",
+        label: "CLIProxyAPI",
+      },
+    };
+    const entry = makeEntry({ authProfileOverride: picked });
+    const decide = () =>
+      resolveCompactionAccount({ cfg, entry, provider: "anthropic", agentDir, personsOwnChat: true });
+    setProviderExtensionInstalledResolver(() => true);
+    try {
+      // Out of the order: the compactor may not choose another account for it.
+      expect(decide()).toEqual({ skip: "account_unavailable" });
+      mockState.order = ["anthropic:d2", picked];
+      expect(decide()).toEqual({ profileId: picked });
+    } finally {
+      setProviderExtensionInstalledResolver(undefined);
+    }
+  });
+
+  it("skips for a picked account while the extension list can't be read, whoever asks and whatever else is free", () => {
+    setProviderExtensionInstalledStateResolver((_provider, credType) =>
+      credType === undefined || credType === "api_key" ? "installed" : "unknown",
+    );
+    mockState.order = ["anthropic:key"];
+    try {
+      for (const pick of [
+        { authProfileOverride: "anthropic:d2", authProfileOverrideSource: "user" as const },
+        { authProfileOverride: "anthropic:d2" },
+        { modelOverride: "claude-x@anthropic:d2" },
+      ]) {
+        for (const personsOwnChat of [true, false]) {
+          expect(
+            resolveCompactionAccount({ cfg, entry: makeEntry(pick), provider: "anthropic", agentDir, personsOwnChat }),
+          ).toEqual({ skip: "account_unavailable" });
+        }
+      }
+    } finally {
+      setProviderExtensionInstalledStateResolver(undefined);
+    }
+  });
+
   it("keeps recorded accounts (last-turn and harness-pin) when in order and not resting, and skips otherwise", () => {
     const fromLastTurn = makeEntry({ lastTurn: lastTurnAnthropic });
     expect(

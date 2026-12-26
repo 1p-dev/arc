@@ -23,6 +23,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createCliProxyVirtualAccountAdapter } from "../../extensions/cliproxy/src/virtual-account-adapter.js";
 import { clearCliProxyConnectionHealth } from "../../extensions/cliproxy/src/virtual-account-errors.js";
 import { ensureAuthProfileStore } from "../agents/auth-profiles.js";
+import { clearRestingAccountsForTests, isAccountResting } from "../agents/auth-profiles/account-rest.js";
 import { resetCooldownCoordinatorForTests } from "../agents/cooldown/on-failure.js";
 import { resetRateLimitLogForTests } from "../agents/cooldown/rate-limit-log.js";
 import { setAccountUsageProviderForTests } from "../agents/cooldown/usage-provider.js";
@@ -378,6 +379,7 @@ afterEach(() => {
   clearCliProxyConnectionHealth();
   resetRateLimitLogForTests();
   resetCooldownCoordinatorForTests();
+  clearRestingAccountsForTests();
   if (testState.agentDir) {
     rmSync(testState.agentDir, { recursive: true, force: true });
     testState.agentDir = "";
@@ -677,7 +679,7 @@ describe("translated protocol proxy account health and cooldown reporting", () =
     expect(stats?.cooldownUntil).toBeUndefined();
     expect(limitMet).toHaveBeenCalledWith(
       "cliproxy:default",
-      expect.objectContaining({ until: stats?.modelCooldowns?.["k3.1-pro"]?.until }),
+      expect.objectContaining({ until: stats?.modelCooldowns?.["k3.1-pro"]?.until, modelId: "k3.1-pro" }),
     );
   });
 
@@ -701,7 +703,9 @@ describe("translated protocol proxy account health and cooldown reporting", () =
       const stats = readStats("cliproxy:default");
       expect(stats?.modelCooldowns).toBeUndefined();
       expect(stats?.cooldownUntil).toBeUndefined();
-      expect(limitMet).toHaveBeenCalledExactlyOnceWith("cliproxy:default", undefined);
+      expect(limitMet).toHaveBeenCalledExactlyOnceWith("cliproxy:default", undefined, "paused");
+      // The call cannot change account, so the next one is what passes this account over.
+      expect(isAccountResting("cliproxy:default", "k3.1-pro")).toBe(true);
       expect(accountRefused).toHaveBeenCalledTimes(onLimit === "wait" ? 0 : 1);
     },
   );
@@ -789,7 +793,7 @@ describe("translated protocol proxy account health and cooldown reporting", () =
     expect(limitMet).toHaveBeenCalledTimes(3);
     expect(limitMet).toHaveBeenLastCalledWith(
       "cliproxy:default",
-      expect.objectContaining({ until: stats?.modelCooldowns?.["k3.1-pro"]?.until }),
+      expect.objectContaining({ until: stats?.modelCooldowns?.["k3.1-pro"]?.until, modelId: "k3.1-pro" }),
     );
   });
 

@@ -141,7 +141,7 @@
     },
     "responsePoolId": {
       "label": "Response Account Pool",
-      "help": "The account pool the spoken replies pay from, as the pool of the project this line serves. Unset: the Default Pool.",
+      "help": "The account pool this line's calls pay from: replies, listening and speech. Unset: the pool of the project the call's chat is in, which is Default Project for a new caller.",
       "advanced": true
     }
   },

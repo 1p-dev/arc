@@ -385,4 +385,51 @@ describe("every browser reply path masks block-form password fields and value-de
     expect(out).toContain('"name": "[masked]"');
     expect(out).toContain('"description": "[masked]"');
   });
+
+  it("masks key-shaped values in the page URL of AI, ARIA, and locate snapshots", async () => {
+    actionsTesting.setDepsForTest({ loadConfig: (() => ({})) as never });
+    const url = `https://provider.example/callback?key=${SYNTHETIC_SK}`;
+    const aiResult = await executeSnapshotAction({
+      input: { snapshotFormat: "ai" },
+      proxyRequest: (async () => ({
+        ok: true,
+        format: "ai",
+        targetId: "tab-1",
+        url,
+        snapshot: '- heading "Done" [level=1]',
+      })) as never,
+      secretProbe: async () => null,
+    });
+    expect(JSON.stringify(aiResult.details)).not.toContain(SYNTHETIC_SK);
+    expect(JSON.stringify(aiResult.details)).toContain("key=***");
+
+    const ariaResult = await executeSnapshotAction({
+      input: { snapshotFormat: "aria" },
+      proxyRequest: (async () => ({
+        ok: true,
+        format: "aria",
+        targetId: "tab-1",
+        url,
+        nodes: [{ ref: "ax1", role: "heading", name: "Done", depth: 0 }],
+      })) as never,
+      secretProbe: async () => ({}),
+    });
+    const ariaOut = ariaResult.content.map((b) => (b.type === "text" ? b.text : "")).join("\n");
+    expect(ariaOut).not.toContain(SYNTHETIC_SK);
+    expect(ariaOut).toContain("key=***");
+    expect(JSON.stringify(ariaResult.details)).not.toContain(SYNTHETIC_SK);
+
+    const located = await takeSnapshot({
+      proxyRequest: (async () => ({
+        ok: true,
+        format: "ai",
+        targetId: "tab-1",
+        url,
+        snapshot: '- heading "Done" [level=1]',
+      })) as never,
+      secretProbe: async () => null,
+    });
+    expect(located.url).not.toContain(SYNTHETIC_SK);
+    expect(located.url).toContain("key=***");
+  });
 });

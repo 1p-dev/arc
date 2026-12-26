@@ -8,22 +8,28 @@
  * harness chat's model and effort (`agents/harness-chat-model/write.ts`), so the session takes them at its next turn.
  * A message an agent sent (`initiatedBy: "agent"`) meets the operator's rules on models kept out of automatic use
  * there too. `/model` or `/think` alone says what the chat runs and may use, by the list's own names. A `/model` that
- * names an account (`<provider/model>@<account>`) is refused before anything is read or written, a `/think` beside it
- * included: a harness chat's accounts come from its pool, or from the harness's own sign-in. Anything else, and any
- * chat not on a harness, is left to the ordinary handling.
+ * names an account (`<provider/model>@<account>`) sets both when the operator wrote it, in a chat on a harness that takes
+ * one (`harnessTakesNamedAccount`), and the chat's pool may use that account (`named-account-check.ts`). Any other named
+ * account is refused and nothing is written, a `/think` beside it included. A `/model` without one ends the chat's
+ * pick, and the answer says so. Anything else, and any chat not on a harness, is left to the ordinary handling.
  */
 
 import { type HarnessChatModels, harnessChatModels } from "../../agents/harness-chat-model/chat-models.js";
+import { displayHarnessModelRef } from "../../agents/harness-chat-model/model-ref.js";
 import { type HarnessChatModelWrite, writeHarnessChatModel } from "../../agents/harness-chat-model/write.js";
+import { harnessTakesNamedAccount } from "../../canon/harnesses/index.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import type { updateSessionStoreKeys } from "../../config/sessions/store.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
+import type { namedAccountRefusal } from "../../gateway/harness-pool/named-account-check.js";
+import { pickedAccountEnd } from "../../sessions/picked-account-end.js";
 import type { ReplyPayload } from "../types.js";
 import { harnessAccountRefusal, harnessNameOf } from "./harness-account-refusal.js";
 
 export type HarnessModelDirectiveDeps = {
   readModels: typeof harnessChatModels;
   updateKeys: typeof updateSessionStoreKeys;
+  accountRefusal: (params: Parameters<typeof namedAccountRefusal>[0]) => Promise<string | undefined>;
 };
 
 const DEFAULT_DEPS: HarnessModelDirectiveDeps = {
@@ -33,6 +39,8 @@ const DEFAULT_DEPS: HarnessModelDirectiveDeps = {
     await (
       await import("./directive-handling.harness-model.runtime.js")
     ).updateSessionStoreKeys(params)) as typeof updateSessionStoreKeys,
+  accountRefusal: async (params) =>
+    (await import("./directive-handling.harness-model.runtime.js")).namedAccountRefusal(params),
 };
 
 /** The row's key as the store holds it, among the keys the update loaded for this chat. */
@@ -69,6 +77,8 @@ export async function maybeHandleHarnessModelDirective(
     };
     /** Set when the message is an agent's, not the operator's own. */
     initiatedBy?: "agent";
+    /** The operator wrote it themselves (`operators-own-message.ts`): only then may it name an account. */
+    fromOperator?: boolean;
   },
   deps: HarnessModelDirectiveDeps = DEFAULT_DEPS,
 ): Promise<ReplyPayload | undefined> {
@@ -79,7 +89,8 @@ export async function maybeHandleHarnessModelDirective(
   }
   const raw = directives.hasModelDirective ? directives.rawModelDirective?.trim() : undefined;
   const level = hasThink ? directives.rawThinkLevel?.trim().toLowerCase() : undefined;
-  if (raw && directives.rawModelProfile?.trim()) {
+  const account = raw ? directives.rawModelProfile?.trim() : undefined;
+  if (account && (params.fromOperator !== true || !harnessTakesNamedAccount(sessionEntry.acp.agent))) {
     return { text: harnessAccountRefusal(sessionEntry.acp.agent, `/model ${raw}`) };
   }
   if (!raw && !level) {
@@ -94,7 +105,9 @@ export async function maybeHandleHarnessModelDirective(
     storePath: params.storePath,
     caller: "auto-reply:harness-model-directive",
     sessionKeys: [sessionKey],
-    mutate: async (store): Promise<{ outcome?: HarnessChatModelWrite; written?: SessionEntry; harness?: string }> => {
+    mutate: async (
+      store,
+    ): Promise<{ outcome?: HarnessChatModelWrite; written?: SessionEntry; harness?: string; pickEnd?: string }> => {
       const storedKey = storedKeyOf(store, sessionKey);
       const existing = storedKey ? store[storedKey] : undefined;
       if (!storedKey || !existing?.acp) {
@@ -109,12 +122,22 @@ export async function maybeHandleHarnessModelDirective(
         next,
         models,
         ...(raw ? { model: raw } : {}),
+        ...(account ? { account } : {}),
         ...(level ? { effort: level } : {}),
         ...(params.initiatedBy ? { initiatedBy: params.initiatedBy } : {}),
       });
       if (outcome.kind === "applied") {
+        const { harness, agentId } = models;
+        const message =
+          account && outcome.ref
+            ? await deps.accountRefusal({ cfg, sessionKey, agentId, harness, ref: outcome.ref, account })
+            : undefined;
+        if (message) {
+          return { outcome: { kind: "refused", message } };
+        }
         store[storedKey] = next;
-        return { outcome, written: next, harness: models.harness };
+        const pickEnd = pickedAccountEnd(existing, next);
+        return { outcome, written: next, harness: models.harness, ...(pickEnd ? { pickEnd } : {}) };
       }
       return { outcome, harness: models.harness };
     },
@@ -134,7 +157,7 @@ export async function maybeHandleHarnessModelDirective(
     adoptWritten(sessionEntry, decided.written);
     params.sessionStore[sessionKey] = sessionEntry;
   }
-  const model = outcome.ref ?? raw;
+  const model = `${outcome.ref ?? raw}${account ? ` with account ${account}` : ""}`;
   const effort = outcome.effort ?? level;
   const set =
     raw && level
@@ -142,14 +165,17 @@ export async function maybeHandleHarnessModelDirective(
       : raw
         ? `Model set to ${model}`
         : `Effort set to ${effort}`;
-  return { text: `${set} for this chat on ${name}: it takes ${raw && level ? "them" : "it"} from its next turn.` };
+  return {
+    text: `${set} for this chat on ${name}: it takes ${raw && (level || account) ? "them" : "it"} from its next turn.${decided.pickEnd ? ` ${decided.pickEnd}` : ""}`,
+  };
 }
 
 /** What a harness chat runs and may use, for `/model` or `/think` alone. */
 function describeHarnessChat(models: HarnessChatModels): string {
   const name = harnessNameOf(models.harness);
-  const runs = models.running ?? models.agentDefault;
-  const list = models.models.length > 0 ? models.models.join(", ") : "none that can be read now";
+  const runs = displayHarnessModelRef(models.running ?? models.agentDefault);
+  const shown = [...new Set(models.models.map(displayHarnessModelRef).filter((item): item is string => Boolean(item)))];
+  const list = shown.length > 0 ? shown.join(", ") : "none that can be read now";
   const lines = [
     models.modelFixed
       ? `${runs ? `This chat on ${name} runs ${runs}. ` : ""}${name} keeps that model for the whole session: start a new chat to use another.`

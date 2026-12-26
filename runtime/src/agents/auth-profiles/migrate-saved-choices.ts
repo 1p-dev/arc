@@ -53,6 +53,8 @@ export type MigratedModelRefPlan = {
   /** Lowercased lookup maps for O(1) case-insensitive rewrites. */
   singleRefsLower: ReadonlyMap<string, string>;
   chainRefsLower: ReadonlyMap<string, readonly string[]>;
+  /** For an entry pinned to one account, when more routers' accounts may answer it than move here; else `chainRefsLower`. */
+  accountChainRefsLower?: ReadonlyMap<string, readonly string[]>;
   /** Per-connection lookup keyed by `${connIdLower}\0${oldRefLower}` for explicit parent pins (`@cliproxy:default`). */
   connectionSingleRefsLower: ReadonlyMap<string, string>;
   connectionChainRefsLower: ReadonlyMap<string, readonly string[]>;
@@ -85,7 +87,7 @@ function providerOfProfileId(profileId: string): string | undefined {
   return raw ? normalizeProviderIdForAuth(raw) : undefined;
 }
 
-function providerOfModelRef(ref: string): string | undefined {
+export function providerOfModelRef(ref: string): string | undefined {
   const { model } = splitTrailingAuthProfile(ref);
   const slash = model.indexOf("/");
   if (slash <= 0) {
@@ -106,7 +108,7 @@ function parseProviderAndModel(ref: string): { provider: string; model: string }
   return provider && model ? { provider, model } : undefined;
 }
 
-function isVirtualAccountRoutableForChat(store: AuthProfileStore, profileId: string, now: number): boolean {
+export function isVirtualAccountRoutableForChat(store: AuthProfileStore, profileId: string, now: number): boolean {
   if (readAccountPlace(store, profileId, "chat") === "not_routable") {
     return false;
   }
@@ -191,6 +193,7 @@ export function buildMigratedModelRefPlan(params: {
    * in `migrated_model_refs`.
    */
   pooledProfileIds?: ReadonlySet<string>;
+  /** Only these router connections' accounts are targets; none when it is empty, every router's when it is absent. */
   connectionProfileIds?: readonly string[];
   existingModelRefs?: ReadonlyMap<string, string>;
   /**
@@ -213,9 +216,7 @@ export function buildMigratedModelRefPlan(params: {
     }
   });
   const filterConnections =
-    params.connectionProfileIds && params.connectionProfileIds.length > 0
-      ? new Set(params.connectionProfileIds.map((id) => id.trim()).filter(Boolean))
-      : undefined;
+    params.connectionProfileIds && new Set(params.connectionProfileIds.map((id) => id.trim()).filter(Boolean));
 
   const virtuals: Array<{
     profileId: string;
@@ -462,6 +463,46 @@ export function buildMigratedModelRefPlan(params: {
   };
 }
 
+/** The stored redirects whose old ref names a provider `keep` accepts: a router's plan takes in no other router's. */
+export function modelRefsOfProviders(
+  refs: ReadonlyMap<string, string>,
+  keep: (provider: string) => boolean,
+): Map<string, string> {
+  return new Map([...refs].filter(([oldRef]) => keep(providerOfModelRef(oldRef) ?? "")));
+}
+
+/** The old account ids of these routers' accounts, with their new ones: a router's rewrite takes in no other router's. */
+export function profileRefsOfRouters(
+  refs: ReadonlyMap<string, string>,
+  store: AuthProfileStore,
+  connectionProfileIds: readonly string[],
+): Map<string, string> {
+  const providers = new Set(
+    connectionProfileIds.map(
+      (id) => normalizeProviderIdForAuth(store.profiles[id]?.provider ?? "") || providerOfProfileId(id),
+    ),
+  );
+  return new Map(
+    [...refs].filter(([oldId, newId]) => {
+      const account = store.profiles[newId];
+      return isVirtualAccountCredential(account)
+        ? connectionProfileIds.includes(account.via.connectionProfileId)
+        : providers.has(providerOfProfileId(oldId) ?? "");
+    }),
+  );
+}
+
+/** True when `plan` has an account of this router connection to move its saved choices to. */
+export function planHasAccountsOf(plan: MigratedModelRefPlan, connectionProfileId: string): boolean {
+  const prefix = `${connectionProfileId.toLowerCase()}\u0000`;
+  for (const key of plan.connectionChainRefsLower.keys()) {
+    if (key.startsWith(prefix)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 function normalizeEntryDedupKey(entry: string): string {
   return chainEntryDedupeKey(entry);
 }
@@ -521,14 +562,15 @@ export function rewriteMigratedModelEntry(
     const remappedLower = remappedProfile.toLowerCase();
     const remappedProfileProvider = providerOfProfileId(remappedProfile);
     let targetEntries: string[] | undefined;
-    if (allTargets && allTargets.length > 0) {
-      const exactProfileMatches = allTargets.filter(
+    const accountTargets = (plan.accountChainRefsLower ?? plan.chainRefsLower).get(bareKey);
+    if (accountTargets && accountTargets.length > 0) {
+      const exactProfileMatches = accountTargets.filter(
         (candidate) => splitTrailingAuthProfile(candidate).profile?.toLowerCase() === remappedLower,
       );
       if (exactProfileMatches.length > 0) {
         targetEntries = opts?.expandChain ? [...exactProfileMatches] : [exactProfileMatches[0]];
       } else if (remappedProfileProvider) {
-        const narrowed = allTargets
+        const narrowed = accountTargets
           .filter((candidate) => providerOfModelRef(candidate) === remappedProfileProvider)
           .map((candidate) => `${splitTrailingAuthProfile(candidate).model}@${remappedProfile}`);
         if (narrowed.length > 0) {
@@ -857,6 +899,11 @@ export function shouldSkipGlobalStoresInVitest(): boolean {
   return !process.env.PLAYER_ONE_CONFIG_PATH?.trim() && !process.env.PLAYER_ONE_STATE_DIR?.trim();
 }
 
+/** `1p.json` with the file-backed agents composed in, read without the lock. Throws when it is missing or unreadable. */
+export async function readConfigWithAgents(): Promise<PlainRecord> {
+  return composeAgentsIntoConfig(JSON.parse(await fs.readFile(resolvePlayerOneConfigPath(), "utf-8")) as PlainRecord);
+}
+
 /**
  * Atomically rewrite saved router model choices in `1p.json` + file-backed `agent.json` files
  * through `mutateConfigFile` (locked, backup-safe, zero writes when nothing changed).
@@ -875,9 +922,7 @@ export async function applySavedChoicesConfigRewrite(
   if (!opts?.mutateConfig) {
     // Cheap unlocked pre-check so installs with no cliproxy refs in 1p.json avoid taking the config lock.
     try {
-      const raw = await fs.readFile(resolvePlayerOneConfigPath(), "utf-8");
-      const parsed = composeAgentsIntoConfig(JSON.parse(raw) as PlainRecord);
-      if (!rewriteConfigSavedChoices(parsed, plan, profileMap).changed) {
+      if (!rewriteConfigSavedChoices(await readConfigWithAgents(), plan, profileMap).changed) {
         return true;
       }
     } catch (err) {

@@ -15,7 +15,7 @@
 import { loadConfig, type PlayerOneConfig } from "../config/config.js";
 import { resolveStorePath, SessionStore } from "../config/sessions.js";
 import { sessionsDbReady } from "../config/sessions/sessions-db.js";
-import type { SessionTarget } from "../config/sessions/types.js";
+import type { HarnessChosenBy, SessionTarget } from "../config/sessions/types.js";
 import { isValidAgentId, parseAgentSessionKey } from "../routing/session-key.js";
 import {
   isSameSessionTarget,
@@ -88,12 +88,14 @@ export function readStoredSessionTarget(params: {
  * Requires `expectedSessionId` to match the row's current `sessionId` inside the lock so a late
  * first-start writer cannot bind a replacement row minted by a reset under the same key.
  * Retrying an identical selection (even with a newer `recordedAt`) returns `{ ok: true, created: false }`
- * with the stored target and performs no write.
+ * with the stored target, and writes only a `harnessChosenBy` the row doesn't have yet.
  */
 export async function writeSessionTarget(params: {
   sessionKey: string;
   expectedSessionId: string;
   target: SessionTarget;
+  /** What chose the target's harness: written with it, or beside the same target on a row that has no answer yet. */
+  harnessChosenBy?: HarnessChosenBy;
   cfg?: PlayerOneConfig;
   storePath?: string;
 }): Promise<SessionTargetWriteResult> {
@@ -145,7 +147,10 @@ export async function writeSessionTarget(params: {
       if (isSameSessionTarget(existingRead.target, validated.target)) {
         // Identical semantic selection (possibly with another recordedAt): return stored target without rewriting.
         outcome = { ok: true, target: existingRead.target, created: false };
-        return null;
+        // `sessions.create` records the target of a teammate start on Arc, and this what chose it.
+        return params.harnessChosenBy && current.harnessChosenBy === undefined
+          ? { harnessChosenBy: params.harnessChosenBy }
+          : null;
       }
       outcome = {
         ok: false,
@@ -166,7 +171,10 @@ export async function writeSessionTarget(params: {
     }
 
     outcome = { ok: true, target: entryCheck.target, created: true };
-    return { sessionTarget: entryCheck.target };
+    return {
+      sessionTarget: entryCheck.target,
+      ...(params.harnessChosenBy ? { harnessChosenBy: params.harnessChosenBy } : {}),
+    };
   });
 
   if (outcome) {

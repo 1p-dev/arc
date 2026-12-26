@@ -38,6 +38,7 @@ function deps(overrides: Partial<HarnessModelDeps> = {}): HarnessModelDeps & {
     patchModel: vi.fn(async () => ({})),
     providerConnected: () => true,
     routable: () => true,
+    canBill: () => undefined,
     actsForOperator: () => false,
     agentsMayAsk: () => false,
     hasGrant: () => false,
@@ -270,6 +271,33 @@ describe("what running it does and says", () => {
     expect(second.changed).toBe(true);
     expect(second.notice).toContain("may bill per use");
     expect(d.spendGrant).toHaveBeenCalledWith("anthropic", "claude-sonnet-5-5");
+  });
+
+  it("says nothing of a bill when no account behind the model can add to one", async () => {
+    const notices: string[] = [];
+    for (const [agentsMayAsk, granted] of [
+      [false, false],
+      [true, false],
+      [true, true],
+    ] as const) {
+      const outcome = await runHarnessModelCommand({
+        command: { kind: "set", ref: "anthropic/claude-sonnet-5-5" },
+        hasScope: true,
+        chat: chat(),
+        deps: deps({
+          routable: () => false,
+          canBill: () => false,
+          agentsMayAsk: () => agentsMayAsk,
+          hasGrant: () => granted,
+        }),
+      });
+      notices.push(outcome.notice);
+    }
+    expect(notices).toHaveLength(3);
+    for (const notice of notices) {
+      expect(notice).toContain("is used only when picked");
+      expect(notice).not.toMatch(/bill/);
+    }
   });
 
   it("pins a model outside routing for a key with mcp.owner: it is the operator's pick", async () => {

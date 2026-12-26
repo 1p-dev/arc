@@ -81,6 +81,14 @@ const MODEL_UNAVAILABLE_ON_ACCOUNT_PATTERNS = [
   ),
 ] as const;
 
+/**
+ * What a 403 `permission_error` says when it is about one model. Anthropic gives a key or an organisation it refuses
+ * altogether the same type, so one that names no model stays a refusal of the account.
+ */
+const PERMISSION_ERROR_RE = /\bpermission_error\b/i;
+const NAMES_A_MODEL_RE =
+  /\b(?:this|that|the requested) model\b|\bmodel\b[\s:"'`\\]{1,6}[a-z][\w./:-]*\d|\bclaude-[a-z][\w.-]*\d/i;
+
 const REVOKED_AUTH_TOKEN_PATTERNS = [
   "token_revoked",
   "token_invalidated",
@@ -339,7 +347,14 @@ export function isAuthPermanentErrorMessage(raw: string): boolean {
  * benches nothing -- see canon/reason-policy.ts.
  */
 export function isModelUnavailableOnAccountErrorMessage(raw: string): boolean {
-  return matchesErrorPatterns(raw, MODEL_UNAVAILABLE_ON_ACCOUNT_PATTERNS);
+  return (
+    matchesErrorPatterns(raw, MODEL_UNAVAILABLE_ON_ACCOUNT_PATTERNS) ||
+    (PERMISSION_ERROR_RE.test(raw) &&
+      NAMES_A_MODEL_RE.test(raw) &&
+      !isBillingErrorMessage(raw) &&
+      !isVendorSuspensionErrorMessage(raw) &&
+      !isRevokedAuthTokenErrorMessage(raw))
+  );
 }
 
 /** The provider will not serve this model to the client version Arc claims. Nothing the reader can update. */
@@ -357,6 +372,20 @@ export function isAuthErrorMessage(raw: string): boolean {
 
 export function isOverloadedErrorMessage(raw: string): boolean {
   return matchesErrorPatterns(raw, ERROR_PATTERNS.overloaded) || isRouterUpstreamOverload(raw);
+}
+
+/**
+ * An overload that names no limit of the caller's, whatever status it came with ("429 The engine is currently
+ * overloaded"). A stated retry-after says only when to come back, so it doesn't make a limit of it.
+ */
+export function isOverloadWithoutLimitMessage(raw: string): boolean {
+  const withoutDelay = raw.replace(/retry[-_ ]?after/gi, "");
+  return (
+    isOverloadedErrorMessage(raw) &&
+    !GENUINE_RATE_LIMIT_SPECIFICS_RE.test(withoutDelay) &&
+    !/\busage limits?\b/i.test(raw) &&
+    !isPeriodicUsageLimitErrorMessage(raw)
+  );
 }
 
 /** The key has as many requests open as it may, and nothing else is wrong: the same request serves once one ends. */

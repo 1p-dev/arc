@@ -217,9 +217,7 @@ describe("deliverWebReply", () => {
     });
 
     expect(msg.reply).toHaveBeenCalledTimes(1);
-    expect(String((msg.reply as unknown as { mock: { calls: unknown[][] } }).mock.calls[0]?.[0])).toContain(
-      "⚠️ Media failed",
-    );
+    expect(msg.reply).toHaveBeenCalledWith("caption\n⚠️ Media failed.");
     expect(replyLogger.warn).toHaveBeenCalledWith(
       expect.objectContaining({ err: expect.any(Error) }),
       "failed to send web media reply",

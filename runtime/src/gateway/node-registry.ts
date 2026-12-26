@@ -1,5 +1,22 @@
 import { randomUUID } from "node:crypto";
 import { clearNodeProcessStreamObservedLimit } from "../infra/node-process-streams.js";
+import {
+  chatOfNodeCall,
+  logNodeCallEnded,
+  logNodeCallKept,
+  logNodeCallSent,
+  type NodeCallFacts,
+} from "./node-invoke-log.js";
+import {
+  askWhetherRunIsGoing,
+  NODE_RUN_ASK_DELAY_MS,
+  NODE_RUN_RETURN_WAIT_MS,
+  RUN_GONE_MESSAGE,
+  RUN_LEFT_CODE,
+  RUN_LEFT_MESSAGE,
+  waitingShellRunOf,
+  type WaitingShellRun,
+} from "./node-invoke-resume.js";
 import type { GatewayWsClient } from "./server/ws-types.js";
 
 export type NodeSession = {
@@ -33,12 +50,16 @@ export type NodeSession = {
   connectedAtMs: number;
 };
 
-type PendingInvoke = {
-  nodeId: string;
-  command: string;
+/** A call waiting for its answer. It ends with its connection (`connId`), unless it waits for a `run`. */
+type PendingInvoke = NodeCallFacts & {
+  sentAt: number;
+  /** A command that goes on there through a reconnect (`node-invoke-resume.ts`); `connId` then follows the computer. */
+  run?: WaitingShellRun;
   resolve: (value: NodeInvokeResult) => void;
   reject: (err: Error) => void;
   timer: ReturnType<typeof setTimeout>;
+  /** Runs while the computer of a `run` is away. */
+  returnTimer?: ReturnType<typeof setTimeout>;
 };
 
 export type NodeInvokeResult = {
@@ -95,16 +116,22 @@ export class NodeRegistry {
     // the ping timeout or the RST lands, which is often long after the new
     // hello has completed. One node id therefore has two connections for a
     // window. The superseded one loses its conn mapping here, so its eventual
-    // close cannot be mistaken for this session's.
+    // close cannot be mistaken for this session's. That close therefore ends
+    // nothing, so the calls sent on the old connection end here, as they do
+    // when a connection closes: an answer lost with it would otherwise be
+    // waited for until the call's own timeout. A command that may be running
+    // there is asked about instead (`resumeRunsOf`).
     const superseded = this.nodesById.get(nodeId);
     if (superseded && superseded.connId !== client.connId) {
       this.nodesByConn.delete(superseded.connId);
+      this.connectionLost(superseded.connId);
     }
     // A new socket connection starts with fresh Sidekick caps; drop any refusal-observed limit from an earlier
     // or superseded socket whose late close will not run teardownNodeConnection.
     clearNodeProcessStreamObservedLimit(nodeId);
     this.nodesById.set(nodeId, session);
     this.nodesByConn.set(client.connId, nodeId);
+    this.resumeRunsOf(session);
     const waiters = this.connectWaiters.get(nodeId);
     if (waiters) {
       this.connectWaiters.delete(nodeId);
@@ -141,15 +168,77 @@ export class NodeRegistry {
       return null;
     }
     this.nodesById.delete(nodeId);
-    for (const [id, pending] of this.pendingInvokes.entries()) {
-      if (pending.nodeId !== nodeId) {
+    this.connectionLost(connId);
+    return nodeId;
+  }
+
+  /** End every call that waits on this connection, but keep a command's: it may be running there still. */
+  private connectionLost(connId: string): void {
+    for (const pending of this.pendingInvokes.values()) {
+      if (pending.connId !== connId) {
         continue;
       }
-      clearTimeout(pending.timer);
-      pending.reject(new Error(`node disconnected (${pending.command})`));
-      this.pendingInvokes.delete(id);
+      if (!pending.run) {
+        this.takePending(pending.id, "disconnected")?.reject(new Error(`node disconnected (${pending.command})`));
+        continue;
+      }
+      logNodeCallKept(pending, "disconnected");
+      clearTimeout(pending.returnTimer);
+      pending.returnTimer = setTimeout(
+        () => this.endRun(pending.id, RUN_LEFT_CODE, RUN_LEFT_MESSAGE),
+        NODE_RUN_RETURN_WAIT_MS,
+      );
+      pending.returnTimer.unref?.();
     }
-    return nodeId;
+  }
+
+  /** The computer is on a new connection: ask it about each command still waited for from an earlier one. */
+  private resumeRunsOf(session: NodeSession): void {
+    for (const pending of this.pendingInvokes.values()) {
+      if (!pending.run || pending.nodeId !== session.nodeId || pending.connId === session.connId) {
+        continue;
+      }
+      clearTimeout(pending.returnTimer);
+      pending.returnTimer = undefined;
+      pending.connId = session.connId;
+      setTimeout(() => void this.askAboutRun(pending.id, session.connId), NODE_RUN_ASK_DELAY_MS).unref?.();
+    }
+  }
+
+  private async askAboutRun(id: string, connId: string): Promise<void> {
+    const pending = this.pendingInvokes.get(id);
+    if (!pending?.run || pending.connId !== connId) {
+      return;
+    }
+    const answer = await askWhetherRunIsGoing(pending.run, (command, params, timeoutMs) =>
+      this.invoke({ nodeId: pending.nodeId, command, params, timeoutMs, idempotencyKey: randomUUID() }),
+    );
+    // Answered meanwhile, or on yet another connection, which asks again.
+    if (this.pendingInvokes.get(id) !== pending || pending.connId !== connId) {
+      return;
+    }
+    if (answer === "gone") {
+      this.endRun(id, "NODE_RUN_GONE", RUN_GONE_MESSAGE);
+    } else {
+      logNodeCallKept(pending, answer);
+    }
+  }
+
+  private endRun(id: string, code: string, message: string): void {
+    this.takePending(id, code)?.resolve({ ok: false, error: { code, message } });
+  }
+
+  /** Take a call off the waiting list, for the caller to settle. */
+  private takePending(id: string, outcome: string): PendingInvoke | undefined {
+    const pending = this.pendingInvokes.get(id);
+    if (!pending) {
+      return undefined;
+    }
+    clearTimeout(pending.timer);
+    clearTimeout(pending.returnTimer);
+    this.pendingInvokes.delete(id);
+    logNodeCallEnded(pending, outcome, pending.sentAt);
+    return pending;
   }
 
   /**
@@ -281,8 +370,19 @@ export class NodeRegistry {
       timeoutMs: params.timeoutMs,
       idempotencyKey: params.idempotencyKey,
     };
+    const chat = chatOfNodeCall(params.params);
+    const call: NodeCallFacts = {
+      id: requestId,
+      nodeId: params.nodeId,
+      connId: node.connId,
+      command: params.command,
+      ...(chat ? { chat } : {}),
+    };
+    const sentAt = Date.now();
     const ok = this.sendEventToSession(node, "node.invoke.request", payload);
+    logNodeCallSent(call);
     if (!ok) {
+      logNodeCallEnded(call, "UNAVAILABLE", sentAt);
       return {
         ok: false,
         error: { code: "UNAVAILABLE", message: "failed to send invoke to node" },
@@ -291,15 +391,16 @@ export class NodeRegistry {
     const timeoutMs = typeof params.timeoutMs === "number" ? params.timeoutMs : 30_000;
     return await new Promise<NodeInvokeResult>((resolve, reject) => {
       const timer = setTimeout(() => {
-        this.pendingInvokes.delete(requestId);
-        resolve({
+        this.takePending(requestId, "TIMEOUT")?.resolve({
           ok: false,
           error: { code: "TIMEOUT", message: "node invoke timed out" },
         });
       }, timeoutMs);
+      const run = waitingShellRunOf(params.command, params.params);
       this.pendingInvokes.set(requestId, {
-        nodeId: params.nodeId,
-        command: params.command,
+        ...call,
+        sentAt,
+        ...(run ? { run } : {}),
         resolve,
         reject,
         timer,
@@ -322,9 +423,7 @@ export class NodeRegistry {
     if (pending.nodeId !== params.nodeId) {
       return false;
     }
-    clearTimeout(pending.timer);
-    this.pendingInvokes.delete(params.id);
-    pending.resolve({
+    this.takePending(params.id, params.ok ? "ok" : (params.error?.code ?? "error"))?.resolve({
       ok: params.ok,
       payload: params.payload,
       payloadJSON: params.payloadJSON ?? null,

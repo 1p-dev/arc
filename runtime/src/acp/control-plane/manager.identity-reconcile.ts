@@ -1,6 +1,7 @@
 import type { PlayerOneConfig } from "../../config/config.js";
 import { logVerbose } from "../../globals.js";
 import { carryHarnessWait } from "../harness-wait.js";
+import { carryModelAccount } from "../model-account-record.js";
 import { withAcpRuntimeErrorBoundary } from "../runtime/errors.js";
 import {
   createIdentityFromStatus,
@@ -114,6 +115,7 @@ export async function reconcileManagerRuntimeSessionIdentifiers(params: {
     ...(params.meta.runtimeOptions ? { runtimeOptions: params.meta.runtimeOptions } : {}),
     ...(params.meta.modelPinned && params.meta.runtimeOptions?.model ? { modelPinned: true as const } : {}),
     ...(params.meta.effortFromAgentDefault ? { effortFromAgentDefault: true as const } : {}),
+    ...carryModelAccount(params.meta),
     ...(params.meta.cwd ? { cwd: params.meta.cwd } : {}),
     lastActivityAt: now,
     state: params.meta.state,
@@ -156,6 +158,7 @@ export async function reconcileManagerRuntimeSessionIdentifiers(params: {
         ...(base.runtimeOptions ? { runtimeOptions: base.runtimeOptions } : {}),
         ...(base.modelPinned && base.runtimeOptions?.model ? { modelPinned: true as const } : {}),
         ...(base.effortFromAgentDefault ? { effortFromAgentDefault: true as const } : {}),
+        ...carryModelAccount(base),
         ...(base.cwd ? { cwd: base.cwd } : {}),
         state: base.state,
         lastActivityAt: now,
