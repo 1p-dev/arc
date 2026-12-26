@@ -142,7 +142,7 @@ Fold indexes nothing until something is bound to it. Agent workspaces are attach
 
 After the first attach, changes are pushed by the runtime's notifier rather than noticed by Fold, which is why the watcher is off in step 2.
 
-A workspace attach that makes a new Fold project first sets that project's `max_file_bytes` to 2 MiB, then queues its first index. A per-project value overrides Fold's server-wide `INDEXING_MAX_FILE_BYTES` default. Lowering a project's `max_file_bytes`, or `INDEXING_MAX_FILE_BYTES`, later removes the memories of already-indexed files that are now over it. Raising it is safe.
+A workspace attach that makes a new Fold project first sets that project's `max_file_bytes` to 2 MiB, then queues its first index. A per-project value overrides Fold's server-wide `INDEXING_MAX_FILE_BYTES` default. Lowering a project's `max_file_bytes`, or `INDEXING_MAX_FILE_BYTES`, later keeps the memories of already-indexed files that have not changed; only new or changed files over the limit are skipped. Raising it is safe.
 
 When a fresh installation has no usable chat model connected yet, that first index pass (and files written before an account is connected) fails in Fold. As soon as the first usable chat model connects, the runtime queues one incremental (non-force) `POST /projects/:id/reindex` for each Fold project it manages; further models, edits and reconnects do not re-queue. At gateway start, when a usable chat model is connected, the runtime checks each managed project's `/projects/:id/health` report and queues an incremental reindex only for projects with failed files, so a normal restart with nothing failed queues nothing.
 

@@ -31,11 +31,12 @@ Fill in the required values. Generate every secret with `openssl rand -hex 32`.
 | `PLAYER_ONE_INTERNAL_SECRET` | A generated secret. The runtime's internal API is authenticated with it |
 | `PLAYER_ONE_SEED_USERNAME`, `PLAYER_ONE_SEED_PASSWORD` | The first operator account, created on first start. Both must be set or no user is created |
 | `PLAYER_ONE_PUBLIC_URL` | The address the browser will use to reach the installation: `http://localhost:8080` for a local trial, or `https://<your hostname>` behind your own TLS proxy |
+| `GOOGLE_API_KEY`, `OPENROUTER_API_KEY` or `OLLAMA_URL` | One of the three: the embedding provider for memory search. The line is commented out in the file |
 | `ARC_VERSION` | The release to run, without a leading `v`; uncomment it in the file. From a checkout, use the value in `deploy/versions.env`. Compose refuses to start without it, also with `--build` |
 
-Fold needs one embedding provider (`GOOGLE_API_KEY`, `OPENROUTER_API_KEY` or `OLLAMA_URL`; the installer asks for it). Optional values (`HTTP_PORT`, `SEARCH_INDEXER_API_KEY`, `FOLD_URL`/`FOLD_TOKEN`, `VOICE_BOT_URL`/`VOICE_BOT_PUBLIC_URL` for `--profile voice-bot`) work untouched out of the box and are documented per service in `deploy/README.md`.
+Fold needs one embedding provider: uncomment `GOOGLE_API_KEY`, `OPENROUTER_API_KEY` or `OLLAMA_URL` in `.env` and set it. Nothing on this route asks for it. Optional values (`HTTP_PORT`, `SEARCH_INDEXER_API_KEY`, `FOLD_URL`/`FOLD_TOKEN`, `VOICE_BOT_URL`/`VOICE_BOT_PUBLIC_URL` for `--profile voice-bot`) work untouched out of the box and are documented per service in `deploy/README.md`.
 
-One line in the file offers a place for a provider API key. Leave it unset and connect the account in the app in step 5, so the credential lands in the encrypted vault rather than in a file on disk.
+Two lines in the file offer a place for a provider API key (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`). Leave them unset and connect the account in the app in step 5, so the credential lands in the encrypted vault rather than in a file on disk.
 
 ## 3. Start the stack
 

@@ -180,7 +180,7 @@ Fold turns text into vectors with an **embedding provider**, and it needs exactl
 
 **First index:** Memory search starts indexing by itself within a minute of connecting an AI account after sign-in. When your first usable chat model connects, Arc queues one incremental (non-force) pass across the Fold projects it manages, picking up any files added before an AI account was connected; further models, edits and reconnects do not re-queue. After that, changes are pushed as files are written, and a gateway restart only retries projects whose Fold health report shows failed files. The summaries use your Arc model and the vectors use your embedding provider. Files over 2 MiB are skipped; raise `INDEXING_MAX_FILE_BYTES` in `.env` to include them. Rebuild a memory space to index its older files at once.
 
-Each workspace project Arc makes in Fold skips files over 2 MiB (Fold's per-project `max_file_bytes`, set when Arc attaches the workspace). Lowering a project's `max_file_bytes`, or `INDEXING_MAX_FILE_BYTES`, later removes the memories of already-indexed files that are now over it. Raising it is safe.
+Each workspace project Arc makes in Fold skips files over 2 MiB (Fold's per-project `max_file_bytes`, set when Arc attaches the workspace). Lowering a project's `max_file_bytes`, or `INDEXING_MAX_FILE_BYTES`, later keeps the memories of already-indexed files that have not changed; only new or changed files over the limit are skipped. Raising it is safe.
 
 | Provider | `.env` variable | Model (768 dimensions) | Cost | Where your text goes |
 | --- | --- | --- | --- | --- |
