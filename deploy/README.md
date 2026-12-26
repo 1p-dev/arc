@@ -36,6 +36,8 @@ The one-line install doesn't work in PowerShell, Command Prompt or Git Bash.
 
 ## One-line install (recommended)
 
+Run one Arc per machine. Installing a second one, even into another folder, takes over the first one's containers and data, and the installer still reports success.
+
 On Windows (not tested yet), run this in the Ubuntu window, not in PowerShell ([how](#windows-wsl2)).
 
 ```bash
@@ -96,6 +98,10 @@ To restore a backup:
 cd ~/arc
 ./restore.sh backups/<backup-folder>
 ```
+
+**On a new machine:** install Arc there first with the one-line installer, make a `backups/` folder in the install folder, copy the backup folder into it, then run the commands above. The restore replaces the new install's `.env` with the one from the backup, so the address and password you chose there give way to the old ones. If the old install used a local Ollama for memory search, the new machine needs it too.
+
+If the installer set Docker up for you, log out and back in before running backup or restore commands, so that `docker` works without `sudo`.
 
 ## Five-step quick start (manual)
 
@@ -451,6 +457,8 @@ All persistent data lives in Docker named volumes declared in `deploy/docker-com
 Note that `vault-keys/keyring.json` lives on `player-one-home` while `vault.db` lives on `player-one-state`, so backing up `player-one-state` alone never exposes both the encrypted database and its wrapping key in one archive. Keep backups of both volumes and of Fold's three when you want a restorable full-instance snapshot, and store the keyring backup securely.
 
 ### Backing up
+
+If your install has a `docker-compose.override.yml`, keep a copy of it yourself: neither these steps nor `./upgrade.sh` puts it in a backup.
 
 These steps make the same kind of backup `./upgrade.sh` offers, for `./restore.sh` to read: Arc's two volumes, Fold's three, `.env`, `docker-compose.yml`, a list of what is inside and checksums. Arc is stopped while they run. From your install folder:
 
