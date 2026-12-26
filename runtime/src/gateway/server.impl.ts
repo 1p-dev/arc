@@ -237,7 +237,7 @@ import { attachUiAssetOrigin } from "./control-ui-asset-origin-check.js";
 import type { ControlUiRootState } from "./control-ui.js";
 import { coreBootMark, printCoreBootWindow } from "./core-boot-trace.js";
 import { installCredentialDegradationNotices } from "./credential-degradation-notices.js";
-import { registerDefaultModelMoveAnswer, runDefaultModelMove } from "./default-model-move.js";
+import { registerDefaultModelMoveAnswer } from "./default-model-move.js";
 import { installDiskHoldNotices } from "./disk-hold-notices.js";
 import { createDiskSafeguardCoordinator, type DiskSafeguardCoordinator } from "./disk-safeguard.js";
 import { GATEWAY_EVENT_UPDATE_AVAILABLE, type GatewayUpdateAvailableEventPayload } from "./events.js";
@@ -374,6 +374,7 @@ import { startStuckReplyEvents } from "./stuck-reply-events.js";
 import { appendSystemEntryInSessionLane } from "./system-entry.js";
 import { buildToolCallRecoveryDelivery } from "./tool-call-recovery.js";
 import { seedTurnLimitOnFirstStart } from "./turn-limit-seed.js";
+import { startUpdateNotice } from "./update-notice/start.js";
 import { recordSessionTurn } from "./usage-db/session-turns.js";
 import { installSystemUsageRecording } from "./usage-db/system-usage.js";
 import { reportWatchdogRestart } from "./watchdog-restart-notices.js";
@@ -1963,10 +1964,6 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
       await runNewModelsCheck();
     });
   }
-  // The offer to move a saved default to a newer model, once (default-model-move.ts). It swallows its own failures.
-  if (!minimalTestGateway) {
-    bootJobs.start("default-model-move", (signal) => runDefaultModelMove(signal));
-  }
   // A model the operator allowed on an account that bills and was never allowed for that kind waits for the
   // operator's OK (canon `needsOk`, Frank 2026-11-16). It writes nothing: it asks every kind's list once, here, after
   // the plugins that fill the lists have loaded (a timer could run before a slow boot loaded them and log held=0), so
@@ -3230,6 +3227,8 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
   const stopSignUpWelcome = minimalTestGateway ? null : startSignUpWelcome({ logger: log, isOnboardingCompleted });
   // Who pays from another account pool since an update: one look and at most one Inbox entry per install.
   const stopPayerUpgradeNotice = minimalTestGateway ? null : startPayerUpgradeNotice();
+  // One-time owner Inbox notice on an install updated from an earlier release.
+  const stopUpdateNotice = minimalTestGateway ? null : startUpdateNotice();
   // The gateway's ONE Fold unindexed sweep (task #86): every fifteen minutes
   // with jitter, first pass two minutes after boot, `fold.healthSweepMinutes`
   // to lengthen or disable it. Off the turn path, one pass at a time, and the
@@ -3495,6 +3494,7 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
       stopPlatformLink?.();
       stopSignUpWelcome?.();
       stopPayerUpgradeNotice?.();
+      stopUpdateNotice?.();
     },
     foldUnindexedSweepStop: () => {
       stopFoldUnindexedSweep?.();

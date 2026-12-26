@@ -356,6 +356,16 @@ export const PLAYER_ONE_DB_SCHEMA_VERSION = SESSION_INPUT_COOLDOWN_WAIT_SCHEMA_V
  */
 export const INHERITED_POOL_MARK_SINCE_META_KEY = "inherited_pool_mark_since";
 
+/**
+ * `player_one_meta` key for the one-time owner Inbox update notice
+ * (`gateway/update-notice/start.ts`). Stamped on fresh database creation
+ * (`previousSchemaVersion === 0`) so a brand-new install never posts it,
+ * while an install upgraded from an earlier release lacks it
+ * and posts the entry once. Leaves `PLAYER_ONE_DB_SCHEMA_VERSION` unchanged
+ * so rolling back to the previous release starts cleanly.
+ */
+export const RELEASE_UPDATE_NOTICE_META_KEY = "update_notice_checked:2026-12-27";
+
 function normalizeFoldEndpointUrl(value: unknown): string | null {
   if (typeof value !== "string" || !value.trim()) {
     return null;
@@ -3088,6 +3098,13 @@ export function migratePlayerOneDb(db: DatabaseSync): void {
   }
   db.exec("BEGIN IMMEDIATE");
   try {
+    if (previousSchemaVersion === 0) {
+      // Brand-new install: mark existing update notices done so only upgraded installs see them.
+      db.prepare("INSERT OR IGNORE INTO player_one_meta (key, value) VALUES (?, ?)").run(
+        RELEASE_UPDATE_NOTICE_META_KEY,
+        now,
+      );
+    }
     if (previousSchemaVersion > 0 && previousSchemaVersion <= MACHINES_USER_RULE_SCHEMA_VERSION) {
       // Leaving a schema whose child chats predate the operator-cover mark: when
       // that happened dates them, before any chat can start on this build.

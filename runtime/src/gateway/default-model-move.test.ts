@@ -1002,3 +1002,39 @@ describe("who may answer", () => {
     expect(readRoutingTable().default).toEqual({ models: [NEW, FALLBACK] });
   });
 });
+
+describe("gateway boot wiring", () => {
+  it("does not start the boot job, while keeping the answer handler registered", () => {
+    const source = fs.readFileSync(new URL("./server.impl.ts", import.meta.url), "utf8");
+    expect(source).not.toMatch(/["']default-model-move["']/);
+    expect(source).not.toMatch(/\brunDefaultModelMove\b/);
+    expect(source).not.toMatch(/\bofferDefaultModelMove\b/);
+    const registerAt = source.indexOf("registerDefaultModelMoveAnswer();");
+    const registrationsAt = source.indexOf("installPlayerOneRegistrations(");
+    expect(registerAt).toBeGreaterThan(-1);
+    expect(registrationsAt).toBeGreaterThan(-1);
+    expect(registerAt).toBeLessThan(registrationsAt);
+  });
+
+  it("still settles an already-open offer with only the answer handler registered", async () => {
+    install();
+    const { requestId } = await askOperator({
+      question: "Switch your default model to Opus 5.6?",
+      source: { kind: "system", id: DEFAULT_MODEL_MOVE_ENTRY, label: "Arc", projectId: DEFAULT_PROJECT_ID },
+      dedupeKey: `${DEFAULT_MODEL_MOVE_ENTRY}:${to}`,
+      options: [SWITCH, KEEP],
+    });
+    closeOrchestrationDb();
+    registerDefaultModelMoveAnswer();
+    const open = getOperatorRequest(requestId);
+    expect(open?.status).toBe("pending");
+    if (!open) {
+      throw new Error("expected open offer");
+    }
+    const reply = await respond(open, SWITCH);
+    expect(reply.ok).toBe(true);
+    expect(reply.request?.outcome).toContain("Your default is now Opus 5.6.");
+    expect(getOperatorRequest(requestId)?.status).toBe("answered");
+    expect(readRoutingTable()).toMatchObject({ default: { models: [NEW, FALLBACK] }, defaultFromOffer: NEW });
+  });
+});

@@ -1,0 +1,355 @@
+/** Owner Inbox update notice: upgraded installs only, silent on new installs, no phone push, non-fatal. */
+
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { queryInboxView } from "../../channels/operator/inbox-query.js";
+import {
+  cancelOperatorRequest,
+  clearOperatorChannelAdapters,
+  markOperatorNoticesRead,
+  type OperatorOutboundSender,
+  setOperatorConfigReader,
+  setOperatorOutboundSender,
+  stopOperatorDeadlineTimer,
+} from "../../channels/operator/registry.js";
+import { addChannel } from "../../flowdown/runtime/contacts.js";
+import { ensureOperatorCard } from "../../flowdown/runtime/operator-card.js";
+import {
+  clearNotificationChannelsForTests,
+  createContactMode,
+  createPhoneNotificationChannel,
+  createWebUiNotificationChannel,
+  PHONE_NOTIFICATION_CHANNEL_ID,
+  type PhoneNotificationPort,
+  registerNotificationChannel,
+  switchContactMode,
+  type WebUiAlertPayload,
+} from "../../notifications/index.js";
+import { closePlayerOneDb, getPlayerOneDb, setPlayerOneDbPathForTests } from "../../player-one-db/database.js";
+import {
+  closeOrchestrationDb,
+  getOrchestrationDb,
+  ORCHESTRATION_STORE_VERSION,
+  setOrchestrationDbPathForTests,
+} from "../../player-one-db/orchestration-store.js";
+import {
+  migratePlayerOneDb,
+  PLAYER_ONE_DB_SCHEMA_VERSION,
+  RELEASE_UPDATE_NOTICE_META_KEY,
+} from "../../player-one-db/schema.js";
+import {
+  buildUpdateNoticeEntry,
+  postUpdateNoticeOnce,
+  raiseUpdateNoticeEntry,
+  startUpdateNotice,
+  UPDATE_NOTICE_DEDUPE_KEY,
+} from "./start.js";
+
+type PhoneNotified = Parameters<PhoneNotificationPort["notify"]>[0];
+
+describe("owner Inbox update notice", () => {
+  let root = "";
+  let dbFile = "";
+  let orchFile = "";
+  let browserConnected = false;
+  let webUiAlerts: WebUiAlertPayload[] = [];
+  let phoneNotified: PhoneNotified[] = [];
+  let telegramSends: Array<Parameters<OperatorOutboundSender>[0]> = [];
+
+  function seedOperatorWithPhoneAndTelegram(): string {
+    const card = ensureOperatorCard();
+    addChannel({
+      contactId: card.id,
+      channel: "telegram",
+      address: "c-1",
+      verified: true,
+      verifiedBy: "operator",
+    });
+    const allChannels = {
+      channels: ["telegram", PHONE_NOTIFICATION_CHANNEL_ID, "in-app"],
+      strategy: "all-at-once" as const,
+    };
+    const { mode } = createContactMode({
+      contactId: card.id,
+      name: "Loud",
+      routing: {
+        urgent: allChannels,
+        normal: allChannels,
+        low: allChannels,
+      },
+    });
+    switchContactMode({ contactId: card.id, modeId: mode.id });
+    return card.id;
+  }
+
+  /**
+   * Simulate an install that ran 4.0.81 before updating: `1p.db` already holds
+   * `schema_version` (identical to this build) and does not hold this notice's
+   * `player_one_meta` marker yet.
+   */
+  function seedUpgradedFrom4081(): void {
+    const db = getPlayerOneDb();
+    db.prepare("DELETE FROM player_one_meta WHERE key = ?").run(RELEASE_UPDATE_NOTICE_META_KEY);
+    closePlayerOneDb();
+    // Re-open under this build: previousSchemaVersion > 0, so the marker stays absent.
+    getPlayerOneDb();
+  }
+
+  function readMeta(key: string): string | undefined {
+    const row = getPlayerOneDb().prepare("SELECT value FROM player_one_meta WHERE key = ?").get(key) as
+      | { value?: string }
+      | undefined;
+    return row?.value;
+  }
+
+  beforeEach(() => {
+    root = fs.mkdtempSync(path.join(os.tmpdir(), "update-notice-"));
+    dbFile = path.join(root, "1p.db");
+    orchFile = path.join(root, "orchestration.db");
+    browserConnected = false;
+    webUiAlerts = [];
+    phoneNotified = [];
+    telegramSends = [];
+
+    setOrchestrationDbPathForTests(orchFile);
+    setPlayerOneDbPathForTests(dbFile);
+    clearOperatorChannelAdapters();
+    clearNotificationChannelsForTests();
+    setOperatorOutboundSender((params) => {
+      telegramSends.push(params);
+      return Promise.resolve({ ok: true, messageId: `m-${telegramSends.length}`, conversationId: "c-1" });
+    });
+    registerNotificationChannel(
+      createWebUiNotificationChannel({
+        hasConnectedBrowser: () => browserConnected,
+        emitAlert: (payload) => {
+          webUiAlerts.push(payload);
+        },
+      }),
+    );
+    registerNotificationChannel(
+      createPhoneNotificationChannel({
+        hasPhone: () => true,
+        notify: (params) => {
+          phoneNotified.push(params);
+          return Promise.resolve(true);
+        },
+      }),
+    );
+  });
+
+  afterEach(() => {
+    stopOperatorDeadlineTimer();
+    closeOrchestrationDb();
+    setOrchestrationDbPathForTests(null);
+    closePlayerOneDb();
+    setPlayerOneDbPathForTests(null);
+    setOperatorConfigReader(null);
+    setOperatorOutboundSender(null);
+    clearOperatorChannelAdapters();
+    clearNotificationChannelsForTests();
+    vi.unstubAllEnvs();
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+
+  it("posts one owner-only unread info entry with links and no phone notification on an upgrade from 4.0.81", async () => {
+    const ownerCardId = seedOperatorWithPhoneAndTelegram();
+    seedUpgradedFrom4081();
+    browserConnected = true;
+
+    const posted = await postUpdateNoticeOnce({ version: "4.1.2", raise: raiseUpdateNoticeEntry });
+    expect(posted).toBe(true);
+    expect(readMeta(RELEASE_UPDATE_NOTICE_META_KEY)).toBeDefined();
+
+    // No phone push and no external channel delivery, even when the active mode routes every level there.
+    expect(phoneNotified).toEqual([]);
+    expect(telegramSends).toEqual([]);
+    expect(webUiAlerts).toHaveLength(1);
+
+    const mine = queryInboxView({ view: "waiting", recipient: "mine" });
+    expect(mine.requests).toHaveLength(1);
+    const entry = mine.requests[0];
+    expect(entry).toMatchObject({
+      question: "Arc was updated to 4.1.2: please check two pages",
+      expectReply: false,
+      unread: true,
+      status: "pending",
+      inboxKind: "notice",
+      recipientContactId: ownerCardId,
+      source: { kind: "system", id: "arc-update", label: "Arc", installationWide: true },
+    });
+    expect(entry?.context).toBe(
+      [
+        "This is also a security update. Two things only you can check:",
+        "- [Admin, Security, Devices](/admin/devices): remove any device you don't recognise.",
+        "- [Admin, AI Providers, Harnesses](/admin/harnesses?tab=harnesses): " +
+          "reporting and claude.ai connectors should be off, unless you turned them on.",
+        "",
+        "New: the Fast switch in a chat now works, on models that have a fast mode " +
+          "(Claude needs an API key for it). It costs more, or uses up your plan faster.",
+      ].join("\n"),
+    );
+    expect(entry?.tags).toContain("recipient:operator");
+    expect(entry?.tags).toContain("kind:notice");
+    expect(entry?.tags).toContain("scope:installation");
+    expect(entry?.tags).not.toContain("recipient:other");
+    expect(entry?.tags).not.toContain("channel:push");
+
+    // Visible in any real project's Inbox, absent from other recipients and pretend projects.
+    expect(queryInboxView({ view: "waiting", recipient: "mine", projectId: "project-1" }).requests).toHaveLength(1);
+    expect(queryInboxView({ view: "waiting", recipient: "others" }).requests).toHaveLength(0);
+    expect(
+      queryInboxView({ view: "waiting", recipient: "mine", projectId: "pretend-1", includePretend: true }).requests,
+    ).toHaveLength(0);
+  });
+
+  it("does not post again after a restart, even after the owner reads or dismisses the entry", async () => {
+    seedOperatorWithPhoneAndTelegram();
+    seedUpgradedFrom4081();
+
+    expect(await postUpdateNoticeOnce({ version: "4.1.2", raise: raiseUpdateNoticeEntry })).toBe(true);
+    const [first] = queryInboxView({ view: "waiting", recipient: "mine" }).requests;
+    if (!first) {
+      throw new Error("expected first update notice entry");
+    }
+
+    // Simulate a restart right away.
+    closePlayerOneDb();
+    expect(await postUpdateNoticeOnce({ version: "4.1.2", raise: raiseUpdateNoticeEntry })).toBe(false);
+    expect(queryInboxView({ view: "waiting", recipient: "mine" }).requests).toHaveLength(1);
+
+    // Owner reads and settles the entry, then restarts again: still never re-posted.
+    markOperatorNoticesRead([first.id]);
+    await cancelOperatorRequest({
+      requestId: first.id,
+      reason: "cancelled_by_operator",
+      notifyReplyTarget: false,
+    });
+    closePlayerOneDb();
+    expect(await postUpdateNoticeOnce({ version: "4.1.2", raise: raiseUpdateNoticeEntry })).toBe(false);
+    expect(queryInboxView({ view: "waiting", recipient: "mine" }).requests).toHaveLength(0);
+    expect(queryInboxView({ view: "history", recipient: "mine" }).requests).toHaveLength(1);
+  });
+
+  it("posts nothing on a brand-new install, including after a restart", async () => {
+    seedOperatorWithPhoneAndTelegram();
+    // Fresh 1p.db creation stamps the marker immediately.
+    getPlayerOneDb();
+    expect(readMeta(RELEASE_UPDATE_NOTICE_META_KEY)).toBeDefined();
+
+    expect(await postUpdateNoticeOnce({ version: "4.1.2", raise: raiseUpdateNoticeEntry })).toBe(false);
+    expect(queryInboxView({ view: "waiting", recipient: "mine" }).requests).toHaveLength(0);
+
+    // Restart of the new install still posts nothing.
+    closePlayerOneDb();
+    getPlayerOneDb();
+    expect(await postUpdateNoticeOnce({ version: "4.1.2", raise: raiseUpdateNoticeEntry })).toBe(false);
+    expect(queryInboxView({ view: "waiting", recipient: "mine" }).requests).toHaveLength(0);
+  });
+
+  it("reads the running version from the runtime environment and handles unstamped dev versions", async () => {
+    seedOperatorWithPhoneAndTelegram();
+    seedUpgradedFrom4081();
+    vi.stubEnv("PLAYER_ONE_VERSION", "4.1.2-beta.1");
+
+    expect(await postUpdateNoticeOnce({ raise: raiseUpdateNoticeEntry })).toBe(true);
+    const [entry] = queryInboxView({ view: "waiting", recipient: "mine" }).requests;
+    expect(entry?.question).toBe("Arc was updated to 4.1.2-beta.1: please check two pages");
+
+    expect(buildUpdateNoticeEntry("0.0.0").question).toBe("Arc was updated: please check two pages");
+    expect(buildUpdateNoticeEntry("unknown").question).toBe("Arc was updated: please check two pages");
+  });
+
+  it("keeps 1p.db schema_version and orchestration.db store_version unchanged for rollback to 4.0.81", async () => {
+    seedOperatorWithPhoneAndTelegram();
+    seedUpgradedFrom4081();
+
+    await postUpdateNoticeOnce({ version: "4.1.2", raise: raiseUpdateNoticeEntry });
+
+    expect(readMeta("schema_version")).toBe(String(PLAYER_ONE_DB_SCHEMA_VERSION));
+    const storeVersionRow = getOrchestrationDb().prepare("SELECT value FROM meta WHERE key = 'store_version'").get() as
+      | { value: string }
+      | undefined;
+    if (!storeVersionRow) {
+      throw new Error("expected orchestration.db store_version");
+    }
+    expect(JSON.parse(storeVersionRow.value)).toMatchObject({ version: ORCHESTRATION_STORE_VERSION });
+
+    // Re-running migration on the same DB after rollback stays clean and leaves the entry in place.
+    migratePlayerOneDb(getPlayerOneDb());
+    const stored = getOrchestrationDb()
+      .prepare(
+        "SELECT question, status, expectsReply, noticeUnread, dedupeKey FROM operator_requests WHERE dedupeKey = ?",
+      )
+      .get(UPDATE_NOTICE_DEDUPE_KEY) as
+      | { question: string; status: string; expectsReply: number; noticeUnread: number; dedupeKey: string }
+      | undefined;
+    expect(stored).toEqual({
+      question: "Arc was updated to 4.1.2: please check two pages",
+      status: "pending",
+      expectsReply: 0,
+      noticeUnread: 1,
+      dedupeKey: UPDATE_NOTICE_DEDUPE_KEY,
+    });
+  });
+
+  it("deduplicates cleanly if the entry was written before the player_one_meta mark landed", async () => {
+    seedOperatorWithPhoneAndTelegram();
+    seedUpgradedFrom4081();
+
+    await raiseUpdateNoticeEntry(buildUpdateNoticeEntry("4.1.2"), UPDATE_NOTICE_DEDUPE_KEY);
+    expect(readMeta(RELEASE_UPDATE_NOTICE_META_KEY)).toBeUndefined();
+
+    expect(await postUpdateNoticeOnce({ version: "4.1.2", raise: raiseUpdateNoticeEntry })).toBe(true);
+    expect(readMeta(RELEASE_UPDATE_NOTICE_META_KEY)).toBeDefined();
+    expect(queryInboxView({ view: "waiting", recipient: "mine" }).requests).toHaveLength(1);
+    expect(phoneNotified).toEqual([]);
+  });
+
+  it("never throws or stops startup when writing the entry fails, and retries on the next start", async () => {
+    seedOperatorWithPhoneAndTelegram();
+    seedUpgradedFrom4081();
+
+    const errors: unknown[] = [];
+    let resolveError: (() => void) | undefined;
+    const errorSeen = new Promise<void>((resolve) => {
+      resolveError = resolve;
+    });
+
+    const stopFailed = startUpdateNotice({
+      delayMs: 0,
+      deps: {
+        version: "4.1.2",
+        raise: () => Promise.reject(new Error("orchestration.db locked")),
+      },
+      onError: (err) => {
+        errors.push(err);
+        resolveError?.();
+      },
+    });
+    await errorSeen;
+    stopFailed();
+
+    expect(errors).toHaveLength(1);
+    expect(errors[0] instanceof Error ? errors[0].message : String(errors[0])).toContain("orchestration.db locked");
+    expect(readMeta(RELEASE_UPDATE_NOTICE_META_KEY)).toBeUndefined();
+    expect(queryInboxView({ view: "waiting", recipient: "mine" }).requests).toHaveLength(0);
+
+    // Next boot succeeds and writes the entry once.
+    expect(await postUpdateNoticeOnce({ version: "4.1.2", raise: raiseUpdateNoticeEntry })).toBe(true);
+    expect(readMeta(RELEASE_UPDATE_NOTICE_META_KEY)).toBeDefined();
+    expect(queryInboxView({ view: "waiting", recipient: "mine" }).requests).toHaveLength(1);
+  });
+
+  it("does not write if stopped before its timer fires", async () => {
+    seedUpgradedFrom4081();
+    const raise = vi.fn(() => Promise.resolve());
+    const stop = startUpdateNotice({ delayMs: 50, deps: { version: "4.1.2", raise } });
+    stop();
+    await new Promise((resolve) => setTimeout(resolve, 80));
+    expect(raise).not.toHaveBeenCalled();
+    expect(readMeta(RELEASE_UPDATE_NOTICE_META_KEY)).toBeUndefined();
+  });
+});
