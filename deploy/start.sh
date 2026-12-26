@@ -73,10 +73,56 @@ apply_compose_env_defaults() {
 }
 apply_compose_env_defaults
 
+VAULT_STATE_DIR="${PLAYER_ONE_STATE_DIR:-/data/state}"
+
+# ── Refuse the data of an old Easy install ─────────────────────────
+# Easy is this product's predecessor. Versions 4.0.6 to 4.0.81 converted its data
+# at the first start; this one cannot, and would start as a new install on top
+# of it. So stop here, before the first write to either volume: 4.0.81 has to
+# find the data exactly as it was.
+#
+# These are the signs 4.0.81 itself converts on. A link under an old name is
+# not one of them: a finished conversion can leave those.
+OLD_EASY_DATA_MESSAGE="This data comes from an old Easy install, and this version of Arc can't open it. This start changed nothing. It has to be started once with Arc 4.0.81, which converts it, and then updated to this version. If you can't choose the version yourself, ask whoever runs your Arc to do this."
+
+is_real_file() { [ -f "$1" ] && [ ! -L "$1" ]; }
+is_real_dir() { [ -d "$1" ] && [ ! -L "$1" ]; }
+
+holds_old_easy_data() {
+    # The conversion's own marker decides first. One that stopped part way still
+    # needs 4.0.81 to finish it; any other content means the data is converted.
+    easy_marker="$VAULT_STATE_DIR/.converted-from-easy.json"
+    if [ -e "$easy_marker" ] || [ -L "$easy_marker" ]; then
+        grep -Eq '"status"[[:space:]]*:[[:space:]]*"in-progress"' "$easy_marker" 2>/dev/null
+        return
+    fi
+
+    # The old database, not yet renamed.
+    if is_real_file "$VAULT_STATE_DIR/easy.db" && [ -s "$VAULT_STATE_DIR/easy.db" ]; then
+        if ! is_real_file "$VAULT_STATE_DIR/1p.db" || [ ! -s "$VAULT_STATE_DIR/1p.db" ]; then
+            return 0
+        fi
+    fi
+
+    # The other signs count only while there is no current config.
+    if [ -e "$VAULT_STATE_DIR/1p.json" ] || [ -L "$VAULT_STATE_DIR/1p.json" ]; then
+        return 1
+    fi
+    for easy_config in easy.json openclaw.json; do
+        is_real_file "$VAULT_STATE_DIR/$easy_config" && return 0
+    done
+    for easy_workspace in /home/node/.1p/workspaces/* "$VAULT_STATE_DIR/workspace" "$VAULT_STATE_DIR"/workspace-*; do
+        is_real_dir "$easy_workspace" && is_real_dir "$easy_workspace/.openclaw" && return 0
+    done
+    return 1
+}
+if holds_old_easy_data; then
+    fail "$OLD_EASY_DATA_MESSAGE"
+fi
+
 # Classify the installation before this script creates any persistent state.
 # Existing or uncertain volumes keep their legacy execution contract. A truly
 # empty volume starts vault-native. The runtime treats this marker as immutable.
-VAULT_STATE_DIR="${PLAYER_ONE_STATE_DIR:-/data/state}"
 VAULT_INSTALLATION_MARKER="$VAULT_STATE_DIR/vault-installation.json"
 if [ ! -e "$VAULT_INSTALLATION_MARKER" ]; then
     requested_profile="${PLAYER_ONE_VAULT_INSTALLATION_PROFILE:-}"
@@ -325,7 +371,7 @@ chown node:node \
   "$TOOLS_ROOT/cargo" "$TOOLS_ROOT/rustup" "$TOOLS_ROOT/go" \
   "$TOOLS_ROOT/uv/tools" "$TOOLS_ROOT/uv/python" "$TOOLS_ROOT/uv/cache" \
   "$GWS_STATE_DIR" "$SERVICE_CREDENTIALS_DIR"
-chmod 700 "$SERVICE_CREDENTIALS_DIR"
+chmod 700 "$GWS_STATE_DIR" "$SERVICE_CREDENTIALS_DIR"
 
 # Ordinary agents used to run their gateway commands as their own Linux user (the
 # runtime principals, uid 22000-29999, retired in 0.3.206), and a node-owned 0755
@@ -402,10 +448,27 @@ chmod 755 "$TOOLS_ROOT/bin/flowdown"
 chown node:node "$TOOLS_ROOT/bin/flowdown"
 export FLOWDOWN_CLI_PATH="${FLOWDOWN_CLI_PATH:-/app/assets/flowdown/runtime/cli/flowdown.mjs}"
 
-# ── IP protection: runtime home must be mode 700 so agents (as their
-#    own uid) cannot read 1p.json, plugin source, session state.
-#    Volume mounts can reset mode; reapply here.
+# ── Runtime state permissions: runtime home and state directory stay mode 700
+#    so unprivileged sandbox users cannot traverse state, config, or databases.
+#    Volume mounts can reset mode; reapply here and again after pre-flight setup.
+secure_state_dir_permissions() {
+    state_dir="$1"
+    [ -d "$state_dir" ] && [ ! -L "$state_dir" ] || return 0
+    chmod 700 "$state_dir" 2>/dev/null || true
+    for state_subdir in gws service-credentials credentials devices agents; do
+        if [ -d "$state_dir/$state_subdir" ] && [ ! -L "$state_dir/$state_subdir" ]; then
+            chmod 700 "$state_dir/$state_subdir" 2>/dev/null || true
+        fi
+    done
+    for state_file in 1p.json .env sessions.db sessions.db-wal sessions.db-shm vault.db vault.db-wal vault.db-shm; do
+        if [ -f "$state_dir/$state_file" ] && [ ! -L "$state_dir/$state_file" ]; then
+            chmod 600 "$state_dir/$state_file" 2>/dev/null || true
+        fi
+    done
+}
+
 chmod 700 /home/node
+secure_state_dir_permissions "$VAULT_STATE_DIR"
 
 # ── Start the local SSH transport ──────────────────────────────────
 # Sandboxed agents (oc-<id>, sandbox-agent.sh) are reached over this
@@ -481,6 +544,7 @@ log "Pre-flight setup finished."
 if ! ownership_markers_present; then
     reclaim_gateway_files /home/node/.1p "$VAULT_STATE_DIR" || true
 fi
+secure_state_dir_permissions "$VAULT_STATE_DIR"
 
 # ── Jiti cache: nothing to do here ─────────────────────────────────
 # This used to symlink /tmp/jiti onto a cache the image build had primed.

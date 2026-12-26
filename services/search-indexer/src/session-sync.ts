@@ -149,6 +149,13 @@ type SessionCursorValue = {
    * carries the new flag (review of audit item A3, S5).
    */
   publicChat?: boolean;
+  /**
+   * The chat is read from the start since the gateway named it as one phone
+   * calls were held in, so its callers' rows carry their speaker; done once
+   * the cursor is `complete`. A chat the gateway names and this does not is
+   * read again from the start, once.
+   */
+  phoneCalls?: true;
 };
 
 type FullCatalogCursorValue = {
@@ -639,6 +646,9 @@ async function syncCatalogSession(params: {
   const storedRow = readSyncCursor(params.db, sessionScope);
   const stored = parseSessionCursor(storedRow?.value);
 
+  // A gateway that does not name the chat says nothing about it, so a mark it has stays.
+  const phoneCalls = params.catalog.phoneCalls ?? stored?.phoneCalls;
+
   if (params.catalog.reportsRev === null) noteMissingReportsRev(params.counters);
 
   if (params.catalog.excluded) {
@@ -667,8 +677,7 @@ async function syncCatalogSession(params: {
     stored?.complete === true &&
     stored.excluded === false &&
     stored.rev === params.catalog.rev &&
-    stored.title === params.catalog.title &&
-    (stored.publicChat ?? false) === (params.catalog.publicChat === true) &&
+    rowsBuiltFor(stored, params.catalog) &&
     lineageCompatible(stored.lineage, params.catalog.lineage)
   ) {
     // Report repair is eventually consistent with transcript indexing, so its
@@ -709,8 +718,7 @@ async function syncCatalogSession(params: {
     !params.forceFull &&
     stored &&
     stored.excluded === false &&
-    stored.title === params.catalog.title &&
-    (stored.publicChat ?? false) === (params.catalog.publicChat === true) &&
+    rowsBuiltFor(stored, params.catalog) &&
     lineageCompatible(stored.lineage, params.catalog.lineage)
   ) {
     after = stored.lastSeq;
@@ -802,6 +810,7 @@ async function syncCatalogSession(params: {
       excluded: false,
       title: params.catalog.title,
       publicChat: params.catalog.publicChat === true,
+      ...(phoneCalls ? { phoneCalls } : {}),
     };
     writeSessionCursor({ db: params.db, scopeKey: sessionScope, value: known });
 
@@ -868,6 +877,7 @@ async function syncCatalogSession(params: {
       excluded: false,
       title: params.catalog.title,
       publicChat: params.catalog.publicChat === true,
+      ...(phoneCalls ? { phoneCalls } : {}),
     },
   });
 }
@@ -1053,6 +1063,19 @@ function writeFullCatalogCursor(
     source,
     value: JSON.stringify(value),
   });
+}
+
+/**
+ * Whether the rows read so far carry what the catalogue says of the chat now:
+ * its title, its public flag and, for a chat phone calls were held in, their
+ * speakers. If not, the chat is read again from the start.
+ */
+function rowsBuiltFor(stored: SessionCursorValue, catalog: SessionCatalogEntry): boolean {
+  return (
+    stored.title === catalog.title &&
+    (stored.publicChat ?? false) === (catalog.publicChat === true) &&
+    (catalog.phoneCalls !== true || stored.phoneCalls === true)
+  );
 }
 
 function parseSessionCursor(value: string | undefined): SessionCursorValue | null {

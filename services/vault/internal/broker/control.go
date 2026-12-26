@@ -21,6 +21,8 @@ var (
 	errControlReplaced    = errors.New("a gateway control connection is already active")
 	errAuthorisation      = errors.New("gateway authorisation failed")
 	errStaleAuthorisation = errors.New("gateway authorisation metadata is stale")
+	// The gateway never answered, which is not a refusal: the same command can work a moment later.
+	errAuthorisationTimeout = errors.New("the gateway did not answer the authorisation request in time")
 )
 
 type authorizationReply struct {
@@ -232,6 +234,9 @@ func (c *controlConnection) authorize(
 	select {
 	case <-ctx.Done():
 		c.cancelPending(streamID, replies)
+		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			return nil, errAuthorisationTimeout
+		}
 		return nil, errAuthorisation
 	case reply := <-replies:
 		if reply.err != nil {

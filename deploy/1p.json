@@ -40,15 +40,7 @@
     }
   },
   "plugins": {
-    "load": {
-      "paths": [
-        "/app/team-orchestration"
-      ]
-    },
     "entries": {
-      "team-orchestration": {
-        "enabled": true
-      },
       "email": {
         "enabled": true
       },

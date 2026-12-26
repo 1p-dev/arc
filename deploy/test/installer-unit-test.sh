@@ -176,6 +176,7 @@ case "${1:-}" in
     dst_dir=""
     dst_vol=""
     src_dir=""
+    state_vol=""
     shift
     while (( $# > 0 )); do
       case "$1" in
@@ -186,7 +187,9 @@ case "${1:-}" in
           left="${spec%%:*}"
           rest="${spec#*:}"
           mount_pt="${rest%%:*}"
-          if [[ "$mount_pt" == "/src" && "$left" != /* ]]; then
+          if [[ "$mount_pt" == "/state" ]]; then
+            state_vol="$left"
+          elif [[ "$mount_pt" == "/src" && "$left" != /* ]]; then
             src_vol="$left"
           elif [[ "$mount_pt" == "/dst" && "$left" == /* ]]; then
             dst_dir="$left"
@@ -202,7 +205,15 @@ case "${1:-}" in
     # Skip image arg
     shift || true
     cmd="${1:-}"
-    if [[ "$cmd" == "du" ]]; then
+    if [[ -n "$state_vol" ]]; then
+      # The state disk check: database KiB, then free KiB. After the first call, the _AFTER value if one is set.
+      calls="$(( $(cat "${STATE}/state-disk-calls" 2>/dev/null || echo 0) + 1 ))"
+      echo "$calls" > "${STATE}/state-disk-calls"
+      free="${STUB_STATE_FREE_KB:-99999999}"
+      (( calls > 1 )) && free="${STUB_STATE_FREE_KB_AFTER:-$free}"
+      printf '%s\n%s\n' "${STUB_STATE_DB_KB:-1024}" "$free"
+      exit 0
+    elif [[ "$cmd" == "du" ]]; then
       echo "${STUB_DU_KB:-64} /src"
       exit 0
     elif [[ "$cmd" == "tar" && "${2:-}" == "czf" ]]; then
@@ -615,6 +626,34 @@ assert_eq "$rc" "1" "upgrade.sh aborts backup when container exits with code 137
 assert_contains "$out" "exited with code 137" "exit 137 message printed"
 assert_contains "$(cat "${UPG_STATE}/docker.log")" "compose up -d" "exit 137 restarts old stack"
 assert_contains "$(cat "${INSTALL_DIR}/.env")" "ARC_VERSION=4.1.0" "exit 137 leaves ARC_VERSION untouched"
+
+# The disk that holds the state volume is too full for a copy of the databases, though the install folder has room
+: > "${UPG_STATE}/docker.log"
+rm -f "${UPG_STATE}/state-disk-calls"
+set +e
+out="$(PATH="${UPG_BIN}:$PATH" STUB_DOCKER_STATE="$UPG_STATE" ARC_UPGRADE_SKIP_NOTES_API=1 \
+  STUB_STATE_DB_KB=2097152 STUB_STATE_FREE_KB=1048576 \
+  "${INSTALL_DIR}/upgrade.sh" v4.2.0 --backup --skip-smoke --tarball-url "file://${TGZ_420}" 2>&1)"
+rc=$?
+set -e
+assert_eq "$rc" "1" "upgrade.sh stops when the state volume's disk is short"
+assert_contains "$out" "Docker volume arc_player-one-state): 1024 MB free, about 2560 MB needed." "short state disk says where and how much"
+assert_not_contains "$(cat "${UPG_STATE}/docker.log")" "stop" "short state disk stops before any container is stopped"
+assert_contains "$(cat "${INSTALL_DIR}/.env")" "ARC_VERSION=4.1.0" "short state disk leaves ARC_VERSION untouched"
+
+# Room before the backup and not after it: the old stack is started again
+: > "${UPG_STATE}/docker.log"
+rm -f "${UPG_STATE}/state-disk-calls"
+set +e
+out="$(PATH="${UPG_BIN}:$PATH" STUB_DOCKER_STATE="$UPG_STATE" ARC_UPGRADE_SKIP_NOTES_API=1 \
+  STUB_STATE_DB_KB=2097152 STUB_STATE_FREE_KB=4194304 STUB_STATE_FREE_KB_AFTER=1048576 \
+  "${INSTALL_DIR}/upgrade.sh" v4.2.0 --backup --backup-dir "${WORK_ROOT}/bkp-fills-disk" --skip-smoke --tarball-url "file://${TGZ_420}" 2>&1)"
+rc=$?
+set -e
+assert_eq "$rc" "1" "upgrade.sh stops when the backup used up the state volume's disk"
+assert_contains "$(tail -n 2 "${UPG_STATE}/docker.log")" "compose up -d" "a disk the backup filled restarts the old stack"
+assert_contains "$(cat "${INSTALL_DIR}/.env")" "ARC_VERSION=4.1.0" "a disk the backup filled leaves ARC_VERSION untouched"
+rm -f "${UPG_STATE}/state-disk-calls"
 
 # Clean upgrade with backup: verify stop order (fold -> qdrant -> rest), no fastembed-cache, Fold notes link, perms
 # Also seed Fold embedding provider values the operator added: the upgrade must keep them as written.

@@ -116,6 +116,10 @@ MSG_PREFLIGHT_RAM_FMT='Memory check failed: found %s GB RAM; Arc requires at lea
 No upgrade changes were applied. To continue anyway, re-run with --force-preflight.'
 MSG_PREFLIGHT_DISK_FMT='Disk space check failed: found %s GB free in %s; Arc requires at least 15 GB.
 No upgrade changes were applied. Free up space, or re-run with --force-preflight.'
+MSG_STATE_DISK_SHORT_FMT='Not enough free space on the disk that holds Arc'"'"'s data (Docker volume %s): %s MB free, about %s MB needed.
+Before a release changes a database, Arc copies it on that disk, and it does not start without room for the copy.'
+MSG_STATE_DISK_STOP_FMT='Your running Arc v%s installation and data were not changed. Free up space on that disk, or re-run with --force-preflight.'
+MSG_STATE_DISK_UNKNOWN_FMT='Note: could not check the free space on the disk that holds Arc'"'"'s data (Docker volume %s).'
 MSG_HEADER_FOLD_FMT='Fold Community: %s -> %s'
 MSG_RELEASE_NOTES_HEADER_FMT='Release notes for v%s:'
 MSG_RELEASE_NOTES_FALLBACK_FMT='Could not fetch release notes from GitHub. See https://github.com/%s/%s/releases/tag/v%s'
@@ -244,6 +248,8 @@ OPT_VERBOSE=0
 # Same thresholds as install.sh.
 MIN_RAM_MIB=7500
 MIN_DISK_GIB=15
+# Room beside a copy of the databases, so Arc can still write once it has made them.
+STATE_DISK_MARGIN_KIB=524288
 
 TMP_WORK_DIR=""
 TMP_ENV_NEW=""
@@ -1298,6 +1304,37 @@ run_preflight() {
   if (( disk_gib >= 0 && disk_gib < MIN_DISK_GIB )); then
     # shellcheck disable=SC2059
     die "$(printf "$MSG_PREFLIGHT_DISK_FMT" "$disk_gib" "$dir")" 1
+  fi
+}
+
+# Prints the KiB Arc's databases take, then the KiB free on their disk.
+# shellcheck disable=SC2016  # expanded by the container's shell
+STATE_DISK_SH='du -ck /state/*.db /state/*.db-wal 2>/dev/null | tail -n 1 | cut -f 1; df -Pk /state | tail -n 1 | tr -s " " | cut -d " " -f 4'
+
+# Is there room for a copy of the databases where Docker keeps Arc's state? That
+# disk can be another one than the install folder's, which run_preflight reads.
+# Returns 1, saying what is needed, only when the disk is known to be short.
+check_state_disk_space() {
+  local install_dir="$1" helper_image="$2" project_name volume sizes db_kib free_kib needed_kib
+  (( OPT_FORCE_PREFLIGHT == 1 )) && return 0
+  project_name="$(read_env_value "${install_dir}/.env" "COMPOSE_PROJECT_NAME" || true)"
+  volume="${project_name:-arc}_player-one-state"
+  docker volume inspect "$volume" >/dev/null 2>&1 || return 0
+  if ! docker image inspect "$helper_image" >/dev/null 2>&1; then
+    docker pull -q "$helper_image" >/dev/null 2>&1 || true
+  fi
+  sizes="$(docker run --rm -v "${volume}:/state:ro" "$helper_image" sh -c "$STATE_DISK_SH" 2>/dev/null || true)"
+  { read -r db_kib && read -r free_kib; } <<< "$sizes" || true
+  if [[ ! "${db_kib:-}" =~ ^[0-9]+$ || ! "${free_kib:-}" =~ ^[0-9]+$ ]]; then
+    # shellcheck disable=SC2059
+    printf "$MSG_STATE_DISK_UNKNOWN_FMT\n" "$volume" >&2
+    return 0
+  fi
+  needed_kib=$(( db_kib + STATE_DISK_MARGIN_KIB ))
+  if (( free_kib < needed_kib )); then
+    # shellcheck disable=SC2059
+    printf "$MSG_STATE_DISK_SHORT_FMT\n" "$volume" "$(( free_kib / 1024 ))" "$(( needed_kib / 1024 ))" >&2
+    return 1
   fi
 }
 
@@ -2699,6 +2736,8 @@ main() {
     recover_url="$(read_env_value "$env_file" "PLAYER_ONE_PUBLIC_URL" || echo "http://localhost:8080")"
     # shellcheck disable=SC2059
     printf "$MSG_RECOVERING_STACK_FMT\n" "$current_ver"
+    # Only said, never a stop: starting the containers may not need the room.
+    check_state_disk_space "$install_dir" "$DEFAULT_BACKUP_HELPER_IMAGE" || true
     UPGRADE_DIR="$install_dir"
     UPGRADE_CURRENT_VER="$current_ver"
     UPGRADE_TARGET_VER="$target_ver"
@@ -2927,6 +2966,12 @@ main() {
     die "$(printf "$MSG_PULL_FAILED_FMT" "$target_ver" "$current_ver")" 1
   fi
 
+  # The images are down, so what is free now is what the new release starts with.
+  if ! check_state_disk_space "$install_dir" "$helper_image"; then
+    # shellcheck disable=SC2059
+    die "$(printf "$MSG_STATE_DISK_STOP_FMT" "$current_ver")" 1
+  fi
+
   # 6. Take backup if chosen.
   local backup_dir=""
   if (( do_backup == 1 )); then
@@ -2937,6 +2982,15 @@ main() {
       )
       # shellcheck disable=SC2059
       die "$(printf "$MSG_BACKUP_FAILED_FMT" "$current_ver")" 1
+    fi
+    # The backup may have gone to the same disk.
+    if ! check_state_disk_space "$install_dir" "$helper_image"; then
+      (
+        cd "$install_dir"
+        run_compose up -d >/dev/null 2>&1 || true
+      )
+      # shellcheck disable=SC2059
+      die "$(printf "$MSG_STATE_DISK_STOP_FMT" "$current_ver")" 1
     fi
   fi
 

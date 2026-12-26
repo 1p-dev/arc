@@ -343,7 +343,7 @@ MODULE = re.compile(r"\.(ts|tsx|mts|cts|js|jsx|mjs|cjs)$")
 # runtime/assets/), never at any depth: src/agents/skills/ is linted, and must stay in the list.
 _oxlintrc = open(os.path.join(root, "runtime", ".oxlintrc.json"), encoding="utf-8").read()
 _ignore_block = re.search(r'"ignorePatterns"\s*:\s*\[(.*?)\]', _oxlintrc, re.S)
-OXLINT_IGNORES = [p.rstrip("/") for p in re.findall(r'"([^"]+)"', _ignore_block.group(1))] if _ignore_block else []
+OXLINT_IGNORES = [p.strip("/") for p in re.findall(r'"([^"]+)"', _ignore_block.group(1))] if _ignore_block else []
 
 def oxlint_ignores(rel):
     return any(rel == name or rel.startswith(name + "/") for name in OXLINT_IGNORES)

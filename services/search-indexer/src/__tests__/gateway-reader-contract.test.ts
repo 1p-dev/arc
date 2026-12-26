@@ -98,6 +98,20 @@ describe("gateway session-reader wire contract", () => {
     expect(page.searchableMarks).toBe(true);
   });
 
+  it("reads phoneCalls only as true, and its absence as nothing said", async () => {
+    const sample = contract.endpoints.catalog.sample as { sessions: Array<Record<string, unknown>> };
+    const phoneCallsFor = async (extra: Record<string, unknown>) => {
+      const page = await readThroughRealClient(
+        () => ({ ...sample, sessions: [{ ...sample.sessions[0], ...extra }] }),
+        (reader) => reader.listCatalogPage(),
+      );
+      return page.sessions[0]?.phoneCalls;
+    };
+    expect(await phoneCallsFor({ phoneCalls: true })).toBe(true);
+    expect(await phoneCallsFor({})).toBeUndefined();
+    expect(await phoneCallsFor({ phoneCalls: false })).toBeUndefined();
+  });
+
   it("parses the recorded history payload and keeps the durable locator", async () => {
     const page = await readThroughRealClient(
       () => contract.endpoints.history.sample,

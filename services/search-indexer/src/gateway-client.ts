@@ -35,6 +35,12 @@ export type SessionCatalogEntry = {
    * (review of audit item A3, S5). False from a runtime built before the field.
    */
   publicChat: boolean;
+  /**
+   * Phone calls were held in this chat. Only ever true: absent from a gateway
+   * that does not send it or could not read its call records, which says
+   * nothing about the chat.
+   */
+  phoneCalls?: true;
 };
 
 export type SessionCatalogPage = {
@@ -237,6 +243,7 @@ function parseCatalogRow(entry: unknown): SessionCatalogEntry {
     title: nullableText(row.title),
     excluded: row.excluded === true,
     publicChat: row.publicChat === true,
+    ...(row.phoneCalls === true ? { phoneCalls: true as const } : {}),
   };
 }
 

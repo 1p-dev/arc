@@ -345,7 +345,7 @@ RUN printf 'ListenAddress 127.0.0.1\nPasswordAuthentication no\nPermitRootLogin 
 RUN mkdir -p /data/state /data/tools/bin /data/tools/pip /data/tools/npm \
     /home/node/.1p/jobs \
     && chown -R node:node /data /home/node/.1p \
-    && chmod 700 /home/node
+    && chmod 700 /home/node /data/state
 
 # Keep pnpm available in the runtime image for container-local workflows.
 # Shared Corepack home so the non-root `node` user does not need a first-run
@@ -626,10 +626,11 @@ ENV FLOWDOWN_CLI_PATH=/app/assets/flowdown/runtime/cli/flowdown.mjs
 # the gateway-derived agent cache and never store OAuth material there.
 ENV GOOGLE_WORKSPACE_CLI_CONFIG_DIR=/data/state/gws
 ENV GOOGLE_WORKSPACE_CLI_KEYRING_BACKEND=file
-# Mirror the install-redirect env into login shells too, so SSH-based sandbox
-# agents (fresh env, no inherited container ENV) install into the same persistent
-# tools area as the main agent.
+# Mirror the install-redirect env into login shells for non-sandbox users so
+# shells running as node share the persistent tools area while jailed SSH
+# sandbox users (uid >= 20000) do not inherit unreachable /data/state paths.
 RUN printf '%s\n' \
+      '[ "$(id -u)" -lt 20000 ] || return 0' \
       'export PLAYER_ONE_TOOLS=/data/state/tools' \
       'export TOOLBOX_DIR="$PLAYER_ONE_TOOLS"' \
       'export NPM_CONFIG_PREFIX="$PLAYER_ONE_TOOLS/npm" NPM_CONFIG_CACHE="$PLAYER_ONE_TOOLS/npm-cache"' \

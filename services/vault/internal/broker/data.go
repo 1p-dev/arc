@@ -115,7 +115,7 @@ func (s *Server) handleData(ctx context.Context, connection net.Conn) {
 	secret, err := s.controls.authorize(authorizationContext, lease, capability)
 	cancel()
 	if err != nil || secret == nil {
-		s.writeDataError(connection, frame.StreamID, "authorisation_failed", "the gateway did not authorise this operation")
+		s.writeAuthorisationError(connection, frame.StreamID, err)
 		return
 	}
 	defer secret.Destroy()
@@ -179,7 +179,7 @@ func (s *Server) handleDataResolveSecret(
 		if secret != nil {
 			secret.Destroy()
 		}
-		s.writeDataError(connection, frame.StreamID, "authorisation_failed", "the gateway did not authorise this operation")
+		s.writeAuthorisationError(connection, frame.StreamID, err)
 		return
 	}
 	defer secret.Destroy()
@@ -314,7 +314,7 @@ func (s *Server) handleDataSignSSH(ctx context.Context, connection net.Conn, ide
 		if secret != nil {
 			secret.Destroy()
 		}
-		s.writeDataError(connection, frame.StreamID, "authorisation_failed", "the gateway did not authorise this operation")
+		s.writeAuthorisationError(connection, frame.StreamID, err)
 		return
 	}
 	defer secret.Destroy()
@@ -360,6 +360,19 @@ func (s *Server) writeSessionError(connection net.Conn, streamID uint64, err err
 		s.writeDataError(connection, streamID, "session_limited", "the vault use session limit has been reached")
 	default:
 		s.writeDataError(connection, streamID, "session_invalid", "the vault use session is invalid or revoked")
+	}
+}
+
+// writeAuthorisationError says whether the gateway refused the operation or could not be asked, since only
+// the second is worth trying again unchanged.
+func (s *Server) writeAuthorisationError(connection net.Conn, streamID uint64, err error) {
+	switch {
+	case errors.Is(err, errAuthorisationTimeout):
+		s.writeDataError(connection, streamID, "authorisation_timeout", "the gateway was too busy to authorise this operation in time; run the command again")
+	case errors.Is(err, errNoControl):
+		s.writeDataError(connection, streamID, "authorisation_unavailable", "the gateway is not connected to the vault broker; run the command again in a moment")
+	default:
+		s.writeDataError(connection, streamID, "authorisation_failed", "the gateway did not authorise this operation")
 	}
 }
 

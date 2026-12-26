@@ -18,7 +18,7 @@ import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { SearchIndexerConfig } from "../config.js";
 import { ensureSchema, openDatabase, type Database } from "../db.js";
-import { SearchBusyError, SearchRunner, SearchTimeoutError } from "../search-runner.js";
+import { SearchAbandonedError, SearchBusyError, SearchRunner, SearchTimeoutError } from "../search-runner.js";
 import { createServer, toFtsQuery, type SearchRequest } from "../server.js";
 
 // Counts every process the runner forks, in the parent: a child killed before it boots
@@ -274,6 +274,36 @@ describe("search runner", () => {
     expect(performance.now() - queuedAt).toBeLessThan(2_500);
   }, 20_000);
 
+  it("drops a waiting search and ends a running one when their callers go", async () => {
+    const pidFile = path.join(tempDir(), "spin.pid");
+    process.env.SPIN_PID_FILE = pidFile;
+    cleanups.push(() => {
+      delete process.env.SPIN_PID_FILE;
+    });
+    const runner = new SearchRunner({
+      dbPath: "unused",
+      timeoutMs: 15_000,
+      processes: 1,
+      maxQueued: 8,
+      entry: SPINNING_ENTRY,
+    });
+    cleanups.push(() => runner.close());
+    const runningCaller = new AbortController();
+    const waitingCaller = new AbortController();
+    const running = runner.run(request("spin"), runningCaller.signal).catch((error: unknown) => error);
+    await expect.poll(() => fs.existsSync(pidFile), { timeout: 5_000 }).toBe(true);
+    const waiting = runner.run(request("waiting"), waitingCaller.signal).catch((error: unknown) => error);
+    const live = runner.run(request("live"));
+
+    waitingCaller.abort();
+    expect(await waiting).toBeInstanceOf(SearchAbandonedError);
+    runningCaller.abort();
+    expect(await running).toBeInstanceOf(SearchAbandonedError);
+    // The caller still there is served, long before the abandoned search's own deadline.
+    await expect(live).resolves.toContain('"live"');
+    await expect(runner.run(request("late"), AbortSignal.abort())).rejects.toBeInstanceOf(SearchAbandonedError);
+  }, 20_000);
+
   it("passes a failing search back as an error and keeps the process", async () => {
     const runner = new SearchRunner({
       dbPath: "unused",
@@ -380,6 +410,26 @@ describe("server with a search runner", () => {
     const slow = await spinning;
     expect(slow.status).toBe(504);
     expect(slow.json).toEqual({ ok: false, error: "search_timeout" });
+  }, 20_000);
+
+  it("frees the search process when a caller closes its request", async () => {
+    const pidFile = path.join(tempDir(), "spin.pid");
+    process.env.SPIN_PID_FILE = pidFile;
+    cleanups.push(() => {
+      delete process.env.SPIN_PID_FILE;
+    });
+    const { url } = await startServer({
+      runner: (dbPath) =>
+        new SearchRunner({ dbPath, timeoutMs: 15_000, processes: 1, maxQueued: 8, entry: SPINNING_ENTRY }),
+    });
+    const caller = new AbortController();
+    const abandoned = fetch(`${url}/search?q=spin`, { signal: caller.signal }).catch((error: unknown) => error);
+    await expect.poll(() => fs.existsSync(pidFile), { timeout: 5_000 }).toBe(true);
+    caller.abort();
+    await abandoned;
+    const next = await postSearch(url, { q: "hello" });
+    expect(next.status).toBe(200);
+    expect(next.ms).toBeLessThan(8_000);
   }, 20_000);
 
   it("runs real searches in the search process, against the live index", async () => {

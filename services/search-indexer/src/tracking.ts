@@ -603,6 +603,7 @@ export async function upsertDocumentRows(params: {
           break;
         }
       }
+      writeMetaCursorValue(params.db, LAST_INDEXED_AT_CURSOR, now);
       params.db.exec("COMMIT");
     } catch (err) {
       params.db.exec("ROLLBACK");
@@ -929,6 +930,22 @@ export function readMetaCursorValue(db: Database, source: string): string | null
     "SELECT cursor_value FROM search_sync_cursors WHERE source = ?",
   ).get(source);
   return row?.cursor_value != null ? String(row.cursor_value) : null;
+}
+
+/** Holds when a document was last written, so status never has to look for it. */
+const LAST_INDEXED_AT_CURSOR = "last-indexed-at";
+
+/**
+ * When a document was last written (ISO), or null for an index that never held one.
+ * Kept on write: `indexed_at` has no index, so MAX() over it reads every document,
+ * bodies included, on the server's only thread. An index written before the value was
+ * kept answers with its newest row's time until the next write.
+ */
+export function lastIndexedAt(db: Database): string | null {
+  const kept = readMetaCursorValue(db, LAST_INDEXED_AT_CURSOR);
+  if (kept) return kept;
+  const row = db.prepare("SELECT indexed_at FROM search_documents ORDER BY rowid DESC LIMIT 1").get();
+  return row?.indexed_at != null ? String(row.indexed_at) : null;
 }
 
 /** Write a small named meta value into the sync-cursor table. */

@@ -26,7 +26,7 @@ import {
   WORKSPACE_CONTENT_VERSION,
   WORKSPACE_CONTENT_VERSION_CURSOR,
 } from "../sources/workspace-content.js";
-import { readMetaCursorValue } from "../tracking.js";
+import { readMetaCursorValue, readSyncCursor } from "../tracking.js";
 
 const tempDirs = new Set<string>();
 
@@ -278,6 +278,126 @@ describe("gateway-backed streaming reindex", () => {
     } finally {
       fixture.close();
     }
+  });
+
+  describe("a chat phone calls were held in", () => {
+    const CALL = "session:call";
+    const OTHER = "session:other";
+
+    /** Two chats indexed before the gateway named a caller's rows; from here on it serves them with their speaker. */
+    async function indexedBefore(options: Parameters<typeof createFixture>[0] = { historyPageSize: 10 }) {
+      const fixture = createFixture(options);
+      for (const key of [CALL, OTHER]) {
+        fixture.reader.addSession(key, [1, 2, 3, 4, 5].map((seq) => historyItem(seq, `${key}-${seq}`, "user", `words ${seq}`)));
+        serveSpeaker(fixture.reader, key, "operator");
+      }
+      await fixture.server.runFullReindex();
+      for (const key of [CALL, OTHER]) serveSpeaker(fixture.reader, key, "phone_caller");
+      fixture.reader.historyCalls.length = 0;
+      return fixture;
+    }
+
+    function serveSpeaker(reader: FakeGatewayReader, key: string, speaker: string): void {
+      reader.servedItems.set(key, (item) => ({
+        ...item,
+        __playerOne: { ...(item.__playerOne as Record<string, unknown>), speaker },
+      }));
+    }
+
+    function speakers(db: Database, key: string): unknown[] {
+      return db
+        .prepare(
+          `SELECT message_speaker AS speaker, COUNT(*) AS n FROM search_documents
+            WHERE type = 'session_message' AND session_key = ? GROUP BY message_speaker`,
+        )
+        .all(key);
+    }
+
+    it("is read again from the start once, and no other chat is", async () => {
+      const fixture = await indexedBefore();
+      try {
+        fixture.reader.markPhoneCalls(CALL);
+        await fixture.server.runDeltaReindex();
+        expect(fixture.reader.historyCalls).toEqual([{ sessionKey: CALL, after: 0 }]);
+        expect(speakers(fixture.db, CALL)).toEqual([{ speaker: "phone_caller", n: 5 }]);
+        expect(speakers(fixture.db, OTHER)).toEqual([{ speaker: "operator", n: 5 }]);
+
+        await fixture.server.runDeltaReindex();
+        expect(fixture.reader.historyCalls).toHaveLength(1);
+
+        // A new message is read from where the index is, as in any chat.
+        fixture.reader.append(CALL, historyItem(6, "call-6", "user", "words 6"));
+        await fixture.server.runDeltaReindex();
+        expect(fixture.reader.historyCalls.slice(1)).toEqual([{ sessionKey: CALL, after: 5 }]);
+        expect(speakers(fixture.db, CALL)).toEqual([{ speaker: "phone_caller", n: 6 }]);
+      } finally {
+        fixture.close();
+      }
+    });
+
+    it("carries on where an interrupted read stopped, and is done only at the end", async () => {
+      const fixture = await indexedBefore({ historyPageSize: 2 });
+      const cursor = () =>
+        JSON.parse(readSyncCursor(fixture.db, `session:${CALL}`)?.value ?? "{}") as Record<string, unknown>;
+      try {
+        fixture.reader.markPhoneCalls(CALL);
+        const read = fixture.reader.readHistoryPage.bind(fixture.reader);
+        fixture.reader.readHistoryPage = async (key, after) => {
+          if (after === 2) throw connectionRefused();
+          return await read(key, after);
+        };
+        await fixture.server.runDeltaReindex().catch(() => undefined);
+        expect(cursor()).toMatchObject({ complete: false, lastSeq: 2 });
+
+        fixture.reader.readHistoryPage = read;
+        expireBackoff(fixture.db);
+        fixture.reader.historyCalls.length = 0;
+        await fixture.server.runDeltaReindex();
+        expect(historyCallsFor(fixture.reader, CALL)).toEqual([2, 4]);
+        expect(cursor()).toMatchObject({ complete: true, phoneCalls: true });
+        expect(speakers(fixture.db, CALL)).toEqual([{ speaker: "phone_caller", n: 5 }]);
+
+        await fixture.server.runDeltaReindex();
+        expect(historyCallsFor(fixture.reader, CALL)).toEqual([2, 4]);
+      } finally {
+        fixture.close();
+      }
+    });
+
+    it("keeps its mark through a pass that does not name it, new messages included", async () => {
+      const fixture = await indexedBefore();
+      try {
+        fixture.reader.markPhoneCalls(CALL);
+        await fixture.server.runDeltaReindex();
+        fixture.reader.historyCalls.length = 0;
+
+        // The gateway cannot read its call records for a while, and a message comes in meanwhile.
+        fixture.reader.unmarkPhoneCalls(CALL);
+        fixture.reader.append(CALL, historyItem(6, "call-6", "user", "words 6"));
+        await fixture.server.runDeltaReindex();
+        fixture.reader.markPhoneCalls(CALL);
+        await fixture.server.runDeltaReindex();
+        expect(fixture.reader.historyCalls).toEqual([{ sessionKey: CALL, after: 5 }]);
+      } finally {
+        fixture.close();
+      }
+    });
+
+    it("is not read again, nor marked, while the gateway does not name it", async () => {
+      const fixture = await indexedBefore();
+      try {
+        // An older gateway, or one that cannot read its call records, sends no field.
+        await fixture.server.runDeltaReindex();
+        expect(fixture.reader.historyCalls).toEqual([]);
+        expect(JSON.parse(readSyncCursor(fixture.db, `session:${CALL}`)?.value ?? "{}")).not.toHaveProperty("phoneCalls");
+        // It stays owed: the first pass that names the chat reads it.
+        fixture.reader.markPhoneCalls(CALL);
+        await fixture.server.runDeltaReindex();
+        expect(fixture.reader.historyCalls).toEqual([{ sessionKey: CALL, after: 0 }]);
+      } finally {
+        fixture.close();
+      }
+    });
   });
 
   it("restarts at seq zero on a lineage rewrite and deletes the old lineage", async () => {
@@ -2585,6 +2705,15 @@ class FakeGatewayReader implements GatewayHistoryReader {
   markPublic(sessionKey: string): void {
     const session = this.required(sessionKey);
     session.catalog.publicChat = true;
+  }
+
+  /** The runtime names the chat as one phone calls were held in; its revision does not move. */
+  markPhoneCalls(sessionKey: string): void {
+    this.required(sessionKey).catalog.phoneCalls = true;
+  }
+
+  unmarkPhoneCalls(sessionKey: string): void {
+    delete this.required(sessionKey).catalog.phoneCalls;
   }
 
   exclude(sessionKey: string): void {

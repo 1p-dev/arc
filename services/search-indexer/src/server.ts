@@ -27,7 +27,7 @@ import {
   SearchInputError,
   type ParsedFilter,
 } from "./filter-parser.js";
-import { SearchBusyError, SearchTimeoutError, type SearchRunner } from "./search-runner.js";
+import { SearchAbandonedError, SearchBusyError, SearchTimeoutError, type SearchRunner } from "./search-runner.js";
 import { classifyFailure, failureCode } from "./failure-policy.js";
 import {
   createGatewayHistoryReader,
@@ -60,6 +60,7 @@ import {
   deleteSyncCursor,
   discardRun,
   hashDocument,
+  lastIndexedAt,
   listDistinctScopeKeys,
   listIndexFailures,
   loadDocumentStatesByIds,
@@ -504,7 +505,7 @@ export function runSearchQuery(db: Database, request: SearchRequest): string {
         + `sql=${Math.round(profile.sqlMs)}ms format=${Math.round(profile.formatMs)}ms `
         + `dedup=${Math.round(profile.dedupMs)}ms json=${Math.round(profile.jsonMs)}ms `
         + `rows=${rows.length} hits=${deduped.length} fetchLimit=${fetchLimit} `
-        + `fts=${hasFts ? "yes" : "no"} or=${usedOr} q=${JSON.stringify(query).slice(0, 120)}`,
+        + `fts=${hasFts ? "yes" : "no"} or=${usedOr} queryChars=${query.length}`,
     );
   }
 
@@ -1064,7 +1065,8 @@ export function createServer(params: {
     const url = new URL(req.url ?? "/", `http://${req.headers.host ?? "localhost"}`);
 
     if (url.pathname !== "/admin/status") {
-      console.log(`[http] ${req.method} ${url.pathname}${url.search}`);
+      // The path and a length only: a search's query string holds what the person typed.
+      console.log(`[http] ${req.method} ${url.pathname}${url.search ? ` queryStringChars=${url.search.length}` : ""}`);
     }
 
     if (req.method === "GET" && url.pathname === "/admin/status") {
@@ -1412,6 +1414,12 @@ export function createServer(params: {
     }
 
     if ((req.method === "GET" || req.method === "POST") && url.pathname === "/search") {
+      // Watched before the body is read: a caller that gave up while this thread was busy
+      // has its close waiting right behind its request.
+      const callerGone = new AbortController();
+      res.once("close", () => {
+        if (!res.writableEnded) callerGone.abort();
+      });
       // POST takes the same parameters as GET in a JSON body, and is the only way to
       // send a project's membership: a real project (549 sessions on the developer's
       // own runtime) serialises to ~41KB of ids, far past the header budget a GET
@@ -1475,12 +1483,16 @@ export function createServer(params: {
       let responseBody: string;
       try {
         responseBody = params.searchRunner
-          ? await params.searchRunner.run(request)
+          ? await params.searchRunner.run(request, callerGone.signal)
           : runSearchQuery(params.db, request);
       } catch (error) {
         if (error instanceof SearchInputError) {
           res.writeHead(400, { "content-type": "application/json" });
           res.end(JSON.stringify({ ok: false, error: "invalid_search_params", message: error.message }));
+          return;
+        }
+        if (error instanceof SearchAbandonedError) {
+          console.log(`[search] ended: ${error.message}`);
           return;
         }
         // A search that ran out of time, or failed, answers an error; it never takes
@@ -1629,11 +1641,6 @@ function getAdminStatus(db: Database): Record<string, unknown> {
 }
 
 function computeAdminStatus(db: Database): Record<string, unknown> {
-  const documentsRow = db.prepare(`
-    SELECT COUNT(*) AS total_documents, MAX(indexed_at) AS last_indexed_at
-    FROM search_documents
-  `).get();
-
   const runsRow = db.prepare(`
     SELECT
       COUNT(*) AS total_runs,
@@ -1649,6 +1656,8 @@ function computeAdminStatus(db: Database): Record<string, unknown> {
     FROM search_sync_runs ORDER BY started_at DESC LIMIT 1
   `).get();
 
+  // Answered from the type index alone. The gateway asks for this every few minutes, so
+  // no statement here may read the documents themselves: that holds every other request.
   const typeRows = db.prepare(`
     SELECT type, COUNT(*) AS total FROM search_documents GROUP BY type ORDER BY type ASC
   `).all();
@@ -1671,8 +1680,8 @@ function computeAdminStatus(db: Database): Record<string, unknown> {
     version: BUILD_VERSION,
     indexName: "fts5",
     documents: {
-      total: numberValue(documentsRow?.total_documents),
-      lastIndexedAt: stringValue(documentsRow?.last_indexed_at),
+      total: Object.values(documentsByType).reduce((sum, count) => sum + count, 0),
+      lastIndexedAt: lastIndexedAt(db) ?? undefined,
       byType: documentsByType,
     },
     runs: {
@@ -1796,5 +1805,11 @@ async function readJsonBody(req: http.IncomingMessage): Promise<unknown> {
     chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
   }
   const raw = Buffer.concat(chunks).toString("utf8");
-  return raw.trim() ? JSON.parse(raw) : {};
+  if (!raw.trim()) return {};
+  try {
+    return JSON.parse(raw);
+  } catch {
+    // The parser's own message quotes the body, and the caller logs this one.
+    throw new Error(`request body is not JSON (${raw.length} chars)`);
+  }
 }

@@ -5,6 +5,9 @@ import type { SearchRequest } from "./server.js";
 /** The search did not finish inside its deadline; its process was killed. */
 export class SearchTimeoutError extends Error {}
 
+/** The caller closed its request before the search finished; nobody is left to answer. */
+export class SearchAbandonedError extends Error {}
+
 /** Too many searches already waiting; refused at once rather than queued. */
 export class SearchBusyError extends Error {}
 
@@ -51,6 +54,9 @@ const BOOT_BACKOFF_MAX_MS = 2_000;
  * search past its deadline is ended by killing its process: the CPU it held is freed at
  * once, the caller gets a SearchTimeoutError, and a replacement process starts at once,
  * so the pool stays warm.
+ * A search whose caller has gone is ended the same way: waiting, it leaves the queue;
+ * running, its process is killed. Otherwise requests given up on while the server was
+ * busy would all run first, and hold every process while live callers wait.
  * The server's own thread (indexing, status, every other request) never runs a search.
  *
  * A search is handed only to a process that has said it is ready. While a replacement
@@ -78,9 +84,13 @@ export class SearchRunner {
     }));
   }
 
-  run(request: SearchRequest): Promise<string> {
+  /** `callerGone` aborts when the caller stops waiting for this search. */
+  run(request: SearchRequest, callerGone?: AbortSignal): Promise<string> {
     if (this.closed) {
       return Promise.reject(new Error("search runner closed"));
+    }
+    if (callerGone?.aborted) {
+      return Promise.reject(new SearchAbandonedError("caller gone before the search started"));
     }
     if (this.queue.length >= this.options.maxQueued) {
       return Promise.reject(new SearchBusyError(`${this.queue.length} searches already waiting`));
@@ -93,6 +103,7 @@ export class SearchRunner {
         reject,
         timer: setTimeout(() => this.expire(job), this.options.timeoutMs),
       };
+      callerGone?.addEventListener("abort", () => this.abandon(job), { once: true });
       this.queue.push(job);
       this.started = true;
       this.pump();
@@ -253,10 +264,26 @@ export class SearchRunner {
   }
 
   private expire(job: Job): void {
+    const { timeoutMs } = this.options;
+    this.end(job, {
+      waiting: new SearchTimeoutError(`waited ${timeoutMs}ms for a search process`),
+      running: new SearchTimeoutError(`search ran past ${timeoutMs}ms; its process was killed`),
+    });
+  }
+
+  private abandon(job: Job): void {
+    this.end(job, {
+      waiting: new SearchAbandonedError("caller gone while the search waited"),
+      running: new SearchAbandonedError("caller gone while the search ran; its process was killed"),
+    });
+  }
+
+  /** End a search early, killing its process if it runs. Does nothing once it is settled. */
+  private end(job: Job, errors: { waiting: Error; running: Error }): void {
     const queued = this.queue.indexOf(job);
     if (queued >= 0) {
       this.queue.splice(queued, 1);
-      this.settle(job, new SearchTimeoutError(`waited ${this.options.timeoutMs}ms for a search process`));
+      this.settle(job, errors.waiting);
       return;
     }
     const slot = this.slots.find((s) => s.job === job);
@@ -264,7 +291,7 @@ export class SearchRunner {
       return;
     }
     this.discard(slot);
-    this.settle(job, new SearchTimeoutError(`search ran past ${this.options.timeoutMs}ms; its process was killed`));
+    this.settle(job, errors.running);
     this.pump();
   }
 
